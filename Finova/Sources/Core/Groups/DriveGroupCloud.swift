@@ -78,17 +78,43 @@ extension DriveGroupBackend {
     func currentPlace(_ folderId: String) throws -> String { folderId }
 }
 
+/// The small form of a change file: the byte 1, then raw DEFLATE (RFC 1951). A plain change file
+/// starts with "{", so both forms are read. A slot is sent again as a whole with every change, so its
+/// size counts. The same bytes as Android `GroupDrivePacking`.
+enum GroupDrivePacking {
+    private static let mark: UInt8 = 1
+
+    static func pack(_ plain: Data) throws -> Data {
+        guard !plain.isEmpty else { return plain }
+        return try Data([mark]) + ((plain as NSData).compressed(using: .zlib) as Data)
+    }
+
+    static func unpack(_ data: Data) throws -> Data {
+        guard data.first == mark else { return data }
+        do {
+            let plain = try (Data(data.dropFirst()) as NSData).decompressed(using: .zlib) as Data
+            guard !plain.isEmpty || data.count > 1 else { throw DriveSyncError.badFile("packed changes") }
+            return plain
+        } catch {
+            throw DriveSyncError.badFile("packed changes")
+        }
+    }
+}
+
 /// The change files of a group folder, sealed with the group key on the way out and opened on the
 /// way in. List and delete pass through.
 final class SealedDriveFolder: DriveAPI {
     private let inner: DriveAPI
     private let groupId: String
     private let keys: () -> GroupKeyChain?
+    /// Make the data small before it is sealed. Only in slot files: apps before them can not read it.
+    private let packs: Bool
 
-    init(inner: DriveAPI, groupId: String, keys: @escaping () -> GroupKeyChain?) {
+    init(inner: DriveAPI, groupId: String, packs: Bool = false, keys: @escaping () -> GroupKeyChain?) {
         self.inner = inner
         self.groupId = groupId
         self.keys = keys
+        self.packs = packs
     }
 
     func list(properties: [String: String]) throws -> [DriveFile] { try inner.list(properties: properties) }
@@ -96,12 +122,12 @@ final class SealedDriveFolder: DriveAPI {
     func download(id: String) throws -> Data {
         let sealed = try inner.download(id: id)
         guard let chain = keys() else { throw GroupDriveCryptoError.missingKey(epoch: GroupDriveCrypto.epoch(of: sealed) ?? 0) }
-        return try GroupDriveCrypto.open(sealed, keys: chain.keys, groupId: groupId)
+        return try GroupDrivePacking.unpack(GroupDriveCrypto.open(sealed, keys: chain.keys, groupId: groupId))
     }
 
     func create(name: String, properties: [String: String], data: Data) throws -> DriveFile {
         guard let chain = keys(), let key = chain.currentKey else { throw GroupDriveCryptoError.missingKey(epoch: 0) }
-        let sealed = try GroupDriveCrypto.seal(data, key: key, epoch: chain.current, groupId: groupId)
+        let sealed = try GroupDriveCrypto.seal(packs ? GroupDrivePacking.pack(data) : data, key: key, epoch: chain.current, groupId: groupId)
         return try inner.create(name: name, properties: properties, data: sealed)
     }
 
@@ -126,7 +152,7 @@ final class DriveGroupCloud: GroupZoneCloud {
         keyStore = keys
         files = backend.files(in: target.driveFolderId ?? "")
         let groupId = target.groupId
-        let sealed = SealedDriveFolder(inner: files, groupId: groupId, keys: { keys.load(groupId: groupId) })
+        let sealed = SealedDriveFolder(inner: files, groupId: groupId, packs: target.isSlots, keys: { keys.load(groupId: groupId) })
         inner = DriveSyncCloud(api: sealed, space: Self.space(groupId: groupId), device: device, seqStore: seqStore)
     }
 

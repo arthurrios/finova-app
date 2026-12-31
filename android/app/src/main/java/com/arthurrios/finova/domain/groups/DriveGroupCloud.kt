@@ -4,6 +4,7 @@ import com.arthurrios.finova.domain.sync.DriveApi
 import com.arthurrios.finova.domain.sync.DriveFile
 import com.arthurrios.finova.domain.sync.DriveSeqStore
 import com.arthurrios.finova.domain.sync.DriveSyncCloud
+import com.arthurrios.finova.domain.sync.DriveSyncException
 import com.arthurrios.finova.domain.sync.SyncChange
 import com.arthurrios.finova.domain.sync.SyncCloud
 import com.arthurrios.finova.domain.sync.SyncPullPage
@@ -120,12 +121,62 @@ interface DriveGroupBackend {
 }
 
 /**
+ * The small form of a change file: the byte 1, then raw DEFLATE (RFC 1951). A plain change file starts
+ * with "{", so both forms are read. A slot is sent again as a whole with every change, so its size counts.
+ * The same bytes as iOS `GroupDrivePacking`.
+ */
+object GroupDrivePacking {
+    private const val MARK: Byte = 1
+    /** Far above any real file; a broken or hostile one must not fill the memory. */
+    private const val MAX_BYTES = 64 * 1024 * 1024
+
+    fun pack(plain: ByteArray): ByteArray {
+        val deflater = java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true)
+        try {
+            deflater.setInput(plain)
+            deflater.finish()
+            val out = java.io.ByteArrayOutputStream()
+            out.write(MARK.toInt())
+            val buffer = ByteArray(16 * 1024)
+            while (!deflater.finished()) out.write(buffer, 0, deflater.deflate(buffer))
+            return out.toByteArray()
+        } finally {
+            deflater.end()
+        }
+    }
+
+    fun unpack(data: ByteArray): ByteArray {
+        if (data.isEmpty() || data[0] != MARK) return data
+        val inflater = java.util.zip.Inflater(true)
+        try {
+            // One extra byte: `Inflater` asks for it at the end of raw data.
+            inflater.setInput(data.copyOfRange(1, data.size) + 0)
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buffer)
+                if (count == 0 && (inflater.needsInput() || inflater.needsDictionary())) throw DriveSyncException("bad file: packed changes")
+                out.write(buffer, 0, count)
+                if (out.size() > MAX_BYTES) throw DriveSyncException("bad file: packed changes too big")
+            }
+            return out.toByteArray()
+        } catch (e: java.util.zip.DataFormatException) {
+            throw DriveSyncException("bad file: packed changes")
+        } finally {
+            inflater.end()
+        }
+    }
+}
+
+/**
  * The change files of a group folder, sealed with the group key on the way out and opened on the
  * way in. List and delete pass through.
  */
 class SealedDriveFolder(
     private val inner: DriveApi,
     private val groupId: String,
+    /** Make the data small before it is sealed. Only in slot files: apps before them can not read it. */
+    private val packs: Boolean = false,
     private val keys: () -> GroupKeyChain?,
 ) : DriveApi {
     override fun list(properties: Map<String, String>): List<DriveFile> = inner.list(properties)
@@ -133,13 +184,13 @@ class SealedDriveFolder(
     override fun download(id: String): ByteArray {
         val sealed = inner.download(id)
         val chain = keys() ?: throw GroupDriveCryptoException.MissingKey(GroupDriveCrypto.epoch(sealed) ?: 0)
-        return GroupDriveCrypto.open(sealed, chain.keys, groupId)
+        return GroupDrivePacking.unpack(GroupDriveCrypto.open(sealed, chain.keys, groupId))
     }
 
     override fun create(name: String, properties: Map<String, String>, data: ByteArray): DriveFile {
         val chain = keys()
         val key = chain?.currentKey ?: throw GroupDriveCryptoException.MissingKey(0)
-        return inner.create(name, properties, GroupDriveCrypto.seal(data, key, chain.current, groupId))
+        return inner.create(name, properties, GroupDriveCrypto.seal(if (packs) GroupDrivePacking.pack(data) else data, key, chain.current, groupId))
     }
 
     override fun delete(id: String) = inner.delete(id)
@@ -163,7 +214,7 @@ class DriveGroupCloud(
         require(target.isDrive) { "not a Drive group" }
         files = backend.files(target.driveFolderId.orEmpty())
         val groupId = target.groupId
-        val sealed = SealedDriveFolder(files, groupId) { keyStore.load(groupId) }
+        val sealed = SealedDriveFolder(files, groupId, packs = target.isSlots) { keyStore.load(groupId) }
         inner = DriveSyncCloud(sealed, space(groupId), device, seqStore = seqStore)
     }
 

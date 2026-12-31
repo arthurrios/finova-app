@@ -131,7 +131,9 @@ Not checked again on real Google after these two changes (the tool is updated fo
 
 ## Risks to settle while building
 
-- A slot grows with every change and is sent again as a whole. Needs a size limit and a cleanup.
+- A slot grows with every change and is sent again as a whole. Since 2026-12-31 each change file is packed
+  (DEFLATE, `GroupDrivePacking`) before it is sealed. Old change files are still never joined or removed:
+  a very busy group needs that later.
   Measured on 2026-12-31: the owner's file grew from 6.8 KB to 18.6 KB with one new row and one new member.
 - A member who picks only some files: check the picked ids, ask again.
 - `groupFolders()` finds a person's groups on a second phone by a Drive search. Check it with
