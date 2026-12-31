@@ -40,6 +40,15 @@ the whole Google project. So Android uses the built-in list. The browser way, Au
 NOT needed. The oldest Play services that has the list is not known (25.47.30 did not open it): when the answer
 has no `picked_file_ids`, ask the person to update Google Play services.
 
+Slot check on the Mac, real Google (2026-12-31, `--slots`): 5 fast writes kept 5 versions, listed oldest first;
+member and owner read an old version; every version names its writer; a View only member can list versions; the
+member can NOT open the folder (404) but sees the owner of each slot. Two rules came out of it:
+- Never find slots by search: the member's search showed 0 of 3 after 15 seconds. Slot ids travel in the invite
+  link, are kept on the phone, and are opened by id.
+- The proof is the writer of the newest VERSION, not the file's `lastModifyingUser`: that one became the owner
+  when the owner changed only the app properties.
+Not checked again on real Google after these two changes (the tool is updated for it).
+
 ## The new shape
 
 - A group folder holds a fixed set of files ("slots"), made by the owner at creation: one per PERSON,
@@ -49,10 +58,10 @@ has no `picked_file_ids`, ask the person to update Google Play services.
   that `DriveSyncCloud` knows (`list`, `download`, `create`), so the merge, the guard, the keys and the
   token stay as they are. One slot holds many entries: properties + sealed bytes.
 - Who owns a slot: `appProperties.person` = the person's Google permission id. The phone that shares
-  the folder sets it (Google returns the id). A joiner without a slot takes the first free one, reads
+  the folder sets it (Google returns the id), once, before the person writes. A joiner without a slot takes the first free one, reads
   it back, and moves to the next one if another person got it.
 - Join proof: today it is the owner stamp of each file. All slots belong to the group owner, so the
-  proof becomes: slot person == last writer. A slot last written by someone else is not trusted.
+  proof becomes: slot person == writer of the newest version. A slot last written by someone else is not trusted.
 - Two phones of one person write the same slot. Drive has no "write only if unchanged", so a phone
   reads, adds its entries, writes, then checks the file's revisions. A revision it did not include is
   read and added again. Each phone also keeps its own sent entries, and sends them again if missing.

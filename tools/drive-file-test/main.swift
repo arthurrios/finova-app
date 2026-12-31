@@ -265,15 +265,20 @@ func runSlots(clientId: String, signIn: SignIn) throws {
     guard try member.user().id == person else { throw Failure("step 2 used another account") }
     guard picked == Set(slots) else { throw Failure("picked \(picked.intersection(slots).count) of 3 files. Run again and pick all 3") }
 
-    let slotQuery = "appProperties has { key='space' and value='\(space)' } and appProperties has { key='kind' and value='slot' } and trashed = false"
-    let slotFields = "files(id,appProperties,headRevisionId,lastModifyingUser(permissionId))"
+    // By id, as the app does: Google's search did not show the slots to the member after 15 seconds (2026-12-31).
     func list(_ account: Account) throws -> [[String: Any]] {
-        try account.must("GET", "drive/v3/files", query: ["q": slotQuery, "fields": slotFields])["files"] as? [[String: Any]] ?? []
+        try slots.map { try account.must("GET", "drive/v3/files/\($0)", query: ["fields": "id,appProperties,headRevisionId"]) }
     }
     func writer(_ item: [String: Any]?) -> String? { (item?["lastModifyingUser"] as? [String: Any])?["permissionId"] as? String }
     func versions(_ account: Account, _ id: String) throws -> [[String: Any]] {
         try account.must("GET", "drive/v3/files/\(id)/revisions",
                          query: ["pageSize": "1000", "fields": "revisions(id,modifiedTime,lastModifyingUser(permissionId))"])["revisions"] as? [[String: Any]] ?? []
+    }
+    /// The writer of the newest VERSION. The file's own `lastModifyingUser` also changes when only the
+    /// app properties change.
+    func headWriter(_ account: Account, _ id: String) throws -> String? {
+        let head = try list(account).first { $0["id"] as? String == id }?["headRevisionId"] as? String
+        return writer(try versions(account, id).first { $0["id"] as? String == head })
     }
     func text(_ account: Account, _ id: String, _ version: String) throws -> String {
         let (status, body) = try account.call("GET", "drive/v3/files/\(id)/revisions/\(version)", query: ["alt": "media"])
@@ -286,13 +291,8 @@ func runSlots(clientId: String, signIn: SignIn) throws {
         return version
     }
 
-    check("member finds the slots by app properties, and reads whose they are") {
-        var found: [[String: Any]] = []
-        for _ in 0..<5 {  // Google's search may need a moment
-            found = try list(member)
-            if found.count == 3 { break }
-            Thread.sleep(forTimeInterval: 3)
-        }
+    check("member opens the slots by id, and reads whose they are") {
+        let found = try list(member)
         let owned = found.first { $0["id"] as? String == mine }?["appProperties"] as? [String: String]
         return (found.count == 3 && owned?["person"] == person, "\(found.count) of 3 found")
     }
@@ -316,15 +316,16 @@ func runSlots(clientId: String, signIn: SignIn) throws {
         func by(_ id: String) -> String? { writer(all.first { $0["id"] as? String == id }) }
         return (written.allSatisfy { by($0) == person } && by(late) == ownerId, "\(all.filter { writer($0) != nil }.count) of \(all.count) named")
     }
-    check("the list shows the newest version and its writer at once") {
+    check("the slot shows the newest version and its writer at once") {
         let last = try save(member, mine, "back to member")
         let item = try list(owner).first { $0["id"] as? String == mine }
-        return (item?["headRevisionId"] as? String == last && writer(item) == person, "read by the owner")
+        let named = try headWriter(owner, mine)
+        return (item?["headRevisionId"] as? String == last && named == person, "read by the owner")
     }
     check("the writer stays the member after the owner changes only the app properties") {
         _ = try owner.must("PATCH", "drive/v3/files/\(mine)", json: ["appProperties": ["note": "1"]])
-        let item = try list(member).first { $0["id"] as? String == mine }
-        return (writer(item) == person, writer(item) == ownerId ? "the owner is named now" : "same writer")
+        let named = try headWriter(member, mine)
+        return (named == person, named == ownerId ? "the owner is named now" : "same writer")
     }
     let (folderStatus, _) = try member.call("GET", "drive/v3/files/\(folder)", query: ["fields": "id,owners(permissionId)"])
     print("INFO  the member asking for the FOLDER gets \(folderStatus)")
@@ -339,9 +340,9 @@ func runSlots(clientId: String, signIn: SignIn) throws {
             if status == 403 { break }
             Thread.sleep(forTimeInterval: 3)
         }
-        let item = try list(member).first { $0["id"] as? String == slots[0] }
         let readable = try member.read(slots[0]).status == 200
-        return (status == 403 && readable && writer(item) == ownerId, "write answered \(status)")
+        let named = try headWriter(member, slots[0])
+        return (status == 403 && readable && named == ownerId, "write answered \(status)")
     }
     let (readerVersions, _) = try member.call("GET", "drive/v3/files/\(mine)/revisions")
     print("INFO  View only asking for the version list gets \(readerVersions)")
