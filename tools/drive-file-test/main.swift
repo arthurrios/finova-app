@@ -16,6 +16,8 @@
 //  Phones: ./drive-file-test <plist> --phones <out.json>
 //          Makes two shared folders for the iPhone app (ios/) and the Android debug screen
 //          (DrivePickTestActivity), writes their file ids to out.json, and waits.
+//  Slots: ./drive-file-test <plist> --slots
+//          What `SlotDriveFolder` in the app needs from Google (versions, writers, app properties).
 //  Logic: ./drive-file-test --self-test
 //
 
@@ -231,6 +233,119 @@ func runPhones(clientId: String, signIn: SignIn, out: String) throws {
     _ = ask("Phone test is ready", "Leave this open during the phone test. Continue = clean up.")
 }
 
+/// What the app's one-file-per-person groups need. Two sign-ins.
+func runSlots(clientId: String, signIn: SignIn) throws {
+    let (owner, _) = try signIn.run("owner", clientId: clientId, say: "1 of 2: sign in with the OWNER account.")
+    let ownerId = try owner.user().id
+    guard let email = ask("Member's Google e-mail", "Another account than the owner."), email.contains("@")
+    else { throw Failure("no member e-mail") }
+    let space = "test-\(UUID().uuidString)"
+    let folder = try owner.make("Nituva slot test (safe to delete)", folder: nil)
+    defer {
+        do {
+            _ = try owner.must("PATCH", "drive/v3/files/\(folder)", json: ["trashed": true])
+            print("\nThe test folder is in the owner's Drive trash.")
+        } catch { print("\nCould not trash \"Nituva slot test (safe to delete)\": \(error)") }
+    }
+    _ = try owner.must("PATCH", "drive/v3/files/\(folder)", json: ["appProperties": ["space": space, "kind": "folder"]])
+    let share = try owner.must("POST", "drive/v3/files/\(folder)/permissions",
+                               query: ["sendNotificationEmail": "false", "fields": "id"],
+                               json: ["type": "user", "role": "writer", "emailAddress": email])
+    guard let person = share["id"] as? String, person != ownerId else { throw Failure("the member must be another account") }
+    let slots = try (1...3).map { number -> String in
+        let id = try owner.make("Nituva slot \(number).txt", folder: folder)
+        try owner.write(id, "")
+        _ = try owner.must("PATCH", "drive/v3/files/\(id)",
+                           json: ["appProperties": ["space": space, "kind": "slot", "person": number == 1 ? ownerId : number == 2 ? person : ""]])
+        return id
+    }
+    let mine = slots[1]
+    let (member, picked) = try signIn.run("member", clientId: clientId, pick: slots, hint: email,
+                                          say: "2 of 2: sign in as the MEMBER, then select ALL 3 files (Cmd+A) and confirm.")
+    guard try member.user().id == person else { throw Failure("step 2 used another account") }
+    guard picked == Set(slots) else { throw Failure("picked \(picked.intersection(slots).count) of 3 files. Run again and pick all 3") }
+
+    let slotQuery = "appProperties has { key='space' and value='\(space)' } and appProperties has { key='kind' and value='slot' } and trashed = false"
+    let slotFields = "files(id,appProperties,headRevisionId,lastModifyingUser(permissionId))"
+    func list(_ account: Account) throws -> [[String: Any]] {
+        try account.must("GET", "drive/v3/files", query: ["q": slotQuery, "fields": slotFields])["files"] as? [[String: Any]] ?? []
+    }
+    func writer(_ item: [String: Any]?) -> String? { (item?["lastModifyingUser"] as? [String: Any])?["permissionId"] as? String }
+    func versions(_ account: Account, _ id: String) throws -> [[String: Any]] {
+        try account.must("GET", "drive/v3/files/\(id)/revisions",
+                         query: ["pageSize": "1000", "fields": "revisions(id,modifiedTime,lastModifyingUser(permissionId))"])["revisions"] as? [[String: Any]] ?? []
+    }
+    func text(_ account: Account, _ id: String, _ version: String) throws -> String {
+        let (status, body) = try account.call("GET", "drive/v3/files/\(id)/revisions/\(version)", query: ["alt": "media"])
+        guard status == 200 else { throw Failure("a version answered \(status)") }
+        return String(decoding: body, as: UTF8.self)
+    }
+    func save(_ account: Account, _ id: String, _ text: String) throws -> String {
+        let answer = try account.must("PATCH", "upload/drive/v3/files/\(id)", query: ["uploadType": "media", "fields": "headRevisionId"], text: text)
+        guard let version = answer["headRevisionId"] as? String else { throw Failure("no version id after a write") }
+        return version
+    }
+
+    check("member finds the slots by app properties, and reads whose they are") {
+        var found: [[String: Any]] = []
+        for _ in 0..<5 {  // Google's search may need a moment
+            found = try list(member)
+            if found.count == 3 { break }
+            Thread.sleep(forTimeInterval: 3)
+        }
+        let owned = found.first { $0["id"] as? String == mine }?["appProperties"] as? [String: String]
+        return (found.count == 3 && owned?["person"] == person, "\(found.count) of 3 found")
+    }
+    var written: [String] = []
+    check("a write gives its version id, and 5 fast writes keep 5 versions") {
+        written = try (1...5).map { try save(member, mine, "text \($0)") }
+        let ids = try versions(member, mine).compactMap { $0["id"] as? String }
+        return (Set(written).count == 5 && Set(written).isSubset(of: ids), "\(Set(written).intersection(ids).count) of 5 kept, \(ids.count) in all")
+    }
+    check("versions are listed oldest first") {
+        let ids = try versions(member, mine).compactMap { $0["id"] as? String }.filter(written.contains)
+        return (ids == written, "\(ids.count) checked")
+    }
+    check("member and owner can read an OLD version") {
+        let got = [try text(member, mine, written[1]), try text(owner, mine, written[1])]
+        return (got == ["text 2", "text 2"], "\(got.count) read")
+    }
+    check("every version names its writer") {
+        let late = try save(owner, mine, "owner was here")
+        let all = try versions(member, mine)
+        func by(_ id: String) -> String? { writer(all.first { $0["id"] as? String == id }) }
+        return (written.allSatisfy { by($0) == person } && by(late) == ownerId, "\(all.filter { writer($0) != nil }.count) of \(all.count) named")
+    }
+    check("the list shows the newest version and its writer at once") {
+        let last = try save(member, mine, "back to member")
+        let item = try list(owner).first { $0["id"] as? String == mine }
+        return (item?["headRevisionId"] as? String == last && writer(item) == person, "read by the owner")
+    }
+    check("the writer stays the member after the owner changes only the app properties") {
+        _ = try owner.must("PATCH", "drive/v3/files/\(mine)", json: ["appProperties": ["note": "1"]])
+        let item = try list(member).first { $0["id"] as? String == mine }
+        return (writer(item) == person, writer(item) == ownerId ? "the owner is named now" : "same writer")
+    }
+    let (folderStatus, _) = try member.call("GET", "drive/v3/files/\(folder)", query: ["fields": "id,owners(permissionId)"])
+    print("INFO  the member asking for the FOLDER gets \(folderStatus)")
+    let ownerSeen = try member.must("GET", "drive/v3/files/\(mine)", query: ["fields": "owners(permissionId)"])["owners"] as? [[String: Any]]
+    check("the member sees who owns the slots") { (ownerSeen?.first?["permissionId"] as? String == ownerId, "\(ownerSeen?.count ?? 0) owner") }
+
+    check("View only: reads the slots and the writer, can not write") {
+        _ = try owner.must("PATCH", "drive/v3/files/\(folder)/permissions/\(person)", json: ["role": "reader"])
+        var status = 200
+        for _ in 0..<10 {
+            status = try member.call("PATCH", "upload/drive/v3/files/\(mine)", query: ["uploadType": "media"], text: "no").status
+            if status == 403 { break }
+            Thread.sleep(forTimeInterval: 3)
+        }
+        let item = try list(member).first { $0["id"] as? String == slots[0] }
+        return (status == 403 && (try member.read(slots[0]).status) == 200 && writer(item) == ownerId, "write answered \(status)")
+    }
+    let (readerVersions, _) = try member.call("GET", "drive/v3/files/\(mine)/revisions")
+    print("INFO  View only asking for the version list gets \(readerVersions)")
+}
+
 func selfTest() -> Bool {
     let request = SignInRequest(clientId: "123-abc.apps.googleusercontent.com", pickFiles: ["a", "b"], loginHint: nil)
     let items = URLComponents(url: request.url, resolvingAgainstBaseURL: false)!.queryItems!
@@ -254,9 +369,9 @@ func selfTest() -> Bool {
 setvbuf(stdout, nil, _IOLBF, 0)
 let arguments = CommandLine.arguments
 if arguments.contains("--self-test") { exit(selfTest() ? 0 : 1) }
-guard [2, 4].contains(arguments.count), let plist = NSDictionary(contentsOfFile: arguments[1]),
+guard [2, 3, 4].contains(arguments.count), let plist = NSDictionary(contentsOfFile: arguments[1]),
       let clientId = plist["CLIENT_ID"] as? String else {
-    print("Use: drive-file-test <path to GoogleService-Info.plist> [--phones <out.json>]")
+    print("Use: drive-file-test <path to GoogleService-Info.plist> [--phones <out.json> | --slots]")
     exit(2)
 }
 
@@ -269,12 +384,16 @@ Thread.detachNewThread {
             try runPhones(clientId: clientId, signIn: signIn, out: arguments[3])
             exit(0)
         }
-        try runTest(clientId: clientId, signIn: signIn)
+        if arguments.count == 3, arguments[2] == "--slots" {
+            try runSlots(clientId: clientId, signIn: signIn)
+        } else {
+            try runTest(clientId: clientId, signIn: signIn)
+        }
     } catch {
         print("STOPPED: \(error)")
         exit(3)
     }
-    print(failed.isEmpty ? "\nRESULT: PASS. Picking files works." : "\nRESULT: FAIL: \(failed.joined(separator: "; "))")
+    print(failed.isEmpty ? "\nRESULT: PASS." : "\nRESULT: FAIL: \(failed.joined(separator: "; "))")
     exit(failed.isEmpty ? 0 : 1)
 }
 app.run()
