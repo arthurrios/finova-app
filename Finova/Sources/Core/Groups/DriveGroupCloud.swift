@@ -252,7 +252,7 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
                                "appProperties": ["nituvaGroup": "1", "groupId": groupId]])
         do {
             // The owner has the first slot. The others wait, free, until the owner shares the group.
-            let slots = try (0..<DriveSlotPlace.slotCount).map { index in
+            let slots = try Array(0..<DriveSlotPlace.slotCount).concurrentMap { index in
                 try make(["name": "Nituva \(index + 1)", "mimeType": "application/json", "parents": [folder],
                           "appProperties": ["kind": "slot", "nituvaSlot": String(index + 1), "groupId": groupId, "folder": folder,
                                             DriveSlotRESTStore.personKey: index == 0 ? me : ""]])
@@ -260,7 +260,7 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
             let place = DriveSlotPlace(folder: folder, slots: slots)
             // An empty first version: a slot always has one, written by the owner.
             let store = slotStore(place)
-            for slot in slots { _ = try store.write(slot: slot, data: Data()) }
+            _ = try slots.concurrentMap { try store.write(slot: $0, data: Data()) }
             access.noteOpened(folder, me: me)
             return place.text
         } catch {
@@ -287,7 +287,7 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
             return nil
         }
         // A member can not open the folder; the slots tell the same.
-        return try access.owner(place.slots.map(fileOwner), folder: place.folder, me: myPermissionId(),
+        return try access.owner(place.slots.concurrentMap(fileOwner), folder: place.folder, me: myPermissionId(),
                                 fullDrive: DriveRESTClient.hasFullDrive)
     }
 
@@ -296,8 +296,13 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
         guard let place = DriveSlotPlace(text: folderId) else { return [] }
         // An older login opens everything without a pick: it must choose all of them.
         if DriveRESTClient.hasFullDrive { return try allSlots(place) }
-        let closed = try place.slots.filter { try fileOwner($0) == nil }
-        return try closed.isEmpty ? allSlots(place).filter { try fileOwner($0) == nil } : closed
+        let closed = try closedFiles(place.slots)
+        return try closed.isEmpty ? closedFiles(allSlots(place)) : closed
+    }
+
+    private func closedFiles(_ ids: [String]) throws -> [String] {
+        let owners = try ids.concurrentMap(fileOwner)
+        return zip(ids, owners).filter { $0.1 == nil }.map(\.0)
     }
 
     func notePicked(_ folderId: String) throws {
@@ -417,7 +422,7 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     /// removed person's slot keeps their changes, so when none is free the group gets one more.
     private func giveSlot(_ place: DriveSlotPlace, to person: String) throws {
         let ids = try allSlots(place)
-        let files = try ids.map { ($0, try properties($0)) }
+        let files = try ids.concurrentMap { ($0, try properties($0)) }
         if files.contains(where: { $0.1[DriveSlotRESTStore.personKey] == person }) { return }
         if let free = files.first(where: { ($0.1[DriveSlotRESTStore.personKey] ?? "").isEmpty }) {
             _ = try call("PATCH", "files/\(free.0)", json: ["appProperties": [DriveSlotRESTStore.personKey: person]])

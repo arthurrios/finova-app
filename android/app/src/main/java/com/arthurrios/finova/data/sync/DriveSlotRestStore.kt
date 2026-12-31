@@ -28,18 +28,12 @@ class DriveSlotRestStore(
      * means. Part of a group is never returned as if it were all of it.
      */
     override fun slots(): List<DriveSlot> {
-        var later = emptyList<String>()
-        val out = ids.mapIndexed { index, id ->
-            val (slot, properties) = slot(id)
-            if (index == 0) later = more(properties).filter { it !in ids }
-            slot
-        }.toMutableList()
-        var closed = false
-        for (id in later) {
-            try { out += slot(id).first } catch (e: DriveSyncException) { if (e.code == 403 || e.code == 404) closed = true else throw e }
+        val main = ids.concurrentMap(::slot)
+        val later = more(main.firstOrNull()?.second.orEmpty()).filter { it !in ids }.concurrentMap { id ->
+            try { slot(id).first } catch (e: DriveSyncException) { if (e.code == 403 || e.code == 404) null else throw e }
         }
-        onLaterSlotClosed(closed)
-        return out
+        onLaterSlotClosed(null in later)
+        return main.map { it.first } + later.filterNotNull()
     }
 
     private fun slot(id: String): Pair<DriveSlot, Map<String, String>> {
@@ -99,4 +93,17 @@ class DriveSlotRestStore(
             properties.filter { it.key.startsWith(MORE) && it.value.isNotEmpty() }.toList()
                 .sortedWith(compareBy({ it.first.length }, { it.first })).map { it.second }
     }
+}
+
+/**
+ * Runs one Google call per element at the same time: one after the other, a group's 6 files take
+ * seconds. Same order as the list; throws the first failure.
+ */
+internal fun <A, B> List<A>.concurrentMap(work: (A) -> B): List<B> {
+    if (size < 2) return map(work)
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(size)
+    try {
+        return map { item -> pool.submit(java.util.concurrent.Callable { runCatching { work(item) } }) }
+            .map { it.get() }.map { it.getOrThrow() }
+    } finally { pool.shutdown() }
 }

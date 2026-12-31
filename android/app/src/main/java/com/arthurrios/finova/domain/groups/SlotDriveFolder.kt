@@ -129,6 +129,8 @@ class SlotDriveFolder(
     private val lock = Any()
     /** Slot contents already read, by "slot@version". A version never changes. */
     private val known = mutableMapOf<String, DriveSlotContent>()
+    /** person → their slot. A slot never changes its person, so writes do not look it up each time. */
+    private val slotOf = mutableMapOf<String, String>()
 
     override fun list(properties: Map<String, String>): List<DriveFile> = synchronized(lock) {
         val out = mutableListOf<DriveFile>()
@@ -159,19 +161,19 @@ class SlotDriveFolder(
         val entry = DriveSlotEntry(UUID.randomUUID().toString(), name, properties, data)
         val me = whoAmI()
         val journal = journalFor(me)
-        val slot = mySlot(me)
+        val slot = mySlotId(me)
         val revision = update(slot, me) { it.adding(listOf(entry)) }
         // Kept only once Google has it: a failed send is sent again by sync with the same number.
         journal.save(journal.load() + entry)
-        file(entry, slot.id, revision, me)
+        file(entry, slot, revision, me)
     }
 
     override fun delete(id: String): Unit = synchronized(lock) {
         val parts = id.split("/")
         val me = whoAmI()
-        val slot = mySlot(me)
+        val slot = mySlotId(me)
         // Another person's entries are not this phone's to delete.
-        if (parts.size != 3 || parts[0] != slot.id) throw DriveSyncException("not my slot", 403)
+        if (parts.size != 3 || parts[0] != slot) throw DriveSyncException("not my slot", 403)
         val journal = journalFor(me)
         journal.save(journal.load().filter { it.id != parts[2] })
         update(slot, me) { it.copy(gone = it.gone + parts[2]).adding(emptyList()) }
@@ -189,33 +191,35 @@ class SlotDriveFolder(
             if (own.all { it.id in there }) return false
         }
         log("This phone's entries were missing in its slot; sending them again")
-        update(slot, me) { it }
+        update(slot.id, me) { it }
         true
     }
 
     private fun mySlot(me: String): DriveSlot =
-        store.slots().filter { it.person == me }.minByOrNull { it.id } ?: throw DriveSlotException.NoSlot()
+        store.slots().filter { it.person == me }.minByOrNull { it.id } ?.also { slotOf[me] = it.id } ?: throw DriveSlotException.NoSlot()
+
+    private fun mySlotId(me: String): String = slotOf[me] ?: mySlot(me).id
 
     /**
      * Reads this person's newest version, changes it, writes it, and then looks for versions this
      * write did not include. Two phones writing at once both land here: the later one always sees the
      * earlier one's version, so nothing is lost.
      */
-    private fun update(slot: DriveSlot, me: String, change: (DriveSlotContent) -> DriveSlotContent): String {
+    private fun update(slot: String, me: String, change: (DriveSlotContent) -> DriveSlotContent): String {
         val journal = journalFor(me)
         // One read of the list: a version that comes after it is "missed" below, never skipped.
-        val before = store.revisions(slot.id)
-        var content = before.lastOrNull { it.writer == me }?.let { content(slot.id, it.id) } ?: DriveSlotContent()
+        val before = store.revisions(slot)
+        var content = before.lastOrNull { it.writer == me }?.let { content(slot, it.id) } ?: DriveSlotContent()
         val skip = before.map { it.id }.toMutableSet()
         repeat(MAX_TRIES) {
             content = change(content.adding(journal.load()))
-            val written = store.write(slot.id, content.encoded())
-            known[key(slot.id, written)] = content
+            val written = store.write(slot, content.encoded())
+            known[key(slot, written)] = content
             skip += written
-            val missed = store.revisions(slot.id).filter { it.writer == me && it.id !in skip }
+            val missed = store.revisions(slot).filter { it.writer == me && it.id !in skip }
             if (missed.isEmpty()) return written
             for (revision in missed) {
-                content = content.merging(content(slot.id, revision.id))
+                content = content.merging(content(slot, revision.id))
                 skip += revision.id
             }
         }

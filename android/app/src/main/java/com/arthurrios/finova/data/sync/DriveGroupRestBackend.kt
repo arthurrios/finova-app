@@ -74,7 +74,7 @@ class DriveGroupRestBackend(
         val folder = make(mapOf("name" to name, "mimeType" to FOLDER_MIME, "appProperties" to mapOf("nituvaGroup" to "1", "groupId" to groupId)))
         try {
             // The owner has the first slot. The others wait, free, until the owner shares the group.
-            val slots = (1..DriveSlotPlace.SLOT_COUNT).map { number ->
+            val slots = (1..DriveSlotPlace.SLOT_COUNT).toList().concurrentMap { number ->
                 make(
                     slotFile(
                         number, folder,
@@ -88,7 +88,7 @@ class DriveGroupRestBackend(
             val place = DriveSlotPlace(folder, slots)
             // An empty first version: a slot always has one, written by the owner.
             val store = slotStore(place)
-            for (slot in slots) store.write(slot, ByteArray(0))
+            slots.concurrentMap { store.write(it, ByteArray(0)) }
             access.noteOpened(folder, me)
             return place.text
         } catch (e: Exception) {
@@ -114,7 +114,7 @@ class DriveGroupRestBackend(
             return owner
         }
         // A member can not open the folder; the slots tell the same.
-        val owners = place.slots.map { fileOwner(it) }
+        val owners = place.slots.concurrentMap { fileOwner(it) }
         return access.owner(owners, place, myPermissionId(), fullDrive())
     }
 
@@ -127,11 +127,14 @@ class DriveGroupRestBackend(
 
     override fun filesToPick(folderId: String): List<String> {
         val place = DriveSlotPlace.parse(folderId) ?: return emptyList()
-        val closed = place.slots.filter { fileOwner(it) == null }
+        val closed = closedFiles(place.slots)
         // An older login opens everything without a pick: it must choose all of them.
         if (fullDrive()) return if (access.wasOpened(place.folder, myPermissionId())) emptyList() else allSlots(place)
-        return closed.ifEmpty { allSlots(place).filter { fileOwner(it) == null } }
+        return closed.ifEmpty { closedFiles(allSlots(place)) }
     }
+
+    private fun closedFiles(ids: List<String>): List<String> =
+        ids.zip(ids.concurrentMap { fileOwner(it) }).filter { it.second == null }.map { it.first }
 
     override fun notePicked(folderId: String) {
         DriveSlotPlace.parse(folderId)?.let { access.noteOpened(it.folder, myPermissionId()) }
@@ -223,7 +226,7 @@ class DriveGroupRestBackend(
      * removed person's slot keeps their changes, so when none is free the group gets one more.
      */
     private fun giveSlot(place: DriveSlotPlace, person: String) {
-        val files = allSlots(place).map { it to properties(it) }
+        val files = allSlots(place).concurrentMap { it to properties(it) }
         if (files.any { it.second[DriveSlotRestStore.PERSON] == person }) return
         val free = files.firstOrNull { it.second[DriveSlotRestStore.PERSON].isNullOrEmpty() }
         if (free != null) {

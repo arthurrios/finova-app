@@ -143,6 +143,8 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
     private let lock = NSRecursiveLock()
     /// Slot contents already read, by "slot@version". A version never changes.
     private var known: [String: DriveSlotContent] = [:]
+    /// person → their slot. A slot never changes its person, so writes do not look it up each time.
+    private var slotOf: [String: String] = [:]
 
     /// The start of a sync run (`DriveRESTClient.beginRun`).
     var onBeginRun: (() -> Void)?
@@ -192,21 +194,21 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
         try lock.withLock {
             let entry = DriveSlotEntry(id: UUID().uuidString.lowercased(), name: name, properties: properties, data: data)
             let me = try whoAmI(), journal = journalFor(me)
-            let slot = try mySlot()
+            let slot = try mySlotId()
             let revision = try update(slot) { $0.add([entry]) }
             // Kept only once Google has it: a failed send is sent again by sync with the same number.
             try journal.save(journal.load() + [entry])
-            return Self.file(entry, slot: slot.id, revision: revision, person: me)
+            return Self.file(entry, slot: slot, revision: revision, person: me)
         }
     }
 
     func delete(id: String) throws {
         try lock.withLock {
             let parts = id.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-            let slot = try mySlot()
+            let slot = try mySlotId()
             let journal = journalFor(try whoAmI())
             // Another person's entries are not this phone's to delete.
-            guard parts.count == 3, parts[0] == slot.id else { throw DriveSyncError.http(403, "not my slot") }
+            guard parts.count == 3, parts[0] == slot else { throw DriveSyncError.http(403, "not my slot") }
             try journal.save(journal.load().filter { $0.id != parts[2] })
             _ = try update(slot) { content in
                 content.gone = Set(content.gone).union([parts[2]]).sorted()
@@ -228,7 +230,7 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
                 if own.allSatisfy({ there.contains($0.id) }) { return false }
             }
             logWarning("[Groups] This phone's entries were missing in its slot; sending them again")
-            _ = try update(slot) { _ in }
+            _ = try update(slot.id) { _ in }
             return true
         }
     }
@@ -239,19 +241,22 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
         let me = try whoAmI()
         let mine = try store.slots().filter { $0.person == me }.sorted { $0.id < $1.id }
         guard let slot = mine.first else { throw DriveSlotError.noSlot }
+        slotOf[me] = slot.id
         return slot
     }
+
+    private func mySlotId() throws -> String { try slotOf[whoAmI()] ?? mySlot().id }
 
     /// Reads this person's newest version, changes it, writes it, and then looks for versions this
     /// write did not include. Two phones writing at once both land here: the later one always sees the
     /// earlier one's version, so nothing is lost.
-    private func update(_ slot: DriveSlot, _ change: (inout DriveSlotContent) -> Void) throws -> String {
+    private func update(_ slot: String, _ change: (inout DriveSlotContent) -> Void) throws -> String {
         let me = try whoAmI(), journal = journalFor(me)
         var content = DriveSlotContent()
         // One read of the list: a version that comes after it is "missed" below, never skipped.
-        let before = try store.revisions(slot: slot.id)
+        let before = try store.revisions(slot: slot)
         if let newest = before.last(where: { $0.writer == me }) {
-            content = try self.content(slot: slot.id, revision: newest.id)
+            content = try self.content(slot: slot, revision: newest.id)
         }
         // Older versions were merged by the writer of the newest one. If that phone stopped halfway,
         // `repair` on the other phone puts its entries back.
@@ -259,13 +264,13 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
         for _ in 0..<Self.maxTries {
             content.add(journal.load())
             change(&content)
-            let written = try store.write(slot: slot.id, data: content.encoded())
-            known[Self.key(slot.id, written)] = content
+            let written = try store.write(slot: slot, data: content.encoded())
+            known[Self.key(slot, written)] = content
             skip.insert(written)
-            let missed = try store.revisions(slot: slot.id).filter { $0.writer == me && !skip.contains($0.id) }
+            let missed = try store.revisions(slot: slot).filter { $0.writer == me && !skip.contains($0.id) }
             if missed.isEmpty { return written }
             for revision in missed {
-                content.merge(try self.content(slot: slot.id, revision: revision.id))
+                content.merge(try self.content(slot: slot, revision: revision.id))
                 skip.insert(revision.id)
             }
         }

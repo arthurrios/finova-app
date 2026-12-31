@@ -56,19 +56,13 @@ final class DriveSlotRESTStore: DriveSlotStore, @unchecked Sendable {
     /// Throws `http(404)` when a slot is gone or closed for this account: the caller decides what that
     /// means. Part of a group is never returned as if it were all of it.
     func slots() throws -> [DriveSlot] {
-        var later: [String] = []
-        var out: [DriveSlot] = []
-        for (index, id) in ids.enumerated() {
-            let (slot, properties) = try slot(id)
-            if index == 0 { later = Self.more(properties).filter { !ids.contains($0) } }
-            out.append(slot)
+        let main = try ids.concurrentMap(slot)
+        let later = Self.more(main.first?.1).filter { !ids.contains($0) }
+        let more: [DriveSlot?] = try later.concurrentMap { id in
+            do { return try self.slot(id).0 } catch DriveSyncError.http(let code, _) where code == 403 || code == 404 { return nil }
         }
-        var closed = false
-        for id in later {
-            do { out.append(try slot(id).0) } catch DriveSyncError.http(let code, _) where code == 403 || code == 404 { closed = true }
-        }
-        onLaterSlotClosed?(closed)
-        return out
+        onLaterSlotClosed?(more.contains { $0 == nil })
+        return main.map(\.0) + more.compactMap { $0 }
     }
 
     private func slot(_ id: String) throws -> (DriveSlot, [String: String]?) {
@@ -135,5 +129,19 @@ final class DriveSlotRESTStore: DriveSlotStore, @unchecked Sendable {
         var parts = URLComponents(string: "https://www.googleapis.com/\(path)")!
         parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         return parts.url!
+    }
+}
+
+extension Array {
+    /// Runs one Google call per element at the same time: one after the other, a group's 6 files take
+    /// seconds. Same order as the array; throws the first failure.
+    func concurrentMap<T>(_ work: (Element) throws -> T) throws -> [T] {
+        var results = [Result<T, Error>?](repeating: nil, count: count)
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: count) { index in
+            let result = Result { try work(self[index]) }
+            lock.withLock { results[index] = result }
+        }
+        return try results.map { try $0!.get() }
     }
 }
