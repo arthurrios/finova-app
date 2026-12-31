@@ -357,7 +357,7 @@ final class AddAllocationModalView: UIView {
         recurringSwitch.isEnabled = false
         recurringLabel.textColor = Colors.gray500
         if let rule = allocation.repeatRule {
-            pattern = rule.pattern
+            pattern = rule.pattern.forAllocation
             start = AllocationRepeat.start(editing: rule, inMonth: allocation.monthDate) ?? start
         }
         updateRepeat()
@@ -383,10 +383,8 @@ final class AddAllocationModalView: UIView {
     @objc private func repeatTapped() {
         delegate?.didRequestRepeatOptions(pattern: pattern, start: start) { [weak self] pattern, start in
             guard let self else { return }
-            // Other days of the month may come before the day a transaction started on.
-            let moved = pattern != self.pattern && pattern.unit == .month
-            self.pattern = pattern
-            self.start = moved ? start / 100 * 100 + 1 : start
+            self.pattern = pattern.forAllocation
+            self.start = pattern.unit == .month ? start / 100 * 100 + 1 : start
             self.updateRepeat()
         }
     }
@@ -396,7 +394,7 @@ final class AddAllocationModalView: UIView {
         let info = on ? repeatInfo() : nil
         // A stack view counts a second "hidden" on an arranged view, so only real changes are set.
         if repeatButton.isHidden != !on { repeatButton.isHidden = !on }
-        repeatButton.show(pattern, from: RepeatCalendar.date(start) ?? Date())
+        repeatButton.show(pattern, from: RepeatCalendar.date(start) ?? Date(), showsDays: false)
         repeatInfoLabel.text = info
         if repeatInfoLabel.isHidden != (info == nil) { repeatInfoLabel.isHidden = info == nil }
     }
@@ -412,7 +410,7 @@ final class AddAllocationModalView: UIView {
         formatter.dateFormat = "MMMM yyyy"
         let month = formatter.string(from: Date.fromMonthAnchor(AllocationRepeat.anchor(key)))
         var lines: [String] = []
-        if times > 1 || pattern.unit == .week || pattern.days.count > 1 {
+        if pattern.unit == .week {
             lines.append(amountTextField.centsValue > 0
                 ? "allocation.repeat.times".localized(
                     times, amountTextField.centsValue.currencyString(in: currencyCode),

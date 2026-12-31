@@ -111,14 +111,32 @@ final class AllocationRepeatTests: XCTestCase {
     let monthly = try XCTUnwrap(AllocationDraft.existing(
       title: "Cleaning", category: .utilities, amounts: [100, 51], pattern: months(2, [.day(5), .day(31)]),
       day: 20270405, month: AllocationRepeat.anchor(202704)))
-    XCTAssertEqual(monthly.amount, 76)
+    // By months the allocation has no days: it holds the month's total.
+    XCTAssertEqual(monthly.amount, 151)
+    XCTAssertEqual(monthly.pattern, months(2))
     try create(monthly.pattern, each: monthly.amount, start: monthly.start)
-    XCTAssertEqual(live(through: 202709), [202704: 152, 202706: 152, 202708: 152])
+    XCTAssertEqual(live(through: 202709), [202704: 151, 202706: 151, 202708: 151])
 
     let weekly = try XCTUnwrap(AllocationDraft.existing(
-      title: "Class", category: .utilities, amounts: [10], pattern: RepeatPattern(unit: .week, every: 2, days: []),
+      title: "Class", category: .utilities, amounts: [10, 11], pattern: RepeatPattern(unit: .week, every: 2, days: []),
       day: 20270412, month: AllocationRepeat.anchor(202704)))
     XCTAssertEqual(weekly.start, 20270412)
+    XCTAssertEqual(weekly.amount, 11)
+  }
+
+  func testADraftFromSeveralDaysAMonth() throws {
+    // The 5th and the 20th until 10 March: March is the last month, and both days are in the amount.
+    let draft = try XCTUnwrap(AllocationDraft.from(
+      title: "Class", category: .utilities, amount: 100, pattern: months(1, [.day(5), .day(20)], until: 20270310),
+      date: RepeatCalendar.date(20270106)!, now: now))
+    XCTAssertEqual(draft.amount, 200)
+    XCTAssertEqual(draft.start, 20270101)
+    XCTAssertEqual(draft.pattern, months(1, until: 20270331))
+    // Only the 20th: the last one is in February.
+    let ending = try XCTUnwrap(AllocationDraft.from(
+      title: "Class", category: .utilities, amount: 100, pattern: months(1, [.day(20)], until: 20270310),
+      date: RepeatCalendar.date(20270120)!, now: now))
+    XCTAssertEqual(ending.pattern.until, 20270228)
   }
 
   // MARK: - Create
@@ -144,13 +162,31 @@ final class AllocationRepeatTests: XCTestCase {
     XCTAssertEqual(january.each, 100)
   }
 
-  func testTwoDaysAMonthWithAnEnd() throws {
-    try create(months(1, [.day(15), .lastWorkday], until: 20270320))
-    XCTAssertEqual(live(), [202701: 200, 202702: 200, 202703: 100])
+  func testByMonthsTheDaysMakeNoDifference() throws {
+    try create(months(1, [.day(15), .lastWorkday], until: 20270310), start: 20270120)
+    XCTAssertEqual(live(), [202701: 100, 202702: 100, 202703: 100])
+    let saved = try XCTUnwrap(rule(202701))
+    XCTAssertEqual(saved.pattern, months(1, until: 20270331))
+    XCTAssertEqual(saved.from, 20270101)
+    XCTAssertEqual(saved.lane, "100")
+  }
+
+  func testARuleSavedWithSeveralDaysKeepsItsMonthAmount() throws {
+    // As the first version saved it: two days, 100 each.
+    try create(months(2))
+    let old = RepeatRule(group: "old", pattern: months(2, [.day(1), .day(15)]), from: 20270101, lane: "100")
+    db.runStatement("UPDATE BudgetAllocations SET repeat_rule = ?, allocated_amount = 200;", [old.text])
+    XCTAssertEqual(try XCTUnwrap(engine().row(id: id(202701))).each, 200)
+    engine(at: 20270320).topUp()
+    XCTAssertEqual(live(through: 999_999)[203003], 200)
+    try engine().edit(id: id(202703), each: 50, option: .futureOnly)
+    XCTAssertEqual(live(through: 202705), [202701: 200, 202703: 50, 202705: 50])
+    XCTAssertEqual(try rule(202705)?.pattern, months(2))
+    XCTAssertEqual(try rule(202705)?.lane, "50")
   }
 
   func testAPatternWithoutDatesIsRefused() {
-    XCTAssertThrowsError(try create(months(1, [.day(15)], until: 20270110)))
+    XCTAssertThrowsError(try create(months(1, [.day(15)], until: 20261210)))
     XCTAssertTrue(live().isEmpty)
   }
 
@@ -198,10 +234,10 @@ final class AllocationRepeatTests: XCTestCase {
   }
 
   func testAnotherRepeatEndsWhenItLosesItsMonths() throws {
-    try create(months(1, [.day(1), .day(2)]), each: 10)
+    try create(months(1), each: 10)
     try engine(at: 20270310).create(
       category: key, each: 100, pattern: months(2), start: 20270301, overwrite: true, spending: [:])
-    XCTAssertEqual(live(through: 202705), [202701: 20, 202702: 20, 202703: 100, 202705: 100])
+    XCTAssertEqual(live(through: 202705), [202701: 10, 202702: 10, 202703: 100, 202705: 100])
     XCTAssertEqual(try rule(202702)?.pattern.until, 20270228)
     // Two years on, only the new one grows.
     engine(at: 20290310).topUp()
@@ -213,7 +249,7 @@ final class AllocationRepeatTests: XCTestCase {
   // MARK: - Top-up
 
   func testTopUpKeepsDeletedMonthsAndForeignOnes() throws {
-    try create(months(1, [.day(1), .day(2)]))
+    try create(months(1))
     let last = try id(203001)
     try engine().delete(id: last, option: .currentOnly)
     add(203002, 70)
@@ -221,22 +257,22 @@ final class AllocationRepeatTests: XCTestCase {
     let rows = live(through: 999_999)
     XCTAssertNil(rows[203001])
     XCTAssertEqual(rows[203002], 70)
-    XCTAssertEqual(rows[203003], 200)
+    XCTAssertEqual(rows[203003], 100)
     XCTAssertEqual(engine(at: 20270320).topUp(), 0)
   }
 
   func testTopUpDoesNotCopyAMonthEditedByItself() throws {
-    try create(months(1, [.day(1), .day(2)]))
+    try create(months(1))
     try engine().edit(id: id(203001), each: 7, option: .currentOnly)
     engine(at: 20270220).topUp()
-    XCTAssertEqual(live(through: 999_999)[203002], 200)
+    XCTAssertEqual(live(through: 999_999)[203002], 100)
     try engine().edit(id: id(202703), each: 50, option: .futureOnly)
     engine(at: 20270320).topUp()
-    XCTAssertEqual(live(through: 999_999)[203003], 100)
+    XCTAssertEqual(live(through: 999_999)[203003], 50)
   }
 
   func testAMonthThatComesBackKeepsItsIdentity() throws {
-    try create(months(1, [.day(1), .day(2)]))
+    try create(months(1))
     let uuid = { try XCTUnwrap(self.db.queryRows("SELECT uuid FROM BudgetAllocations WHERE id = ?;", [try self.id(202702)]).first?["uuid"] as? String) }
     let before = try uuid()
     try engine().change(id: id(202701), to: months(2), start: 20270101, newEach: nil, spending: [:])
@@ -267,16 +303,16 @@ final class AllocationRepeatTests: XCTestCase {
   // MARK: - Change the repeat
 
   func testChangeNeverMovesPastMonths() throws {
-    try create(months(1, [.day(1), .day(2)]))
+    try create(months(1))
     let later = engine(at: 20270415)
     try later.delete(id: id(202705), option: .currentOnly)
     try later.change(id: id(202702), to: months(2), start: 20270401, newEach: nil, spending: [:])
-    XCTAssertEqual(live(through: 202708), [202701: 200, 202702: 200, 202703: 200, 202704: 100, 202706: 100, 202708: 100])
+    XCTAssertEqual(live(through: 202708), [202701: 100, 202702: 100, 202703: 100, 202704: 100, 202706: 100, 202708: 100])
     XCTAssertEqual(try rule(202703)?.group, try rule(202704)?.group)
     XCTAssertEqual(try rule(202703)?.pattern.until, 20270331)
     // The month deleted by hand stays deleted.
     try later.change(id: id(202704), to: months(1), start: 20270401, newEach: 30, spending: [:])
-    XCTAssertEqual(live(through: 202706), [202701: 200, 202702: 200, 202703: 200, 202704: 30, 202706: 30])
+    XCTAssertEqual(live(through: 202706), [202701: 100, 202702: 100, 202703: 100, 202704: 30, 202706: 30])
   }
 
   func testAnOldSeriesGetsARule() throws {
@@ -284,9 +320,9 @@ final class AllocationRepeatTests: XCTestCase {
     for month in [202701, 202702, 202704, 202705] { add(month, 70, recurring: true, parent: head) }
     let gone = add(202703, 70, recurring: true, parent: head)
     db.runStatement("UPDATE BudgetAllocations SET is_deleted = 1 WHERE id = ?;", [gone])
-    try engine().change(id: id(202702), to: months(1, [.day(1), .day(15)]), start: 20270201, newEach: nil, spending: [:])
+    try engine().change(id: id(202702), to: months(1), start: 20270201, newEach: nil, spending: [:])
     XCTAssertEqual(live(through: 202705), [
-      202609: 70, 202610: 70, 202611: 70, 202612: 70, 202701: 70, 202702: 140, 202704: 140, 202705: 140,
+      202609: 70, 202610: 70, 202611: 70, 202612: 70, 202701: 70, 202702: 70, 202704: 70, 202705: 70,
     ])
     XCTAssertEqual(try rule(202609)?.text, try rule(202701)?.text)
     XCTAssertEqual(try rule(202609)?.from, 20260901)

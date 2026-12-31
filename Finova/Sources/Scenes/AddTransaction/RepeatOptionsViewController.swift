@@ -13,6 +13,7 @@ final class RepeatOptionsViewController: UITableViewController {
   /// An allocation has no date field: it asks for the first day of a weekly repeat here, inside the
   /// month of `date`. Called with the start before `onDone`. Nil hides the question.
   private let onStart: ((Date) -> Void)?
+  private var isAllocation: Bool { onStart != nil }
   /// Other series that look like the same money (edit only).
   private let joinable: [JoinableSeries]
   private var joining: Set<Int> = []
@@ -23,8 +24,14 @@ final class RepeatOptionsViewController: UITableViewController {
 
   private enum Section { case every, start, days, workday, end, join, preview }
   private var sections: [Section] {
-    [.every] + (onStart != nil && pattern.unit == .week ? [.start] : []) + (pattern.unit == .month ? [.days] : []) + (asksWorkday ? [.workday] : []) + [.end]
-      + (pattern.unit == .month && !joinable.isEmpty ? [.join] : []) + [.preview]
+    var result: [Section] = [.every]
+    // By months an allocation is for the whole month: no days to choose.
+    if isAllocation, pattern.unit == .week { result.append(.start) }
+    if !isAllocation, pattern.unit == .month { result.append(.days) }
+    if asksWorkday { result.append(.workday) }
+    result.append(.end)
+    if pattern.unit == .month, !joinable.isEmpty { result.append(.join) }
+    return result + [.preview]
   }
 
   /// The last workday is never on a weekend, so alone it has nothing to ask.
@@ -73,6 +80,13 @@ final class RepeatOptionsViewController: UITableViewController {
       }
     }
   }
+
+  private static let monthFormatter: DateFormatter = {
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+    formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+    return formatter
+  }()
 
   private func updateDone() { navigationItem.rightBarButtonItem?.isEnabled = !nextDates.isEmpty }
 
@@ -139,7 +153,8 @@ final class RepeatOptionsViewController: UITableViewController {
     case .workday: return "repeat.section.workday".localized
     case .end: return "repeat.section.end".localized
     case .join: return "repeat.section.join".localized
-    case .preview: return "repeat.section.preview".localized
+    case .preview:
+      return (isAllocation && pattern.unit == .month ? "allocation.repeat.preview" : "repeat.section.preview").localized
     }
   }
 
@@ -247,7 +262,8 @@ final class RepeatOptionsViewController: UITableViewController {
       setText(cell, "repeat.join.row".localized(other.day, other.count))
       cell.accessoryView = toggle(joining.contains(other.headId), id: "repeat.join") { [weak self] on in self?.join(other, on) }
     case (.preview, _):
-      let text = nextDates.map { DateFormatter.fullDateFormatter.string(from: $0) }.joined(separator: "\n")
+      let formatter = isAllocation && pattern.unit == .month ? Self.monthFormatter : DateFormatter.fullDateFormatter
+      let text = nextDates.map { formatter.string(from: $0) }.joined(separator: "\n")
       setText(cell, text.isEmpty ? "repeat.preview.none".localized : text)
     }
     return cell
@@ -266,7 +282,7 @@ final class RepeatOptionsViewController: UITableViewController {
     guard unit != pattern.unit else { return }
     pattern.unit = unit
     // An allocation by months counts whole months.
-    if onStart != nil, unit == .month { date = RepeatCalendar.date(firstDay / 100 * 100 + 1) ?? date }
+    if isAllocation, unit == .month { date = RepeatCalendar.date(firstDay / 100 * 100 + 1) ?? date }
     pattern.days = unit == .month ? [.day(firstDay % 100)] : []
     joining = []
     changed()

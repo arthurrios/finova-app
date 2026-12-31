@@ -248,7 +248,7 @@ extension AddAllocationModalViewController: AddAllocationModalViewDelegate {
         let month = allocation.monthDate
         guard let pattern else { return updateAmount(of: allocation, to: amount, option: .currentOnly) }
 
-        let oldPattern = allocation.repeatRule?.pattern ?? RepeatPattern(days: [.day(1)])
+        let oldPattern = allocation.repeatRule?.pattern.forAllocation ?? RepeatPattern(days: [.day(1)])
         let oldStart = allocation.repeatRule.flatMap { AllocationRepeat.start(editing: $0, inMonth: month) }
             ?? AllocationRepeat.firstDay(ofMonth: month)
         guard pattern != oldPattern || start != oldStart else {

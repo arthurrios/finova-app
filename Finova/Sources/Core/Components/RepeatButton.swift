@@ -46,8 +46,8 @@ final class RepeatButton: UIButton {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  func show(_ pattern: RepeatPattern, from date: Date) {
-    let text = pattern.summary(from: date)
+  func show(_ pattern: RepeatPattern, from date: Date, showsDays: Bool = true) {
+    let text = pattern.summary(from: date, showsDays: showsDays)
     configuration?.title = text
     accessibilityLabel = "repeat.title".localized + ", " + text
   }

@@ -144,15 +144,20 @@ Derived uuid: allocation month `allocinstance|<parentUuid>|<yyyymm>`; a month of
 `repeat_rule` on an allocation (also in `currency_budget_allocations`) has the format of a transaction's
 `repeat_rule`, with these differences:
 
-- One row per month and category. `allocated_amount` = amount per time x how many times the repeat falls
-  in the month. A month with none has no row.
-- The lane (the last part) is the amount per time in minor units, for example `1|<group>|m2|1|20270101||15000`.
+- One row per month and category. By months the amount is for the whole month. By weeks `allocated_amount`
+  = amount per time x how many times the repeat falls in the month. A month with none has no row.
+- By months there is no day to choose: the days are always `1`, the first day is day 1 of a month and the
+  last day is the end of a month. A rule with several days (made by a test build of 2026-12-31) still has one
+  amount per month: lane x number of days. The next edit of "this and later" or "all", or a changed repeat,
+  writes it with day 1 and the month's amount.
+- The lane (the last part) is the amount per month (months) or per time (weeks) in minor units, for example
+  `1|<group>|m2|1|20270101||15000`.
   If it is not a number, use the newest live row's amount divided by its count. An edit of one month, or
   "through this month", does not change it. "This and later" and "all" do.
 - The rows have `is_recurring` 0 and no parent. The group ties them. An app that does not know the rule
   sees plain one-month allocations.
-- Every month, one day, no end has no rule: it stays a series with `is_recurring` 1.
-- The first day is day 1 of the month (months) or the picked date (weeks).
+- Every month with no end has no rule: it stays a series with `is_recurring` 1.
+- The first day of a repeat by weeks is the picked date.
 - A month the user deletes keeps its rule and is never made again. A row removed by a change, by "this and
   later" or by "all" gets `repeat_rule` = NULL before it is deleted, except when its group still has later
   rows after a new end.

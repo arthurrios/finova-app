@@ -2,11 +2,12 @@
 //  AllocationRepeat.swift
 //  Finova
 //
-//  Allocations that repeat like a transaction does: every N weeks or months, on chosen days, until a
-//  date. Makes, tops up, edits, changes and deletes the rows that carry a `RepeatRule`.
+//  Allocations that repeat like a transaction does: every N weeks or months, until a date.
+//  Makes, tops up, edits, changes and deletes the rows that carry a `RepeatRule`.
 //
-//  An allocation stays ONE row per month and category. The typed amount is per time; a month's row
-//  holds amount x how many times the repeat falls in that month, and a month with none has no row.
+//  An allocation stays ONE row per month and category. By months it is for the whole month, so there is
+//  no day to choose: the rule always says day 1. By weeks the typed amount is per time, and a month's row
+//  holds amount x how many times the repeat falls in that month. A month with none has no row.
 //  The rule is on every row (`repeat_rule`, synced as text). Its lane is the repeat's amount per time:
 //  one month edited by itself must not set the amount of the months made later. The rows have no parent
 //  and `is_recurring = 0`: a version that does not know the rule sees plain one-month allocations and
@@ -19,7 +20,7 @@ import Foundation
 struct AllocationDraft: Equatable {
   let title: String
   let category: TransactionCategory
-  /// Per time, not per month.
+  /// For the whole month, or per time when the repeat is by weeks.
   let amount: Int
   let pattern: RepeatPattern
   /// Where the repeat starts. Earlier days do not count.
@@ -34,9 +35,20 @@ struct AllocationDraft: Equatable {
     title: String, category: TransactionCategory, amount: Int, pattern: RepeatPattern, date: Date, now: Date = Date()
   ) -> AllocationDraft? {
     let rule = RepeatRule(group: "draft", pattern: pattern, from: RepeatCalendar.number(date))
-    return AllocationRepeat.start(of: rule, onOrAfterMonth: max(date.monthAnchor, now.monthAnchor)).map {
-      AllocationDraft(title: title, category: category, amount: amount, pattern: pattern, start: $0)
+    guard let first = AllocationRepeat.start(of: rule, onOrAfterMonth: max(date.monthAnchor, now.monthAnchor))
+    else { return nil }
+    guard pattern.unit == .month else {
+      return AllocationDraft(title: title, category: category, amount: amount, pattern: pattern, start: first)
     }
+    // Every day of the month together, in the months the transaction really falls in.
+    var monthly = pattern.forAllocation
+    if let until = pattern.until, let last = rule.occurrences(from: first / 100 * 100 + 1, through: until).last {
+      monthly.until = last.day
+      monthly = monthly.forAllocation
+    }
+    return AllocationDraft(
+      title: title, category: category, amount: amount * max(1, pattern.days.count), pattern: monthly,
+      start: first / 100 * 100 + 1)
   }
 
   /// From installments, the first on `date`: every month until the last one. The first installment is
@@ -51,18 +63,22 @@ struct AllocationDraft: Equatable {
   }
 
   /// From a transaction that already repeats, seen in the month `month` (anchor): `amounts` and `day` are
-  /// its rows of that month. Different amounts share one per-time amount that still covers them all. Nil
-  /// when the repeat has no day in the month (a row moved there by itself).
+  /// its rows of that month. By months they are added up; by weeks they share one per-time amount that
+  /// still covers them all. Nil when the repeat has no day in the month (a row moved there by itself).
   static func existing(
     title: String, category: TransactionCategory, amounts: [Int], pattern: RepeatPattern, day: DayNumber, month: Int
   ) -> AllocationDraft? {
     guard !amounts.isEmpty else { return nil }
     let first = pattern.unit == .month ? AllocationRepeat.firstDay(ofMonth: month) : day
     guard let date = RepeatCalendar.date(first) else { return nil }
-    let each = (amounts.reduce(0, +) + amounts.count - 1) / amounts.count
-    let draft = from(
-      title: title, category: category, amount: each, pattern: pattern, date: date, now: Date.fromMonthAnchor(month))
-    return draft?.month == month ? draft : nil
+    let total = amounts.reduce(0, +)
+    let amount = pattern.unit == .month ? total : (total + amounts.count - 1) / amounts.count
+    guard let draft = from(
+      title: title, category: category, amount: amount, pattern: pattern, date: date, now: Date.fromMonthAnchor(month)),
+      draft.month == month
+    else { return nil }
+    return AllocationDraft(
+      title: title, category: category, amount: amount, pattern: draft.pattern, start: draft.start)
   }
 }
 
@@ -76,29 +92,50 @@ struct MissingAllocation: Equatable {
 extension RepeatPattern {
   /// Every month on the date's day, through the month `last` (anchor).
   static func monthly(on date: Date, through last: Int) -> RepeatPattern {
-    let end = RepeatCalendar.dayBefore(DeterministicIdentity.monthKey(Date.fromMonthAnchor(last).monthAnchor(offsetByMonths: 1)) * 100 + 1)
-    return RepeatPattern(days: [.day(RepeatCalendar.parts(of: date).day)], until: end)
+    RepeatPattern(days: [.day(RepeatCalendar.parts(of: date).day)], until: endOfMonth(last))
   }
 
-  /// The repeat allocations always had. The day makes no difference to a month's allocation.
-  var isPlainMonthlyAllocation: Bool { unit == .month && every == 1 && until == nil && days.count == 1 }
+  fileprivate static func endOfMonth(_ anchor: Int) -> DayNumber {
+    RepeatCalendar.dayBefore(
+      DeterministicIdentity.monthKey(Date.fromMonthAnchor(anchor).monthAnchor(offsetByMonths: 1)) * 100 + 1)
+  }
+
+  /// An allocation by months is for whole months: it has no days to choose and always says day 1, and it
+  /// ends with a whole month.
+  var forAllocation: RepeatPattern {
+    guard unit == .month else { return self }
+    var copy = self
+    copy.days = [.day(1)]
+    copy.until = until.map { Self.endOfMonth(AllocationRepeat.anchor($0 / 100)) }
+    return copy
+  }
+
+  /// The repeat allocations always had.
+  var isPlainMonthlyAllocation: Bool { unit == .month && every == 1 && until == nil }
 }
 
 extension RepeatPattern {
   fileprivate func occursOnOrAfter(_ start: DayNumber) -> Bool {
-    !RepeatRule(group: "any", pattern: self, from: start).occurrences(from: start, through: start + 40_000).isEmpty
+    !RepeatRule(group: "any", pattern: self, from: start, each: 1).occurrences(from: start, through: start + 40_000).isEmpty
   }
 }
 
 extension RepeatRule {
   /// An allocation's repeat. The lane, free here because a month has one row, holds the amount per time.
   fileprivate init(group: String, pattern: RepeatPattern, from: DayNumber, each: Int) {
-    self.init(group: group, pattern: pattern, from: from, lane: String(each))
+    self.init(
+      group: group, pattern: pattern.forAllocation, from: pattern.unit == .month ? from / 100 * 100 + 1 : from,
+      lane: String(each))
   }
 
-  fileprivate var each: Int? { Int(lane).flatMap { $0 > 0 ? $0 : nil } }
+  /// The first version let a month have several days, each with the amount: together they are the month's.
+  fileprivate var each: Int? {
+    Int(lane).flatMap { $0 > 0 ? $0 * (pattern.unit == .month ? max(1, pattern.days.count) : 1) : nil }
+  }
 
-  fileprivate func with(each: Int) -> RepeatRule { onLane(String(each)) }
+  fileprivate func with(each: Int) -> RepeatRule {
+    RepeatRule(group: group, pattern: pattern, from: from, each: each)
+  }
 
   /// The same repeat, over before the month `key` (yyyymm).
   fileprivate func ended(beforeMonth key: Int) -> RepeatRule {
@@ -159,15 +196,13 @@ final class AllocationRepeat {
 
   // MARK: - Months
 
-  /// How many times the repeat falls in a month (yyyymm).
-  static func times(_ rule: RepeatRule, in key: Int) -> Int {
-    rule.occurrences(from: key * 100 + 1, through: key * 100 + 31).count
-  }
+  /// How many times a month (yyyymm) gets the amount. By months: once, whatever its days.
+  static func times(_ rule: RepeatRule, in key: Int) -> Int { months(rule, from: key, through: key)[key] ?? 0 }
 
   /// The months from `first` through `last` (yyyymm) that have at least one time, with the count.
   static func months(_ rule: RepeatRule, from first: Int, through last: Int) -> [Int: Int] {
     Dictionary(grouping: rule.occurrences(from: first * 100 + 1, through: last * 100 + 31), by: { $0.day / 100 })
-      .mapValues(\.count)
+      .mapValues { rule.pattern.unit == .month ? 1 : $0.count }
   }
 
   static func anchor(_ key: Int) -> Int { (RepeatCalendar.date(key * 100 + 1) ?? Date()).monthAnchor }
@@ -476,7 +511,7 @@ final class AllocationRepeat {
     spending: [Int: Int]
   ) -> Effect {
     makePlan(
-      category: category, rule: RepeatRule(group: "new", pattern: pattern, from: start),
+      category: category, rule: RepeatRule(group: "new", pattern: pattern, from: start, each: 1),
       first: month.map(DeterministicIdentity.monthKey) ?? start / 100, overwrite: true,
       live: rows(category: category).filter { !$0.deleted },
       ownKeys: Set(ownMonths.map(DeterministicIdentity.monthKey)), spending: spending, each: { _ in 1 }

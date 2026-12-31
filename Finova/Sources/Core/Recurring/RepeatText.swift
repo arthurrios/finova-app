@@ -24,8 +24,8 @@ extension RepeatPattern {
       .flatMap { RepeatCalendar.date($0.isLastWorkday ? RepeatCalendar.lastWorkday($0.day) : $0.day) }
   }
 
-  /// `date` gives a weekly repeat its weekday.
-  func summary(from date: Date) -> String {
+  /// `date` gives a weekly repeat its weekday. An allocation by months has no day to name.
+  func summary(from date: Date, showsDays: Bool = true) -> String {
     var parts: [String] = []
     switch unit {
     case .week:
@@ -33,7 +33,7 @@ extension RepeatPattern {
       parts.append(Self.weekday(of: date))
     case .month:
       parts.append(every == 1 ? "repeat.everyMonth".localized : "repeat.everyMonths".localized(every))
-      if !days.isEmpty { parts.append(Self.list(days)) }
+      if showsDays, !days.isEmpty { parts.append(Self.list(days)) }
     }
     if let until, let last = RepeatCalendar.date(until) {
       parts.append("repeat.until".localized(DateFormatter.fullDateFormatter.string(from: last)))

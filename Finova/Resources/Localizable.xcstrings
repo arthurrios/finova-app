@@ -613,6 +613,23 @@
         }
       }
     },
+    "allocation.repeat.preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next months"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próximos meses"
+          }
+        }
+      }
+    },
     "allocation.repeat.perTime": {
       "extractionState": "manual",
       "localizations": {
