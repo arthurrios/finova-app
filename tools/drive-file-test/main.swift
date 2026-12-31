@@ -340,7 +340,8 @@ func runSlots(clientId: String, signIn: SignIn) throws {
             Thread.sleep(forTimeInterval: 3)
         }
         let item = try list(member).first { $0["id"] as? String == slots[0] }
-        return (status == 403 && (try member.read(slots[0]).status) == 200 && writer(item) == ownerId, "write answered \(status)")
+        let readable = try member.read(slots[0]).status == 200
+        return (status == 403 && readable && writer(item) == ownerId, "write answered \(status)")
     }
     let (readerVersions, _) = try member.call("GET", "drive/v3/files/\(mine)/revisions")
     print("INFO  View only asking for the version list gets \(readerVersions)")
