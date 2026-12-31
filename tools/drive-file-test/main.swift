@@ -213,6 +213,30 @@ final class SignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
     /// Opens Google's page and waits. Never on the main thread.
     func run(_ label: String, clientId: String, pick: [String] = [], hint: String? = nil,
              say text: String) throws -> (Account, Set<String>) {
+        while true {
+            do { return try open(label, clientId: clientId, pick: pick, hint: hint, say: text) } catch
+                let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+                print("The page closed before the sign-in ended.")
+                guard askAgain(text) else { throw Failure("the page was closed") }
+            }
+        }
+    }
+
+    /// The page closed: open it again, or stop the test.
+    private func askAgain(_ text: String) -> Bool {
+        DispatchQueue.main.sync {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Google's page closed"
+            alert.informativeText = text
+            alert.addButton(withTitle: "Open it again")
+            alert.addButton(withTitle: "Stop the test")
+            return alert.runModal() == .alertFirstButtonReturn
+        }
+    }
+
+    private func open(_ label: String, clientId: String, pick: [String], hint: String?,
+                      say text: String) throws -> (Account, Set<String>) {
         let request = SignInRequest(clientId: clientId, pickFiles: pick, loginHint: hint)
         let done = DispatchSemaphore(value: 0)
         var reply: Result<URL, Error> = .failure(Failure("the page did not open"))
