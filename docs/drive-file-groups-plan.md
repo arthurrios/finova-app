@@ -33,11 +33,12 @@ sign-in ended with error 400. It passed only after Drive's links were turned off
 Cross-phone: files picked on Android opened on iPhone with no new pick (404 before, 200 after), and files
 picked on iPhone opened on Android. Both used the iPhone's client id. With an Android client id it is not tested.
 
-## Open
-
-1. A current Android phone: does the built-in list open, and if not, does Auth Tab keep the Drive app away?
-2. The pick with Nituva's own Android client id. The browser way needs "custom URI scheme" turned on for that
-   client in Google Cloud (needs Arthur's yes).
+Current Android software (2026-12-31, new Play Store emulator, Play services 26.49.34, Chrome 159, Nituva's own
+Android client id): the BUILT-IN list opened inside the app, picked 8 of 8, token with drive.file only, read all 8.
+Files picked only through the iPhone client id opened with the Android client id and no pick, so a pick counts for
+the whole Google project. So Android uses the built-in list. The browser way, Auth Tab and "custom URI scheme" are
+NOT needed. The oldest Play services that has the list is not known (25.47.30 did not open it): when the answer
+has no `picked_file_ids`, ask the person to update Google Play services.
 
 ## The new shape
 
