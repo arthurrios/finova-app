@@ -246,6 +246,23 @@ struct LooseSeriesLinker {
       mayDelete: { mayChange($0, delete: true) })
   }
 
+  /// The same clean-up, opened from an old copy: the repeat made again already has these months, so
+  /// linking them would keep every month twice. Nil when the copies can only be linked.
+  func oldCopies(from copyId: Int) -> OldCopiesPlan? {
+    let loose = plan(from: copyId)
+    if let loose, loose.overlap != .sameDay { return nil }
+    let all = rows(besides: copyId)
+    guard let copy = all.first(where: { $0.id == copyId }) else { return nil }
+    let lost = Set([copyId] + (loose?.memberIds ?? []))
+    let same = all.filter {
+      $0.mode == .recurring && LooseSeriesPlan.name($0) == LooseSeriesPlan.name(copy) && $0.category.key == copy.category.key
+        && $0.type.key == copy.type.key
+    }
+    let series = Dictionary(grouping: same, by: { $0.parentTransactionId ?? $0.id ?? 0 })
+    return series.keys.sorted().lazy.compactMap { key in series[key]?.first?.id.flatMap(self.oldCopies(besides:)) }
+      .first { !lost.isDisjoint(with: $0.ids) }
+  }
+
   /// The rows of the space the opened row is in: personal and each group are never mixed.
   private func rows(besides id: Int) -> [Transaction] {
     let space = repo.fetchSharedGroupIds().filter { !$0.value.isEmpty }

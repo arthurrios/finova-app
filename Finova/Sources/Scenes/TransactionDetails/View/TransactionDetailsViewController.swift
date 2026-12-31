@@ -155,10 +155,8 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
   }
 
   func didTapLinkSeries() {
-    guard let plan = viewModel.looseSeriesPlan() else {
-      if let copies = viewModel.oldCopiesPlan() { confirmDeleteOldCopies(copies) }
-      return
-    }
+    if let copies = viewModel.oldCopiesPlan() { return confirmDeleteOldCopies(copies) }
+    guard let plan = viewModel.looseSeriesPlan() else { return }
     let months = DateFormatter.monthYearFormatter
     var message = "linkSeries.message".localized(
       plan.count, months.string(from: Date.fromMonthAnchor(plan.firstMonth)),
@@ -232,6 +230,11 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
     viewModel.deleteOldCopies(plan, keepOldAmounts: keepOldAmounts) { [weak self] result in
       guard let self else { return }
       self.view.isUserInteractionEnabled = true
+      if case .success = result, let id = self.viewModel.transaction.id, plan.ids.contains(id) {
+        Haptics.play(.deleted)
+        self.flowDelegate?.didDeleteTransaction()
+        return
+      }
       self.refreshTransactionData()
       if case .failure(let error) = result {
         logError("[SeriesLink] \(error)")

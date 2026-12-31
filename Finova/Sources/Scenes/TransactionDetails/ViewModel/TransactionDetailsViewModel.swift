@@ -107,12 +107,13 @@ final class TransactionDetailsViewModel {
     RecurringTransactionManager().linkLooseSeries(plan, repeats: repeats, completion: completion)
   }
 
-  /// Old single copies in the months of this repeat, or nil.
+  /// Old single copies next to a repeat, opened from the repeat or from one of the copies.
   func oldCopiesPlan() -> OldCopiesPlan? {
     guard walletCurrency == nil, let id = transaction.id,
       let repo = transactionRepository as? TransactionRepository
     else { return nil }
-    return LooseSeriesLinker(repo: repo).oldCopies(besides: id)
+    let linker = LooseSeriesLinker(repo: repo)
+    return linker.oldCopies(besides: id) ?? linker.oldCopies(from: id)
   }
 
   func deleteOldCopies(

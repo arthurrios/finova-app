@@ -1510,9 +1510,9 @@ final class TransactionDetailsView: UIView {
       moveToStatementValueLabel.text = formatter.string(from: stmt.dueDate)
     }
 
-    // A lost month offers to link; a repeat with old copies next to it offers to delete them.
-    let looseSeries = viewModel.looseSeriesPlan()
-    let oldCopies = looseSeries == nil ? viewModel.oldCopiesPlan() : nil
+    // A lost month offers to link, or to delete the old copies when the repeat was made again.
+    let oldCopies = viewModel.oldCopiesPlan()
+    let looseSeries = oldCopies == nil ? viewModel.looseSeriesPlan() : nil
     linkSeriesRow.container.isHidden = looseSeries == nil && oldCopies == nil
     linkSeriesRow.label.text = (oldCopies == nil ? "linkSeries.entry.title" : "oldCopies.entry.title").localized
     linkSeriesRow.value.text = (looseSeries?.count ?? oldCopies?.ids.count).map { "linkSeries.entry.count".localized($0) }

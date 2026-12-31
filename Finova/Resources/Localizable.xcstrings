@@ -840,13 +840,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d old transactions with this name, from %@ to %@, are in the same months as this repeat. They will be deleted. This repeat and past dates stay."
+            "value" : "%d old transactions with this name, from %@ to %@, are in the same months as the recurring one. They will be deleted. The recurring one and past dates stay."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%d transações antigas com este nome, de %@ a %@, estão nos mesmos meses desta repetição. Elas serão excluídas. Esta repetição e as datas passadas ficam."
+            "value" : "%d transações antigas com este nome, de %@ a %@, estão nos mesmos meses da recorrente. Elas serão excluídas. A recorrente e as datas passadas ficam."
           }
         }
       }

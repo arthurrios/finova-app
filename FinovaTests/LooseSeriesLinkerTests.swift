@@ -176,6 +176,24 @@ final class LooseSeriesLinkerTests: XCTestCase {
     XCTAssertNil(linker.oldCopies(besides: kept[0]))
   }
 
+  func testTheCleanUpCanStartFromAnOldCopy() throws {
+    let past = try add(month: -1)
+    let old = try [1, 2, 3].map { try add(month: $0) }
+    XCTAssertNil(linker.oldCopies(from: old[0]), "No repeat yet: these can be linked")
+    let kept = try repeating(months: 1...4)
+    for opened in [past] + old { XCTAssertEqual(linker.oldCopies(from: opened)?.ids, old) }
+    try linker.deleteOldCopies(try XCTUnwrap(linker.oldCopies(from: old[2])))
+    XCTAssertEqual(Set(rows().compactMap(\.id)), Set(kept + [past]))
+  }
+
+  /// Another real one a day away: linking stays the offer, as two of one name can both be real.
+  func testACopyOnAnotherDayIsStillLinked() throws {
+    let old = try [1, 2, 3].map { try add(month: $0, day: 12) }
+    _ = try repeating(months: 1...4)
+    XCTAssertNil(linker.oldCopies(from: old[0]))
+    XCTAssertEqual(linker.plan(from: old[0])?.overlap, .otherDay)
+  }
+
   func testCopiesOnAnotherDayOrOfARealRepeatStay() throws {
     let kept = try repeating("Salary", months: 1...3, day: 15)
     try add("Salary", month: 1, day: 27)
