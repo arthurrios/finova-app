@@ -169,7 +169,68 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
   TransactionTypeSelectorDelegate
 {
 
+  func canCreateAllocation(category: TransactionCategory, month: Int) -> Bool {
+    GroupWriteGate.allows(.create(.budgets))
+      && BudgetAllocationService().getAvailableCategoriesForAllocation(monthAnchor: month).contains(category)
+  }
+
   func sendInstallmentTransactionData(_ data: InstallmentTransactionData) {
+    confirmAllocation(data.allocation) { [weak self] overwrite in
+      self?.performInstallmentCreate(data, overwritingAllocations: overwrite)
+    }
+  }
+
+  /// The allocation made with a transaction takes the place of the category's later ones. The user
+  /// sees which before anything is saved; Cancel goes back to the form.
+  private func confirmAllocation(_ draft: AllocationDraft?, then save: @escaping (_ overwrite: Bool) -> Void) {
+    guard let draft else { return save(false) }
+    let effect = BudgetAllocationService().repeatEffect(
+      category: draft.category, pattern: draft.pattern, start: draft.start)
+    guard !effect.isEmpty else { return save(true) }
+    let alert = UIAlertController(
+      title: "allocation.repeat.effect.title".localized,
+      message: "allocation.repeat.effect.message".localized(draft.category.displayName) + "\n\n" + effect.text,
+      preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "allocation.repeat.effect.replace".localized, style: .destructive) { _ in
+      save(true)
+    })
+    alert.addAction(UIAlertAction(title: "allocation.recurring.conflict.keepExisting".localized, style: .default) { _ in
+      save(false)
+    })
+    alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+    present(alert, animated: true)
+  }
+
+  /// The transaction is saved: creates its allocation, if asked for, and closes the form.
+  private func finishAdding(_ draft: AllocationDraft?, overwritingAllocations overwrite: Bool) {
+    let close: () -> Void = { [weak self] in
+      self?.dismissModal()
+      self?.flowDelegate?.didAddTransaction()
+    }
+    guard let draft else { return close() }
+    contentView.saveButton.startLoading()
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      let result = Result {
+        try BudgetAllocationService().createRepeating(
+          category: draft.category, amount: draft.amount, pattern: draft.pattern, start: draft.start,
+          overwrite: overwrite)
+      }
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.contentView.saveButton.stopLoading()
+        guard case .failure(let error) = result else { return close() }
+        logError("AddTransactionModal: allocation not created: \(error)")
+        let alert = UIAlertController(
+          title: "allocation.fromTransaction.failed.title".localized,
+          message: "allocation.fromTransaction.failed.message".localized(AllocationRepeat.message(for: error)),
+          preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default) { _ in close() })
+        self.present(alert, animated: true)
+      }
+    }
+  }
+
+  private func performInstallmentCreate(_ data: InstallmentTransactionData, overwritingAllocations overwrite: Bool) {
     // Show loading state
     contentView.saveButton.startLoading()
     let lastIdBefore = WalletService.shared.lastTransactionId()
@@ -184,8 +245,7 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
           self?.saveNewSeriesSplit(
             parts: data.splitParts, type: data.transactionType, title: data.title,
             installments: true, lastIdBefore: lastIdBefore)
-          self?.dismissModal()
-          self?.flowDelegate?.didAddTransaction()
+          self?.finishAdding(data.allocation, overwritingAllocations: overwrite)
         case .failure(let error):
           let message: String
           switch error {
@@ -313,10 +373,12 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
   func sendRecurringTransactionData(_ data: AddTransactionData) {
     // Recurring generation now dedupes by title + month + DAY, so a same-title series on a
     // different day coexists and generates its full horizon — no confirmation needed.
-    performRecurringCreate(data)
+    confirmAllocation(data.allocation) { [weak self] overwrite in
+      self?.performRecurringCreate(data, overwritingAllocations: overwrite)
+    }
   }
 
-  private func performRecurringCreate(_ data: AddTransactionData) {
+  private func performRecurringCreate(_ data: AddTransactionData, overwritingAllocations overwrite: Bool) {
     // Show loading state
     contentView.saveButton.startLoading()
     let lastIdBefore = WalletService.shared.lastTransactionId()
@@ -342,8 +404,7 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
           self?.saveNewSeriesSplit(
             parts: data.splitParts, type: data.transactionType, title: data.title,
             installments: false, lastIdBefore: lastIdBefore)
-          self?.dismissModal()
-          self?.flowDelegate?.didAddTransaction()
+          self?.finishAdding(data.allocation, overwritingAllocations: overwrite)
         case .failure(let error):
           let message: String
           switch error {

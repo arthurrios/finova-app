@@ -122,6 +122,11 @@ enum DeterministicIdentity {
         v5("allocinstance|\(parentUuid)|\(monthKey(monthDate))")
     }
 
+    /// One allocation per (repeat, month). `month` is yyyymm. See `AllocationRepeat`.
+    static func allocationRepeat(group: String, month: Int) -> String {
+        v5("allocrepeat|\(group)|\(month)")
+    }
+
     /// One statement per (card, month) — which is also an invariant the app already enforces with a
     /// repair pass. Deriving the identity this way makes it true by construction instead.
     static func statement(cardUuid: String, statementMonth: Int) -> String {

@@ -201,6 +201,21 @@ final class AllocationCell: UITableViewCell {
         remainingLabel.text = compactCurrency(unallocatedSpending.spentAmount)
     }
 
+    /// A repeating transaction without an allocation. The plus says that a tap creates one.
+    func configure(with draft: AllocationDraft) {
+        applyUnallocatedStyle()
+        iconView.image = CategoryIconImage.image(draft.category.iconName(for: .expense))?
+            .withRenderingMode(.alwaysTemplate)
+        iconView.tintColor = Colors.gray500
+        categoryLabel.text = draft.title
+        usageLabel.text = "allocation.missing.subtitle".localized(draft.category.displayName)
+        arrowImageView.image = UIImage(named: "plus")?.withRenderingMode(.alwaysTemplate)
+        arrowImageView.tintColor = Colors.mainMagenta
+        remainingLabel.textColor = Colors.gray700
+        remainingLabel.text = compactCurrency(draft.amount)
+        accessibilityHint = "allocation.missing.hint".localized
+    }
+
     private func resetToAllocatedStyle() {
         // Reset icon container to normal style
         iconContainer.backgroundColor = Colors.gray200
@@ -255,6 +270,7 @@ final class AllocationCell: UITableViewCell {
         super.prepareForReuse()
         tapAction = nil
         contentView.gestureRecognizers?.forEach { contentView.removeGestureRecognizer($0) }
+        accessibilityHint = nil
         resetToAllocatedStyle()
     }
 }

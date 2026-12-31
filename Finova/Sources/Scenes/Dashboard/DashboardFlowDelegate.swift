@@ -15,6 +15,8 @@ protocol DashboardFlowDelegate: AnyObject {
     /// The + while a wallet account is shown: the add form for that currency.
     func openAddWalletTransaction(walletUuid: String)
     func openAddAllocationModal(forMonth monthAnchor: Int, preselectedCategory: TransactionCategory?)
+    /// The allocation form filled in from a repeating transaction that has no allocation.
+    func openAddAllocationModal(draft: AllocationDraft)
     /// The same allocation form for a wallet's budget, in that wallet's currency.
     func openAddWalletAllocationModal(forMonth monthAnchor: Int, currency: String)
     func navigateToProfile()

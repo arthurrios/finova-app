@@ -68,7 +68,7 @@ final class AddTransactionModalView: UIView {
       axis: .vertical, spacing: Metrics.spacing7, distribution: .fill,
       arrangedSubviews: [
         headerStackView, inputStackView, paymentMethodSection,
-        transactionButtonsStackView, separator, saveButton,
+        transactionButtonsStackView, allocationRow, separator, saveButton,
       ])
     sv.directionalLayoutMargins = NSDirectionalEdgeInsets(
       top: Metrics.spacing10, leading: Metrics.spacing8, bottom: Metrics.spacing4,
@@ -290,42 +290,63 @@ final class AddTransactionModalView: UIView {
   private var repeatHeightConstraint: NSLayoutConstraint?
 
   /// "Every month · day 15" with a chevron. Opens the repeat options.
-  private lazy var repeatButton: UIButton = {
-    var config = UIButton.Configuration.plain()
-    config.image = UIImage(systemName: "repeat", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))
-    config.imagePadding = Metrics.spacing2
-    config.baseForegroundColor = Colors.gray700
-    config.titleLineBreakMode = .byTruncatingTail
-    config.cornerStyle = .fixed
-    config.background.cornerRadius = CornerRadius.large
-    config.contentInsets = NSDirectionalEdgeInsets(
-      top: 0, leading: Metrics.spacing3, bottom: 0, trailing: Metrics.spacing8)
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-      var attributes = attributes
-      attributes.font = Fonts.textSM.font
-      return attributes
-    }
-    let button = UIButton(configuration: config)
-    button.contentHorizontalAlignment = .leading
-    button.backgroundColor = Colors.gray200
-    button.layer.cornerRadius = CornerRadius.large
-    button.layer.borderWidth = 1
-    button.dynamicBorderColor = Colors.gray300
-    button.clipsToBounds = true
+  private lazy var repeatButton: RepeatButton = {
+    let button = RepeatButton(identifier: "addTransaction.repeat")
     button.alpha = 0
-    button.accessibilityIdentifier = "addTransaction.repeat"
-    let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
-    chevron.tintColor = Colors.gray500
-    chevron.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
-    chevron.translatesAutoresizingMaskIntoConstraints = false
-    button.addSubview(chevron)
-    NSLayoutConstraint.activate([
-      chevron.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -Metrics.spacing3),
-      chevron.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-    ])
     button.addTarget(self, action: #selector(repeatTapped), for: .touchUpInside)
     return button
   }()
+
+  // MARK: Allocation with the transaction
+
+  private let allocationSwitch: UISwitch = {
+    let toggle = UISwitch()
+    toggle.onTintColor = Colors.mainMagenta
+    toggle.accessibilityIdentifier = "addTransaction.allocation"
+    toggle.accessibilityLabel = "allocation.fromTransaction.toggle".localized
+    return toggle
+  }()
+
+  /// "Also create an allocation": only for a new repeating or installment expense whose category has
+  /// no allocation yet. Off until the user turns it on.
+  private lazy var allocationRow: UIStackView = {
+    let label = UILabel()
+    label.font = Fonts.textSM.font
+    label.textColor = Colors.gray700
+    label.numberOfLines = 0
+    label.text = "allocation.fromTransaction.toggle".localized
+    allocationSwitch.setContentCompressionResistancePriority(.required, for: .horizontal)
+    allocationSwitch.setContentHuggingPriority(.required, for: .horizontal)
+    let row = UIStackView(
+      axis: .horizontal, spacing: Metrics.spacing3, alignment: .center, arrangedSubviews: [label, allocationSwitch])
+    row.isHidden = true
+    return row
+  }()
+
+  /// The allocation this transaction would get. Nil when the form has nothing to make one from.
+  private func allocationDraft(title: String = "", amount: Int = 0) -> AllocationDraft? {
+    let mode = transactionModelControl.getSelectedMode()
+    guard !isEditMode, lockedWalletCurrency == nil, mode != .normal, expenseSelectorButton.variant == .selected,
+      let category = categoryPickerView.selectedCategory, let date = currentlyPickedDate()
+    else { return nil }
+    if mode == .recurring {
+      return .from(title: title, category: category, amount: amount, pattern: shownRepeat, date: date)
+    }
+    guard let count = Int(installmentsInputWithSuffix.textField.text ?? ""), count > 1 else { return nil }
+    return .installments(title: title, category: category, total: amount, count: count, date: date)
+  }
+
+  /// Hiding the row turns the switch off: what the user can not see is not saved.
+  private func updateAllocationRow() {
+    let isOffered = allocationDraft().map {
+      delegate?.canCreateAllocation(category: $0.category, month: $0.month) ?? false
+    } ?? false
+    guard allocationRow.isHidden == isOffered else { return }
+    allocationRow.isHidden = !isOffered
+    if !isOffered { allocationSwitch.isOn = false }
+  }
+
+  @objc private func allocationInputsChanged() { updateAllocationRow() }
 
   private var shownRepeat: RepeatPattern {
     pickedRepeat ?? editedRepeat
@@ -347,9 +368,7 @@ final class AddTransactionModalView: UIView {
       editedRepeat = moved(editedRepeat)
     }
     repeatAnchorDay = day
-    let text = shownRepeat.summary(from: date)
-    repeatButton.configuration?.title = text
-    repeatButton.accessibilityLabel = "repeat.title".localized + ", " + text
+    repeatButton.show(shownRepeat, from: date)
   }
 
   /// The date field is the start: after the days are picked it shows the first of them. An edited row
@@ -1054,10 +1073,14 @@ final class AddTransactionModalView: UIView {
 
   private func setupDateChangeListener() {
     dateTextField.textField.addTarget(self, action: #selector(dateDidChange), for: .editingChanged)
+    for field in [categoryPickerView, installmentsInputWithSuffix] {
+      field.textField.addTarget(self, action: #selector(allocationInputsChanged), for: .editingChanged)
+    }
   }
 
   @objc private func dateDidChange() {
     updateRepeatButton()
+    updateAllocationRow()
     // Refreshes the business-day hint too — see `updateStatementInfoBanner`.
     updateStatementInfoBanner()
   }
@@ -1609,6 +1632,7 @@ final class AddTransactionModalView: UIView {
     } else {
       // Add mode
       let creditCardId = getSelectedCreditCardId()
+      let allocation = allocationSwitch.isOn ? allocationDraft(title: title, amount: amountToSave) : nil
 
       switch selectedMode {
       case .normal:
@@ -1619,12 +1643,12 @@ final class AddTransactionModalView: UIView {
             businessDayRule: selectedBusinessDayRule))
         )
       case .recurring:
-        delegate?.sendRecurringTransactionData(
-          withForeign(AddTransactionData(
-            title: title, amount: amountToSave, date: date, category: categoryKey,
-            transactionType: typeKey, creditCardId: creditCardId,
-            businessDayRule: selectedBusinessDayRule))
-        )
+        var data = withForeign(AddTransactionData(
+          title: title, amount: amountToSave, date: date, category: categoryKey,
+          transactionType: typeKey, creditCardId: creditCardId,
+          businessDayRule: selectedBusinessDayRule))
+        data.allocation = allocation
+        delegate?.sendRecurringTransactionData(data)
       case .installments:
         let installmentsCount = Int(installmentsInputWithSuffix.textField.text ?? "1") ?? 1
         var installmentData = InstallmentTransactionData(
@@ -1632,6 +1656,7 @@ final class AddTransactionModalView: UIView {
           transactionType: typeKey, installments: installmentsCount, creditCardId: creditCardId,
           businessDayRule: selectedBusinessDayRule)
         installmentData.splitParts = splitToSave
+        installmentData.allocation = allocation
         delegate?.sendInstallmentTransactionData(installmentData)
       }
     }
@@ -1680,6 +1705,8 @@ final class AddTransactionModalView: UIView {
   /// The picker exists only for income, never for installments, and only when the app currency is
   /// one the rate provider covers. Anything else resets the field to the app currency.
   func updateCurrencyAvailability() {
+    // The type and the mode both end up here.
+    updateAllocationRow()
     if let locked = lockedWalletCurrency {
       moneyTextField.setCurrencyMenu(nil)
       if selectedCurrency != locked {

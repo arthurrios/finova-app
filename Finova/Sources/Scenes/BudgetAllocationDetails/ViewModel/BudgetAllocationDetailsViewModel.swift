@@ -159,13 +159,14 @@ final class BudgetAllocationDetailsViewModel {
     var isRecurring: Bool {
         guard let allocation = allocation else { return false }  // Unallocated mode
         if let currency = walletCurrency {
+            if allocation.repeatRule != nil { return true }
             return WalletService.shared.allocationPlan(currency: currency, categoryKey: allocation.category.key)
                 .series(at: allocation.monthDate) != nil
         }
         if let dbId = allocation.dbId {
             return BudgetAllocationService().isPartOfRecurringSeries(allocationId: dbId)
         }
-        return allocation.isRecurring || allocation.parentAllocationId != nil
+        return allocation.repeats
     }
 
     // MARK: - Formatted Strings
@@ -493,6 +494,8 @@ final class BudgetAllocationDetailsViewModel {
         let used = WalletService.shared.usage(currency: currency, month: monthDate)[category.key] ?? 0
         allocation = BudgetAllocation(
             monthDate: monthDate, category: category, allocatedAmount: line?.allocated ?? allocatedAmount,
+            repeatRule: WalletService.shared.allocationRule(
+                currency: currency, month: monthDate, categoryKey: category.key),
             usedAmount: line?.used ?? used)
     }
 }

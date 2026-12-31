@@ -2,14 +2,17 @@
 //  RepeatOptionsViewController.swift
 //  Finova
 //
-//  How often a transaction repeats, on which days, and until when.
+//  How often a transaction or an allocation repeats, on which days, and until when.
 //
 
 import UIKit
 
 final class RepeatOptionsViewController: UITableViewController {
   private var pattern: RepeatPattern
-  private let date: Date
+  private var date: Date
+  /// An allocation has no date field: it asks for the first day of a weekly repeat here, inside the
+  /// month of `date`. Called with the start before `onDone`. Nil hides the question.
+  private let onStart: ((Date) -> Void)?
   /// Other series that look like the same money (edit only).
   private let joinable: [JoinableSeries]
   private var joining: Set<Int> = []
@@ -18,9 +21,9 @@ final class RepeatOptionsViewController: UITableViewController {
   private var workdayRule: BusinessDayRule?
   private let onDone: (RepeatPattern, Set<Int>, BusinessDayRule?) -> Void
 
-  private enum Section { case every, days, workday, end, join, preview }
+  private enum Section { case every, start, days, workday, end, join, preview }
   private var sections: [Section] {
-    [.every] + (pattern.unit == .month ? [.days] : []) + (asksWorkday ? [.workday] : []) + [.end]
+    [.every] + (onStart != nil && pattern.unit == .week ? [.start] : []) + (pattern.unit == .month ? [.days] : []) + (asksWorkday ? [.workday] : []) + [.end]
       + (pattern.unit == .month && !joinable.isEmpty ? [.join] : []) + [.preview]
   }
 
@@ -31,12 +34,14 @@ final class RepeatOptionsViewController: UITableViewController {
 
   init(
     pattern: RepeatPattern, date: Date, joinable: [JoinableSeries] = [], workdayRule: BusinessDayRule?,
+    onStart: ((Date) -> Void)? = nil,
     onDone: @escaping (RepeatPattern, Set<Int>, BusinessDayRule?) -> Void
   ) {
     self.pattern = pattern
     self.date = date
     self.joinable = joinable
     self.workdayRule = workdayRule
+    self.onStart = onStart
     self.onDone = onDone
     daysAtStart = pattern.days.count
     super.init(style: .insetGrouped)
@@ -105,6 +110,7 @@ final class RepeatOptionsViewController: UITableViewController {
   private func finish() {
     // Fewer days than series to join would delete one of them.
     let kept = pattern.unit == .month && pattern.days.count > joining.count ? joining : []
+    onStart?(date)
     onDone(pattern, kept, workdayRule)
     dismiss(animated: true)
   }
@@ -116,6 +122,7 @@ final class RepeatOptionsViewController: UITableViewController {
   override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
     switch sections[section] {
     case .every: return 2
+    case .start: return 1
     case .days: return 2
     case .workday: return BusinessDayRule.allCases.count
     case .end: return pattern.until == nil ? 1 : 2
@@ -127,6 +134,7 @@ final class RepeatOptionsViewController: UITableViewController {
   override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
     switch sections[section] {
     case .every: return "repeat.section.every".localized
+    case .start: return "repeat.section.start".localized
     case .days: return "repeat.section.days".localized
     case .workday: return "repeat.section.workday".localized
     case .end: return "repeat.section.end".localized
@@ -141,7 +149,7 @@ final class RepeatOptionsViewController: UITableViewController {
     case .days: return "repeat.footer.days".localized
     case .workday: return "repeat.footer.workday".localized
     case .join: return "repeat.footer.join".localized
-    case .end, .preview: return nil
+    case .start, .end, .preview: return nil
     }
   }
 
@@ -172,6 +180,26 @@ final class RepeatOptionsViewController: UITableViewController {
         self.changed(reload: false)
       }, for: .valueChanged)
       cell.accessoryView = stepper
+    case (.start, _):
+      setText(cell, "repeat.start.first".localized)
+      let picker = UIDatePicker()
+      picker.datePickerMode = .date
+      picker.preferredDatePickerStyle = .compact
+      let calendar = RepeatCalendar.calendar
+      if let month = calendar.dateInterval(of: .month, for: date) {
+        picker.minimumDate = month.start
+        picker.maximumDate = month.end.addingTimeInterval(-1)
+      }
+      picker.date = date
+      picker.accessibilityIdentifier = "repeat.start.picker"
+      picker.addAction(UIAction { [weak self, weak picker] _ in
+        guard let self, let picker else { return }
+        self.date = RepeatCalendar.date(RepeatCalendar.number(picker.date)) ?? picker.date
+        // The weekday under "every" follows the start.
+        self.changed()
+      }, for: .valueChanged)
+      picker.sizeToFit()
+      cell.accessoryView = picker
     case (.days, 0):
       let grid = DayGrid(selected: pattern.days.filter { $0 != .lastWorkday }) { [weak self] days in
         guard let self else { return }
@@ -237,6 +265,8 @@ final class RepeatOptionsViewController: UITableViewController {
   private func pick(unit: RepeatPattern.Unit) {
     guard unit != pattern.unit else { return }
     pattern.unit = unit
+    // An allocation by months counts whole months.
+    if onStart != nil, unit == .month { date = RepeatCalendar.date(firstDay / 100 * 100 + 1) ?? date }
     pattern.days = unit == .month ? [.day(firstDay % 100)] : []
     joining = []
     changed()

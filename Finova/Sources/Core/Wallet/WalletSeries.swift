@@ -85,6 +85,11 @@ extension WalletService {
     guard !LegacySyncState.isFirstDownloadRunning else { return 0 }
     // A group's months are made only once the group is downloaded.
     if let groupId, (try? requireRight(.generateRows, groupId: groupId)) == nil { return 0 }
+    for row in db.queryRows(
+      "SELECT DISTINCT currency FROM CurrencyBudgetAllocations WHERE repeat_rule IS NOT NULL AND is_deleted = 0 AND \(inSpace.sql);",
+      inSpace.args) {
+      if let currency = row["currency"] as? String { allocationRepeat(currency).topUp() }
+    }
     let raw = db.queryRows(
       "SELECT * FROM WalletEntries WHERE series_kind = 'recurring' AND \(inSpace.sql);", inSpace.args)
     var groups: [String: [[String: Any]]] = [:]

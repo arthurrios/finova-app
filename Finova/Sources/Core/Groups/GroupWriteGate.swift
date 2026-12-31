@@ -23,13 +23,14 @@ struct GroupWriteDenied: Error, Equatable {
 enum GroupDataTable: String {
     case transactions = "Transactions"
     case allocations = "BudgetAllocations"
+    case walletAllocations = "CurrencyBudgetAllocations"
     case cards = "CreditCards"
     case statements = "CreditCardStatements"
 
     var kind: GroupDataKind {
         switch self {
         case .transactions: return .transactions
-        case .allocations: return .budgets
+        case .allocations, .walletAllocations: return .budgets
         case .cards, .statements: return .cards
         }
     }

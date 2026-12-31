@@ -136,6 +136,70 @@ final class BudgetAllocationService {
         return newId
     }
 
+    // MARK: - Repeats
+
+    /// The category's expenses by month (yyyymm), as the allocations count them.
+    func spendingByMonth(category: TransactionCategory, in scope: LedgerScope = .active) -> [Int: Int] {
+        let all = scope.groupId.map { transactionRepo.fetchTransactionsForGroup(groupId: $0) }
+            ?? transactionRepo.fetchAllTransactions()
+        return all.filter { $0.type == .expense && $0.category.key == category.key }
+            .excludingEarlyPaidInstallments()
+            .excludingStatementPayments(transactionRepo.statementPaymentDebitIds())
+            .reduce(into: [:]) { $0[DeterministicIdentity.monthKey($1.budgetMonthDate), default: 0] += $1.amount }
+    }
+
+    /// The category's other allocations a new repeat would change (`AllocationRepeat.Effect`).
+    func repeatEffect(category: TransactionCategory, pattern: RepeatPattern, start: DayNumber) -> AllocationRepeat.Effect {
+        AllocationRepeat().effect(
+            category: category.key, pattern: pattern, start: start, spending: spendingByMonth(category: category))
+    }
+
+    /// The same, for a change of the repeat of an existing one.
+    func repeatEffect(
+        changing id: Int, category: TransactionCategory, pattern: RepeatPattern, start: DayNumber
+    ) -> AllocationRepeat.Effect {
+        AllocationRepeat().effect(
+            changing: id, to: pattern, start: start, spending: spendingByMonth(category: category))
+    }
+
+    /// Changes how an allocation repeats, from its month (or this one, if later) on.
+    /// - Parameter newAmount: per time. Nil: every month keeps its amount per time.
+    func changeRepeat(
+        id: Int, category: TransactionCategory, pattern: RepeatPattern, start: DayNumber, newAmount: Int?
+    ) throws {
+        // Months whose link to the series is broken would be taken for other allocations.
+        let all = allocationRepo.fetchAllAllocations()
+        RecurringSeriesLinker(allocationRepo: allocationRepo).repairAllocationSeries(around: seriesAnchor(for: id, in: all))
+        try AllocationRepeat().change(
+            id: id, to: pattern, start: start, newEach: newAmount, spending: spendingByMonth(category: category))
+    }
+
+    /// Creates a repeating allocation. `amount` is per time.
+    /// - Parameter overwrite: from its first month (this month at the earliest) it replaces the
+    ///   category's other allocations. False: it only fills the months that have none.
+    func createRepeating(
+        category: TransactionCategory, amount: Int, pattern: RepeatPattern, start: DayNumber, overwrite: Bool
+    ) throws {
+        guard pattern.isPlainMonthlyAllocation else {
+            return try AllocationRepeat().create(
+                category: category.key, each: amount, pattern: pattern, start: start, overwrite: overwrite,
+                spending: spendingByMonth(category: category))
+        }
+        // Every month: the series Nituva always had. It leaves no month out, so replacing is deleting.
+        let month = AllocationRepeat.anchor(start / 100)
+        try allocationRepo.performBulk {
+            if overwrite {
+                let conflicts = Self.recurringConflicts(
+                    category: category, from: max(month, Date().monthAnchor) - 1, through: nil,
+                    in: allocationRepo.fetchAllAllocations())
+                if let first = conflicts.map(\.monthDate).min() {
+                    try AllocationRepeat().clear(category: category.key, from: first)
+                }
+            }
+            try createAllocation(category: category, amount: amount, monthAnchor: month, isRecurring: true)
+        }
+    }
+
     /// True if this allocation belongs to a recurring series — including a BOUNDED series whose
     /// parent has already stopped recurring (`is_recurring = 0`) but still owns child occurrences.
     /// Without the children check, editing the first month of a bounded series would be treated as
@@ -143,7 +207,7 @@ final class BudgetAllocationService {
     func isPartOfRecurringSeries(allocationId: Int) -> Bool {
         let all = allocationRepo.fetchAllAllocations()
         guard let allocation = all.first(where: { $0.dbId == allocationId }) else { return false }
-        if allocation.isRecurring || allocation.parentAllocationId != nil { return true }
+        if allocation.repeats { return true }
         return all.contains { $0.parentAllocationId == allocationId }
     }
 
@@ -194,7 +258,7 @@ final class BudgetAllocationService {
     /// Updates an existing allocation's amount.
     /// - Parameters:
     ///   - id: The allocation ID to update
-    ///   - newAmount: The new allocated amount in cents
+    ///   - newAmount: The new amount in cents, per time when it repeats several times a month
     func updateAllocation(id: Int, newAmount: Int) throws {
         guard newAmount > 0 else { throw BudgetAllocationError.invalidAmount }
 
@@ -208,7 +272,7 @@ final class BudgetAllocationService {
             id: id,
             monthDate: existing.monthDate,
             categoryKey: existing.category.key,
-            allocatedAmount: newAmount,
+            allocatedAmount: newAmount * existing.times,
             isRecurring: existing.isRecurring,
             parentAllocationId: existing.parentAllocationId,
             sharedGroupId: existing.sharedGroupId
@@ -442,6 +506,58 @@ final class BudgetAllocationService {
 
         // Sort by spent amount (highest first)
         return unallocatedSpending.sorted { $0.spentAmount > $1.spentAmount }
+    }
+
+    /// The recurring and installment expenses of a month whose category has no allocation in it, each
+    /// ready to become an allocation with the same repeat. None for past months, for a space that is not
+    /// the active one (a new allocation goes to that one), or where the user may not add allocations.
+    func missingAllocations(
+        forMonth monthAnchor: Int, in scope: LedgerScope, unallocated: [UnallocatedCategorySpending], now: Date = Date()
+    ) -> [MissingAllocation] {
+        let categories = Set(unallocated.map(\.category)).subtracting([.creditCard])
+        guard !categories.isEmpty, monthAnchor >= now.monthAnchor, scope == .active,
+            GroupWriteGate.allows(.create(.budgets))
+        else { return [] }
+
+        // The same rows `usage` counts, so an amount here is always part of the category's amount.
+        let all = (scope.groupId.map { transactionRepo.fetchTransactionsForGroup(groupId: $0) }
+            ?? transactionRepo.fetchAllTransactions())
+            .filter { $0.type == .expense && categories.contains($0.category) }
+        let month = all.filter { $0.budgetMonthDate == monthAnchor && $0.amount > 0 && $0.isCreditCardStatement != true }
+            .excludingEarlyPaidInstallments()
+            .excludingStatementPayments(transactionRepo.statementPaymentDebitIds())
+
+        var series: [String: (rule: RepeatRule?, rows: [Transaction])] = [:]
+        for row in month {
+            guard let id = row.id else { continue }
+            let rule = RepeatSeries.rule(of: id)
+            guard rule != nil || row.isRecurring == true || row.parentTransactionId != nil else { continue }
+            let key = rule?.group ?? String(row.parentTransactionId ?? id)
+            series[key + "|" + row.category.key, default: (rule, [])].rows.append(row)
+        }
+
+        return series.values.compactMap { rule, rows -> MissingAllocation? in
+            guard let first = rows.min(by: { $0.unadjustedDate < $1.unadjustedDate }) else { return nil }
+            return AllocationDraft.existing(
+                title: first.title, category: first.category, amounts: rows.map(\.amount),
+                pattern: rule?.pattern ?? monthlyPattern(of: first, in: all, now: now),
+                day: RepeatCalendar.number(first.unadjustedDate), month: monthAnchor
+            ).map { MissingAllocation(draft: $0, spent: rows.reduce(0) { $0 + $1.amount }) }
+        }
+        .sorted { ($1.spent, $0.draft.title) < ($0.spent, $1.draft.title) }
+    }
+
+    /// Installments and series without a rule: every month. It ends with the last installment, or with
+    /// the last row of a series that was stopped (one that goes on has rows years ahead).
+    private func monthlyPattern(of row: Transaction, in all: [Transaction], now: Date) -> RepeatPattern {
+        let head = row.parentTransactionId ?? row.id
+        let last = all.filter { ($0.parentTransactionId ?? $0.id) == head }.map(\.budgetMonthDate).max()
+            ?? row.budgetMonthDate
+        let hasEnd = row.totalInstallments != nil || last < now.monthAnchor(offsetByMonths: 12)
+        guard hasEnd else {
+            return RepeatPattern(days: [.day(RepeatCalendar.parts(of: row.unadjustedDate).day)])
+        }
+        return .monthly(on: row.unadjustedDate, through: last)
     }
 
     // MARK: - Deferred Card Spending

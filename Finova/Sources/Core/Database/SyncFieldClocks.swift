@@ -68,7 +68,7 @@ enum SyncFieldClocks {
         ]),
         SyncedTable(wire: "budget_allocations", local: "BudgetAllocations", columns: [
             "month_date", "category_key", "allocated_amount", "is_recurring", "parent_allocation_uuid",
-            "is_deleted",
+            "repeat_rule", "is_deleted",
         ]),
         SyncedTable(wire: "wallets", local: "Wallets", columns: [
             "name", "currency", "opening_balance_minor", "opening_date", "sort_order", "is_archived",
@@ -89,7 +89,7 @@ enum SyncFieldClocks {
         ]),
         SyncedTable(wire: "currency_budget_allocations", local: "CurrencyBudgetAllocations", columns: [
             "currency", "month_date", "category_key", "allocated_amount", "is_recurring", "created_at",
-            "is_deleted",
+            "repeat_rule", "is_deleted",
         ]),
         SyncedTable(wire: "categories", local: "Categories", columns: [
             "key", "is_builtin", "name", "name_language", "icon_asset", "color_index", "sort_order",

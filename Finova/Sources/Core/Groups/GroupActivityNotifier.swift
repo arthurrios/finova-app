@@ -473,7 +473,8 @@ final class GroupActivityNotifier {
             // The months of a repeating budget line changed "from here on" (their first row not in
             // the run): one thing, like a transaction series.
             if ["budget_allocations", "currency_budget_allocations"].contains(key.table),
-               let parent = text(row.values["parent_allocation_uuid"]), parent != key.id {
+               let parent = text(row.values["parent_allocation_uuid"]) ?? repeatRule(before, after)?.group,
+               parent != key.id {
                 let slot = "\(maker)|\(key.table)|\(parent)"
                 if allocSlot[slot] == nil { allocSlot[slot] = items.count; items.append(nil) }
                 allocRows[slot, default: []].append((kind, row, before, time))
@@ -798,6 +799,11 @@ final class GroupActivityNotifier {
             || entry["split_of_tx_id"].flatMap { $0 as? Int } != nil
     }
 
+    /// An allocation's repeat. A row that left its repeat (it was deleted) had it before.
+    private static func repeatRule(_ before: SyncRowState?, _ after: SyncRowState?) -> RepeatRule? {
+        RepeatRule(text: text(after?.values["repeat_rule"]) ?? text(before?.values["repeat_rule"]))
+    }
+
     /// Rows the app makes by itself from another row. Their maker did not do anything new.
     private static func isGenerated(table: String, id: String, row: SyncRowState, kind: Kind,
                                     changedIds: [String: Set<String>]) -> Bool {
@@ -806,8 +812,14 @@ final class GroupActivityNotifier {
             // Recurring months and installments hang off their series row.
             guard let parent = text(row.values["parent_transaction_uuid"]) else { return false }
             return kind == .added || changedIds["transactions"]?.contains(parent) == true
-        case "budget_allocations":
-            guard let parent = text(row.values["parent_allocation_uuid"]) else { return false }
+        case "budget_allocations", "currency_budget_allocations":
+            // Later months of a repeat are added as they come near; a new repeat brings its first one.
+            if kind == .added, let rule = repeatRule(nil, row) {
+                guard let first = rule.occurrences(from: rule.from, through: rule.from + 40_000).first else { return false }
+                let uuid = DeterministicIdentity.allocationRepeat(group: rule.group, month: first.day / 100)
+                return changedIds[table]?.contains(uuid) != true
+            }
+            guard table == "budget_allocations", let parent = text(row.values["parent_allocation_uuid"]) else { return false }
             return kind == .added || changedIds["budget_allocations"]?.contains(parent) == true
         case "credit_card_statements":
             // Made and removed per month with the card; only a change to one (paid, dates) is news.

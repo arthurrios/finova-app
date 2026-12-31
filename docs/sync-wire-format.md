@@ -136,8 +136,35 @@ Derived uuid: `statement|<cardUuid>|<closing yyyymm>`.
 
 ### budget_allocations (iOS `BudgetAllocations`)
 
-Travels: `month_date`, `category_key`, `allocated_amount`, `is_recurring`, `parent_allocation_uuid`.
-Derived uuid: allocation month `allocinstance|<parentUuid>|<yyyymm>`.
+Travels: `month_date`, `category_key`, `allocated_amount`, `is_recurring`, `parent_allocation_uuid`,
+`repeat_rule`.
+Derived uuid: allocation month `allocinstance|<parentUuid>|<yyyymm>`; a month of a `repeat_rule`
+`allocrepeat|<group>|<yyyymm>`.
+
+`repeat_rule` on an allocation (also in `currency_budget_allocations`) has the format of a transaction's
+`repeat_rule`, with these differences:
+
+- One row per month and category. `allocated_amount` = amount per time x how many times the repeat falls
+  in the month. A month with none has no row.
+- The lane (the last part) is the amount per time in minor units, for example `1|<group>|m2|1|20270101||15000`.
+  If it is not a number, use the newest live row's amount divided by its count. An edit of one month, or
+  "through this month", does not change it. "This and later" and "all" do.
+- The rows have `is_recurring` 0 and no parent. The group ties them. An app that does not know the rule
+  sees plain one-month allocations.
+- Every month, one day, no end has no rule: it stays a series with `is_recurring` 1.
+- The first day is day 1 of the month (months) or the picked date (weeks).
+- A month the user deletes keeps its rule and is never made again. A row removed by a change, by "this and
+  later" or by "all" gets `repeat_rule` = NULL before it is deleted, except when its group still has later
+  rows after a new end.
+- Months are added only after the group's last row, up to 36 months ahead, and not where the category
+  already has another allocation. A month that comes back takes its derived uuid again.
+- A changed repeat starts at the opened month or the current one, whichever is later. Earlier rows keep the
+  old rule, ended the day before. An old series that is changed becomes `m1` rows with the same group.
+
+A new or changed repeat replaces the category's other allocations from its first month (never a past one)
+to its end, or 36 months ahead: months of the repeat get its amount, and the ones in between are removed,
+unless the category has its own expenses there: then the month gets a plain allocation of their total.
+Another series that loses months ends there. The user sees the months first.
 
 ### wallets (iOS `Wallets`)
 
@@ -163,7 +190,9 @@ Derived uuid: `currencybudget|<accountId>|<currency>|<yyyymm>`.
 
 ### currency_budget_allocations (iOS `CurrencyBudgetAllocations`)
 
-Travels: `currency`, `month_date`, `category_key`, `allocated_amount`, `is_recurring`, `created_at`.
+Travels: `currency`, `month_date`, `category_key`, `allocated_amount`, `is_recurring`, `repeat_rule`,
+`created_at`. `repeat_rule` works as in `budget_allocations`. Where a repeat starts in the middle of a
+row with `is_recurring` 1, that one ends with an amount 0 row in the same month.
 `is_recurring` 1 holds from its month until the next such row, and amount 0 ends it. `is_recurring` 0
 is for its own month only and wins there, and amount 0 leaves that month without a plan. Of two rows
 for one month and kind, the newest counts.

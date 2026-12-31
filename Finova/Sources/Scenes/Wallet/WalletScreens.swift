@@ -1404,7 +1404,10 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     func category(_ key: String) -> TransactionCategory? { TransactionCategory.stored(key)}
     let allocations = lines.filter { $0.allocated > 0 }.compactMap { line in
       category(line.categoryKey).map {
-        BudgetAllocation(monthDate: month, category: $0, allocatedAmount: line.allocated, usedAmount: line.used)
+        BudgetAllocation(
+          monthDate: month, category: $0, allocatedAmount: line.allocated,
+          repeatRule: service.allocationRule(currency: currency, month: month, categoryKey: line.categoryKey),
+          usedAmount: line.used)
       }
     }
     let spending = lines.filter { $0.allocated == 0 && $0.used > 0 }.compactMap { line in

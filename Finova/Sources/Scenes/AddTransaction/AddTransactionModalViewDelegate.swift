@@ -34,6 +34,8 @@ public struct AddTransactionData {
   var splitEdited = false
   /// Repeating: the repeat the user picked (nil = every month on the date's day, or no change).
   var repeatPattern: RepeatPattern? = nil
+  /// New repeating expense: the allocation to create with it.
+  var allocation: AllocationDraft? = nil
   /// Edit: other series that become part of this one.
   var joining: Set<Int> = []
 
@@ -61,6 +63,8 @@ public struct InstallmentTransactionData {
   let businessDayRule: BusinessDayRule
   /// "Dividir entre carteiras" on a new installment income: the parts every installment gets.
   var splitParts: [IncomeSplitPart]? = nil
+  /// New installment expense: the allocation to create with it.
+  var allocation: AllocationDraft? = nil
 
   init(title: String, totalAmount: Int, date: String, category: String, transactionType: String, installments: Int, creditCardId: Int? = nil, businessDayRule: BusinessDayRule = .exact) {
     self.title = title
@@ -93,6 +97,8 @@ protocol AddTransactionModalViewDelegate: AnyObject {
   func didRequestRepeatOptions(
     pattern: RepeatPattern, date: Date, workdayRule: BusinessDayRule?, editing: Transaction?,
     completion: @escaping (RepeatPattern, Set<Int>, BusinessDayRule?) -> Void)
+  /// True when the category has no allocation in the month, and the user may create one.
+  func canCreateAllocation(category: TransactionCategory, month: Int) -> Bool
   func didTapCreateCreditCard()
   func closeModal()
   /// No rate is cached for `currency` (offline, first use). Asks the user to type one; the

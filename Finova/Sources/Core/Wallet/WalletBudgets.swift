@@ -175,9 +175,80 @@ extension WalletService {
     }
   }
 
+  // MARK: - Allocations with a repeat rule (`AllocationRepeat`)
+
+  func allocationRepeat(_ currency: String) -> AllocationRepeat {
+    AllocationRepeat(
+      .wallet(currency), db: db, scope: LedgerScope(groupId: groupId, localUid: user), now: nowDate, space: space)
+  }
+
+  /// The rule of the row that gives the month its allocation. Nil: one month, or a plain series.
+  func allocationRule(currency: String, month: Int, categoryKey: String) -> RepeatRule? {
+    allocationRepeat(currency).row(category: categoryKey, month: month)?.rule
+  }
+
+  /// The category's expenses in the currency, by month (yyyymm).
+  private func spendingByMonth(currency: String, categoryKey: String) -> [Int: Int] {
+    entries(currency: currency)
+      .filter { $0.kind == .expense && ($0.category ?? TransactionCategory.miscellaneous.key) == categoryKey }
+      .reduce(into: [:]) { $0[DeterministicIdentity.monthKey($1.monthAnchor), default: 0] += $1.amountMinor }
+  }
+
+  /// What a new repeat, or a new repeat for the month's allocation (`changing`), does to the category.
+  func repeatEffect(currency: String, month: Int, categoryKey: String, pattern: RepeatPattern, start: DayNumber,
+                    changing: Bool) -> AllocationRepeat.Effect {
+    let repeats = allocationRepeat(currency)
+    let spending = spendingByMonth(currency: currency, categoryKey: categoryKey)
+    if changing, let row = repeats.row(category: categoryKey, month: month) {
+      return repeats.effect(changing: row.id, to: pattern, start: start, spending: spending)
+    }
+    return repeats.effect(
+      category: categoryKey, pattern: pattern, start: start, month: month,
+      ownMonths: changing ? seriesMonths(currency: currency, month: month, categoryKey: categoryKey) : [],
+      spending: spending)
+  }
+
+  private func seriesMonths(currency: String, month: Int, categoryKey: String) -> [Int] {
+    allocationPlan(currency: currency, categoryKey: categoryKey)
+      .seriesMonths(from: month, limit: SeriesMonths.horizonMonths + 1)
+  }
+
+  /// A new repeating allocation. `amount` is per time. See `BudgetAllocationService.createRepeating`.
+  func createRepeating(currency: String, month: Int, categoryKey: String, amount: Int, pattern: RepeatPattern,
+                       start: DayNumber, overwrite: Bool) throws {
+    guard amount > 0 else { throw WalletError.invalidAmount }
+    if pattern.isPlainMonthlyAllocation {
+      return try createAllocation(
+        currency: currency, month: AllocationRepeat.anchor(start / 100), categoryKey: categoryKey, amount: amount,
+        isRecurring: true, overwrite: overwrite)
+    }
+    try allocationRepeat(currency).create(
+      category: categoryKey, each: amount, pattern: pattern, start: start, month: month, overwrite: overwrite,
+      spending: spendingByMonth(currency: currency, categoryKey: categoryKey))
+  }
+
+  /// Changes how the month's allocation repeats, from that month (or this one, if later) on.
+  func changeRepeat(currency: String, month: Int, categoryKey: String, pattern: RepeatPattern, start: DayNumber,
+                    newAmount: Int?) throws {
+    let repeats = allocationRepeat(currency)
+    let spending = spendingByMonth(currency: currency, categoryKey: categoryKey)
+    if let row = repeats.row(category: categoryKey, month: month) {
+      return try repeats.change(id: row.id, to: pattern, start: start, newEach: newAmount, spending: spending)
+    }
+    // A plain series is one row for all its months: it ends here and the repeat takes over.
+    let plan = allocationPlan(currency: currency, categoryKey: categoryKey)
+    try repeats.create(
+      category: categoryKey, each: newAmount ?? plan.amount(in: month), pattern: pattern, start: start,
+      month: max(month, nowDate.monthAnchor), overwrite: true, spending: spending)
+  }
+
   func editAllocation(currency: String, month: Int, categoryKey: String, amount: Int,
                       option: AllocationEditOption) throws {
     guard amount > 0 else { throw WalletError.invalidAmount }
+    let repeats = allocationRepeat(currency)
+    if let row = repeats.row(category: categoryKey, month: month) {
+      return try repeats.edit(id: row.id, each: amount, option: option)
+    }
     try requireAllocationRight(currency: currency, month: month, categoryKey: categoryKey, delete: false)
     try changeAllocations(currency: currency, categoryKey: categoryKey) {
       $0.edit(amount, at: month, option: option)
@@ -185,6 +256,10 @@ extension WalletService {
   }
 
   func deleteAllocation(currency: String, month: Int, categoryKey: String, option: AllocationDeleteOption) throws {
+    let repeats = allocationRepeat(currency)
+    if let row = repeats.row(category: categoryKey, month: month) {
+      return try repeats.delete(id: row.id, option: option)
+    }
     try requireAllocationRight(currency: currency, month: month, categoryKey: categoryKey, delete: true)
     try changeAllocations(currency: currency, categoryKey: categoryKey) {
       $0.delete(at: month, option: option)

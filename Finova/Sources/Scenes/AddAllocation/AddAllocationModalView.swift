@@ -9,10 +9,12 @@ import UIKit
 
 protocol AddAllocationModalViewDelegate: AnyObject {
     func didTapClose()
-    /// - Parameter recurrenceEndMonth: last month anchor the recurring series should cover;
-    ///   `nil` means ongoing ("Always"). Ignored when `isRecurring` is false.
-    func didTapSave(
-        category: TransactionCategory, amount: Int, isRecurring: Bool, recurrenceEndMonth: Int?)
+    /// - Parameters:
+    ///   - pattern: how it repeats, `amount` then being per time. Nil: this month only.
+    ///   - start: the first day the repeat counts from.
+    func didTapSave(category: TransactionCategory, amount: Int, pattern: RepeatPattern?, start: DayNumber)
+    func didRequestRepeatOptions(
+        pattern: RepeatPattern, start: DayNumber, completion: @escaping (RepeatPattern, DayNumber) -> Void)
     func handleError(title: String, message: String)
 }
 
@@ -151,7 +153,7 @@ final class AddAllocationModalView: UIView {
         let label = UILabel()
         label.font = Fonts.textSM.font
         label.textColor = Colors.gray700
-        label.text = "allocation.add.recurring".localized
+        label.text = "allocation.repeat.toggle".localized
         label.setContentHuggingPriority(.required, for: .horizontal)
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -166,75 +168,50 @@ final class AddAllocationModalView: UIView {
         return toggle
     }()
 
-    // MARK: - Recurrence Duration
+    // MARK: - Repeat
     //
-    // Progressive disclosure: hidden until Recurring is switched on, so the common "ongoing
-    // budget" path stays a single tap. Presets give speed; the resolved end month is always
-    // spelled out underneath so the user never has to do the date math themselves.
+    // Hidden until Repeat is switched on, so an allocation for one month stays as short as it was.
+    // The same options as a repeating transaction (`RepeatOptionsViewController`).
 
-    /// `nil` = ongoing ("Always"), otherwise the last month anchor the series should cover.
-    private var recurrenceEndMonth: Int?
+    /// Every month: what the switch turns on.
+    private(set) var pattern = RepeatPattern(days: [.day(1)])
+    /// The first day the repeat counts from: day 1 of the month, or the first day of a weekly repeat.
+    private(set) var start: DayNumber = AllocationRepeat.firstDay(ofMonth: Date().monthAnchor)
 
-    /// The month this allocation starts in — presets are computed relative to it.
+    /// The month this allocation is made in.
     private var baseMonthAnchor: Int = Date().monthAnchor
+    private var currencyCode: String?
+
+    private lazy var repeatButton: RepeatButton = {
+        let button = RepeatButton(identifier: "addAllocation.repeat")
+        button.isHidden = true
+        button.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
+        button.addTarget(self, action: #selector(repeatTapped), for: .touchUpInside)
+        return button
+    }()
+
+    /// "5 × $20 = $100 in January 2027", or the first month when it is not this one.
+    private let repeatInfoLabel: UILabel = {
+        let label = UILabel()
+        label.font = Fonts.textXS.font
+        label.textColor = Colors.gray500
+        label.numberOfLines = 0
+        label.isHidden = true
+        return label
+    }()
 
     /// A wallet's allocation: the amount types in the wallet's currency.
     func setWalletCurrency(_ code: String) {
         amountTextField.setCurrency(code)
+        currencyCode = code
     }
 
-    /// Sets the starting month so "6 months" resolves to the right end month.
+    /// Sets the month the allocation is made in.
     func setBaseMonth(_ anchor: Int) {
         baseMonthAnchor = anchor
-        rebuildDurationMenu()
-        updateDurationDisplay()
+        start = AllocationRepeat.firstDay(ofMonth: anchor)
+        updateRepeat()
     }
-
-    private static let durationPresets = [3, 6, 12, 24]
-
-    private lazy var durationRowStackView: UIStackView = {
-        let stack = UIStackView(arrangedSubviews: [durationLabel, durationButton])
-        stack.axis = .horizontal
-        stack.alignment = .center
-        stack.distribution = .equalSpacing
-        stack.isHidden = true
-        // Never let this row be compressed away into the row above it.
-        stack.setContentCompressionResistancePriority(.required, for: .vertical)
-        stack.setContentHuggingPriority(.required, for: .vertical)
-        return stack
-    }()
-
-    private let durationLabel: UILabel = {
-        let label = UILabel()
-        label.font = Fonts.textSM.font
-        label.textColor = Colors.gray700
-        label.text = "allocation.recurrence.duration".localized
-        label.setContentHuggingPriority(.required, for: .horizontal)
-        label.setContentCompressionResistancePriority(.required, for: .horizontal)
-        return label
-    }()
-
-    private lazy var durationButton: UIButton = {
-        let button = UIButton(type: .system)
-        button.titleLabel?.font = Fonts.textSM.font
-        button.setTitleColor(Colors.accentText, for: .normal)
-        button.showsMenuAsPrimaryAction = true
-        button.setContentHuggingPriority(.required, for: .horizontal)
-        button.setContentCompressionResistancePriority(.required, for: .vertical)
-        // Comfortable tap target for a menu trigger.
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
-        return button
-    }()
-
-    /// Spells out the concrete end month ("Until Dec 2026") for whatever preset is chosen.
-    private let durationResolvedLabel: UILabel = {
-        let label = UILabel()
-        label.font = Fonts.textXS.font
-        label.textColor = Colors.gray500
-        label.textAlignment = .right
-        label.isHidden = true
-        return label
-    }()
 
     let separator: UIView = {
         let view = UIView()
@@ -284,19 +261,19 @@ final class AddAllocationModalView: UIView {
         recurringOptionStackView.addArrangedSubview(recurringLabel)
         recurringOptionStackView.addArrangedSubview(recurringSwitch)
 
-        // Build recurring section stack (section label + option row + duration disclosure)
+        // Build recurring section stack (section label + switch row + repeat options)
         recurringSectionStackView.addArrangedSubview(recurringSectionLabel)
         recurringSectionStackView.addArrangedSubview(recurringOptionStackView)
-        recurringSectionStackView.addArrangedSubview(durationRowStackView)
-        recurringSectionStackView.addArrangedSubview(durationResolvedLabel)
+        recurringSectionStackView.addArrangedSubview(repeatButton)
+        recurringSectionStackView.addArrangedSubview(repeatInfoLabel)
 
         categoryPickerView.reportCoachMarkFill(as: .allocationCategory)
         amountTextField.reportCoachMarkFill(as: .allocationAmount)
         recurringSectionStackView.accessibilityIdentifier = CoachMarkTarget.allocationRecurring.rawValue
         saveButton.accessibilityIdentifier = CoachMarkTarget.allocationSave.rawValue
         recurringSwitch.addTarget(self, action: #selector(recurringSwitchChanged), for: .valueChanged)
-        rebuildDurationMenu()
-        updateDurationDisplay()
+        amountTextField.textField.addTarget(self, action: #selector(amountChanged), for: .editingChanged)
+        updateRepeat()
 
         addSubview(contentStackView)
         addSubview(categoryDisplayView)
@@ -339,6 +316,16 @@ final class AddAllocationModalView: UIView {
         }
     }
 
+    /// A new allocation filled in from a transaction.
+    func fill(from draft: AllocationDraft) {
+        amountTextField.setCentsValue(draft.amount)
+        recurringSwitch.isOn = true
+        pattern = draft.pattern
+        start = draft.start
+        updateRepeat()
+    }
+
+    /// - Parameter isRecurring: it repeats, with a rule or as a plain monthly series.
     func configureForEdit(allocation: BudgetAllocation, isRecurring: Bool) {
         isEditMode = true
         editingAllocation = allocation
@@ -363,12 +350,17 @@ final class AddAllocationModalView: UIView {
         categoryDisplayLabel.text = allocation.category.displayName
 
         // Pre-fill amount
-        amountTextField.setCentsValue(allocation.allocatedAmount)
+        amountTextField.setCentsValue(allocation.amountPerTime)
 
         // Set recurring switch (disabled in edit mode)
         recurringSwitch.isOn = isRecurring
         recurringSwitch.isEnabled = false
         recurringLabel.textColor = Colors.gray500
+        if let rule = allocation.repeatRule {
+            pattern = rule.pattern
+            start = AllocationRepeat.start(editing: rule, inMonth: allocation.monthDate) ?? start
+        }
+        updateRepeat()
     }
 
     // MARK: - Actions
@@ -377,94 +369,58 @@ final class AddAllocationModalView: UIView {
         delegate?.didTapClose()
     }
 
-    // MARK: - Recurrence Duration
+    // MARK: - Repeat
 
     @objc private func recurringSwitchChanged() {
-        let on = recurringSwitch.isOn
-        if !on { recurrenceEndMonth = nil }
         UIView.animate(withDuration: 0.2) {
-            self.durationRowStackView.isHidden = !on
-            self.durationResolvedLabel.isHidden = !on || self.recurrenceEndMonth == nil
+            self.updateRepeat()
             self.layoutIfNeeded()
         }
-        updateDurationDisplay()
     }
 
-    /// Month anchor `count` months after the allocation's own month.
-    private func monthAnchor(offsetFromBase count: Int) -> Int? {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(abbreviation: "UTC")!
-        let base = Date(timeIntervalSince1970: TimeInterval(baseMonthAnchor))
-        return cal.date(byAdding: .month, value: count, to: base)?.monthAnchor
+    @objc private func amountChanged() { updateRepeat() }
+
+    @objc private func repeatTapped() {
+        delegate?.didRequestRepeatOptions(pattern: pattern, start: start) { [weak self] pattern, start in
+            guard let self else { return }
+            // Other days of the month may come before the day a transaction started on.
+            let moved = pattern != self.pattern && pattern.unit == .month
+            self.pattern = pattern
+            self.start = moved ? start / 100 * 100 + 1 : start
+            self.updateRepeat()
+        }
     }
 
-    private func monthDisplayName(for anchor: Int) -> String {
+    private func updateRepeat() {
+        let on = recurringSwitch.isOn
+        let info = on ? repeatInfo() : nil
+        // A stack view counts a second "hidden" on an arranged view, so only real changes are set.
+        if repeatButton.isHidden != !on { repeatButton.isHidden = !on }
+        repeatButton.show(pattern, from: RepeatCalendar.date(start) ?? Date())
+        repeatInfoLabel.text = info
+        if repeatInfoLabel.isHidden != (info == nil) { repeatInfoLabel.isHidden = info == nil }
+    }
+
+    /// Nil when the first month is this one and the repeat falls in it once.
+    private func repeatInfo() -> String? {
+        let rule = RepeatRule(group: "info", pattern: pattern, from: start)
+        let base = DeterministicIdentity.monthKey(baseMonthAnchor)
+        guard let first = rule.occurrences(from: max(start, base * 100 + 1), through: start + 40_000).first else { return nil }
+        let key = first.day / 100
+        let times = AllocationRepeat.times(rule, in: key)
         let formatter = DateFormatter()
-        formatter.locale = Locale.current
-        formatter.dateFormat = "MMM yyyy"
-        formatter.timeZone = TimeZone(abbreviation: "UTC")
-        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(anchor)))
-    }
-
-    private func rebuildDurationMenu() {
-        var actions: [UIMenuElement] = []
-
-        actions.append(UIAction(
-            title: "allocation.recurrence.always".localized,
-            state: recurrenceEndMonth == nil ? .on : .off
-        ) { [weak self] _ in
-            self?.recurrenceEndMonth = nil
-            self?.rebuildDurationMenu()
-            self?.updateDurationDisplay()
-        })
-
-        for preset in Self.durationPresets {
-            // A preset of N means N more months on top of the starting month.
-            guard let anchor = monthAnchor(offsetFromBase: preset - 1) else { continue }
-            actions.append(UIAction(
-                title: String(format: "allocation.recurrence.months".localized, preset),
-                state: recurrenceEndMonth == anchor ? .on : .off
-            ) { [weak self] _ in
-                self?.recurrenceEndMonth = anchor
-                self?.rebuildDurationMenu()
-                self?.updateDurationDisplay()
-            })
+        formatter.dateFormat = "MMMM yyyy"
+        let month = formatter.string(from: Date.fromMonthAnchor(AllocationRepeat.anchor(key)))
+        var lines: [String] = []
+        if times > 1 || pattern.unit == .week || pattern.days.count > 1 {
+            lines.append(amountTextField.centsValue > 0
+                ? "allocation.repeat.times".localized(
+                    times, amountTextField.centsValue.currencyString(in: currencyCode),
+                    (amountTextField.centsValue * times).currencyString(in: currencyCode), month)
+                : "allocation.repeat.perTime".localized)
         }
-
-        // Exact end month — a submenu of every month within the generation horizon.
-        var monthActions: [UIAction] = []
-        for offset in 1...RecurringTransactionManager.horizonMonths {
-            guard let anchor = monthAnchor(offsetFromBase: offset) else { continue }
-            monthActions.append(UIAction(
-                title: monthDisplayName(for: anchor),
-                state: recurrenceEndMonth == anchor ? .on : .off
-            ) { [weak self] _ in
-                self?.recurrenceEndMonth = anchor
-                self?.rebuildDurationMenu()
-                self?.updateDurationDisplay()
-            })
-        }
-        actions.append(UIMenu(
-            title: "allocation.recurrence.chooseEnd".localized,
-            children: monthActions))
-
-        durationButton.menu = UIMenu(title: "", children: actions)
-    }
-
-    private func updateDurationDisplay() {
-        if let end = recurrenceEndMonth {
-            // Show the preset label when it matches one, otherwise the month itself.
-            let matchedPreset = Self.durationPresets.first { monthAnchor(offsetFromBase: $0 - 1) == end }
-            let title = matchedPreset.map { String(format: "allocation.recurrence.months".localized, $0) }
-                ?? monthDisplayName(for: end)
-            durationButton.setTitle("\(title)  ⌄", for: .normal)
-            durationResolvedLabel.text = String(
-                format: "allocation.recurrence.until".localized, monthDisplayName(for: end))
-            durationResolvedLabel.isHidden = !recurringSwitch.isOn
-        } else {
-            durationButton.setTitle("\("allocation.recurrence.always".localized)  ⌄", for: .normal)
-            durationResolvedLabel.isHidden = true
-        }
+        if key != base { lines.append("allocation.repeat.starts".localized(month)) }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     @objc private func didTapSaveAllocation() {
@@ -498,13 +454,8 @@ final class AddAllocationModalView: UIView {
             return
         }
 
-        let amount = amountTextField.centsValue
-        let isRecurring = recurringSwitch.isOn
-
         delegate?.didTapSave(
-            category: selectedCategory,
-            amount: amount,
-            isRecurring: isRecurring,
-            recurrenceEndMonth: isRecurring ? recurrenceEndMonth : nil)
+            category: selectedCategory, amount: amountTextField.centsValue,
+            pattern: recurringSwitch.isOn ? pattern : nil, start: start)
     }
 }

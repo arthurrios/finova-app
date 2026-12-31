@@ -18,6 +18,8 @@ struct BudgetAllocationModel: Codable {
     let isRecurring: Bool
     let parentAllocationId: Int?
     let sharedGroupId: String?
+    /// How the row repeats (`RepeatRule`), as stored. Nil: one month, or a plain monthly series.
+    let repeatRule: String?
     let updatedAt: Date?
     let createdByUid: String?
 
@@ -28,6 +30,7 @@ struct BudgetAllocationModel: Codable {
          isRecurring: Bool = false,
          parentAllocationId: Int? = nil,
          sharedGroupId: String? = nil,
+         repeatRule: String? = nil,
          updatedAt: Date? = nil,
          createdByUid: String? = nil
     ) {
@@ -38,6 +41,7 @@ struct BudgetAllocationModel: Codable {
         self.isRecurring = isRecurring
         self.parentAllocationId = parentAllocationId
         self.sharedGroupId = sharedGroupId
+        self.repeatRule = repeatRule
         self.updatedAt = updatedAt
         self.createdByUid = createdByUid
     }
@@ -92,6 +96,19 @@ struct BudgetAllocation: Identifiable {
     let isRecurring: Bool
     let parentAllocationId: Int?
     let sharedGroupId: String?
+    /// How the allocation repeats, when it is not a plain monthly series. See `AllocationRepeat`.
+    let repeatRule: RepeatRule?
+
+    /// Part of a repeat of any kind. The first row of an ended monthly series is not marked.
+    var repeats: Bool { isRecurring || parentAllocationId != nil || repeatRule != nil }
+
+    /// How many times the repeat falls in this month.
+    var times: Int {
+        repeatRule.map { max(1, AllocationRepeat.times($0, in: DeterministicIdentity.monthKey(monthDate))) } ?? 1
+    }
+
+    /// The amount per time.
+    var amountPerTime: Int { Int((Double(allocatedAmount) / Double(times)).rounded()) }
 
     var usedAmount: Int = 0
     
@@ -117,6 +134,7 @@ struct BudgetAllocation: Identifiable {
         isRecurring: Bool = false,
         parentAllocationId: Int? = nil,
         sharedGroupId: String? = nil,
+        repeatRule: RepeatRule? = nil,
         usedAmount: Int = 0
     ) {
         self.dbId = dbId
@@ -126,6 +144,7 @@ struct BudgetAllocation: Identifiable {
         self.isRecurring = isRecurring
         self.parentAllocationId = parentAllocationId
         self.sharedGroupId = sharedGroupId
+        self.repeatRule = repeatRule
         self.usedAmount = usedAmount
     }
 
@@ -137,6 +156,7 @@ struct BudgetAllocation: Identifiable {
         self.isRecurring = model.isRecurring
         self.parentAllocationId = model.parentAllocationId
         self.sharedGroupId = model.sharedGroupId
+        self.repeatRule = RepeatRule(text: model.repeatRule)
         self.usedAmount = 0
     }
 

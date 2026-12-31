@@ -80,6 +80,8 @@ class MonthCarouselCell: UICollectionViewCell {
 
     var onAllocationTapped: ((BudgetAllocation) -> Void)?
     var onUnallocatedSpendingTapped: ((UnallocatedCategorySpending) -> Void)?
+    /// A repeating transaction without an allocation: opens a new one, already filled in.
+    var onMissingAllocationTapped: ((AllocationDraft) -> Void)?
     var onBudgetsConfigTapped: ((Int) -> Void)?
     var onBudgetHistoryTapped: ((Int) -> Void)?
     var onDefineBudgetTapped: ((Int) -> Void)?
@@ -208,6 +210,7 @@ class MonthCarouselCell: UICollectionViewCell {
     private(set) var isShowingBudgetView = false
     private var currentAllocations: [BudgetAllocation] = []
     private var currentUnallocatedSpending: [UnallocatedCategorySpending] = []
+    private var currentMissing: [MissingAllocation] = []
     private(set) var currentMonthAnchor: Int = 0
     private let allocationService = BudgetAllocationService()
     private let tagService = AllocationTagService.shared
@@ -222,11 +225,12 @@ class MonthCarouselCell: UICollectionViewCell {
     /// which runs per row per layout pass.
     private var visibleAllocations: [BudgetAllocation] = []
     private var visibleUnallocatedSpending: [UnallocatedCategorySpending] = []
+    private var visibleMissing: [MissingAllocation] = []
 
     /// Single source of truth for "how many rows are there", so the count badge, the table height and
     /// `numberOfRowsInSection` can never disagree.
     private var visibleRowCount: Int {
-        visibleAllocations.count + visibleUnallocatedSpending.count
+        visibleAllocations.count + visibleMissing.count + visibleUnallocatedSpending.count
     }
 
     /// Which ledger this cell renders. Injected at configure time by the dashboard, alongside
@@ -652,6 +656,8 @@ class MonthCarouselCell: UICollectionViewCell {
         // unsorted one, so the donut and the rows beneath it agree about order.
         currentAllocations = resolvedAllocations.sorted { $0.allocatedAmount > $1.allocatedAmount }
         currentUnallocatedSpending = resolvedSpending
+        currentMissing = allocationService.missingAllocations(
+            forMonth: currentMonthAnchor, in: ledgerScope, unallocated: resolvedSpending)
 
         let book = tagService.book
         tagBreakdown = AllocationTagBreakdown(
@@ -709,6 +715,14 @@ class MonthCarouselCell: UICollectionViewCell {
         } else {
             visibleAllocations = currentAllocations
             visibleUnallocatedSpending = currentUnallocatedSpending
+        }
+        // The repeating transactions of the categories shown. A category they cover in full needs no row
+        // of its own, or the same money would be listed twice.
+        let shownCategories = Set(visibleUnallocatedSpending.map(\.category))
+        visibleMissing = currentMissing.filter { shownCategories.contains($0.draft.category) }
+        visibleUnallocatedSpending.removeAll { spending in
+            visibleMissing.filter { $0.draft.category == spending.category }.reduce(0) { $0 + $1.spent }
+                >= spending.spentAmount
         }
 
         allocationsTableView.reloadData()
@@ -2086,6 +2100,7 @@ class MonthCarouselCell: UICollectionViewCell {
         allocationsTableHeightConstraint = nil
         currentAllocations = []
         currentUnallocatedSpending = []
+        currentMissing = []
 
         // Cells are reused, so a filter left set here would apply to a different month - and if that
         // month has no such tag, to a list with no chip left to clear it. Same class of bug that
@@ -2094,6 +2109,7 @@ class MonthCarouselCell: UICollectionViewCell {
         tagBreakdown = .empty
         visibleAllocations = []
         visibleUnallocatedSpending = []
+        visibleMissing = []
         tagStripHeightConstraint?.constant = 0
 
         // Reset scroll state to default
@@ -2245,7 +2261,8 @@ extension MonthCarouselCell: UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         if tableView === allocationsTableView {
-            // Total count: allocated items first, then unallocated items. `visible*` rather than
+            // Total count: allocated items first, then repeating transactions without an allocation,
+            // then other unallocated spending. `visible*` rather than
             // `current*` so a tag filter narrows the list.
             return visibleRowCount
         }
@@ -2261,7 +2278,6 @@ extension MonthCarouselCell: UITableViewDataSource, UITableViewDelegate {
                 return UITableViewCell()
             }
 
-            // Check if this is an allocated or unallocated row
             if indexPath.row < visibleAllocations.count {
                 // Allocated category
                 let allocation = visibleAllocations[indexPath.row]
@@ -2269,9 +2285,15 @@ extension MonthCarouselCell: UITableViewDataSource, UITableViewDelegate {
                 cell.setTapAction { [weak self] in
                     self?.didTapAllocation(allocation)
                 }
+            } else if indexPath.row < visibleAllocations.count + visibleMissing.count {
+                let draft = visibleMissing[indexPath.row - visibleAllocations.count].draft
+                cell.configure(with: draft)
+                cell.setTapAction { [weak self] in
+                    self?.onMissingAllocationTapped?(draft)
+                }
             } else {
                 // Unallocated category with spending
-                let unallocatedIndex = indexPath.row - visibleAllocations.count
+                let unallocatedIndex = indexPath.row - visibleAllocations.count - visibleMissing.count
                 let unallocatedSpending = visibleUnallocatedSpending[unallocatedIndex]
                 cell.configure(with: unallocatedSpending)
                 cell.setTapAction { [weak self] in

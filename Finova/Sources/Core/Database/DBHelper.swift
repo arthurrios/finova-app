@@ -110,6 +110,7 @@ class DBHelper {
             try migrateImportColumns()
             try migrateForeignCurrencyColumns()
             try migrateWalletTables()
+            try migrateAllocationRepeatColumns()
             try migrateCategoriesTable()
             try createFamilyGroupTables()
             createMissingIndexes()
@@ -5228,7 +5229,7 @@ class DBHelper {
         guard isInitialized else { return [] }
         let query = """
             SELECT id, month_date, category_key, allocated_amount, is_recurring,
-                   parent_allocation_id, shared_group_id
+                   parent_allocation_id, shared_group_id, repeat_rule
             FROM BudgetAllocations
             WHERE \(filter.map { $0.sql + " AND" } ?? "") (is_deleted IS NULL OR is_deleted = 0);
             """
@@ -5259,7 +5260,8 @@ class DBHelper {
                 allocatedAmount: allocatedAmount,
                 isRecurring: isRecurring,
                 parentAllocationId: parentAllocationId,
-                sharedGroupId: sharedGroupId
+                sharedGroupId: sharedGroupId,
+                repeatRule: sqlite3_column_text(statement, 7).map { String(cString: $0) }
             ))
         }
         return results
@@ -5315,7 +5317,7 @@ class DBHelper {
         guard isInitialized else { return [] }
         let query = """
             SELECT id, month_date, category_key, allocated_amount, is_recurring,
-                   parent_allocation_id, shared_group_id
+                   parent_allocation_id, shared_group_id, repeat_rule
             FROM BudgetAllocations
             WHERE shared_group_id = ? AND (is_deleted IS NULL OR is_deleted = 0);
             """
@@ -5344,7 +5346,8 @@ class DBHelper {
                 allocatedAmount: allocatedAmount,
                 isRecurring: isRecurring,
                 parentAllocationId: parentAllocationId,
-                sharedGroupId: sharedGroupId
+                sharedGroupId: sharedGroupId,
+                repeatRule: sqlite3_column_text(statement, 7).map { String(cString: $0) }
             ))
         }
         return results
@@ -5354,7 +5357,7 @@ class DBHelper {
         guard isInitialized else { return nil }
         let query = """
             SELECT id, month_date, category_key, allocated_amount, is_recurring,
-                   parent_allocation_id, shared_group_id
+                   parent_allocation_id, shared_group_id, repeat_rule
             FROM BudgetAllocations WHERE id = ?;
             """
         var statement: OpaquePointer?
@@ -5379,7 +5382,8 @@ class DBHelper {
             allocatedAmount: allocatedAmount,
             isRecurring: isRecurring,
             parentAllocationId: parentAllocationId,
-            sharedGroupId: sharedGroupId
+            sharedGroupId: sharedGroupId,
+            repeatRule: sqlite3_column_text(statement, 7).map { String(cString: $0) }
         )
     }
 
@@ -7007,6 +7011,17 @@ class DBHelper {
             CREATE INDEX IF NOT EXISTS idx_tx_wallet_transfer
                 ON Transactions(wallet_transfer_uuid) WHERE wallet_transfer_uuid IS NOT NULL;
             """, nil, nil, nil)
+    }
+
+    /// How a repeating allocation repeats (`RepeatRule`, see `AllocationRepeat`). NULL: a one-month
+    /// allocation or a plain monthly series, as before. No backfill, so nothing is marked for sync.
+    private func migrateAllocationRepeatColumns() throws {
+        for (table, wire) in [("BudgetAllocations", "budget_allocations"),
+                              ("CurrencyBudgetAllocations", "currency_budget_allocations")] {
+            let had = sqlite3_exec(db, "SELECT repeat_rule FROM \(table) LIMIT 0;", nil, nil, nil) == SQLITE_OK
+            try addColumnIfNotExists(table: table, column: "repeat_rule", definition: "TEXT")
+            if !had { adoptKeptGroupText(table: table, wire: wire, field: "repeat_rule") }
+        }
     }
 
     /// User categories (2.0). One row per category per user; `key` is what `Transactions.category`

@@ -174,7 +174,8 @@ struct RecurringSeriesLinker {
   func repairAllocationSeries(around parentId: Int) -> Int {
     let all = allocationRepo.fetchAllAllocations()
 
-    guard let parent = all.first(where: { $0.dbId == parentId }) else { return 0 }
+    // A repeat with a rule is tied by its rule, and older rows are never part of it.
+    guard let parent = all.first(where: { $0.dbId == parentId }), parent.repeatRule == nil else { return 0 }
     let targetKey = AllocationSeriesFingerprint(
       scope: parent.sharedGroupId, category: parent.category.key)
 

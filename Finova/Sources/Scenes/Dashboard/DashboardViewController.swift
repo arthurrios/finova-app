@@ -1671,6 +1671,9 @@ extension DashboardViewController: UICollectionViewDataSource {
                 // Navigate to unallocated details screen where user can see transactions and create allocation
                 self?.flowDelegate?.navigateToUnallocatedDetails(unallocatedSpending: unallocatedSpending)
             }
+            cell.onMissingAllocationTapped = { [weak self] draft in
+                self?.flowDelegate?.openAddAllocationModal(draft: draft)
+            }
             cell.onBudgetsConfigTapped = { [weak self] monthAnchor in
                 // Budget view is already active since config button is only visible in budget view
                 let date = Date.fromMonthAnchor(monthAnchor)

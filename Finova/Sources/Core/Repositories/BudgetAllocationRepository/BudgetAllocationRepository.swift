@@ -174,6 +174,9 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     }
 
     // MARK: - Series Membership
+    //
+    // A row with a repeat rule has no parent: its series is every row with the same rule group. The
+    // series writes below hand such a row to `AllocationRepeat`, where the amount is per time.
 
     /// The id a scoped write should treat as this series' root.
     ///
@@ -238,6 +241,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for future update")
             throw BudgetAllocationError.allocationNotFound
         }
+        if allocation.repeatRule != nil { return try AllocationRepeat(db: db).edit(id: id, each: newAmount, option: .futureOnly) }
 
         let keys = seriesKeys(for: allocation, id: id)
         let currentMonthDate = allocation.monthDate
@@ -272,6 +276,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for bounded update")
             throw BudgetAllocationError.allocationNotFound
         }
+        if allocation.repeatRule != nil { return try AllocationRepeat(db: db).edit(id: id, each: newAmount, option: .throughMonth(endMonth)) }
 
         let keys = seriesKeys(for: allocation, id: id)
         let currentMonthDate = allocation.monthDate
@@ -301,6 +306,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
             logError("BudgetAllocationRepository: Allocation with id \(id) not found for all update")
             throw BudgetAllocationError.allocationNotFound
         }
+        if allocation.repeatRule != nil { return try AllocationRepeat(db: db).edit(id: id, each: newAmount, option: .all) }
 
         let keys = seriesKeys(for: allocation, id: id)
         let now = Int(Date().timeIntervalSince1970)
@@ -386,6 +392,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
               logError("BudgetAllocationRepository: Allocation with id \(id) not found for future deletion")
               throw BudgetAllocationError.allocationNotFound
           }
+          if allocation.repeatRule != nil { return try AllocationRepeat(db: db).delete(id: id, option: .futureOnly) }
 
           let parentId = resolvedParentId(for: allocation, id: id)
           let keys = seriesKeys(for: allocation, id: id)
@@ -446,7 +453,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     @discardableResult
     func materializeSeries(parentId: Int, endMonth: Int? = nil) -> Int {
         let all = scopedAllocations()
-        guard let parent = all.first(where: { $0.id == parentId }) else { return 0 }
+        guard let parent = all.first(where: { $0.id == parentId }), parent.repeatRule == nil else { return 0 }
 
         // A BOUNDED series is one whose parent has already stopped recurring while still owning
         // children — the end month is not stored anywhere, it is expressed by that flag. Such a
@@ -551,9 +558,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
             guard candidate.parentAllocationId == nil, let id = candidate.id else { return false }
             return candidate.isRecurring || all.contains { $0.parentAllocationId == id }
         }
-        guard !parents.isEmpty else { return 0 }
-
-        var created = 0
+        var created = AllocationRepeat(db: db).topUp()
         for parent in parents {
             guard let parentId = parent.id else { continue }
             created += materializeSeries(parentId: parentId)
@@ -569,6 +574,7 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
               logError("BudgetAllocationRepository: Allocation with id \(id) not found for all deletion")
               throw BudgetAllocationError.allocationNotFound
           }
+          if allocation.repeatRule != nil { return try AllocationRepeat(db: db).delete(id: id, option: .all) }
 
           let keys = seriesKeys(for: allocation, id: id)
 
