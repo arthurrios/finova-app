@@ -77,6 +77,21 @@ Not checked again on real Google after these two changes (the tool is updated fo
 - Each member opens a new invite link and picks once.
 - Old app versions can not read the new shape: they must show "update Nituva" and stop writing.
 
+- Way to build it (2026-12-31): reuse `GroupCloudMove` (iCloud → Drive has the backup, the `moved_to`
+  note, the bridge that keeps the old place in step, and the join). It compares the two PLACES today;
+  Drive → Drive must compare the folders. Android has only the `moved_to` column and no move code.
+- Until then an older group keeps working for a login that still has full Drive. A login without it
+  gets "The group owner must update Nituva" and keeps its data (`oldGroup`), never "deleted".
+
+## State, 2026-12-31
+
+- Built on both phones: 6 slots per group (owner + 5), slot ids in the invite (`d2.` links), the pick
+  with "missing files" repeat, scope `drive.file`, one more file when a person replaces another.
+- "Not found" takes a group off the phone only when this Google login opened the files before
+  (`DriveSlotAccess`). After "access taken back" the person picks again.
+- Tested with fakes only. NOT yet on real Google from the apps: making the 6 files, `giveSlot`, the
+  search for a second phone, the newest-version writer after a property change, the pick from the apps.
+
 ## Risks to settle while building
 
 - A slot grows with every change and is sent again as a whole. Needs a size limit and a cleanup.
