@@ -31,6 +31,12 @@ private final class FakeSharedDrive {
     var files: [String: StoredFile] = [:]
     /// Google e-mail → permission id.
     var emails: [String: String] = [:]
+    /// New groups are made of slot files (`DriveSlotPlace`), as the app makes them now.
+    var usesSlots = false
+    struct Slot { let folder: String; var person: String?; var versions: [(id: String, writer: String, data: Data)] }
+    var slots: [String: Slot] = [:]
+    /// Slots a person did not pick: closed for them.
+    var notPicked: [String: Set<String>] = [:]
     /// Every call fails like a dropped connection.
     var offline = false
     private var counter = 0
@@ -38,6 +44,11 @@ private final class FakeSharedDrive {
 
     func nextId(_ prefix: String) -> String {
         lock.withLock { counter += 1; return "\(prefix)\(counter)" }
+    }
+
+    func place(_ folder: String) -> String {
+        let own = slots.filter { $0.value.folder == folder }.keys.sorted { $0.count == $1.count ? $0 < $1 : $0.count < $1.count }
+        return own.isEmpty ? folder : DriveSlotPlace(folder: folder, slots: own).text
     }
 
     func role(_ user: String, _ folder: String) -> String? {
@@ -62,11 +73,21 @@ private final class FakeDriveUser: DriveGroupBackend {
         try online()
         let id = drive.nextId("folder-")
         drive.lock.withLock { drive.folders[id] = .init(owner: me, groupId: groupId, access: [me: "owner"]) }
-        return id
+        guard drive.usesSlots else { return id }
+        let slots = (0..<DriveSlotPlace.slotCount).map { index -> String in
+            let slot = drive.nextId("slot-")
+            let version = (id: drive.nextId("v-"), writer: me, data: Data())
+            drive.lock.withLock { drive.slots[slot] = .init(folder: id, person: index == 0 ? me : nil, versions: [version]) }
+            return slot
+        }
+        return DriveSlotPlace(folder: id, slots: slots).text
     }
 
-    func folderOwner(_ folderId: String) throws -> String? {
+    func folderOwner(_ place: String) throws -> String? {
         try online()
+        let folderId = DriveSlotPlace.folderId(place)
+        if let slots = DriveSlotPlace(text: place)?.slots, drive.role(me, folderId) != nil,
+           !(drive.notPicked[me] ?? []).isDisjoint(with: slots) { throw DriveSlotError.notAllPicked }
         guard drive.role(me, folderId) != nil else { return nil }
         return drive.lock.withLock { drive.folders[folderId]?.owner }
     }
@@ -75,20 +96,28 @@ private final class FakeDriveUser: DriveGroupBackend {
         try online()
         return drive.lock.withLock {
             drive.folders.filter { !$0.value.trashed && $0.value.access[me] != nil }
-                .map { DriveGroupFolder(folderId: $0.key, groupId: $0.value.groupId, ownerId: $0.value.owner) }
+                .map { DriveGroupFolder(folderId: drive.place($0.key), groupId: $0.value.groupId, ownerId: $0.value.owner) }
         }
     }
 
     func share(folderId: String, email: String, role: DriveShareRole) throws -> String {
         try online()
+        let folderId = DriveSlotPlace.folderId(folderId)
         guard drive.role(me, folderId) == "owner" || drive.role(me, folderId) == "writer",
               let person = drive.lock.withLock({ drive.emails[email] }) else { throw DriveSyncError.http(403, "no") }
         drive.lock.withLock { drive.folders[folderId]?.access[person] = role.rawValue }
+        try drive.lock.withLock {
+            let own = drive.slots.filter { $0.value.folder == folderId }
+            guard !own.isEmpty, !own.contains(where: { $0.value.person == person }) else { return }
+            guard let free = own.filter({ $0.value.person == nil }).keys.sorted().first else { throw DriveSlotError.full }
+            drive.slots[free]?.person = person
+        }
         return person
     }
 
     func permissions(folderId: String) throws -> [DriveFolderPermission] {
         try online()
+        let folderId = DriveSlotPlace.folderId(folderId)
         return drive.lock.withLock {
             (drive.folders[folderId]?.access ?? [:]).map { DriveFolderPermission(id: $0.key, role: $0.value) }
         }
@@ -96,23 +125,80 @@ private final class FakeDriveUser: DriveGroupBackend {
 
     func setRole(folderId: String, permissionId: String, role: DriveShareRole) throws {
         try online()
+        let folderId = DriveSlotPlace.folderId(folderId)
         guard drive.role(me, folderId) == "owner" else { throw DriveSyncError.http(403, "owner only") }
         drive.lock.withLock { drive.folders[folderId]?.access[permissionId] = role.rawValue }
     }
 
     func removePermission(folderId: String, permissionId: String) throws {
         try online()
+        let folderId = DriveSlotPlace.folderId(folderId)
         guard drive.role(me, folderId) == "owner" || permissionId == me else { throw DriveSyncError.http(403, "no") }
         drive.lock.withLock { drive.folders[folderId]?.access[permissionId] = nil }
     }
 
     func trashFolder(_ folderId: String) throws {
         try online()
+        let folderId = DriveSlotPlace.folderId(folderId)
         guard drive.role(me, folderId) == "owner" else { throw DriveSyncError.http(403, "owner only") }
         drive.lock.withLock { drive.folders[folderId]?.trashed = true }
     }
 
-    func files(in folderId: String) -> DriveAPI { FakeFolderView(drive: drive, folder: folderId, me: me) }
+    private var journals: [String: FakeJournal] = [:]
+
+    func files(in folderId: String) -> DriveAPI {
+        guard let place = DriveSlotPlace(text: folderId) else { return FakeFolderView(drive: drive, folder: folderId, me: me) }
+        let journal = journals[place.folder] ?? FakeJournal()
+        journals[place.folder] = journal
+        return SlotDriveFolder(store: FakeSlotFiles(drive: drive, place: place, me: me), me: { [me] in me }, journal: { _ in journal })
+    }
+}
+
+private final class FakeJournal: DriveSlotJournal {
+    var entries: [DriveSlotEntry] = []
+    func load() -> [DriveSlotEntry] { entries }
+    func save(_ entries: [DriveSlotEntry]) { self.entries = entries }
+}
+
+/// A group's slot files as one account sees them.
+private final class FakeSlotFiles: DriveSlotStore {
+    let drive: FakeSharedDrive
+    let place: DriveSlotPlace
+    let me: String
+    init(drive: FakeSharedDrive, place: DriveSlotPlace, me: String) { self.drive = drive; self.place = place; self.me = me }
+
+    private func reach(_ slot: String) throws -> String {
+        if drive.offline { throw DriveSyncError.http(503, "offline") }
+        guard let role = drive.role(me, place.folder), drive.notPicked[me]?.contains(slot) != true else {
+            throw DriveSyncError.http(404, "not found")
+        }
+        return role
+    }
+
+    func slots() throws -> [DriveSlot] {
+        try place.slots.map { id in
+            _ = try reach(id)
+            let slot = drive.lock.withLock { drive.slots[id]! }
+            return DriveSlot(id: id, person: slot.person, revision: slot.versions.last!.id, lastWriter: slot.versions.last!.writer)
+        }
+    }
+
+    func revisions(slot: String) throws -> [DriveSlotRevision] {
+        _ = try reach(slot)
+        return drive.lock.withLock { drive.slots[slot]!.versions.map { DriveSlotRevision(id: $0.id, writer: $0.writer) } }
+    }
+
+    func read(slot: String, revision: String) throws -> Data {
+        _ = try reach(slot)
+        return drive.lock.withLock { drive.slots[slot]!.versions.first { $0.id == revision }!.data }
+    }
+
+    func write(slot: String, data: Data) throws -> String {
+        guard try reach(slot) != "reader" else { throw DriveSyncError.http(403, "read only") }
+        let id = drive.nextId("v-")
+        drive.lock.withLock { drive.slots[slot]!.versions.append((id: id, writer: me, data: data)) }
+        return id
+    }
 }
 
 /// One folder's files as one account sees them. Google stamps the creator as the owner.
@@ -199,8 +285,11 @@ private final class EmptyICloud: GroupCloudBackend {
     var container: CKContainer { fatalError("not used in tests") }
 }
 
-final class GroupDriveTests: XCTestCase {
-    private final class Phone {
+class GroupDriveTests: XCTestCase {
+    /// `GroupDriveSlotTests` runs every test here again on slot files.
+    var usesSlots: Bool { false }
+
+    fileprivate final class Phone {
         let db: DBHelper
         let path: URL
         let account: String
@@ -266,10 +355,10 @@ final class GroupDriveTests: XCTestCase {
         }
     }
 
-    private var drive: FakeSharedDrive!
-    private var ana: Phone!
-    private var bruno: Phone!
-    private var carla: Phone!
+    fileprivate var drive: FakeSharedDrive!
+    fileprivate var ana: Phone!
+    fileprivate var bruno: Phone!
+    fileprivate var carla: Phone!
 
     override func setUp() {
         super.setUp()
@@ -277,6 +366,7 @@ final class GroupDriveTests: XCTestCase {
         GroupOwnershipGate.ownerForTests = true
         TransactionRepository.invalidateCache()
         drive = FakeSharedDrive()
+        drive.usesSlots = usesSlots
         drive.emails = ["ana@gmail.com": "g-ana", "bruno@gmail.com": "g-bruno", "carla@gmail.com": "g-carla"]
         ana = Phone(drive, device: "0000000a", account: "uid-ana-\(UUID().uuidString)", google: "g-ana")
         bruno = Phone(drive, device: "0000000b", account: "uid-bruno-\(UUID().uuidString)", google: "g-bruno")
@@ -292,7 +382,7 @@ final class GroupDriveTests: XCTestCase {
     }
 
     /// Ana makes "Casa" on Drive with one transaction; Bruno (and Carla) join by invite.
-    private func casaWithMembers(_ members: [Phone]) throws -> (FamilyGroup, String) {
+    fileprivate func casaWithMembers(_ members: [Phone]) throws -> (FamilyGroup, String) {
         let group = try ana.service.createGroup(name: "Casa", currency: "BRL", account: ana.account, ownerName: "Ana")
         let groceries = try ana.addTransaction("Groceries", group: group.id)
         try ana.sync(group.id)
@@ -517,7 +607,7 @@ final class GroupDriveTests: XCTestCase {
 
     func testViewOnlyIsReaderAndRemovalTakesAccessAndChangesTheKey() throws {
         let (group, _) = try casaWithMembers([bruno, carla])
-        let folder = try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db)?.driveFolderId)
+        let folder = DriveSlotPlace.folderId(try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db)?.driveFolderId))
         try bruno.sync(group.id)
         try carla.sync(group.id)
 
@@ -612,7 +702,7 @@ final class GroupDriveTests: XCTestCase {
 
     func testDeleteTrashesTheFolderAndMembersRemoveTheirCopy() throws {
         let (group, _) = try casaWithMembers([bruno])
-        let folder = try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db)?.driveFolderId)
+        let folder = DriveSlotPlace.folderId(try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: ana.db)?.driveFolderId))
         XCTAssertThrowsError(try bruno.service.deleteGroup(groupId: group.id, account: bruno.account), "owner only")
         try ana.service.deleteGroup(groupId: group.id, account: ana.account)
         XCTAssertEqual(drive.folders[folder]?.trashed, true)
@@ -633,5 +723,64 @@ final class GroupDriveTests: XCTestCase {
         pad.controller.runAll(account: ana.account, refreshList: true)
         XCTAssertEqual(pad.title(groceries), "Groceries")
         XCTAssertTrue(try XCTUnwrap(GroupLocalStore.zone(groupId: group.id, account: ana.account, db: pad.db)).ownedHere)
+    }
+}
+
+/// Every Drive group test again, with a group made of slot files.
+final class GroupDriveSlotTests: GroupDriveTests {
+    override var usesSlots: Bool { true }
+
+    func testTheGroupMakesNoFileAfterItsCreationAndNothingIsReadable() throws {
+        let (group, _) = try casaWithMembers([bruno])
+        _ = try bruno.addTransaction("Rent", group: group.id)
+        try bruno.sync(group.id)
+        XCTAssertEqual(drive.files.count, 0)
+        XCTAssertEqual(drive.slots.count, DriveSlotPlace.slotCount)
+        for version in drive.slots.values.flatMap(\.versions) {
+            let text = String(decoding: version.data, as: UTF8.self)
+            XCTAssertFalse(text.contains("Rent") || text.contains("Groceries"))
+        }
+    }
+
+    /// Google answers "not found" for a file that was not picked, the same as for a deleted group.
+    func testAMemberWhoPickedOnlySomeFilesIsToldAndNeverLosesTheGroup() throws {
+        let (group, groceries) = try casaWithMembers([bruno])
+        let one = try XCTUnwrap(drive.slots.keys.sorted().last)
+        drive.notPicked["g-bruno"] = [one]
+        XCTAssertThrowsError(try bruno.sync(group.id)) { XCTAssertEqual($0 as? DriveSlotError, .notAllPicked) }
+        XCTAssertEqual(bruno.title(groceries), "Groceries", "the group stays on the phone")
+        drive.notPicked = [:]
+        XCTAssertNoThrow(try bruno.sync(group.id))
+
+        let link = try ana.service.invite(groupId: group.id, email: "carla@gmail.com", account: ana.account)
+        drive.notPicked["g-carla"] = [one]
+        XCTAssertThrowsError(try carla.service.join(link, account: carla.account, memberName: "Carla")) {
+            XCTAssertEqual($0 as? DriveSlotError, .notAllPicked)
+        }
+    }
+
+    func testASeventhPersonIsRefusedAndAReturningPersonKeepsTheirFile() throws {
+        let (group, _) = try casaWithMembers([])
+        for number in 1...6 { drive.emails["p\(number)@gmail.com"] = "g-p\(number)" }
+        for number in 1...5 {
+            XCTAssertNoThrow(try ana.service.invite(groupId: group.id, email: "p\(number)@gmail.com", account: ana.account))
+        }
+        XCTAssertNoThrow(try ana.service.invite(groupId: group.id, email: "p2@gmail.com", account: ana.account))
+        XCTAssertThrowsError(try ana.service.invite(groupId: group.id, email: "p6@gmail.com", account: ana.account)) {
+            XCTAssertEqual($0 as? DriveSlotError, .full)
+        }
+    }
+
+    func testAMembersFileOverwrittenBySomeoneElseComesBackWithTheNextSync() throws {
+        let (group, _) = try casaWithMembers([bruno, carla])
+        let rent = try bruno.addTransaction("Rent", group: group.id)
+        try bruno.sync(group.id)
+        let slot = try XCTUnwrap(drive.slots.first { $0.value.person == "g-bruno" }?.key)
+        drive.slots[slot]!.versions.append((id: "evil", writer: "g-carla", data: Data()))
+        try ana.sync(group.id)
+        XCTAssertNil(ana.title(rent), "Carla's version of Bruno's file is not read")
+        try bruno.sync(group.id)
+        try ana.sync(group.id)
+        XCTAssertEqual(ana.title(rent), "Rent")
     }
 }

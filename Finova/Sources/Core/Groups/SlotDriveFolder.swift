@@ -20,6 +20,33 @@
 
 import Foundation
 
+/// Where a slot group is on Drive: its folder and its slot files. It travels as one text wherever a
+/// Drive group had its folder id (`GroupZoneTarget`, the invite), because a member can not open the
+/// folder and can not search for the slots.
+struct DriveSlotPlace: Equatable {
+    /// The owner and up to 5 people (the Family plan).
+    static let slotCount = 6
+    private static let prefix = "slots:"
+
+    let folder: String
+    let slots: [String]
+
+    init(folder: String, slots: [String]) { self.folder = folder; self.slots = slots }
+
+    /// Nil for the folder id of a group made before slots.
+    init?(text: String) {
+        guard text.hasPrefix(Self.prefix) else { return nil }
+        let parts = text.dropFirst(Self.prefix.count).split(separator: ",").map(String.init)
+        guard parts.count >= 2 else { return nil }
+        self.init(folder: parts[0], slots: Array(parts.dropFirst()))
+    }
+
+    var text: String { Self.prefix + ([folder] + slots).joined(separator: ",") }
+
+    /// The folder id of either kind of group (the owner's calls on the folder).
+    static func folderId(_ text: String) -> String { DriveSlotPlace(text: text)?.folder ?? text }
+}
+
 /// One person's file in the group folder.
 struct DriveSlot: Equatable {
     let id: String
@@ -37,7 +64,7 @@ struct DriveSlotRevision: Equatable {
 
 /// The Drive calls slots need. The app uses `DriveSlotRESTStore`; tests use a fake.
 protocol DriveSlotStore: AnyObject {
-    func slots(space: String) throws -> [DriveSlot]
+    func slots() throws -> [DriveSlot]
     /// Oldest first.
     func revisions(slot: String) throws -> [DriveSlotRevision]
     func read(slot: String, revision: String) throws -> Data
@@ -98,24 +125,30 @@ enum DriveSlotError: Error, Equatable {
     case needsNewerApp
     /// Other phones wrote at the same moment too many times; the next sync tries again.
     case busy
+    /// Some slots open and some do not: the person did not pick all of them. Not "the group is gone".
+    case notAllPicked
+    /// Every slot belongs to someone already.
+    case full
 }
 
 final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
     static let maxTries = 5
 
     private let store: DriveSlotStore
-    private let space: String
-    private let me: String
-    private let journal: DriveSlotJournal
+    private let whoAmI: () throws -> String
+    /// One journal per Google account: two accounts on one phone never mix their entries.
+    private let journalFor: (String) -> DriveSlotJournal
     private let lock = NSRecursiveLock()
     /// Slot contents already read, by "slot@version". A version never changes.
     private var known: [String: DriveSlotContent] = [:]
 
-    init(store: DriveSlotStore, space: String, me: String, journal: DriveSlotJournal) {
+    /// The start of a sync run (`DriveRESTClient.beginRun`).
+    var onBeginRun: (() -> Void)?
+
+    init(store: DriveSlotStore, me: @escaping () throws -> String, journal: @escaping (String) -> DriveSlotJournal) {
         self.store = store
-        self.space = space
-        self.me = me
-        self.journal = journal
+        whoAmI = me
+        journalFor = journal
     }
 
     // MARK: - DriveAPI
@@ -124,7 +157,7 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
         try lock.withLock {
             var out: [DriveFile] = []
             var live: Set<String> = []
-            for slot in try store.slots(space: space) {
+            for slot in try store.slots() {
                 guard let person = slot.person else { continue }
                 guard slot.lastWriter == person else {
                     // A new slot is written by the owner (empty). Anything else is not this person's word.
@@ -156,6 +189,7 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
     func create(name: String, properties: [String: String], data: Data) throws -> DriveFile {
         try lock.withLock {
             let entry = DriveSlotEntry(id: UUID().uuidString.lowercased(), name: name, properties: properties, data: data)
+            let me = try whoAmI(), journal = journalFor(me)
             let slot = try mySlot()
             let revision = try update(slot) { $0.add([entry]) }
             // Kept only once Google has it: a failed send is sent again by sync with the same number.
@@ -168,6 +202,7 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
         try lock.withLock {
             let parts = id.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
             let slot = try mySlot()
+            let journal = journalFor(try whoAmI())
             // Another person's entries are not this phone's to delete.
             guard parts.count == 3, parts[0] == slot.id else { throw DriveSyncError.http(403, "not my slot") }
             try journal.save(journal.load().filter { $0.id != parts[2] })
@@ -183,9 +218,9 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
     func repair() throws -> Bool {
         try lock.withLock {
             let slot = try mySlot()
-            let own = journal.load()
+            let own = journalFor(try whoAmI()).load()
             guard !own.isEmpty else { return false }
-            if slot.lastWriter == me {
+            if slot.lastWriter == slot.person {
                 let content = try content(slot: slot.id, revision: slot.revision)
                 let there = Set(content.entries.map(\.id)).union(content.gone)
                 if own.allSatisfy({ there.contains($0.id) }) { return false }
@@ -199,7 +234,8 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
     // MARK: - Writing
 
     private func mySlot() throws -> DriveSlot {
-        let mine = try store.slots(space: space).filter { $0.person == me }.sorted { $0.id < $1.id }
+        let me = try whoAmI()
+        let mine = try store.slots().filter { $0.person == me }.sorted { $0.id < $1.id }
         guard let slot = mine.first else { throw DriveSlotError.noSlot }
         return slot
     }
@@ -208,6 +244,7 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
     /// write did not include. Two phones writing at once both land here: the later one always sees the
     /// earlier one's version, so nothing is lost.
     private func update(_ slot: DriveSlot, _ change: (inout DriveSlotContent) -> Void) throws -> String {
+        let me = try whoAmI(), journal = journalFor(me)
         var content = DriveSlotContent()
         // One read of the list: a version that comes after it is "missed" below, never skipped.
         let before = try store.revisions(slot: slot.id)
@@ -246,5 +283,27 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
     private static func file(_ entry: DriveSlotEntry, slot: String, revision: String, person: String) -> DriveFile {
         DriveFile(id: "\(slot)/\(revision)/\(entry.id)", name: entry.name, appProperties: entry.properties,
                   owners: [DriveFileOwner(permissionId: person)])
+    }
+}
+
+/// The journal as a file on the phone, one per group and person.
+final class DriveSlotFileJournal: DriveSlotJournal {
+    private let url: URL
+
+    init(name: String, root: URL? = nil) {
+        let base = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("GroupSlots", isDirectory: true)
+        let safe = name.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }
+        url = base.appendingPathComponent(String(safe) + ".json")
+    }
+
+    func load() -> [DriveSlotEntry] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([DriveSlotEntry].self, from: data)) ?? []
+    }
+
+    func save(_ entries: [DriveSlotEntry]) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(entries).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

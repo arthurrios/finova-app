@@ -242,6 +242,9 @@ struct DriveGroupInvite: Equatable {
     let ownerName: String
 
     static let prefix = "d1."
+    /// A group made of slot files (`DriveSlotPlace`). Another prefix, so an app version that does not
+    /// know slots refuses the link instead of asking Google for a folder that does not exist.
+    static let slotPrefix = "d2."
 
     private struct Payload: Codable {
         let g: String, f: String, o: String, e: Int, k: String, n: String, on: String
@@ -250,7 +253,7 @@ struct DriveGroupInvite: Equatable {
     var fragment: String {
         let payload = Payload(g: groupId, f: folderId, o: ownerCloudId, e: epoch, k: key.base64URL, n: groupName, on: ownerName)
         let json = (try? JSONEncoder().encode(payload)) ?? Data()
-        return Self.prefix + json.base64URL
+        return (DriveSlotPlace(text: folderId) == nil ? Self.prefix : Self.slotPrefix) + json.base64URL
     }
 
     /// Shared as https so chat apps show it as a link (a `nituva://` link is plain text there,
@@ -271,12 +274,14 @@ struct DriveGroupInvite: Equatable {
 
     /// Nil when the link is not a Drive group invite.
     init?(url: URL) {
-        guard let fragment = url.fragment, fragment.hasPrefix(Self.prefix),
+        guard let fragment = url.fragment,
+              let prefix = [Self.prefix, Self.slotPrefix].first(where: fragment.hasPrefix),
               url.scheme == "nituva" || url.host?.hasSuffix("nituva.com") == true,
-              let json = Data(base64URL: String(fragment.dropFirst(Self.prefix.count))),
+              let json = Data(base64URL: String(fragment.dropFirst(prefix.count))),
               let payload = try? JSONDecoder().decode(Payload.self, from: json),
               let key = Data(base64URL: payload.k), key.count == 32,
-              !payload.g.isEmpty, !payload.f.isEmpty, !payload.o.isEmpty else { return nil }
+              !payload.g.isEmpty, !payload.f.isEmpty, !payload.o.isEmpty,
+              (prefix == Self.slotPrefix) == (DriveSlotPlace(text: payload.f) != nil) else { return nil }
         self.init(groupId: payload.g, folderId: payload.f, ownerCloudId: payload.o, epoch: payload.e, key: key,
                   groupName: payload.n, ownerName: payload.on)
     }

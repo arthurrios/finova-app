@@ -27,7 +27,6 @@ final class DriveSlotRESTStore: DriveSlotStore, @unchecked Sendable {
         let revisions: [Item]?
     }
 
-    static let spaceKey = "space"
     static let personKey = "person"
 
     private let ids: [String]
@@ -44,12 +43,12 @@ final class DriveSlotRESTStore: DriveSlotStore, @unchecked Sendable {
 
     /// Throws `http(404)` when a slot is gone or closed for this account: the caller decides what that
     /// means. Part of a group is never returned as if it were all of it.
-    func slots(space: String) throws -> [DriveSlot] {
+    func slots() throws -> [DriveSlot] {
         try ids.map { id in
             let data = try get("files/\(id)", ["fields": "id,trashed,appProperties,headRevisionId"])
             let file = try JSONDecoder().decode(SlotFile.self, from: data)
             if file.trashed == true { throw DriveSyncError.http(404, "slot in the trash") }
-            guard file.appProperties?[Self.spaceKey] == space, let head = file.headRevisionId else {
+            guard let head = file.headRevisionId else {
                 throw DriveSyncError.badFile("slot \(id)")
             }
             let person = file.appProperties?[Self.personKey].flatMap { $0.isEmpty ? nil : $0 }

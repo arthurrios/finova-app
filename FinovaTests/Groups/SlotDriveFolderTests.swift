@@ -37,7 +37,7 @@ private final class FakeSlotStore: DriveSlotStore {
 
     private func online() throws { if drive.offline { throw DriveSyncError.http(503, "offline") } }
 
-    func slots(space: String) throws -> [DriveSlot] {
+    func slots() throws -> [DriveSlot] {
         try online()
         return drive.files.sorted { $0.key < $1.key }.map { id, file in
             DriveSlot(id: id, person: file.person, revision: file.versions.last!.id, lastWriter: file.versions.last!.writer)
@@ -85,7 +85,7 @@ final class SlotDriveFolderTests: XCTestCase {
         let folder: SlotDriveFolder
         init(_ drive: FakeSlots, me: String) {
             store = FakeSlotStore(drive, me: me)
-            folder = SlotDriveFolder(store: store, space: "s", me: me, journal: journal)
+            folder = SlotDriveFolder(store: store, me: { me }, journal: { [journal] _ in journal })
         }
         func names() throws -> [String] { try folder.list(properties: [:]).map(\.name).sorted() }
         func add(_ name: String) throws { _ = try folder.create(name: name, properties: ["kind": "changes"], data: Data(name.utf8)) }
@@ -192,6 +192,31 @@ final class SlotDriveFolderTests: XCTestCase {
         let versions = drive.files["slot-bruno"]!.versions.count
         XCTAssertThrowsError(try bruno.add("b1")) { XCTAssertEqual($0 as? DriveSlotError, .needsNewerApp) }
         XCTAssertEqual(drive.files["slot-bruno"]!.versions.count, versions)
+    }
+
+    func testPlaceKeepsFolderAndSlotsInOneTextAndOlderGroupsStayFolders() {
+        let place = DriveSlotPlace(folder: "f1", slots: ["a", "b"])
+        XCTAssertEqual(DriveSlotPlace(text: place.text), place)
+        XCTAssertNil(DriveSlotPlace(text: "f1"))
+        XCTAssertEqual(DriveSlotPlace.folderId(place.text), "f1")
+        XCTAssertEqual(DriveSlotPlace.folderId("f1"), "f1")
+        let target = GroupZoneTarget.drive(groupId: "g", folderId: place.text, ownerCloudId: "g-ana")
+        XCTAssertEqual(target.driveFolderId, place.text)
+        XCTAssertEqual(target.cloudOwner, "g-ana")
+        let invite = DriveGroupInvite(groupId: "g", folderId: place.text, ownerCloudId: "o", epoch: 0,
+                                      key: Data(repeating: 1, count: 32), groupName: "Casa", ownerName: "Ana")
+        XCTAssertTrue(invite.fragment.hasPrefix("d2."), "an older app refuses the link")
+        XCTAssertEqual(DriveGroupInvite(url: invite.url), invite)
+    }
+
+    func testFileJournalSurvivesARestart() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let entry = DriveSlotEntry(id: "1", name: "n", properties: ["k": "v"], data: Data([1]))
+        XCTAssertEqual(DriveSlotFileJournal(name: "a/b", root: root).load(), [])
+        try DriveSlotFileJournal(name: "a/b", root: root).save([entry])
+        XCTAssertEqual(DriveSlotFileJournal(name: "a/b", root: root).load(), [entry])
+        XCTAssertEqual(DriveSlotFileJournal(name: "other", root: root).load(), [])
     }
 
     /// The real sync transport on top: numbered files, sealed or not, work unchanged.

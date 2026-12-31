@@ -27,23 +27,22 @@ final class DriveSlotRESTStoreTests: XCTestCase {
         answers["a/revisions"] = #"{"revisions":[{"id":"r1","lastModifyingUser":{"permissionId":"ana"}},{"id":"r2","lastModifyingUser":{"permissionId":"bruno"}}]}"#
         let store = store(["a"])
         let wanted = [DriveSlot(id: "a", person: "bruno", revision: "r2", lastWriter: "bruno")]
-        XCTAssertEqual(try store.slots(space: "s"), wanted)
-        XCTAssertEqual(try store.slots(space: "s"), wanted)
+        XCTAssertEqual(try store.slots(), wanted)
+        XCTAssertEqual(try store.slots(), wanted)
         XCTAssertEqual(asked.filter { $0.url!.path.hasSuffix("/revisions") }.count, 1)
         XCTAssertEqual(asked[0].value(forHTTPHeaderField: "Authorization"), "Bearer token")
     }
 
     func testFreeSlotHasNoPersonAndNoWriter() throws {
         answers["a"] = #"{"id":"a","headRevisionId":"r1","appProperties":{"space":"s","person":""}}"#
-        XCTAssertEqual(try store(["a"]).slots(space: "s"), [DriveSlot(id: "a", person: nil, revision: "r1", lastWriter: nil)])
+        XCTAssertEqual(try store(["a"]).slots(), [DriveSlot(id: "a", person: nil, revision: "r1", lastWriter: nil)])
     }
 
-    func testMissingTrashedOrForeignSlotFailsInsteadOfShowingPartOfTheGroup() {
+    func testMissingOrTrashedSlotFailsInsteadOfShowingPartOfTheGroup() {
         answers["a"] = #"{"id":"a","headRevisionId":"r1","appProperties":{"space":"s"}}"#
         answers["b"] = #"{"id":"b","trashed":true,"headRevisionId":"r1","appProperties":{"space":"s"}}"#
-        answers["c"] = #"{"id":"c","headRevisionId":"r1","appProperties":{"space":"other"}}"#
-        XCTAssertNoThrow(try store(["a"]).slots(space: "s"))
-        for bad in ["b", "c", "gone"] { XCTAssertThrowsError(try store(["a", bad]).slots(space: "s"), bad) }
+        XCTAssertNoThrow(try store(["a"]).slots())
+        for bad in ["b", "gone"] { XCTAssertThrowsError(try store(["a", bad]).slots(), bad) }
     }
 
     func testVersionsComeFromEveryPage() throws {

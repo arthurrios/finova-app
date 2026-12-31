@@ -45,7 +45,8 @@ enum DriveShareRole: String {
 protocol DriveGroupBackend: AnyObject {
     /// This Google account's permission id (the `cloud_id` of its member rows).
     func myPermissionId() throws -> String
-    /// Makes the group's folder in this account's Drive; returns its id.
+    /// Makes the group's folder and slot files in this account's Drive; returns their place
+    /// (`DriveSlotPlace`). Every `folderId` below is such a place, or the folder id of an older group.
     func createFolder(name: String, groupId: String) throws -> String
     /// The folder's owner (Google permission id), or nil when the folder is gone for this account
     /// (deleted, trashed, or no access any more). Throws on any other failure.
@@ -122,6 +123,7 @@ final class DriveGroupCloud: GroupZoneCloud {
 
     func beginRun() {
         (files as? DriveRESTClient)?.beginRun(shouldKeepWaiting: { true })
+        (files as? SlotDriveFolder)?.onBeginRun?()
     }
 
     /// Groups have no owner marker (`GroupGuardedCloud` never asks).
@@ -138,6 +140,10 @@ final class DriveGroupCloud: GroupZoneCloud {
             logWarning("[Groups] Drive folder of \(target.groupId.prefix(8)) is gone for this account")
             deleted = true
             return SyncPullPage(changes: [], nextToken: token ?? DriveSyncCloud.encodeToken([:]), hasMore: false)
+        }
+        if let slots = files as? SlotDriveFolder {
+            // A View only member can not write; the next run tries again after any other failure.
+            do { try slots.repair() } catch { logWarning("[Groups] Slot check of \(target.groupId.prefix(8)) waits: \(error)") }
         }
         try refreshKeys(folderOwner: owner)
         return try inner.pull(after: token, limit: limit)
@@ -226,17 +232,49 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     }
 
     func createFolder(name: String, groupId: String) throws -> String {
-        let answer = object(try call("POST", "files", query: [URLQueryItem(name: "fields", value: "id")], json: [
-            "name": name, "mimeType": Self.folderMime,
-            "appProperties": ["nituvaGroup": "1", "groupId": groupId],
-        ]))
-        guard let id = answer["id"] as? String else { throw DriveSyncError.badFile("folder") }
+        let me = try myPermissionId()
+        let folder = try make(["name": name, "mimeType": Self.folderMime,
+                               "appProperties": ["nituvaGroup": "1", "groupId": groupId]])
+        do {
+            // The owner has the first slot. The others wait, free, until the owner shares the group.
+            let slots = try (0..<DriveSlotPlace.slotCount).map { index in
+                try make(["name": "Nituva \(index + 1)", "mimeType": "application/json", "parents": [folder],
+                          "appProperties": ["kind": "slot", "nituvaSlot": String(index + 1), "groupId": groupId, "folder": folder,
+                                            DriveSlotRESTStore.personKey: index == 0 ? me : ""]])
+            }
+            let place = DriveSlotPlace(folder: folder, slots: slots)
+            // An empty first version: a slot always has one, written by the owner.
+            let store = slotStore(place)
+            for slot in slots { _ = try store.write(slot: slot, data: Data()) }
+            return place.text
+        } catch {
+            try? trashFolder(folder)  // half a group is of no use
+            throw error
+        }
+    }
+
+    private func make(_ json: [String: Any]) throws -> String {
+        let answer = object(try call("POST", "files", query: [URLQueryItem(name: "fields", value: "id")], json: json))
+        guard let id = answer["id"] as? String else { throw DriveSyncError.badFile("group file") }
         return id
     }
 
+    private func slotStore(_ place: DriveSlotPlace) -> DriveSlotRESTStore {
+        DriveSlotRESTStore(ids: place.slots) { [client] in try client.send($0) }
+    }
+
     func folderOwner(_ folderId: String) throws -> String? {
+        guard let place = DriveSlotPlace(text: folderId) else { return try fileOwner(folderId) }
+        // A member can not open the folder; the slots tell the same.
+        let owners = try place.slots.map(fileOwner)
+        if owners.allSatisfy({ $0 == nil }) { return nil }
+        guard let owner = owners[0], owners.allSatisfy({ $0 == owner }) else { throw DriveSlotError.notAllPicked }
+        return owner
+    }
+
+    private func fileOwner(_ id: String) throws -> String? {
         do {
-            let answer = object(try call("GET", "files/\(folderId)",
+            let answer = object(try call("GET", "files/\(id)",
                                          query: [URLQueryItem(name: "fields", value: "id,trashed,owners(permissionId)")]))
             if answer["trashed"] as? Bool == true { return nil }
             return ((answer["owners"] as? [[String: Any]])?.first?["permissionId"] as? String) ?? ""
@@ -246,36 +284,90 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     }
 
     func groupFolders() throws -> [DriveGroupFolder] {
-        let q = "mimeType = '\(Self.folderMime)' and appProperties has { key='nituvaGroup' and value='1' } and trashed = false"
-        var out: [DriveGroupFolder] = []
+        var older: [DriveGroupFolder] = []
+        var slots: [String: [(number: Int, id: String)]] = [:]
+        var about: [String: (groupId: String, owner: String?)] = [:]
+        let folderQuery = "mimeType = '\(Self.folderMime)' and appProperties has { key='nituvaGroup' and value='1' } and trashed = false"
+        for file in try search(folderQuery) {
+            guard let id = file["id"] as? String, let groupId = Self.property("groupId", file) else { continue }
+            older.append(DriveGroupFolder(folderId: id, groupId: groupId, ownerId: Self.owner(file)))
+        }
+        for file in try search("appProperties has { key='kind' and value='slot' } and trashed = false") {
+            guard let id = file["id"] as? String, let groupId = Self.property("groupId", file),
+                  let number = Self.property("nituvaSlot", file).flatMap(Int.init),
+                  let folder = Self.property("folder", file) else { continue }
+            slots[folder, default: []].append((number, id))
+            about[folder] = (groupId, Self.owner(file))
+        }
+        // Google's search can be late: a group counts only when all of its slots are there.
+        let complete = slots.filter { Set($0.value.map(\.number)).count == DriveSlotPlace.slotCount && $0.value.count == DriveSlotPlace.slotCount }
+        let found = complete.map { folder, files in
+            DriveGroupFolder(folderId: DriveSlotPlace(folder: folder, slots: files.sorted { $0.number < $1.number }.map(\.id)).text,
+                             groupId: about[folder]!.groupId, ownerId: about[folder]!.owner)
+        }
+        // Never a slot group as if it were an older one: its folder has slots.
+        return older.filter { slots[$0.folderId] == nil && !isSlotFolder($0.folderId) } + found
+    }
+
+    /// A slot group whose slots the search does not show yet. A failure counts as yes: the group then
+    /// waits for the next look.
+    private func isSlotFolder(_ id: String) -> Bool {
+        guard let children = try? search("'\(DriveRESTClient.quote(id))' in parents and trashed = false") else { return true }
+        return children.contains { Self.property("nituvaSlot", $0) != nil } || children.isEmpty
+    }
+
+    private static func property(_ key: String, _ file: [String: Any]) -> String? {
+        (file["appProperties"] as? [String: String])?[key]
+    }
+
+    private static func owner(_ file: [String: Any]) -> String? {
+        (file["owners"] as? [[String: Any]])?.first?["permissionId"] as? String
+    }
+
+    private func search(_ q: String) throws -> [[String: Any]] {
+        var out: [[String: Any]] = []
         var pageToken: String?
         repeat {
             var query = [URLQueryItem(name: "q", value: q), URLQueryItem(name: "spaces", value: "drive"),
                          URLQueryItem(name: "fields", value: "nextPageToken,files(id,appProperties,owners(permissionId))")]
             if let pageToken { query.append(URLQueryItem(name: "pageToken", value: pageToken)) }
             let answer = object(try call("GET", "files", query: query))
-            for file in answer["files"] as? [[String: Any]] ?? [] {
-                guard let id = file["id"] as? String,
-                      let groupId = (file["appProperties"] as? [String: String])?["groupId"] else { continue }
-                let owner = (file["owners"] as? [[String: Any]])?.first?["permissionId"] as? String
-                out.append(DriveGroupFolder(folderId: id, groupId: groupId, ownerId: owner))
-            }
+            out += answer["files"] as? [[String: Any]] ?? []
             pageToken = answer["nextPageToken"] as? String
         } while pageToken != nil
         return out
     }
 
     func share(folderId: String, email: String, role: DriveShareRole) throws -> String {
-        let answer = object(try call("POST", "files/\(folderId)/permissions",
+        let folder = DriveSlotPlace.folderId(folderId)
+        let answer = object(try call("POST", "files/\(folder)/permissions",
                                      query: [URLQueryItem(name: "sendNotificationEmail", value: "false"),
                                              URLQueryItem(name: "fields", value: "id")],
                                      json: ["type": "user", "role": role.rawValue, "emailAddress": email]))
         guard let id = answer["id"] as? String else { throw DriveSyncError.badFile("permission") }
+        if let place = DriveSlotPlace(text: folderId) {
+            do { try giveSlot(place, to: id) } catch DriveSlotError.full {
+                // No file for this person: they must not keep access to the folder either.
+                try removePermission(folderId: folderId, permissionId: id)
+                throw DriveSlotError.full
+            }
+        }
         return id
     }
 
+    /// Writes the person on a free slot, once. A person who comes back keeps the slot they had.
+    private func giveSlot(_ place: DriveSlotPlace, to person: String) throws {
+        let files = try place.slots.map { id in
+            (id, Self.property(DriveSlotRESTStore.personKey,
+                               object(try call("GET", "files/\(id)", query: [URLQueryItem(name: "fields", value: "appProperties")]))) ?? "")
+        }
+        if files.contains(where: { $0.1 == person }) { return }
+        guard let free = files.first(where: { $0.1.isEmpty }) else { throw DriveSlotError.full }
+        _ = try call("PATCH", "files/\(free.0)", json: ["appProperties": [DriveSlotRESTStore.personKey: person]])
+    }
+
     func permissions(folderId: String) throws -> [DriveFolderPermission] {
-        let answer = object(try call("GET", "files/\(folderId)/permissions",
+        let answer = object(try call("GET", "files/\(DriveSlotPlace.folderId(folderId))/permissions",
                                      query: [URLQueryItem(name: "fields", value: "permissions(id,role)")]))
         return (answer["permissions"] as? [[String: Any]] ?? []).compactMap { item in
             guard let id = item["id"] as? String, let role = item["role"] as? String else { return nil }
@@ -284,12 +376,12 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     }
 
     func setRole(folderId: String, permissionId: String, role: DriveShareRole) throws {
-        _ = try call("PATCH", "files/\(folderId)/permissions/\(permissionId)", json: ["role": role.rawValue])
+        _ = try call("PATCH", "files/\(DriveSlotPlace.folderId(folderId))/permissions/\(permissionId)", json: ["role": role.rawValue])
     }
 
     func removePermission(folderId: String, permissionId: String) throws {
         do {
-            _ = try call("DELETE", "files/\(folderId)/permissions/\(permissionId)")
+            _ = try call("DELETE", "files/\(DriveSlotPlace.folderId(folderId))/permissions/\(permissionId)")
         } catch DriveSyncError.http(404, _) {
             return  // already gone
         }
@@ -297,11 +389,19 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
 
     func trashFolder(_ folderId: String) throws {
         do {
-            _ = try call("PATCH", "files/\(folderId)", json: ["trashed": true])
+            _ = try call("PATCH", "files/\(DriveSlotPlace.folderId(folderId))", json: ["trashed": true])
         } catch DriveSyncError.http(404, _) {
             return
         }
     }
 
-    func files(in folderId: String) -> DriveAPI { DriveRESTClient(location: .folder(folderId)) }
+    func files(in folderId: String) -> DriveAPI {
+        guard let place = DriveSlotPlace(text: folderId) else { return DriveRESTClient(location: .folder(folderId)) }
+        let client = DriveRESTClient(location: .folder(place.folder))
+        let files = SlotDriveFolder(store: DriveSlotRESTStore(ids: place.slots) { try client.send($0) },
+                                    me: { [self] in try myPermissionId() },
+                                    journal: { DriveSlotFileJournal(name: "\(place.folder)-\($0)") })
+        files.onBeginRun = { client.beginRun(shouldKeepWaiting: { true }) }
+        return files
+    }
 }
