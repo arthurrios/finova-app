@@ -110,8 +110,13 @@ Not checked again on real Google after these two changes (the tool is updated fo
   ("groupNotice answered 0").
 - Debug builds sync only `sync-test…` logins. The Android test build let its GROUP part use the signed-in
   login (Arthur's OK, never committed).
-- NOT yet on real Google: the time of the faster calls, the owner's phone getting the member's changes, a change
-  from the owner to the member, the search for a second phone.
+- Changes went BOTH ways on real Google (2026-12-31): the iPhone (owner) got the member and the member's row
+  about 12 s after a cold start; its own new row was sent in about 5 s and Android showed it on its next open.
+  Same total on both. A member without the right to delete was refused.
+- Time to make a group with the parallel calls: about 12 s until everything was sent (was about 50 s).
+- For this test the iPhone's debug switch `debug.cloudSync.realAccountUid` was on for the test login only
+  (Arthur's OK), and it is off again.
+- NOT yet on real Google: finding the groups on a second phone, alerts, edits of the same row on both phones.
 
 ## Risks to settle while building
 
