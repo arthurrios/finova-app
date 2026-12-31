@@ -60,6 +60,10 @@ struct PickTestView: View {
                     if pick { say("picked \(picked.intersection(files).count) of \(files.count)") }
                     let answers = try files.map { try member.read($0).status }
                     say("\(answers.allSatisfy { $0 == 200 } ? "PASS" : "FAIL") read answers \(answers)")
+                    // The iphone files are shared as View only: a change must be refused.
+                    let change = try member.call("PATCH", "upload/drive/v3/files/\(ids("iphone")[0])",
+                                                 query: ["uploadType": "media"], text: "must not work").status
+                    say("\(change == 403 ? "PASS" : "FAIL") View only: change answer \(change)")
                 } catch { say("FAIL \(error)") }
             }
         }
