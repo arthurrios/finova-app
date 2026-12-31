@@ -101,7 +101,16 @@ Not checked again on real Google after these two changes (the tool is updated fo
   and Google asks only for "the specific Google Drive files you use with this app".
 - To do before launch: that Google screen says Nituva has no Privacy Policy and Terms links. Add them in the
   Google settings (needs Arthur's yes).
-- NOT yet on real Google: the time of the faster calls, the join and the pick from the apps, changes both ways, the search for a
+- Android JOINED on real Google (2026-12-31): 6 files picked, both members show, a pretend transaction went
+  into the member's own file (Drive names the member as its last writer; the owner's file did not change).
+- The log line "refused groups.… fields [notice_key]" in a first pull is expected: group rows are judged
+  before the owner's member row, so the owner's second group change comes from a phone not known yet.
+  `needsRepull` reads again and accepts it (same key on both phones, checked).
+- Alerts were NOT tested: a debug app without a registered App Check token cannot reach the relay
+  ("groupNotice answered 0").
+- Debug builds sync only `sync-test…` logins. The Android test build let its GROUP part use the signed-in
+  login (Arthur's OK, never committed).
+- NOT yet on real Google: the time of the faster calls, the owner's phone getting the member's changes and the pick from the apps, changes both ways, the search for a
   second phone.
 
 ## Risks to settle while building
