@@ -14,6 +14,15 @@ class FakeSharedDrive {
 
     val folders = mutableMapOf<String, Folder>()
     val files = linkedMapOf<String, StoredFile>()
+    /** New groups are made of slot files. */
+    var slotGroups = false
+    class Slot(val folder: String, var person: String?, val versions: MutableList<Triple<String, String, ByteArray>>)
+    val slots = linkedMapOf<String, Slot>()
+
+    @Synchronized fun place(folder: String): String {
+        val own = slots.filter { it.value.folder == folder }.keys.toList()
+        return if (own.isEmpty()) folder else DriveSlotPlace(folder, own).text
+    }
     /** Google e-mail → permission id. */
     val emails = mutableMapOf<String, String>()
     /** Every call fails like a dropped connection. */
@@ -38,10 +47,17 @@ class FakeDriveUser(val drive: FakeSharedDrive, val me: String) : DriveGroupBack
         online()
         val id = drive.nextId("folder-")
         synchronized(drive) { drive.folders[id] = FakeSharedDrive.Folder(me, groupId, access = mutableMapOf(me to "owner")) }
-        return id
+        if (!drive.slotGroups) return id
+        repeat(DriveSlotPlace.SLOT_COUNT) { index ->
+            val slot = drive.nextId("slot-")
+            val version = Triple(drive.nextId("v-"), me, ByteArray(0))
+            synchronized(drive) { drive.slots[slot] = FakeSharedDrive.Slot(id, if (index == 0) me else null, mutableListOf(version)) }
+        }
+        return drive.place(id)
     }
 
-    override fun folderOwner(folderId: String): String? {
+    override fun folderOwner(place: String): String? {
+        val folderId = DriveSlotPlace.folderId(place)
         online()
         if (drive.role(me, folderId) == null) return null
         return synchronized(drive) { drive.folders[folderId]?.owner }
@@ -51,43 +67,90 @@ class FakeDriveUser(val drive: FakeSharedDrive, val me: String) : DriveGroupBack
         online()
         return synchronized(drive) {
             drive.folders.filter { !it.value.trashed && it.value.access[me] != null }
-                .map { DriveGroupFolder(it.key, it.value.groupId, it.value.owner) }
+                .map { DriveGroupFolder(drive.place(it.key), it.value.groupId, it.value.owner) }
         }
     }
 
-    override fun share(folderId: String, email: String, role: DriveShareRole): String {
+    override fun share(place: String, email: String, role: DriveShareRole): String {
+        val folderId = DriveSlotPlace.folderId(place)
         online()
         val mine = drive.role(me, folderId)
         val person = synchronized(drive) { drive.emails[email] }
         if ((mine != "owner" && mine != "writer") || person == null) throw DriveSyncException("no", 403)
-        synchronized(drive) { drive.folders[folderId]?.access?.put(person, role.wire) }
+        synchronized(drive) {
+            drive.folders[folderId]?.access?.put(person, role.wire)
+            val own = drive.slots.values.filter { it.folder == folderId }
+            if (own.none { it.person == person }) own.firstOrNull { it.person == null }?.person = person
+        }
         return person
     }
 
-    override fun permissions(folderId: String): List<DriveFolderPermission> {
+    override fun permissions(place: String): List<DriveFolderPermission> {
+        val folderId = DriveSlotPlace.folderId(place)
         online()
         return synchronized(drive) { drive.folders[folderId]?.access.orEmpty().map { DriveFolderPermission(it.key, it.value) } }
     }
 
-    override fun setRole(folderId: String, permissionId: String, role: DriveShareRole) {
+    override fun setRole(place: String, permissionId: String, role: DriveShareRole) {
+        val folderId = DriveSlotPlace.folderId(place)
         online()
         if (drive.role(me, folderId) != "owner") throw DriveSyncException("owner only", 403)
         synchronized(drive) { drive.folders[folderId]?.access?.put(permissionId, role.wire) }
     }
 
-    override fun removePermission(folderId: String, permissionId: String) {
+    override fun removePermission(place: String, permissionId: String) {
+        val folderId = DriveSlotPlace.folderId(place)
         online()
         if (drive.role(me, folderId) != "owner" && permissionId != me) throw DriveSyncException("no", 403)
         synchronized(drive) { drive.folders[folderId]?.access?.remove(permissionId) }
     }
 
-    override fun trashFolder(folderId: String) {
+    override fun trashFolder(place: String) {
+        val folderId = DriveSlotPlace.folderId(place)
         online()
         if (drive.role(me, folderId) != "owner") throw DriveSyncException("owner only", 403)
         synchronized(drive) { drive.folders[folderId]?.trashed = true }
     }
 
-    override fun files(folderId: String): DriveApi = FakeFolderView(drive, folderId, me)
+    private val journals = mutableMapOf<String, DriveSlotJournal>()
+
+    override fun files(folderId: String): DriveApi {
+        val place = DriveSlotPlace.parse(folderId) ?: return FakeFolderView(drive, folderId, me)
+        val journal = journals.getOrPut(place.folder) {
+            object : DriveSlotJournal {
+                var kept = emptyList<DriveSlotEntry>()
+                override fun load() = kept
+                override fun save(entries: List<DriveSlotEntry>) { kept = entries }
+            }
+        }
+        return SlotDriveFolder(FakeSlotFiles(drive, place, me), { me }, { journal })
+    }
+}
+
+/** A group's slot files as one account sees them. */
+class FakeSlotFiles(private val drive: FakeSharedDrive, private val place: DriveSlotPlace, private val me: String) : DriveSlotStore {
+    private fun reach(): String {
+        if (drive.offline) throw DriveSyncException("offline", 503)
+        return drive.role(me, place.folder) ?: throw DriveSyncException("not found", 404)
+    }
+    override fun slots(): List<DriveSlot> {
+        reach()
+        return synchronized(drive) { place.slots.map { id -> drive.slots[id]!!.let { DriveSlot(id, it.person, it.versions.last().first, it.versions.last().second) } } }
+    }
+    override fun revisions(slot: String): List<DriveSlotRevision> {
+        reach()
+        return synchronized(drive) { drive.slots[slot]!!.versions.map { DriveSlotRevision(it.first, it.second) } }
+    }
+    override fun read(slot: String, revision: String): ByteArray {
+        reach()
+        return synchronized(drive) { drive.slots[slot]!!.versions.first { it.first == revision }.third }
+    }
+    override fun write(slot: String, data: ByteArray): String {
+        if (reach() == "reader") throw DriveSyncException("read only", 403)
+        val id = drive.nextId("v-")
+        synchronized(drive) { drive.slots[slot]!!.versions += Triple(id, me, data) }
+        return id
+    }
 }
 
 /** One folder's files as one account sees them. Google stamps the creator as the owner. */

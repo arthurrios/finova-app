@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.outlined.AddCircle
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -286,6 +287,9 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
     val code by produceState<String?>(null, version) {
         value = withContext(Dispatchers.IO) { runCatching { groups.myAddressCodeIfNeeded(groupId, account) }.getOrNull() }
     }
+    val needsFiles by produceState(false, version) {
+        value = withContext(Dispatchers.IO) { runCatching { groups.needsFilePick(groupId, account) }.getOrDefault(false) }
+    }
     val busy = remember { mutableStateOf(false) }
     val message = remember { mutableStateOf<GroupMessage?>(null) }
     val work = rememberGroupWork(busy, message)
@@ -317,6 +321,8 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
         onLeave = { if (!locked(GroupAction.Leave)) dialog = DetailsDialog.CopyFirst(DetailsDialog.Leave) },
         onCopyPersonal = { dialog = DetailsDialog.CopyPersonal },
         onMerge = { dialog = DetailsDialog.Merge },
+        needsFiles = needsFiles,
+        onChooseFiles = { work.run(owner) { groups.service(account).chooseFiles(groupId, account) } },
     )
     GroupDetailsDialogs(groupId, account, model, owner, requests, dialog, { dialog = it }, work, onBack)
     GroupMessageDialog(message)
@@ -328,6 +334,7 @@ fun GroupDetailsContent(
     model: GroupDetailsModel, code: String?, alertsOn: Boolean, busy: Boolean, onBack: () -> Unit,
     onAlerts: (Boolean) -> Unit, onMember: (String) -> Unit, onInvite: () -> Unit, onRename: () -> Unit,
     onDelete: () -> Unit, onLeave: () -> Unit, onCopyPersonal: () -> Unit = {}, onMerge: () -> Unit = {},
+    needsFiles: Boolean = false, onChooseFiles: () -> Unit = {},
 ) {
     val owner = GroupText.ownerName(model.group)
     val subtitle = stringResource(
@@ -337,6 +344,9 @@ fun GroupDetailsContent(
     ) + " · " + stringResource(R.string.groups_switcher_drive)
 
     GroupPage(model.group.name, subtitle = subtitle, onBack = onBack, busy = busy) {
+        if (needsFiles) {
+            GroupCard { ActionRow(stringResource(R.string.groups_files_row), Icons.Outlined.Checklist, onClick = onChooseFiles) }
+        }
         GroupSectionTitle(stringResource(R.string.groupDetails_members_title))
         GroupCard {
             model.memberRows.forEach { row ->

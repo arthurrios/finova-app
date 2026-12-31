@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Plan step 6: groups ask the full `drive` scope, personal sync keeps `drive.appdata`, as on iOS. */
+/** Plan step 6: groups ask `drive.file` (only the group's files), never the whole Drive, personal sync keeps `drive.appdata`, as on iOS. */
 class DriveAccessTest {
     private fun iosScope(name: String): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
@@ -24,20 +24,27 @@ class DriveAccessTest {
         assertEquals(GoogleDriveAuth.GROUP_SCOPE, DriveAccess.GROUPS.scope)
     }
 
-    @Test fun personalSyncNeverAsksTheFullScopeAndKeepsItsSavedState() {
+    @Test fun noSignInAsksForTheWholeDrive() {
+        assertEquals("https://www.googleapis.com/auth/drive.file", DriveAccess.GROUPS.scope)
+        assertTrue(DriveAccess.entries.none { it.scope == DriveAccess.FULL_DRIVE })
+        assertEquals(iosScope("fullDriveScope"), DriveAccess.FULL_DRIVE)
+    }
+
+    @Test fun personalSyncKeepsItsSavedState() {
         assertEquals("https://www.googleapis.com/auth/drive.appdata", DriveAccess.PERSONAL.scope)
         assertEquals("the personal state stays where it was before groups", "sync_drive", DriveAccess.PERSONAL.prefsName)
         assertNotEquals(DriveAccess.PERSONAL.prefsName, DriveAccess.GROUPS.prefsName)
-        assertFalse("no Picker scope", DriveAccess.entries.any { it.scope.endsWith("drive.file") })
     }
 
     @Test fun eachSignInNeedsItsOwnScopeGranted() {
         val personalOnly = listOf("https://www.googleapis.com/auth/drive.appdata", "email")
         assertTrue(DriveAccess.PERSONAL.isGranted(personalOnly))
         assertFalse(DriveAccess.GROUPS.isGranted(personalOnly))
-        val both = personalOnly + "https://www.googleapis.com/auth/drive"
+        val both = personalOnly + "https://www.googleapis.com/auth/drive.file"
         assertTrue(DriveAccess.GROUPS.isGranted(both))
         assertTrue(DriveAccess.PERSONAL.isGranted(both))
-        assertFalse(DriveAccess.GROUPS.isGranted(listOf("https://www.googleapis.com/auth/drive.file")))
+        // A login from before 2027 still works.
+        assertTrue(DriveAccess.GROUPS.isGranted(listOf(DriveAccess.FULL_DRIVE)))
+        assertFalse(DriveAccess.PERSONAL.isGranted(listOf(DriveAccess.FULL_DRIVE)))
     }
 }

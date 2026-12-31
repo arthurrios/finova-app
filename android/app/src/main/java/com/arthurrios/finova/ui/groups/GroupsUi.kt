@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
 import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.data.sync.GoogleDriveAuth
+import com.arthurrios.finova.domain.groups.DriveSlotException
 import com.arthurrios.finova.ui.theme.CornerRadius
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
@@ -104,6 +105,18 @@ fun lockMessage(body: Text) = GroupMessage(Text(R.string.groups_denied_title), b
 fun familyNotOnSaleMessage() = GroupMessage(Text(R.string.groups_create_notOnSale_title), Text(R.string.groups_create_notOnSale_body))
 fun errorMessage(body: Text) = GroupMessage(Text(R.string.groups_error_title), body)
 
+/** Before Google's file list: what to do there. Google has no "select all". */
+@Composable
+fun PickFilesDialog(missing: Int, all: Int, onStop: () -> Unit, onContinue: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onStop,
+        title = { Text(if (missing == all) stringResource(R.string.groups_files_title) else stringResource(R.string.groups_files_missingTitle, missing)) },
+        text = { Text(stringResource(R.string.groups_files_message, missing)) },
+        confirmButton = { TextButton(onClick = onContinue) { Text(stringResource(R.string.groups_files_continue)) } },
+        dismissButton = { TextButton(onClick = onStop) { Text(stringResource(android.R.string.cancel)) } },
+    )
+}
+
 /**
  * Group work off the main thread, with the group Drive access asked first (iOS
  * `DriveRESTClient.connectGroups`): Google's sheet shows only the first time, or after the access was
@@ -116,16 +129,75 @@ class GroupWork(
     private val askSheet: (IntentSenderRequest) -> Unit,
     private val busy: MutableState<Boolean>,
     private val message: MutableState<GroupMessage?>,
+    /** The explanation before Google's file list; the screen shows it and calls [pickNow] or [stopPick]. */
+    private val pickAsk: MutableState<PickAsk?>,
+    private val askPickSheet: (IntentSenderRequest) -> Unit,
 ) {
     internal var waiting: (() -> Unit)? = null
 
-    fun run(ownerName: String? = null, work: suspend () -> Unit) {
+    /** The group's files to choose: [missing] of [all]. */
+    data class PickAsk(val place: String, val missing: List<String>, val all: Int, val retry: () -> Unit, val stopped: () -> Unit)
+    private var picking: PickAsk? = null
+
+    /** The person must choose the group's files: explain, show Google's list, then run the action again. */
+    private suspend fun askForFiles(place: String, retry: () -> Unit, stopped: () -> Unit) {
+        val files = withContext(Dispatchers.IO) { auth.groupBackend()?.filesToPick(place) }.orEmpty()
+        if (files.isEmpty()) { fail(DriveSlotException.NotAllPicked(place)); stopped(); return }
+        pickAsk.value = PickAsk(place, files, files.size, retry, stopped)
+    }
+
+    fun stopPick() { pickAsk.value?.stopped?.invoke(); pickAsk.value = null }
+
+    fun pickNow() {
+        val ask = pickAsk.value ?: return
+        pickAsk.value = null
+        val host = activity ?: return ask.stopped()
+        picking = ask
+        scope.launch {
+            runCatching { auth.pick(host, ask.missing) }
+                .onSuccess { step ->
+                    when (step) {
+                        is GoogleDriveAuth.Pick.Done -> picked(Result.success(step.picked))
+                        is GoogleDriveAuth.Pick.NeedsSheet -> askPickSheet(IntentSenderRequest.Builder(step.sender).build())
+                    }
+                }
+                .onFailure { picked(Result.failure(it)) }
+        }
+    }
+
+    /** Google's answer. Null: the person closed the list. */
+    internal fun picked(answer: Result<Set<String>>?) {
+        val ask = picking ?: return
+        picking = null
+        val ids = (answer ?: return ask.stopped()).getOrElse { fail(it); return ask.stopped() }
+        val left = ask.missing.filter { it !in ids }
+        when {
+            // Two fast taps can lose one: the list comes back with the files still missing.
+            left.isNotEmpty() && left.size < ask.missing.size -> pickAsk.value = ask.copy(missing = left)
+            left.isNotEmpty() -> { fail(DriveSlotException.NotAllPicked(ask.place)); ask.stopped() }
+            else -> scope.launch {
+                runCatching { withContext(Dispatchers.IO) { auth.groupBackend()?.notePicked(ask.place) } }
+                    .onSuccess { ask.retry() }
+                    .onFailure { fail(it); ask.stopped() }
+            }
+        }
+    }
+
+    private fun fail(error: Throwable) {
+        android.util.Log.w("NituvaGroups", "The group's files were not chosen", error)
+        message.value = errorMessage(GroupErrors.message(error))
+    }
+
+    fun run(ownerName: String? = null, stopped: () -> Unit = {}, work: suspend () -> Unit) {
         if (busy.value) return
-        val go = {
+        lateinit var go: () -> Unit
+        go = {
             busy.value = true
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) { work() }
+                } catch (e: DriveSlotException.NotAllPicked) {
+                    runCatching { askForFiles(e.place, go, stopped) }.onFailure { fail(it); stopped() }
                 } catch (e: Exception) {
                     android.util.Log.w("NituvaGroups", "Group screen action failed", e)
                     message.value = errorMessage(GroupErrors.message(e, ownerName))
@@ -164,7 +236,12 @@ fun rememberGroupWork(busy: MutableState<Boolean>, message: MutableState<GroupMe
             .onSuccess { waiting?.invoke() }
             .onFailure { message.value = errorMessage(Text(R.string.groups_error_driveAccess)) }
     }
+    val pickSheet = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        work?.picked(if (result.resultCode == Activity.RESULT_OK) runCatching { auth.finishPick(result.data) } else null)
+    }
+    val pickAsk = remember { mutableStateOf<GroupWork.PickAsk?>(null) }
+    pickAsk.value?.let { ask -> PickFilesDialog(ask.missing.size, ask.all, onStop = { work?.stopPick() }, onContinue = { work?.pickNow() }) }
     return remember(auth, scope) {
-        GroupWork(scope, auth, context as? Activity, { sheet.launch(it) }, busy, message).also { work = it }
+        GroupWork(scope, auth, context as? Activity, { sheet.launch(it) }, busy, message, pickAsk, { pickSheet.launch(it) }).also { work = it }
     }
 }

@@ -231,8 +231,9 @@ class GroupDriveService(
     fun backend(): DriveGroupBackend = backendProvider() ?: throw DriveSyncException("Google Drive is not connected", 401)
 
     /**
-     * The folder's owner. Members connect with the full `drive` scope, so a folder shared with this
-     * Google account is readable; Google answers 403 (or no owner) when it is not shared yet.
+     * The owner of the group's files. A member can open them only after choosing them once in Google's
+     * list: until then this throws [DriveSlotException.NotAllPicked], and the screen shows that list and
+     * runs the action again. Google answers 403 (or no owner) when they are not shared yet.
      */
     private fun reachableOwner(folderId: String, backend: DriveGroupBackend): String {
         val owner = try {
@@ -307,7 +308,7 @@ class GroupDriveService(
         val chain = keys.load(groupId)
         val key = chain?.currentKey ?: throw DriveGroupException.NoKey()
         val owner = if (target.ownedHere) backend().myPermissionId() else target.cloudOwner
-        return DriveGroupInvite(groupId, folder, owner, chain.current, key, group.name, group.activeMember(group.ownerUid)?.name ?: "")
+        return DriveGroupInvite(groupId, backend().currentPlace(folder), owner, chain.current, key, group.name, group.activeMember(group.ownerUid)?.name ?: "")
     }
 
     // Join
@@ -364,6 +365,16 @@ class GroupDriveService(
             added += target
         }
         return added
+    }
+
+    /** The row "Choose the group's files": asks for the files still closed, or syncs when none is. */
+    fun chooseFiles(groupId: String, account: String) {
+        val target = target(groupId, account)
+        val folder = target.driveFolderId ?: throw GroupServiceException.UnknownGroup()
+        if (backend().filesToPick(folder).isNotEmpty()) throw DriveSlotException.NotAllPicked(folder)
+        backend().notePicked(folder)
+        runGroup(target, account)
+        changed()
     }
 
     // Permissions on the folder (layer 3)

@@ -13,7 +13,8 @@ final class DriveGroupsSwitchTests: XCTestCase {
 
     func testDriveGroupsAreOffInEveryBuild() {
         XCTAssertFalse(SyncPlace.driveGroupsEnabled, "Turn on only when Google approves (one line)")
-        XCTAssertFalse(SyncPlace.driveGroupsAvailable)
+        // Not `driveGroupsAvailable`: the simulator's login may be on the gift list.
+        XCTAssertFalse(SyncPlace.driveGroupsAvailable(enabled: SyncPlace.driveGroupsEnabled, giftAllows: false))
     }
 
     func testAGiftTurnsDriveGroupsOnForThatPersonOnly() {

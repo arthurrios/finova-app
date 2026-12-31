@@ -17,7 +17,7 @@ import java.util.UUID
  * pause for parallel calls).
  *
  * [folderId] null: the hidden app data folder (personal sync, scope `drive.appdata`). Set: a normal
- * Drive folder the app made or one shared with the user (family groups, scope `drive`); there each
+ * Drive folder the app made or one shared with the user (family groups, scope `drive.file`); there each
  * file also brings its owner (`owners(permissionId)`, the group's join proof).
  */
 class DriveRestClient(
@@ -115,7 +115,6 @@ class DriveRestClient(
 
     private fun quote(text: String) = text.replace("\\", "\\\\").replace("'", "\\'")
 
-    fun encode(text: String) = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 
     override fun list(properties: Map<String, String>): List<DriveFile> {
         val query = properties.entries.sortedBy { it.key }
@@ -172,5 +171,6 @@ class DriveRestClient(
     companion object {
         private const val TAG = "DriveRestClient"
         const val DEFAULT_WAIT_BUDGET_MILLIS = 300_000L
+        fun encode(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
     }
 }

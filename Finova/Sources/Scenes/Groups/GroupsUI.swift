@@ -74,6 +74,7 @@ enum GroupsUI {
             case .notAllPicked: return "groups.error.files".localized
             case .full: return "groups.error.full".localized
             case .needsNewerApp: return "groups.error.newerApp".localized
+            case .oldGroup: return "groups.error.oldGroup".localized
             case .noSlot, .busy: return "groups.error.drive".localized
             }
         }

@@ -1601,6 +1601,16 @@
     <string name="groups_details_youSuffix">(você)</string>
     <string name="groups_error_backup">Não foi possível fazer o backup antes, então nada foi alterado.</string>
     <string name="groups_error_drive">Não foi possível concluir. Verifique sua conexão e o Google Drive e tente de novo.</string>
+    <string name="groups_files_row">Escolha os arquivos do grupo para continuar sincronizando</string>
+    <string name="groups_files_title">Escolha os arquivos do grupo</string>
+    <string name="groups_files_missingTitle">Arquivos que ainda faltam: %1$d</string>
+    <string name="groups_files_message">O Google mostra uma lista. Arquivos para escolher: %1$d. Toque em cada um, um por vez, até todos ficarem marcados. Depois confirme. Você faz isso só uma vez. O Nituva não vê seus outros arquivos do Drive.</string>
+    <string name="groups_files_continue">Continuar</string>
+    <string name="groups_error_files">Alguns arquivos do grupo ainda não foram escolhidos. Tente de novo e toque em todos os arquivos da lista do Google.</string>
+    <string name="groups_error_full">Este grupo está cheio. Um grupo tem você e até 5 pessoas.</string>
+    <string name="groups_error_newerApp">Atualize o Nituva para continuar usando este grupo.</string>
+    <string name="groups_error_oldGroup">Este grupo é de um Nituva mais antigo. O dono do grupo precisa atualizar o Nituva e abrir o grupo primeiro. Seus dados neste celular continuam aqui.</string>
+    <string name="groups_error_playServices">O Google não mostrou a lista de arquivos. Atualize o Google Play Services na Play Store e tente de novo.</string>
     <string name="groups_error_driveAccess">O Nituva precisa de acesso ao seu Google Drive para este grupo. Tente de novo e marque todas as opções na tela do Google.</string>
     <string name="groups_error_generic">Não foi possível concluir. Confira a conexão e o iCloud e tente de novo.</string>
     <string name="groups_error_title">Algo deu errado</string>

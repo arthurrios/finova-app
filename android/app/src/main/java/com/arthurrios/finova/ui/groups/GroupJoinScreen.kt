@@ -103,9 +103,11 @@ fun GroupJoinScreen(link: String, onClose: () -> Unit, onJoined: (String) -> Uni
             val account = groups.account()
             if (account == null) { state = JoinState.Failed(Text(R.string.groups_join_error_signIn)); return@GroupJoinContent }
             state = JoinState.Joining(0)
-            work.run {
+            work.run(stopped = { state = JoinState.Invited }) {
                 try {
                     groups.service(account).join(invite, account, groups.myName())
+                } catch (e: com.arthurrios.finova.domain.groups.DriveSlotException.NotAllPicked) {
+                    throw e // Google's file list first, then the join runs again
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) { state = JoinState.Failed(GroupErrors.joinMessage(e)) }
                     return@run

@@ -1598,6 +1598,16 @@
     <string name="groups_details_youSuffix">(you)</string>
     <string name="groups_error_backup">Could not take a backup first, so nothing was changed.</string>
     <string name="groups_error_drive">Could not finish. Check your connection and Google Drive, then try again.</string>
+    <string name="groups_files_row">Choose the group\'s files to keep syncing</string>
+    <string name="groups_files_title">Choose the group\'s files</string>
+    <string name="groups_files_missingTitle">Files still missing: %1$d</string>
+    <string name="groups_files_message">Google shows a list. Files to choose: %1$d. Tap each one, one by one, until all have a check mark. Then confirm. You do this only once. Nituva can not see your other Drive files.</string>
+    <string name="groups_files_continue">Continue</string>
+    <string name="groups_error_files">Some of the group\'s files are not chosen yet. Try again and tap every file in Google\'s list.</string>
+    <string name="groups_error_full">This group is full. A group has you and up to 5 people.</string>
+    <string name="groups_error_newerApp">Update Nituva to keep using this group.</string>
+    <string name="groups_error_oldGroup">This group is from an older Nituva. The group owner must update Nituva and open the group first. Your data on this phone stays.</string>
+    <string name="groups_error_playServices">Google did not show the file list. Update Google Play services in the Play Store, then try again.</string>
     <string name="groups_error_driveAccess">Nituva needs access to your Google Drive for this group. Try again and check every box on Google\'s screen.</string>
     <string name="groups_error_generic">Could not finish. Check your connection and iCloud, then try again.</string>
     <string name="groups_error_title">Something went wrong</string>

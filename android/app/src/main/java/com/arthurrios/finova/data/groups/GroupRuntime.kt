@@ -108,6 +108,12 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         container.recheckActiveSpace()
     }
 
+    /** The person must choose the group's files in Google's list: the group screen shows a row. */
+    fun needsFilePick(groupId: String, account: String): Boolean {
+        val place = local(account).zone(groupId, account)?.driveFolderId?.let(com.arthurrios.finova.domain.groups.DriveSlotPlace::parse)
+        return place != null && auth.slotAccess.needsPick(place.folder)
+    }
+
     /** This login's name, for its member row. */
     fun myName(): String = container.authRepository.currentUser()?.name ?: ""
 

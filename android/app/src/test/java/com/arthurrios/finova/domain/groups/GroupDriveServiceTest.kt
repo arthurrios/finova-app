@@ -17,7 +17,10 @@ import java.util.UUID
  * create, invite, join, sync both ways, the guard, View only, removal with a key change, leave,
  * delete, account deletion. One fake Drive is shared by three phones.
  */
-class GroupDriveServiceTest {
+open class GroupDriveServiceTest {
+    /** [GroupDriveSlotServiceTest] runs every test here again on slot files. */
+    protected open val usesSlots get() = false
+
     private class SpyRelay : GroupWakeRelaying {
         val calls = mutableListOf<String>()
         override fun createGroup(groupId: String, joinHash: String) { calls += "create $groupId $joinHash" }
@@ -87,6 +90,7 @@ class GroupDriveServiceTest {
     }
 
     private val drive = FakeSharedDrive().apply {
+        slotGroups = usesSlots
         emails += mapOf("ana@gmail.com" to "g-ana", "bruno@gmail.com" to "g-bruno", "carla@gmail.com" to "g-carla")
     }
     private val ana = Phone("0000000a", "uid-ana", FakeDriveUser(drive, "g-ana"))
@@ -222,12 +226,12 @@ class GroupDriveServiceTest {
         carla.sync(group.id)
 
         ana.service.updatePermissions(group.id, carla.account, GroupPermissions.viewOnly, ana.account)
-        assertEquals("View only is enforced by Google too", "reader", drive.role("g-carla", folder))
+        assertEquals("View only is enforced by Google too", "reader", drive.role("g-carla", DriveSlotPlace.folderId(folder)))
         carla.sync(group.id)
         assertTrue(carla.local.load(group.id)!!.activeMember(carla.account)!!.isViewOnly)
 
         ana.service.removeMember(group.id, bruno.account, ana.account)
-        assertNull(drive.role("g-bruno", folder))
+        assertNull(drive.role("g-bruno", DriveSlotPlace.folderId(folder)))
         assertEquals("the key changed after a removal", 1, ana.keys.load(group.id)?.current)
         assertTrue(ana.relay.calls.contains("remove ${group.id} ${bruno.account}"))
         assertTrue(ana.relay.calls.contains("rotate ${group.id}"))
@@ -279,7 +283,7 @@ class GroupDriveServiceTest {
         val (group, groceries) = casaWithMembers(bruno)
         val folder = folderOf(ana, group.id)
         bruno.service.leave(group.id, bruno.account)
-        assertNull(drive.role("g-bruno", folder))
+        assertNull(drive.role("g-bruno", DriveSlotPlace.folderId(folder)))
         assertEquals(0, bruno.groupRows(group.id))
         assertNull(bruno.keys.load(group.id))
         assertTrue(bruno.backups.contains("pre-group-leave"))
@@ -299,9 +303,9 @@ class GroupDriveServiceTest {
         val (group, _) = casaWithMembers(bruno)
         val folder = folderOf(ana, group.id)
         assertTrue("owner only", runCatching { bruno.service.deleteGroup(group.id, bruno.account) }.isFailure)
-        assertFalse(drive.folders.getValue(folder).trashed)
+        assertFalse(drive.folders.getValue(DriveSlotPlace.folderId(folder)).trashed)
         ana.service.deleteGroup(group.id, ana.account)
-        assertTrue(drive.folders.getValue(folder).trashed)
+        assertTrue(drive.folders.getValue(DriveSlotPlace.folderId(folder)).trashed)
         assertEquals(0, ana.groupRows(group.id))
         assertTrue(ana.backups.contains("pre-group-delete"))
         bruno.sync(group.id)
@@ -330,7 +334,7 @@ class GroupDriveServiceTest {
         val folder = folderOf(ana, group.id)
         val exit = GroupExit(group.id, bruno.local.zone(group.id, bruno.account)!!, deletes = false, cloudUser = bruno.service.cloudUser())
         bruno.service.finish(exit, bruno.account)
-        assertNull(drive.role("g-bruno", folder))
+        assertNull(drive.role("g-bruno", DriveSlotPlace.folderId(folder)))
         assertEquals(0, bruno.groupRows(group.id))
         ana.sync(group.id)
         val former = ana.local.load(group.id)!!.members.first { it.uid == bruno.account }
@@ -344,9 +348,9 @@ class GroupDriveServiceTest {
         val target = ana.local.zone(group.id, ana.account)!!
         val wrong = GroupExit(group.id, target, deletes = true, cloudUser = "g-someone")
         assertTrue(runCatching { ana.service.finish(wrong, ana.account) }.exceptionOrNull() is GroupServiceException.OtherCloudAccount)
-        assertFalse(drive.folders.getValue(folder).trashed)
+        assertFalse(drive.folders.getValue(DriveSlotPlace.folderId(folder)).trashed)
         ana.service.finish(GroupExit(group.id, target, deletes = true, cloudUser = "g-ana"), ana.account)
-        assertTrue(drive.folders.getValue(folder).trashed)
+        assertTrue(drive.folders.getValue(DriveSlotPlace.folderId(folder)).trashed)
         assertEquals(0, ana.groupRows(group.id))
         assertTrue(ana.relay.calls.contains("delete ${group.id}"))
     }
@@ -494,4 +498,9 @@ class GroupDriveServiceTest {
         assertEquals("Bruno leaves, never deletes", listOf(casa.id to false), brunoExits.map { it.groupId to it.deletes })
         assertTrue(bruno.service.ownedGroupsWithOtherMembers(bruno.account).isEmpty())
     }
+}
+
+/** Every Drive group test again, with a group made of slot files (as the app makes them now). */
+class GroupDriveSlotServiceTest : GroupDriveServiceTest() {
+    override val usesSlots get() = true
 }

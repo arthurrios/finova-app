@@ -209,6 +209,16 @@ final class SlotDriveFolderTests: XCTestCase {
         XCTAssertEqual(DriveGroupInvite(url: invite.url), invite)
     }
 
+    /// The Android test `theFileFormatIsTheIphoneOne` reads this exact text.
+    func testTheFileFormatIsTheAndroidOne() throws {
+        var content = DriveSlotContent(gone: ["e0"])
+        content.add([DriveSlotEntry(id: "e1", name: "n", properties: ["kind": "changes", "seq": "1"], data: Data([1, 2, 255]))])
+        let text = #"{"entries":[{"data":"AQL\/","id":"e1","name":"n","properties":{"kind":"changes","seq":"1"}}],"gone":["e0"],"version":1}"#
+        XCTAssertEqual(String(decoding: try content.encoded(), as: UTF8.self), text)
+        let android = text.replacingOccurrences(of: "\\/", with: "/")
+        XCTAssertEqual(try DriveSlotContent.decode(Data(android.utf8), slot: "s"), content)
+    }
+
     func testFileJournalSurvivesARestart() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

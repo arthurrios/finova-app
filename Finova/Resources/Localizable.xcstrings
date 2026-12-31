@@ -35694,6 +35694,24 @@
         }
       }
     },
+    "groups.error.oldGroup": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group is from an older Nituva. The group owner must update Nituva and open the group first. Your data on this phone stays."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo é de um Nituva mais antigo. O dono do grupo precisa atualizar o Nituva e abrir o grupo primeiro. Seus dados neste celular continuam aqui."
+          }
+        }
+      }
+    },
     "groups.error.driveAccess": {
       "comment": "Family groups: Google Drive access missing or a box left unchecked",
       "extractionState": "manual",

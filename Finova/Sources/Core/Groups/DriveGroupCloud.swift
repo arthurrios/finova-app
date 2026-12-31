@@ -280,7 +280,12 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     }
 
     func folderOwner(_ folderId: String) throws -> String? {
-        guard let place = DriveSlotPlace(text: folderId) else { return try fileOwner(folderId) }
+        guard let place = DriveSlotPlace(text: folderId) else {
+            if let owner = try fileOwner(folderId) { return owner }
+            // Without the whole-Drive access a member never sees an older group's folder: not "gone".
+            if !DriveRESTClient.hasFullDrive { throw DriveSlotError.oldGroup }
+            return nil
+        }
         // A member can not open the folder; the slots tell the same.
         return try access.owner(place.slots.map(fileOwner), folder: place.folder, me: myPermissionId(),
                                 fullDrive: DriveRESTClient.hasFullDrive)

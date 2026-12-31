@@ -238,14 +238,29 @@ object GroupErrors {
         is com.arthurrios.finova.domain.groups.GroupServiceException.CannotOwnGroups -> Text(R.string.groups_create_gate)
         is com.arthurrios.finova.domain.groups.GroupServiceException.BackupFailed -> Text(R.string.groups_error_backup)
         is com.arthurrios.finova.data.sync.GoogleDriveAuth.DriveNotConnected -> Text(R.string.groups_error_driveAccess)
+        is com.arthurrios.finova.data.sync.GoogleDriveAuth.PickNotSupported -> Text(R.string.groups_error_playServices)
+        is com.arthurrios.finova.domain.groups.DriveSlotException -> slot(error)
         is com.arthurrios.finova.domain.sync.DriveSyncException ->
             if (error.code == 401) Text(R.string.groups_error_driveAccess) else Text(R.string.groups_error_drive)
         else -> Text(R.string.groups_error_drive)
     }
 
+    private fun slot(error: com.arthurrios.finova.domain.groups.DriveSlotException): Text = Text(
+        when (error) {
+            is com.arthurrios.finova.domain.groups.DriveSlotException.NotAllPicked -> R.string.groups_error_files
+            is com.arthurrios.finova.domain.groups.DriveSlotException.Full -> R.string.groups_error_full
+            is com.arthurrios.finova.domain.groups.DriveSlotException.NeedsNewerApp -> R.string.groups_error_newerApp
+            is com.arthurrios.finova.domain.groups.DriveSlotException.OldGroup -> R.string.groups_error_oldGroup
+            is com.arthurrios.finova.domain.groups.DriveSlotException.NoSlot,
+            is com.arthurrios.finova.domain.groups.DriveSlotException.Busy -> R.string.groups_error_drive
+        },
+    )
+
     /** The join screen's sentence (iOS `GroupJoinViewModel.message`, Drive). */
     fun joinMessage(error: Throwable): Text = when (error) {
         is com.arthurrios.finova.data.sync.GoogleDriveAuth.DriveNotConnected -> Text(R.string.groups_error_driveAccess)
+        is com.arthurrios.finova.data.sync.GoogleDriveAuth.PickNotSupported -> Text(R.string.groups_error_playServices)
+        is com.arthurrios.finova.domain.groups.DriveSlotException -> slot(error)
         is com.arthurrios.finova.domain.sync.DriveSyncException ->
             if (error.code == 401) Text(R.string.groups_error_driveAccess) else Text(R.string.groups_join_error_drive)
         else -> Text(R.string.groups_join_error_drive)

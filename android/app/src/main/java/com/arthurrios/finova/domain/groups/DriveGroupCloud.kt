@@ -14,9 +14,10 @@ import java.util.Locale
  * transport differs from an iCloud group: `GroupGuardedCloud`, `GroupChangeGuard`, `GroupRules`, the
  * notices and the change log are the same.
  *
- * - The group is a normal Drive folder ("Nituva – <group>") made by the owner with scope `drive`,
+ * - The group is a normal Drive folder ("Nituva – <group>") made by the owner with scope `drive.file`,
  *   shared by e-mail with each member (writer; reader for View only).
  * - Inside, the same files as personal Drive sync ([DriveSyncCloud]): space `group-<groupId>`.
+ *   They are entries in one file per person ([SlotDriveFolder]); older groups have real files.
  * - Every change file is sealed with the group key ([GroupDriveCrypto]). Key files (`kind = key`)
  *   count only when the folder owner made them (Google's owner stamp).
  * - Google stamps each file with its owner (`owners[].permissionId`): the change's `savedBy`.
@@ -77,7 +78,10 @@ enum class DriveShareRole(val wire: String) { WRITER("writer"), READER("reader")
 interface DriveGroupBackend {
     /** This Google account's permission id (the `cloud_id` of its member rows). */
     fun myPermissionId(): String
-    /** Makes the group's folder in this account's Drive; returns its id. */
+    /**
+     * Makes the group's folder and slot files in this account's Drive; returns their place
+     * ([DriveSlotPlace]). Every `folderId` below is such a place, or the folder id of an older group.
+     */
     fun createFolder(name: String, groupId: String): String
     /**
      * The folder's owner (Google permission id), or null when the folder is gone for this account
@@ -94,6 +98,12 @@ interface DriveGroupBackend {
     fun trashFolder(folderId: String)
     /** The files of one folder. */
     fun files(folderId: String): DriveApi
+    /** The files of this group that the person must still choose in Google's list. */
+    fun filesToPick(folderId: String): List<String> = DriveSlotPlace.parse(folderId)?.slots ?: emptyList()
+    /** The person chose all of them. */
+    fun notePicked(folderId: String) {}
+    /** The place to put in a new invite. */
+    fun currentPlace(folderId: String): String = folderId
 }
 
 /**
@@ -165,6 +175,8 @@ class DriveGroupCloud(
             deleted = true
             return SyncPullPage(emptyList(), after ?: DriveSyncCloud.encodeToken(emptyMap()), false)
         }
+        // A View only member can not write; the next run tries again after any other failure.
+        (files as? SlotDriveFolder)?.let { slots -> runCatching { slots.repair() }.onFailure { log("Slot check waits: $it") } }
         refreshKeys(owner)
         return inner.pull(after, limit)
     }

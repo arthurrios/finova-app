@@ -227,7 +227,7 @@ data class DriveGroupInvite(
     val ownerName: String,
 ) {
     val fragment: String
-        get() = PREFIX + GroupBase64.encodeUrl(
+        get() = (if (DriveSlotPlace.parse(folderId) == null) PREFIX else SLOT_PREFIX) + GroupBase64.encodeUrl(
             SyncJson.write(
                 mapOf(
                     "g" to groupId, "f" to folderId, "o" to ownerCloudId, "e" to epoch.toLong(),
@@ -247,20 +247,26 @@ data class DriveGroupInvite(
 
     companion object {
         const val PREFIX = "d1."
+        /**
+         * A group made of slot files ([DriveSlotPlace]). Another prefix, so an app version that does not
+         * know slots refuses the link instead of asking Google for a folder that does not exist.
+         */
+        const val SLOT_PREFIX = "d2."
 
         /** Null when the link is not a Drive group invite. */
         fun parse(link: String): DriveGroupInvite? = runCatching {
             val uri = URI(link.trim())
             val fragment = uri.rawFragment ?: return null
-            if (!fragment.startsWith(PREFIX)) return null
+            val prefix = listOf(PREFIX, SLOT_PREFIX).firstOrNull { fragment.startsWith(it) } ?: return null
             val host = uri.host.orEmpty()
             if (uri.scheme != "nituva" && !host.endsWith("nituva.com")) return null
-            val json = GroupBase64.decodeUrl(fragment.removePrefix(PREFIX)) ?: return null
+            val json = GroupBase64.decodeUrl(fragment.removePrefix(prefix)) ?: return null
             val p = SyncJson.parse(String(json, Charsets.UTF_8)) as? Map<*, *> ?: return null
             val key = GroupBase64.decodeUrl(p["k"] as String) ?: return null
             val g = p["g"] as String
             val f = p["f"] as String
             val o = p["o"] as String
+            if ((prefix == SLOT_PREFIX) != (DriveSlotPlace.parse(f) != null)) return null
             if (key.size != 32 || g.isEmpty() || f.isEmpty() || o.isEmpty()) return null
             DriveGroupInvite(g, f, o, (p["e"] as Long).toInt(), key, p["n"] as String, p["on"] as String)
         }.getOrNull()

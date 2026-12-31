@@ -24,6 +24,7 @@ class DriveGroupRestBackendTest {
             answers.removeFirst()().toByteArray()
         },
         folderClient = { FakeDriveFolder() },
+        access = com.arthurrios.finova.data.groups.DriveSlotAccess(MemoryStrings()), journal = { MemoryJournal() }, fullDrive = { true },
     )
 
     private fun answer(json: String) { answers += { json } }
@@ -35,17 +36,6 @@ class DriveGroupRestBackendTest {
         assertEquals("g-ana", backend.myPermissionId())
         assertEquals(1, calls.size)
         assertEquals("https://www.googleapis.com/drive/v3/about?fields=user(permissionId)", calls[0].url)
-    }
-
-    @Test fun aFolderIsMadeWithTheGroupMarks() {
-        answer("""{"id":"f1"}""")
-        assertEquals("f1", backend.createFolder("Nituva – Casa", "g1"))
-        val call = calls.single()
-        assertEquals("POST", call.method)
-        assertEquals("https://www.googleapis.com/drive/v3/files?fields=id", call.url)
-        assertEquals("application/vnd.google-apps.folder", call.body?.get("mimeType"))
-        assertEquals(mapOf("nituvaGroup" to "1", "groupId" to "g1"), call.body?.get("appProperties"))
-        assertEquals("Nituva – Casa", call.body?.get("name"))
     }
 
     @Test fun theFolderOwnerIsNullOnlyWhenTheFolderIsGone() {
@@ -65,6 +55,8 @@ class DriveGroupRestBackendTest {
     @Test fun groupFoldersReadEveryPage() {
         answer("""{"nextPageToken":"p2","files":[{"id":"f1","appProperties":{"nituvaGroup":"1","groupId":"g1"},"owners":[{"permissionId":"g-ana"}]},{"id":"x"}]}""")
         answer("""{"files":[{"id":"f2","appProperties":{"groupId":"g2"}}]}""")
+        answer("""{"files":[]}""") // no slot groups
+        repeat(2) { answer("""{"files":[{"id":"c1","appProperties":{"kind":"changes"}}]}""") } // each older folder has real files
         assertEquals(listOf(DriveGroupFolder("f1", "g1", "g-ana"), DriveGroupFolder("f2", "g2", null)), backend.groupFolders())
         assertTrue(calls[0].url.contains("q=mimeType = 'application/vnd.google-apps.folder' and appProperties has { key='nituvaGroup' and value='1' } and trashed = false"))
         assertTrue(calls[0].url.contains("spaces=drive"))

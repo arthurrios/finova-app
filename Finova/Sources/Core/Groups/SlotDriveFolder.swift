@@ -129,6 +129,8 @@ enum DriveSlotError: Error, Equatable {
     case notAllPicked
     /// Every slot belongs to someone already.
     case full
+    /// A group made before slots, and this login has no whole-Drive access: it waits for the owner's move.
+    case oldGroup
 }
 
 final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
