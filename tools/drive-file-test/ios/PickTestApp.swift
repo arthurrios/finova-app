@@ -62,8 +62,11 @@ struct PickTestView: View {
                     say("\(answers.allSatisfy { $0 == 200 } ? "PASS" : "FAIL") read answers \(answers)")
                     // The iphone files are shared as View only: a change must be refused.
                     let change = try member.call("PATCH", "upload/drive/v3/files/\(ids("iphone")[0])",
-                                                 query: ["uploadType": "media"], text: "must not work").status
-                    say("\(change == 403 ? "PASS" : "FAIL") View only: change answer \(change)")
+                                                 query: ["uploadType": "media"], text: "must not work")
+                    let errors = (object(change.body)["error"] as? [String: Any])?["errors"] as? [[String: Any]]
+                    let reason = errors?.first?["reason"] as? String ?? "none"
+                    // 403 alone is not enough: appNotAuthorizedToFile would only mean "not picked".
+                    say("\(reason == "insufficientFilePermissions" ? "PASS" : "FAIL") View only: \(change.status) \(reason)")
                 } catch { say("FAIL \(error)") }
             }
         }

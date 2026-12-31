@@ -18,10 +18,12 @@ all". A normal tap REPLACES the selected file: the person must HOLD the first fi
 Very fast taps get lost. So: few files, a clear hint before the page opens, and always check the picked ids.
 
 Android emulator (2026-12-31): Google's built-in list (`AuthorizationRequest`, library 21.6.0) did NOT open.
-Play services there is 25.47.30 (November 2025). It ignored the picker, the consent prompt and
-`setOptOutIncludingGrantedScopes`, and gave a token with ALL older access, full Drive included. Google's
-guide gives no minimum version. The app must check `picked_file_ids` and the token's scopes, and needs
-another way for old phones: the same browser page as on iPhone (being tested).
+What we saw: no consent page, no file list, and a token with ALL older access of this account, full Drive
+included, although `setOptOutIncludingGrantedScopes(true)` was set. Cause NOT proven. Probable: Play services
+there is 25.47.30 (November 2025), older than the library. The older full Drive permission of this account may
+also play a part. Not tested without it, because removing it also cuts Nituva's sync for that account.
+The app must always check `picked_file_ids` and the token's scopes, and needs another way when the list does
+not open: the same browser page as on iPhone (being tested).
 
 ## Open, for the phone test (1 and 3 are answered for iPhone; Android and point 2 are not tested yet)
 
