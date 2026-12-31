@@ -100,12 +100,16 @@ Not checked again on real Google after these two changes (the tool is updated fo
   (`DriveSlotAccess`). After "access taken back" the person picks again.
 - Real Google, iPhone app: making the group (6 files) and the invite work. The first try took 50 s
   (130 calls one after the other); the calls for the 6 files now go at the same time.
-- The website's join page (branch `claude/nituva-website-8e3c75`) refuses `d2.` links ("not complete").
-  It must learn them, and be deployed, BEFORE an app with slot groups goes out.
+- The website's join page accepts `d1.` and `d2.` links since 2026-12-31 (local branch `claude/join-page-d2`, `f30f4e29`, live).
 - The apps in this test were built with the search for OLDER groups turned off (one line per app, never
   committed), so real groups stay out of the test. That search is therefore not tested on real Google.
-- No TestFlight or Play build with this code before the move of older Drive groups is ready and tested.
-- The live nituva.com/join page was checked on 2026-12-31: its code accepts only `d1.`.
+- The move was tested on real Google on 2026-12-31: an older folder group on the iPhone moved in about 15 s, the
+  Android member joined with a new `d2.` link and picked the 6 files, rows then went both ways with no copy or
+  loss, and the older folder was let go once all active members had moved.
+  Not tested on real Google: a member who was in the older group already and follows the `moved_to` note,
+  alerts between the two phones, and a second phone of one person.
+- Someone who has an older invite but never joined needs a new invite after the move: only members get the files.
+- Both apps show a group in the phone's own currency, not in the group's currency (older behaviour, not changed).
 - Android, 2026-12-31, real Google: the invite opens, the "Choose the group's files" screen shows (6 files),
   and Google asks only for "the specific Google Drive files you use with this app".
 - To do before launch: that Google screen says Nituva has no Privacy Policy and Terms links. Add them in the
