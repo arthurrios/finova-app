@@ -3043,6 +3043,9 @@ class DBHelper {
         // which is exactly right for existing rows because nothing has ever shifted them.
         try addColumnIfNotExists(
             table: "Transactions", column: "series_period", definition: "INTEGER")
+        // How the row's series repeats (`RepeatRule`). NULL: a plain monthly series, or no series.
+        try addColumnIfNotExists(
+            table: "Transactions", column: "repeat_rule", definition: "TEXT")
     }
 
     /// Deterministic per-record version for conflict resolution. `rev` is a logical clock

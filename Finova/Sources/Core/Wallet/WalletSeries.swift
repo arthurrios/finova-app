@@ -221,7 +221,7 @@ extension WalletService {
       switch scope {
       case .currentSelection:
         doomed = [edited.uuid]
-      case .futureOnly:
+      case .futureOnly, .futureThisDay:
         doomed = seriesEntries(seriesUuid: info.uuid).filter { row in
           info.kind == .recurring
             ? (row.series?.period ?? 0) >= info.period

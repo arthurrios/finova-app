@@ -245,17 +245,25 @@ extension WalletService {
   /// ahead) gets the same parts, in the income's currency. A converted part uses that month's
   /// closing rate when cached, else the edited month's rate (re-priced when that month locks). The
   /// series parent is a placeholder outside the ledger, so it never gets parts.
-  func applySplitToSeries(editedIncomeId: Int, parts: [IncomeSplitPart], futureOnly: Bool, previousDate: Int? = nil) throws {
+  func applySplitToSeries(
+    editedIncomeId: Int, parts: [IncomeSplitPart], futureOnly: Bool, onlyThisDay: Bool = false, previousDate: Int? = nil
+  ) throws {
     guard let row = db.queryRows("""
-      SELECT parent_transaction_id AS parent, COALESCE(series_period, budget_month_date) AS period
+      SELECT parent_transaction_id AS parent, COALESCE(series_period, budget_month_date) AS period,
+             COALESCE(unadjusted_date, date) AS day
         FROM Transactions WHERE id = ?;
       """, [editedIncomeId]).first else { throw WalletError.notFound }
+    // A repeat with several days (`RepeatRule`): every day of it, unless the user picked one.
+    let group = onlyThisDay ? nil : RepeatSeries.rule(of: editedIncomeId, db: db)?.group
+    let editedDay = row["day"] as? Int ?? 0
     let parent = row["parent"] as? Int ?? editedIncomeId
     let period = row["period"] as? Int ?? 0
     let months = db.queryRows("""
-      SELECT id, date, COALESCE(series_period, budget_month_date) AS period FROM Transactions
-       WHERE parent_transaction_id = ? AND type = 'income' AND (is_deleted IS NULL OR is_deleted = 0);
-      """, [parent])
+      SELECT id, date, COALESCE(series_period, budget_month_date) AS period, COALESCE(unadjusted_date, date) AS day
+        FROM Transactions
+       WHERE (parent_transaction_id = ? OR repeat_rule LIKE ?) AND type = 'income'
+         AND (is_deleted IS NULL OR is_deleted = 0);
+      """, [parent, group.map { "1|\($0)|%" }])
 
     // 1. Plan and check every month before writing any: a month whose income is smaller than the
     //    parts, or a part that cannot be priced, stops the whole series save (nothing written).
@@ -263,6 +271,7 @@ extension WalletService {
     for month in months {
       guard let id = month["id"] as? Int, id != editedIncomeId else { continue }
       if futureOnly, (month["period"] as? Int ?? 0) < period { continue }
+      if futureOnly, group != nil, (month["day"] as? Int ?? 0) < editedDay { continue }
       let day = Date(timeIntervalSince1970: TimeInterval(month["date"] as? Int ?? 0))
       let template = parts.map { part -> IncomeSplitPart in
         var copy = part

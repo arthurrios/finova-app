@@ -51,7 +51,7 @@ enum SyncFieldClocks {
             "parent_transaction_uuid", "settled_by_transaction_uuid", "is_early_payment",
             "cancelled_by_transaction_uuid", "is_cancellation_refund", "statement_payment_uuid",
             "is_statement_payment", "business_day_rule", "unadjusted_date", "series_period",
-            "import_batch_uuid", "fx_currency", "fx_amount", "fx_rate_micros", "fx_rate_date",
+            "repeat_rule", "import_batch_uuid", "fx_currency", "fx_amount", "fx_rate_micros", "fx_rate_date",
             "fx_locked_at", "fx_entry_rate_micros", "fx_entry_rate_date", "fx_is_received",
             "fx_rate_source", "fx_fee_bps", "fx_spread_micros", "wallet_transfer_uuid", "is_deleted",
         ]),
