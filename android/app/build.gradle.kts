@@ -161,6 +161,8 @@ dependencies {
     testImplementation(libs.junit)
     // Real SQLite in JVM unit tests (migrations, sync space filters): JdbcSupportDb.
     testImplementation(libs.sqlite.jdbc)
+    // The real Room database in a JVM test (LooseSeriesRepositoryTest).
+    testImplementation(libs.robolectric)
     // Device tests for code that needs real SQLite (backups).
     // The Room migration test runs on a device (androidTest/WalletMigrationTest) against the exported schemas.
     androidTestImplementation(libs.androidx.room.testing)
