@@ -38,15 +38,16 @@ const TEXT = {
 
 type State = { kind: 'wait' } | { kind: 'bad' } | { kind: 'ok'; fragment: string; owner?: string; group?: string };
 
-const PREFIX = 'd1.';
+// d1: a group folder. d2: a group whose files the member picks. The app reads both.
+const PREFIX = /^d[12]\./;
 const clip = (s: unknown) => (typeof s === 'string' ? s.trim().slice(0, 60) : '');
 
 /** Reads the invite from the "#" part in the browser only. Same format as DriveGroupInvite in the app. */
 function read(hash: string): State {
   const fragment = hash.replace(/^#/, '');
-  if (!fragment.startsWith(PREFIX)) return { kind: 'bad' };
+  if (!PREFIX.test(fragment)) return { kind: 'bad' };
   try {
-    const b64 = fragment.slice(PREFIX.length).replace(/-/g, '+').replace(/_/g, '/');
+    const b64 = fragment.replace(PREFIX, '').replace(/-/g, '+').replace(/_/g, '/');
     const bytes = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0));
     const p = JSON.parse(new TextDecoder().decode(bytes));
     if (typeof p?.k !== 'string' || typeof p?.g !== 'string') return { kind: 'bad' };
