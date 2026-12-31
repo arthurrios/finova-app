@@ -69,8 +69,7 @@ import com.arthurrios.finova.domain.series.RepeatRule
 import com.arthurrios.finova.domain.time.SeriesMonths
 import com.arthurrios.finova.ui.addtransaction.RepeatOptionsSheet
 import com.arthurrios.finova.ui.addtransaction.RepeatRow
-import com.arthurrios.finova.ui.addtransaction.everyText
-import com.arthurrios.finova.ui.addtransaction.summary
+import com.arthurrios.finova.ui.addtransaction.allocationSummary
 import com.arthurrios.finova.ui.format.LocaleDates
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.ui.components.CurrencyTextField
@@ -109,7 +108,7 @@ interface AllocationSheetActions {
 }
 
 private val MonthYear: DateTimeFormatter get() = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
-private fun YearMonth.label() = format(MonthYear).replaceFirstChar { it.titlecase() }
+internal fun YearMonth.label() = format(MonthYear).replaceFirstChar { it.titlecase() }
 
 /** How long a new repeating allocation runs, as AddAllocationModalView offers it. */
 private val DurationPresets = listOf(3, 6, 12, 24)
@@ -149,7 +148,7 @@ fun AllocationSheet(
         mutableStateOf(editingRow?.let(AllocationRepeats::shownStart) ?: draft?.start ?: LocalDate.now().takeIf { YearMonth.from(it) == month } ?: month.atDay(1))
     }
     val savedStart = remember { start }
-    var pattern by remember { mutableStateOf(savedPattern ?: draft?.pattern ?: RepeatPattern(days = listOf(RepeatDay.day(start.dayOfMonth)))) }
+    var pattern by remember { mutableStateOf(savedPattern ?: draft?.pattern ?: PlainMonthly) }
     val repeatChanged = savedPattern != null &&
         (pattern != savedPattern || (pattern.unit == RepeatPattern.Unit.Week && start != savedStart))
     var showRepeat by remember { mutableStateOf(false) }
@@ -180,7 +179,7 @@ fun AllocationSheet(
             val preview = try {
                 actions.previewRepeat(request)
             } catch (e: RepeatHasNoDates) {
-                error = R.string.alert_error to R.string.repeat_preview_none
+                error = R.string.alert_error to R.string.alloc_repeat_none
                 return@launch
             }
             if (preview.isEmpty) saveRepeat(request) else confirming = request to preview
@@ -269,7 +268,7 @@ fun AllocationSheet(
                     }
                     AnimatedVisibility(visible = repeating) {
                         Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3)) {
-                            RepeatRow(if (AllocationRepeats.isPlain(pattern)) pattern.everyText() else pattern.summary(start)) { showRepeat = true }
+                            RepeatRow(pattern.allocationSummary(start)) { showRepeat = true }
                             // Weeks count from a date; months only need the opened month.
                             if (pattern.unit == RepeatPattern.Unit.Week) {
                                 Text(stringResource(R.string.alloc_repeat_start), style = FinovaType.TextSM, color = FinovaColors.Gray600)
@@ -319,8 +318,9 @@ fun AllocationSheet(
             joinable = emptyList(),
             // The month's amount is the same wherever a weekend day moves to.
             workdayRule = null,
+            ofMonths = true,
             onDone = { picked, _, _ ->
-                pattern = picked
+                pattern = AllocationRepeats.withoutDays(picked, month.atDay(1))
                 showRepeat = false
             },
             onDismiss = { showRepeat = false },

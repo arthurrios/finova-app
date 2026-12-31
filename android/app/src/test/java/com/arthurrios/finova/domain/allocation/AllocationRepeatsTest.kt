@@ -56,9 +56,11 @@ class AllocationRepeatsTest {
         assertTrue(plan.inserts.all { !it.isRecurring && it.parentId == null })
     }
 
-    @Test fun severalDaysAndWeeksMultiplyTheAmount() {
+    @Test fun onlyWeeksMultiplyTheAmount() {
         val twice = repeats.set(request(RepeatPattern(days = listOf(RepeatDay.day(15), RepeatDay.LastWorkday), until = m(2).atEndOfMonth())), emptyList()) { 0 }
-        assertEquals(listOf(200L, 200), twice.inserts.map { it.amount })
+        assertEquals(listOf(100L, 100), twice.inserts.map { it.amount })
+        // By month there is no day, and the end is the end of its month.
+        assertEquals("1|G|m1|1|20270101|20270228|100", twice.inserts.first().repeatRule)
         val weekly = AllocationRepeatRequest(category, m(1), 100, RepeatPattern(RepeatPattern.Unit.Week, 2, until = LocalDate.of(2027, 3, 31)), LocalDate.of(2027, 1, 1))
         // Jan 1, 15, 29; Feb 12, 26; Mar 12, 26.
         assertEquals(listOf(300L, 200, 200), repeats.set(weekly, emptyList()) { 0 }.inserts.map { it.amount })
@@ -119,10 +121,10 @@ class AllocationRepeatsTest {
     }
 
     @Test fun changingTheRepeatKeepsTheMonthsBefore() {
-        val first = apply(emptyList(), AllocationRepeats(LocalDate.of(2026, 11, 5)) { "G" }.set(request(monthly(1, 5, 20), month = -1), emptyList()) { 0 })
+        val first = apply(emptyList(), AllocationRepeats(LocalDate.of(2026, 11, 5)) { "G" }.set(request(monthly(1, until = m(30)), month = -1), emptyList()) { 0 })
         val opened = first.first { it.month == m(1) }
         val after = apply(first, repeats.set(request(monthly(3), perTime = 90, editing = opened.id), first) { 0 })
-        assertEquals(listOf(200L, 200, 90, 0, 0, 90), amounts(after, -1..4))
+        assertEquals(listOf(100L, 100, 90, 0, 0, 90), amounts(after, -1..4))
         // One repeat still: the same group, and the earlier rows end before the change.
         assertEquals(setOf("G"), Allocations.live(after).map { it.repeat!!.group }.toSet())
         assertEquals(m(0).atEndOfMonth(), after.first { it.month == m(0) }.repeat!!.pattern.until)
@@ -139,7 +141,7 @@ class AllocationRepeatsTest {
     }
 
     @Test fun aMonthTheUserDeletedStaysDeleted() {
-        val rows = apply(emptyList(), repeats.set(request(monthly(1, 5, 20)), emptyList()) { 0 })
+        val rows = apply(emptyList(), repeats.set(request(monthly(1, until = m(60))), emptyList()) { 0 })
             .map { if (it.month == m(3)) it.copy(isDeleted = true) else it }
         assertEquals(emptyList<AllocationRow>(), repeats.topUp(rows))
         val after = apply(rows, repeats.set(request(monthly(1), perTime = 30, editing = rows.first().id), rows) { 0 })
@@ -175,5 +177,21 @@ class AllocationRepeatsTest {
         val left = rows.map { r -> r.copy(isDeleted = r.id in gone.tombstone || r.id in gone.remove, repeatRule = if (r.id in gone.rules) gone.rules[r.id] else r.repeatRule) }
         assertEquals(listOf(100L, 0, 100, 0, 0), amounts(left, 1..5))
         assertEquals(emptyList<AllocationRow>(), AllocationRepeats(today.plusMonths(4)).topUp(left))
+    }
+
+    /** The first test build kept days on a month's rule, with the amount for one day in it. */
+    @Test fun anOlderRuleWithSeveralDays() {
+        val rule = RepeatRule("OLD", monthly(1, 5, 20), m(1).atDay(1), "100").text
+        val rows = (1..37).map { row(it.toLong(), it, 200, rule) }
+        assertEquals(200, AllocationRepeats.perTime(rows[0]))
+        assertTrue(AllocationRepeats.isPlain(AllocationRepeats.shownPattern(rows[0])))
+        assertEquals(listOf(200L), AllocationRepeats(today.plusMonths(1)).topUp(rows).map { it.amount })
+        val once = AllocationRepeats.withPerTime(rows[0], 300, AllocationEditScope.ThisOnly)
+        assertEquals(300L to rule, once.amount to once.repeatRule)
+        val all = AllocationRepeats.withPerTime(rows[0], 300, AllocationEditScope.All)
+        assertEquals(300L to "1|OLD|m1|1|20270101||300", all.amount to all.repeatRule)
+        // Day 20 with an end on June 10: May is the last month.
+        val ends = RepeatPattern(days = listOf(RepeatDay.day(20)), until = LocalDate.of(2027, 6, 10))
+        assertEquals(LocalDate.of(2027, 5, 31), AllocationRepeats.withoutDays(ends, m(1).atDay(1)).until)
     }
 }

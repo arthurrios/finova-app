@@ -53,6 +53,7 @@ import com.arthurrios.finova.domain.model.BusinessDayRule
 import com.arthurrios.finova.domain.series.JoinableSeries
 import com.arthurrios.finova.domain.series.RepeatDay
 import com.arthurrios.finova.domain.series.RepeatPattern
+import com.arthurrios.finova.ui.budget.label
 import com.arthurrios.finova.ui.format.LocaleDates
 import com.arthurrios.finova.ui.theme.CornerRadius
 import com.arthurrios.finova.ui.theme.FinovaColors
@@ -60,6 +61,7 @@ import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 
 /** How often, on which days and until when. Port of iOS `RepeatOptionsViewController`. */
@@ -71,6 +73,8 @@ fun RepeatOptionsSheet(
     joinable: List<JoinableSeries>,
     /** Where a day on a weekend goes. Null for a card purchase: the bill sets its date. */
     workdayRule: BusinessDayRule?,
+    /** For an allocation: by month it has no day, and it shows months instead of dates. */
+    ofMonths: Boolean = false,
     onDone: (RepeatPattern, Set<Long>, BusinessDayRule?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -80,7 +84,10 @@ fun RepeatOptionsSheet(
     var pickingEnd by remember { mutableStateOf(false) }
     val monthly = pattern.unit == RepeatPattern.Unit.Month
     var rule by remember { mutableStateOf(workdayRule) }
-    val next = pattern.nextDates(date, rule ?: BusinessDayRule.Exact)
+    // By month, the whole month the date is in counts.
+    val from = if (ofMonths && monthly) date.withDayOfMonth(1) else date
+    val showsMonths = ofMonths && monthly
+    val next = pattern.nextDates(from, rule ?: BusinessDayRule.Exact)
     // The last workday is never on a weekend, so alone it has nothing to ask.
     val asksWorkday = rule != null && !(monthly && pattern.days == listOf(RepeatDay.LastWorkday))
 
@@ -130,7 +137,7 @@ fun RepeatOptionsSheet(
                 Choice(listOf(stringResource(R.string.repeat_unit_weeks), stringResource(R.string.repeat_unit_months)), if (monthly) 1 else 0) { index ->
                     val unit = if (index == 0) RepeatPattern.Unit.Week else RepeatPattern.Unit.Month
                     if (unit != pattern.unit) {
-                        pattern = pattern.copy(unit = unit, days = if (index == 1) listOf(RepeatDay.day(date.dayOfMonth)) else emptyList())
+                        pattern = pattern.copy(unit = unit, days = if (index == 1) listOf(RepeatDay.day(if (ofMonths) 1 else date.dayOfMonth)) else emptyList())
                         joining = emptySet()
                     }
                 }
@@ -145,7 +152,7 @@ fun RepeatOptionsSheet(
                 }
             }
 
-            if (monthly) {
+            if (monthly && !ofMonths) {
                 Section(stringResource(R.string.repeat_section_days), stringResource(R.string.repeat_footer_days)) {
                     DayGrid(pattern.days) { day, on -> pick(if (on) pattern.days + day else pattern.days - day) }
                     SwitchRow(stringResource(R.string.repeat_last_workday_row), RepeatDay.LastWorkday in pattern.days) { on ->
@@ -167,8 +174,8 @@ fun RepeatOptionsSheet(
                 }
                 pattern.until?.let { until ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.repeat_end_last), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { pickingEnd = true }) { Text(until.format(LocaleDates.numericDate()), color = FinovaColors.AccentText) }
+                        Text(stringResource(if (showsMonths) R.string.alloc_repeat_last_month else R.string.repeat_end_last), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { pickingEnd = true }) { Text(if (showsMonths) YearMonth.from(until).label() else until.format(LocaleDates.numericDate()), color = FinovaColors.AccentText) }
                     }
                 }
             }
@@ -190,10 +197,10 @@ fun RepeatOptionsSheet(
                 }
             }
 
-            Section(stringResource(R.string.repeat_section_preview)) {
-                val dates = next.joinToString("\n") { it.format(LocaleDates.numericDate()) }
+            Section(stringResource(if (showsMonths) R.string.alloc_repeat_next_months else R.string.repeat_section_preview)) {
+                val dates = next.joinToString("\n") { if (showsMonths) YearMonth.from(it).label() else it.format(LocaleDates.numericDate()) }
                 Text(
-                    dates.ifEmpty { stringResource(R.string.repeat_preview_none) },
+                    dates.ifEmpty { stringResource(if (ofMonths) R.string.alloc_repeat_none else R.string.repeat_preview_none) },
                     style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.padding(vertical = Spacing.S2),
                 )
             }

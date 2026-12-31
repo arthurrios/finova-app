@@ -29,8 +29,10 @@ class AllocationDraftsTest {
         )
         val drafts = AllocationDrafts.missing(emptyList(), rows, jan, today)
         assertEquals(1, drafts.size)
-        assertEquals(pattern, drafts[0].pattern)
-        assertEquals(100, drafts[0].perTime)
+        assertEquals(RepeatPattern(every = 2, days = listOf(RepeatDay.day(1))), drafts[0].pattern)
+        assertEquals(200, drafts[0].perTime)
+        val new = AllocationDrafts.repeating(TransactionCategory.Market, 100, pattern, LocalDate.of(2027, 1, 10), today)!!
+        assertEquals(200L to drafts[0].pattern, new.perTime to new.pattern)
         assertEquals(200, drafts[0].spent)
     }
 

@@ -1817,4 +1817,7 @@
     <string name="alloc_also_create">Also create an allocation</string>
     <string name="alloc_also_create_note">Same amount and same repeat</string>
     <string name="alloc_unplanned_row">No allocation · %1$s</string>
+    <string name="alloc_repeat_last_month">Last month</string>
+    <string name="alloc_repeat_next_months">Next months</string>
+    <string name="alloc_repeat_none">No date fits this repeat. Pick a later end.</string>
 </resources>

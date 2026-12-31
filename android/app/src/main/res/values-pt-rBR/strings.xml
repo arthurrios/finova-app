@@ -1820,4 +1820,7 @@
     <string name="alloc_also_create">Criar também uma alocação</string>
     <string name="alloc_also_create_note">Mesmo valor e mesma repetição</string>
     <string name="alloc_unplanned_row">Sem alocação · %1$s</string>
+    <string name="alloc_repeat_last_month">Último mês</string>
+    <string name="alloc_repeat_next_months">Próximos meses</string>
+    <string name="alloc_repeat_none">Nenhuma data se encaixa nesta repetição. Escolha um fim mais tarde.</string>
 </resources>

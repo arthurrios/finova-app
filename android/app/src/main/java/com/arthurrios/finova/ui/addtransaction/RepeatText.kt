@@ -8,8 +8,10 @@ import com.arthurrios.finova.domain.series.RepeatDay
 import com.arthurrios.finova.domain.series.RepeatPattern
 import com.arthurrios.finova.domain.series.RepeatRule
 import com.arthurrios.finova.domain.time.BusinessDayAdjuster
+import com.arthurrios.finova.ui.budget.label
 import com.arthurrios.finova.ui.format.LocaleDates
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -36,6 +38,14 @@ fun RepeatPattern.summary(date: LocalDate): String {
     if (unit == RepeatPattern.Unit.Week) parts += weekday(date) else if (days.isNotEmpty()) parts += list(days)
     until?.let { parts += stringResource(R.string.repeat_until, it.format(LocaleDates.numericDate())) }
     return parts.joinToString(" · ")
+}
+
+/** The same for an allocation. By month it has no day. */
+@Composable
+fun RepeatPattern.allocationSummary(date: LocalDate): String {
+    if (unit == RepeatPattern.Unit.Week) return summary(date)
+    val end = until?.let { stringResource(R.string.repeat_until, YearMonth.from(it).label()) }
+    return listOfNotNull(everyText(), end).joinToString(" · ")
 }
 
 fun weekday(date: LocalDate): String = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
