@@ -76,14 +76,14 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         return GroupActivityNotifier.isEnabled(if (activityPrefs.contains(key)) activityPrefs.getBoolean(key, true) else null)
     }
 
-    fun runner(account: String): GroupDriveRunner {
+    private fun runner(account: String): GroupDriveRunner {
         val local = local(account)
         val database = container.databases.forUser(account)
         return GroupDriveRunner(
             local = local,
             backend = auth::groupBackend,
             keys = keys,
-            seqStore = { target, login -> PrefsSeqStore(seqPrefs, "${DriveGroupCloud.space(target.groupId)}.$login", deviceId) },
+            seqStore = { target, login -> PrefsSeqStore(seqPrefs, "${DriveGroupCloud.space(target.groupId)}${target.storeVariant}.$login", deviceId) },
             backup = { tag -> runCatching { container.backupService().createBackup(database, tag) }.isSuccess },
             log = { Log.i(TAG, it) },
             notices = GroupNoticeRun(
@@ -110,6 +110,8 @@ class GroupRuntime(private val context: Context, private val container: AppConta
 
     /** The person must choose the group's files in Google's list: the group screen shows a row. */
     fun needsFilePick(groupId: String, account: String): Boolean {
+        // The owner moved the group to new files.
+        if (service(account).mustChooseNewFiles(groupId, account)) return true
         val place = local(account).zone(groupId, account)?.driveFolderId?.let(com.arthurrios.finova.domain.groups.DriveSlotPlace::parse)
         return place != null && auth.slotAccess.needsPick(place.folder)
     }
@@ -140,7 +142,21 @@ class GroupRuntime(private val context: Context, private val container: AppConta
             notices = sender,
             log = { Log.i(TAG, it) },
             changed = ::notifyChanged,
-        )
+            runBridge = { older, login -> runner.run(older, login, bridge = true).also { notifyChanged() } },
+        ).also { runner.onMembersChanged = it::applyFolderPermissions }
+    }
+
+    /** Once per move: "<group> has new files in Google Drive. Open the group and choose them." */
+    private fun mustChooseFiles(group: com.arthurrios.finova.domain.groups.FamilyGroup, moveTag: String) {
+        val key = "move-notice.${group.id}.$moveTag"
+        if (noticePrefs.getBoolean(key, false)) return
+        noticePrefs.edit().putBoolean(key, true).apply()
+        poster.local(group.id, "move-${group.id}", context.getString(com.arthurrios.finova.R.string.groups_files_notice, group.name))
+    }
+
+    /** One run of every Drive group, and the next step of each move (the group worker). */
+    internal fun syncAll(account: String, reason: String?) = service(account).syncAll(account, ::mustChooseFiles) { zone, error ->
+        Log.w(TAG, "Group ${zone.groupId.take(8)} run failed ($reason)", error)
     }
 
     /** Who added this row and who changed what since. Null for a personal row. */
@@ -508,13 +524,9 @@ class GroupPullWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val groups = applicationContext.appContainer.groups
         val account = groups.account() ?: return Result.success()
         if (groups.auth.groupBackend() == null) return Result.success()
-        val runner = groups.runner(account)
         groups.runStarted(account)
         try {
-            for (zone in groups.local(account).registeredZones(account).filter { it.isDrive }) {
-                runCatching { runner.run(zone, account) }
-                    .onFailure { Log.w(GroupRuntime.TAG, "Group ${zone.groupId.take(8)} run failed (${inputData.getString(REASON)})", it) }
-            }
+            groups.syncAll(account, inputData.getString(REASON))
         } finally {
             groups.runEnded()
         }

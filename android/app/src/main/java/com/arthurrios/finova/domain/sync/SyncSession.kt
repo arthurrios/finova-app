@@ -44,6 +44,11 @@ interface SyncLocalStore {
     fun dirtyChanges(): List<SyncChange>
     /** The cloud has these changes. Clears a field's dirty mark only if its clock did not change since. */
     fun markSent(changes: List<SyncChange>)
+    /**
+     * After the FIRST full pull: the newest clock the cloud showed per field. A field marked "not sent"
+     * that the cloud holds already is not sent back.
+     */
+    fun noteHeld(held: Map<SyncRowKey, Map<String, HybridLogicalClock>>) {}
     fun takeBackup(reason: String)
     /** After a local restore to all devices: every field gets a new clock and is sent; the next pull starts over. */
     fun restampAll(newClock: () -> HybridLogicalClock)
@@ -279,6 +284,7 @@ class SyncSession(
             store.takeBackup("pre-big-change")
         }
 
+        val joiningPlace = !store.firstPullDone
         // 4. Apply, one transaction per page, each with its pull position.
         var saved = 0
         for ((index, page) in pages.withIndex()) {
@@ -294,6 +300,7 @@ class SyncSession(
                 return
             }
         }
+        if (joiningPlace && store.firstPullDone) store.noteHeld(held(pages, pageWrites))
         if (report.changed.isNotEmpty()) onApplied(report.changed.toSet())
 
         // 5. Send. Only now: the first full pull is done.
@@ -324,6 +331,17 @@ class SyncSession(
                 receivingOwnUploads = false
             }
         }
+    }
+
+    /** The newest clock per field in [pages], without the fields this device must send again. */
+    private fun held(pages: List<SyncPullPage>, writes: List<List<SyncRowWrite>>): Map<SyncRowKey, Map<String, HybridLogicalClock>> {
+        val out = mutableMapOf<SyncRowKey, MutableMap<String, HybridLogicalClock>>()
+        for (change in pages.flatMap { it.changes }) {
+            val fields = out.getOrPut(SyncRowKey(change.table, change.id)) { mutableMapOf() }
+            for ((field, clock) in change.clocks) if (fields[field]?.let { it < clock } != false) fields[field] = clock
+        }
+        for (write in writes.flatten()) out[write.key]?.keys?.removeAll(write.dirty)
+        return out
     }
 
     /** A live row the user made: the tables [SyncLocalStore.hasOwnData] counts. */

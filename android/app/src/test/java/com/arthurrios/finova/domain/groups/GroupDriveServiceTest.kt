@@ -21,7 +21,7 @@ open class GroupDriveServiceTest {
     /** [GroupDriveSlotServiceTest] runs every test here again on slot files. */
     protected open val usesSlots get() = false
 
-    private class SpyRelay : GroupWakeRelaying {
+    protected class SpyRelay : GroupWakeRelaying {
         val calls = mutableListOf<String>()
         override fun createGroup(groupId: String, joinHash: String) { calls += "create $groupId $joinHash" }
         override fun joinGroup(groupId: String, joinSecret: String) { calls += "join $groupId $joinSecret" }
@@ -32,7 +32,7 @@ open class GroupDriveServiceTest {
         override fun groupChanged(groupId: String) { calls += "changed $groupId" }
     }
 
-    private class SpySender : GroupNoticeSending {
+    protected class SpySender : GroupNoticeSending {
         data class Sent(val groupId: String, val notices: List<GroupActivityNotice>, val rows: Set<SyncRowKey>, val key: ByteArray, val tokens: List<String>)
         val sent = mutableListOf<Sent>()
         val registered = mutableListOf<String>()
@@ -48,7 +48,7 @@ open class GroupDriveServiceTest {
         override fun deleteOwner(groupId: String) {}
     }
 
-    private inner class Phone(device: String, val account: String, val google: FakeDriveUser) {
+    protected inner class Phone(device: String, val account: String, val google: FakeDriveUser) {
         val noticeSpy = SpySender()
         val deviceKeys = MemoryGroupDeviceKeys()
         val local = MemoryGroupLocalSpace(device, account)
@@ -61,12 +61,12 @@ open class GroupDriveServiceTest {
         var pushToken: String? = "token-of-${device}-0000000000"
         var alertsOn = true
         val runner = GroupDriveRunner(
-            local, { google }, keys, { target, _ -> seqs.getOrPut(target.groupId) { MemoryDriveSeqStore() } },
+            local, { google }, keys, { target, _ -> seqs.getOrPut(target.groupId + target.storeVariant) { MemoryDriveSeqStore() } },
             backup = { backups += it; true },
         )
         val service = GroupDriveService(
             local, { google }, keys, runGroup = runner::run, backup = { backups += it; true },
-            canOwnGroups = { canOwn }, relay = relay, notices = { noticeDeletes += it },
+            canOwnGroups = { canOwn }, relay = relay, notices = { noticeDeletes += it }, runBridge = { older, login -> runner.run(older, login, bridge = true) },
         )
 
         init {
@@ -89,16 +89,16 @@ open class GroupDriveServiceTest {
         fun groupRows(group: String) = local.stores[group]?.rows?.size ?: 0
     }
 
-    private val drive = FakeSharedDrive().apply {
+    protected val drive = FakeSharedDrive().apply {
         slotGroups = usesSlots
         emails += mapOf("ana@gmail.com" to "g-ana", "bruno@gmail.com" to "g-bruno", "carla@gmail.com" to "g-carla")
     }
-    private val ana = Phone("0000000a", "uid-ana", FakeDriveUser(drive, "g-ana"))
-    private val bruno = Phone("0000000b", "uid-bruno", FakeDriveUser(drive, "g-bruno"))
-    private val carla = Phone("0000000c", "uid-carla", FakeDriveUser(drive, "g-carla"))
+    protected val ana = Phone("0000000a", "uid-ana", FakeDriveUser(drive, "g-ana"))
+    protected val bruno = Phone("0000000b", "uid-bruno", FakeDriveUser(drive, "g-bruno"))
+    protected val carla = Phone("0000000c", "uid-carla", FakeDriveUser(drive, "g-carla"))
 
     /** Ana makes "Casa" on Drive with one transaction; the members join by invite. */
-    private fun casaWithMembers(vararg members: Phone): Pair<FamilyGroup, String> {
+    protected fun casaWithMembers(vararg members: Phone): Pair<FamilyGroup, String> {
         val group = ana.service.createGroup("Casa", "BRL", ana.account, "Ana")
         val groceries = ana.addTransaction("Groceries", group.id)
         ana.sync(group.id)
@@ -112,7 +112,7 @@ open class GroupDriveServiceTest {
         return group to groceries
     }
 
-    private fun folderOf(phone: Phone, groupId: String) = phone.local.zone(groupId, phone.account)!!.driveFolderId!!
+    protected fun folderOf(phone: Phone, groupId: String) = phone.local.zone(groupId, phone.account)!!.driveFolderId!!
 
     // Create, join, sync
 

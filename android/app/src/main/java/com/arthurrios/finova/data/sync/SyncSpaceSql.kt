@@ -62,4 +62,7 @@ object SyncSpaceSql {
      */
     fun stateKey(space: SyncSpace, name: String, account: String, place: String = "drive"): String =
         "sync_$name@$place${space.stateSuffix}:$account"
+
+    /** Before a state name: the older folder of a group that moves ([GroupBridgeMarks]). */
+    const val BRIDGE = "bridge_"
 }

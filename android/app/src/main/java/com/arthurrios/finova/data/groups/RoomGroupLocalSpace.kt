@@ -3,13 +3,16 @@ package com.arthurrios.finova.data.groups
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.arthurrios.finova.data.db.FinovaDatabase
 import com.arthurrios.finova.data.db.SyncFieldClocks
+import com.arthurrios.finova.data.sync.GroupBridgeMarks
 import com.arthurrios.finova.data.sync.RoomSyncStore
 import com.arthurrios.finova.data.sync.SyncSpaceSql
 import com.arthurrios.finova.domain.groups.FamilyGroup
 import com.arthurrios.finova.domain.groups.GroupChangeLog
+import com.arthurrios.finova.domain.groups.GroupCopying
 import com.arthurrios.finova.domain.groups.GroupIdentity
 import com.arthurrios.finova.domain.groups.GroupLocalSpace
 import com.arthurrios.finova.domain.groups.GroupMember
+import com.arthurrios.finova.domain.groups.GroupMoveBridges
 import com.arthurrios.finova.domain.groups.GroupPermissions
 import com.arthurrios.finova.domain.groups.GroupRole
 import com.arthurrios.finova.domain.groups.GroupWire
@@ -32,7 +35,7 @@ class RoomGroupLocalSpace(
     private val db: () -> SupportSQLiteDatabase,
     private val transaction: (() -> Unit) -> Unit,
     override val deviceId: String,
-    private val storeFor: (groupId: String, account: String) -> SyncLocalStore,
+    private val storeFor: (groupId: String, account: String, bridge: Boolean) -> SyncLocalStore,
 ) : GroupLocalSpace {
 
     private val sql: SupportSQLiteDatabase get() = db()
@@ -164,7 +167,40 @@ class RoomGroupLocalSpace(
 
     // Sync
 
-    override fun syncStore(groupId: String, account: String): SyncLocalStore = storeFor(groupId, account)
+    override fun syncStore(groupId: String, account: String): SyncLocalStore = storeFor(groupId, account, false)
+    override fun bridgeStore(groupId: String, account: String): SyncLocalStore = storeFor(groupId, account, true)
+
+    /** The clocks of the group's rows. */
+    private fun clocks(groupId: String) =
+        SyncSpaceSql.clockFilter(SyncSpace.Group(groupId), groupTables().map { SyncSpaceSql.Table(it.wire, it.local, true) })
+
+    override fun movePlace(target: GroupZoneTarget, account: String, keepOlder: Boolean) = transaction {
+        val groupId = target.groupId
+        val space = SyncSpace.Group(groupId)
+        val filter = clocks(groupId)
+        val marks = GroupBridgeMarks(sql, groupId)
+        marks.forget()
+        if (keepOlder) marks.start(filter)
+        for (name in listOf("pull_token", "first_pull_done")) {
+            val key = SyncSpaceSql.stateKey(space, name, account)
+            setState(SyncSpaceSql.stateKey(space, SyncSpaceSql.BRIDGE + name, account), if (keepOlder) state(key) else null)
+            setState(key, null)
+        }
+        exec(
+            "UPDATE SyncFieldState SET dirty = 1 WHERE EXISTS (SELECT 1 FROM SyncFieldState s WHERE s.tbl = SyncFieldState.tbl " +
+                "AND s.uuid = SyncFieldState.uuid AND s.field = SyncFieldState.field AND ${filter.sql})",
+            *filter.args.toTypedArray(),
+        )
+        GroupCopying.start(this, groupId, account)
+        registerZone(target, account)
+    }
+
+    override fun forgetBridge(groupId: String, account: String) = transaction {
+        GroupBridgeMarks(sql, groupId).forget()
+        for (name in listOf("pull_token", "first_pull_done")) {
+            setState(SyncSpaceSql.stateKey(SyncSpace.Group(groupId), SyncSpaceSql.BRIDGE + name, account), null)
+        }
+    }
 
     override fun restamp(key: SyncRowKey, fields: Set<String>, clock: HybridLogicalClockGenerator) {
         for (field in fields.sorted()) {
@@ -176,8 +212,9 @@ class RoomGroupLocalSpace(
         }
     }
 
-    override fun forgetPullPosition(groupId: String, account: String) {
-        exec("DELETE FROM SyncState WHERE key = ?", SyncSpaceSql.stateKey(SyncSpace.Group(groupId), "pull_token", account))
+    override fun forgetPullPosition(groupId: String, account: String, bridge: Boolean) {
+        val name = if (bridge) SyncSpaceSql.BRIDGE + "pull_token" else "pull_token"
+        exec("DELETE FROM SyncState WHERE key = ?", SyncSpaceSql.stateKey(SyncSpace.Group(groupId), name, account))
     }
 
     // Local removal
@@ -216,6 +253,8 @@ class RoomGroupLocalSpace(
                 }
                 runCatching { exec("DELETE FROM DeleteActCounts WHERE space = ?", groupId) }
                 GroupCopyLinks.forget(sql, groupId)
+                GroupMoveBridges(this, account).end(groupId)
+                GroupCopying.end(this, groupId, account)
                 unregisterZone(groupId, account)
             } finally {
                 exec("UPDATE SyncClock SET applying = 0 WHERE id = 1")
@@ -285,15 +324,15 @@ class RoomGroupLocalSpace(
         rows("SELECT key FROM SyncState WHERE substr(key, 1, ?) = ? ORDER BY key", prefix.length, prefix).mapNotNull { it["key"] as? String }
 
     companion object {
-        private val GROUP_TEXT = setOf(GroupWire.NOTICE_KEY)
-        private val MEMBER_TEXT = setOf(GroupWire.PUSH_TOKENS, GroupWire.DEVICE_KEYS)
+        private val GROUP_TEXT = setOf(GroupWire.NOTICE_KEY, GroupWire.MOVED_TO)
+        private val MEMBER_TEXT = setOf(GroupWire.PUSH_TOKENS, GroupWire.DEVICE_KEYS, GroupWire.MOVED_FOR)
 
         /** The app: the account's Room database, and a group sync store per space. */
         fun forDatabase(database: FinovaDatabase, deviceId: String, backup: (String) -> Unit = {}) = RoomGroupLocalSpace(
             db = { database.openHelper.writableDatabase },
             transaction = { block -> database.runInTransaction(block) },
             deviceId = deviceId,
-            storeFor = { groupId, account -> RoomSyncStore(database, account, backup = backup, space = SyncSpace.Group(groupId)) },
+            storeFor = { groupId, account, bridge -> RoomSyncStore(database, account, backup = backup, space = SyncSpace.Group(groupId), bridge = bridge) },
         )
     }
 }

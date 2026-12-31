@@ -74,6 +74,12 @@ class InMemorySyncStore(override val account: String, override var firstPullDone
         }
     }
 
+    override fun noteHeld(held: Map<SyncRowKey, Map<String, HybridLogicalClock>>) {
+        for ((key, clocks) in held) for ((field, clock) in clocks) {
+            if (rows[key]?.clocks?.get(field)?.let { it <= clock } == true) dirty[key]?.remove(field)
+        }
+    }
+
     override fun takeBackup(reason: String) { automaticBackups += reason }
 
     override fun restampAll(newClock: () -> HybridLogicalClock) {

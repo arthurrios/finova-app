@@ -41,10 +41,18 @@ interface GroupLocalSpace {
 
     /** The sync store of the group's space. */
     fun syncStore(groupId: String, account: String): SyncLocalStore
+    /** The store of the older folder of a group that moves ([GroupMoveBridges]), with its own marks. */
+    fun bridgeStore(groupId: String, account: String): SyncLocalStore
+    /**
+     * From now on the group syncs with [target]: every field counts as "not sent" there and the first
+     * pull is still to do. [keepOlder] (the owner): the older folder keeps its marks for the bridge.
+     */
+    fun movePlace(target: GroupZoneTarget, account: String, keepOlder: Boolean)
+    fun forgetBridge(groupId: String, account: String)
     /** New clocks (same values) for [fields] of a row, so they are sent again and win. */
     fun restamp(key: SyncRowKey, fields: Set<String>, clock: HybridLogicalClockGenerator)
     /** The next run reads the group's space from the start. */
-    fun forgetPullPosition(groupId: String, account: String)
+    fun forgetPullPosition(groupId: String, account: String, bridge: Boolean = false)
 
     /**
      * Removes one group's rows from this device only: no delete clocks, nothing sent. Takes a backup
@@ -112,6 +120,8 @@ sealed class DriveGroupException(message: String) : Exception(message) {
     class FolderNotReachable : DriveGroupException("This Google account can not open the group's folder yet")
     /** The folder's owner is not the one the invite names: a forged or wrong link. */
     class WrongOwner : DriveGroupException("The invite does not match the group's folder")
+    /** Members are still on their way from the last move. */
+    class StillMoving : DriveGroupException("The group is still moving. Wait until every member moved.")
     class NoKey : DriveGroupException("The group key is missing on this phone. Open the invite link again.")
 }
 
@@ -143,12 +153,20 @@ class GroupDriveRunner(
     /** The rows this run changed on this phone, before and after it (the change log). */
     private val onChanged: (GroupRunChanges) -> Unit = {},
 ) {
-    private val lock = Any()
+    companion object {
+        /** One group run or move at a time: the screens and the background work have their own runner. */
+        private val lock = Any()
+        fun <T> exclusive(work: () -> T): T = synchronized(lock) { work() }
+    }
 
-    fun run(target: GroupZoneTarget, account: String): SyncRunReport = synchronized(lock) {
+    /** [bridge]: the older folder of a group that moved, kept in step by the owner's phone. */
+    fun run(target: GroupZoneTarget, account: String, bridge: Boolean = false): SyncRunReport = synchronized(lock) {
+        val current = local.zone(target.groupId, account)
+        // The group moved, or left this phone, while this run waited: the list it came from is old.
+        if (!bridge && current != target && current?.isSlots == true && target.isOlderDrive) return SyncRunReport()
         val google = backend() ?: throw DriveSyncException("Google Drive is not connected", 401)
         val groupId = target.groupId
-        val store = local.syncStore(groupId, account)
+        val store = if (bridge) local.bridgeStore(groupId, account) else local.syncStore(groupId, account)
         val zone = DriveGroupCloud(target, google, keys, local.deviceId, seqStore(target, account), log)
         zone.beginRun()
         val clock = HybridLogicalClockGenerator(local.deviceId)
@@ -162,13 +180,18 @@ class GroupDriveRunner(
 
         if (zone.zoneWasDeleted) {
             zone.clearFlags()
+            if (bridge) {
+                // Only the older folder is gone: the group lives in its new files.
+                GroupMoveBridges(local, account).end(groupId)
+                return report
+            }
             // This device only, backup first. Like iOS `removeGone`: a failure is logged, the rows stay.
             runCatching { local.removeGroupLocally(groupId, account, backup, "gone") }
                 .onSuccess { onRemoved(groupId, it) }
                 .onFailure { log("Could not remove gone group ${groupId.take(8)}: $it") }
             return report
         }
-        local.registerZone(target, account)
+        if (!bridge) local.registerZone(target, account)
 
         // Owner's phones: send back refused values, vouch for members' device lists.
         var restamped = false
@@ -181,11 +204,19 @@ class GroupDriveRunner(
                 restamped = local.saveMember(me.copy(deviceIds = me.deviceIds + local.deviceId), groupId, account) || restamped
             }
         }
-        if (store.firstPullDone) {
+        // A member's phone already syncs with the place the group moved to: say so, or the owner's phone
+        // keeps the older folder in step for ever. A View only member can not write it.
+        if (store.firstPullDone && !bridge && !target.ownedHere && target.isSlots) {
+            val moves = GroupMoveRows(local)
+            if (moves.newFiles(groupId) != null && local.load(groupId)?.activeMember(account)?.isViewOnly == false) {
+                restamped = moves.setMoved(account, groupId) || restamped
+            }
+        }
+        if (store.firstPullDone && !bridge) {
             restamped = runCatching { notices.prepare(target, account) }
                 .onFailure { log("Notice data not written: $it") }.getOrDefault(false) || restamped
         }
-        if (guarded.needsRepull) local.forgetPullPosition(groupId, account)
+        if (guarded.needsRepull) local.forgetPullPosition(groupId, account, bridge)
         if (restamped || guarded.needsRepull) {
             val second = SyncSession(store, guarded, clock, onApplied = onApplied).run()
             report.changed += second.changed
@@ -207,10 +238,20 @@ class GroupDriveRunner(
             }.onFailure { log("Changes not logged: $it") }
         }
         if (report.pushedChanges > 0) onSent(groupId)
+        if (bridge) return report
+        if (GroupCopying.isOn(local, groupId, account)) {
+            if (store.firstPullDone) GroupCopying.end(local, groupId, account)
+            return report
+        }
         // One alert for the whole run (both sessions), never one per change.
-        runCatching { notices.afterRun(target, account, guarded.sent.toList(), guarded.sentFields.mapValues { it.value.toSet() }, store) }
+        runCatching { notices.afterRun(target, account, madeHere(guarded), guarded.sentFields.mapValues { it.value.toSet() }, store) }
             .onFailure { log("Notice not sent: $it") }
         report
+    }
+
+    /** What this phone changed itself, not what it carried across from the older folder of a moved group. */
+    private fun madeHere(guarded: GroupGuardedCloud) = guarded.sent.filter { change ->
+        change.clocks.values.any { it.device == local.deviceId }
     }
 }
 
@@ -227,7 +268,11 @@ class GroupDriveService(
     private val log: (String) -> Unit = {},
     /** The screens reload (iOS `.familyGroupsChanged`). */
     private val changed: () -> Unit = {},
+    /** One run of the older folder of a group that moved ([GroupDriveRunner.run] with `bridge`). */
+    private val runBridge: (GroupZoneTarget, String) -> SyncRunReport = { _, _ -> SyncRunReport() },
 ) {
+    private val moves = GroupMoveRows(local)
+
     fun backend(): DriveGroupBackend = backendProvider() ?: throw DriveSyncException("Google Drive is not connected", 401)
 
     /**
@@ -331,7 +376,17 @@ class GroupDriveService(
 
         val mine = owner == cloudId
         val target = GroupZoneTarget.drive(invite.groupId, invite.folderId, if (mine) null else owner)
-        local.registerZone(target, account)
+        val older = local.zone(invite.groupId, account)
+        when {
+            older == null || older == target -> local.registerZone(target, account)
+            // An old invite of a group that moved: this phone has the new files already.
+            older.isSlots && target.isOlderDrive -> return runGroup(older, account)
+            older.isOlderDrive && target.isSlots -> GroupDriveRunner.exclusive {
+                if (mine) GroupMoveBridges(local, account).register(older)
+                local.movePlace(target, account, keepOlder = mine)
+            }
+            else -> local.registerZone(target, account)
+        }
         val pulled = runGroup(target, account)
         local.registerZone(target, account) // the groups row exists now
 
@@ -357,7 +412,12 @@ class GroupDriveService(
         val me = backend.myPermissionId()
         val known = local.registeredZones(account).map { it.groupId }.toSet()
         val added = mutableListOf<GroupZoneTarget>()
-        for (folder in backend.groupFolders()) {
+        val listed = backend.groupFolders()
+        val older = listed.filter { DriveSlotPlace.parse(it.folderId) == null }.map { it.groupId }.toSet()
+        for (folder in listed) {
+            // A group that moved has two places. The older one first: its note leads to the new files,
+            // and new files without that note may be half made.
+            if (folder.groupId in older && DriveSlotPlace.parse(folder.folderId) != null) continue
             if (folder.groupId in known || keys.load(folder.groupId) == null) continue
             val owner = folder.ownerId ?: continue
             val target = GroupZoneTarget.drive(folder.groupId, folder.folderId, if (owner == me) null else owner)
@@ -369,12 +429,177 @@ class GroupDriveService(
 
     /** The row "Choose the group's files": asks for the files still closed, or syncs when none is. */
     fun chooseFiles(groupId: String, account: String) {
+        if (moves.memberStep(groupId, account) != null) {
+            finishMemberMove(groupId, account, mayAsk = true)
+            return
+        }
         val target = target(groupId, account)
         val folder = target.driveFolderId ?: throw GroupServiceException.UnknownGroup()
         if (backend().filesToPick(folder).isNotEmpty()) throw DriveSlotException.NotAllPicked(folder)
         backend().notePicked(folder)
         runGroup(target, account)
         changed()
+    }
+
+    // Older Drive folder → slot files (`GroupDriveMove.kt`)
+
+    /** The owner's phone may update this group: it still lives in an older Drive folder. */
+    fun canUpdateSharing(groupId: String, account: String): Boolean =
+        local.zone(groupId, account)?.let { it.isOlderDrive && it.ownedHere } == true && local.load(groupId)?.isOwner(account) == true
+
+    /** The owner: members with the new files, and all members. Null when no move is on. */
+    fun moveProgress(groupId: String, account: String): Pair<Int, Int>? {
+        GroupMoveBridges(local, account).bridge(groupId) ?: return null
+        val active = local.load(groupId)?.activeMembers ?: return null
+        return active.count { moves.isMoved(it.uid, groupId) } to active.size
+    }
+
+    /**
+     * The owner: copy a group of an older Drive folder to new slot files and open them to the members.
+     * Nothing is deleted. Safe to tap again.
+     */
+    fun moveToSlotFiles(groupId: String, account: String): Unit = GroupDriveRunner.exclusive {
+        val older = target(groupId, account)
+        if (!older.isOlderDrive) return@exclusive // already moved on this phone
+        if (!older.ownedHere) throw GroupServiceException.NotAllowed(GroupDenial.ONLY_OWNER)
+        decide(GroupAction.MoveCloud, account, group(groupId))
+        if (GroupMoveBridges(local, account).bridge(groupId) != null) throw DriveGroupException.StillMoving()
+        if (keys.load(groupId)?.currentKey == null) throw DriveGroupException.NoKey()
+        val backend = backend()
+        if (!backup("pre-group-move")) throw GroupServiceException.BackupFailed()
+
+        runGroup(older, account) // the newest copy, before anything changes
+        moves.newFiles(groupId)?.let { started -> finishOwnerMove(older, started, account); return@exclusive }
+        // Read after that run: it may have brought a new name, a new member or a new key.
+        val group = group(groupId)
+        val chain = keys.load(groupId)
+        val key = chain?.currentKey ?: throw DriveGroupException.NoKey()
+        val cloudId = backend.myPermissionId()
+        val place = backend.createFolder("Nituva – ${group.name}", groupId)
+        try {
+            // Before the note goes out: a member who reads it can choose the files at once.
+            openSlotFiles(place, older, account)
+            val invite = DriveGroupInvite(
+                groupId, backend.currentPlace(place), cloudId, chain.current, key, group.name, group.activeMember(account)?.name ?: "",
+            )
+            if (!moves.setMovedTo(invite, groupId)) throw GroupServiceException.WriteFailed("moved_to $groupId")
+            finishOwnerMove(older, invite, account)
+        } catch (e: Exception) {
+            // No phone knows the new files yet: they go. Else the next sync goes on from here.
+            if (moves.newFiles(groupId) == null) runCatching { backend.trashFolder(place) }
+            throw e
+        }
+    }
+
+    /**
+     * The owner's phones, once the group row names the new files: tell the members through the older
+     * folder, then sync with the new files and keep the older folder in step. Also how a stopped move
+     * goes on, and how the owner's other phones follow.
+     */
+    private fun finishOwnerMove(older: GroupZoneTarget, invite: DriveGroupInvite, account: String) {
+        val groupId = older.groupId
+        moves.setMoved(account, groupId)
+        runGroup(older, account)
+        val slots = GroupZoneTarget.drive(groupId, invite.folderId, null)
+        GroupMoveBridges(local, account).register(older)
+        local.movePlace(slots, account, keepOlder = true)
+        // The copy; a failure only waits for the next sync.
+        runCatching { runGroup(slots, account) }.onFailure { log("First copy of ${groupId.take(8)} to its new files waits: $it") }
+        log("${groupId.take(8)} moved to its new Drive files; the older folder is kept in step")
+        changed()
+    }
+
+    /**
+     * The owner's phone, at the move and on each sync until all moved: everyone who can open the older
+     * folder gets the new files; a removed member loses the older folder too. One member's failure does
+     * not stop the others.
+     */
+    private fun openSlotFiles(place: String, older: GroupZoneTarget, account: String) {
+        val folder = older.driveFolderId ?: return
+        val group = group(older.groupId)
+        if (!group.isOwner(account) || !older.ownedHere) return
+        val backend = backend()
+        val bridges = GroupMoveBridges(local, account)
+        val people = backend.permissions(folder).associateBy { it.id }
+        for (member in group.members) {
+            if (member.uid == group.ownerUid) continue
+            val id = member.cloudId ?: continue
+            val person = people[id]?.takeIf { it.role != "owner" } ?: continue
+            runCatching {
+                if (member.isRemoved) {
+                    backend.removePermission(folder, id)
+                } else if (person.email != null && bridges.sharedWith(group.id, member.uid) != id) {
+                    backend.share(place, person.email, if (member.isViewOnly) DriveShareRole.READER else DriveShareRole.WRITER)
+                    bridges.noteShared(group.id, member.uid, id)
+                }
+            }.onFailure { log("New files of ${group.id.take(8)} not open to a member yet: $it") }
+        }
+    }
+
+    /** The older folders of a group that moved to slot files (they stay in the owner's Drive). */
+    private fun olderFolders(groupId: String): List<String> {
+        if (local.load(groupId)?.hasMoved != true) return emptyList()
+        return runCatching { backend().groupFolders() }.getOrDefault(emptyList())
+            .filter { it.groupId == groupId && DriveSlotPlace.parse(it.folderId) == null }.map { it.folderId }
+    }
+
+    /**
+     * A member's phone: join the new files. False while they are not shared or not chosen yet. Only the
+     * screen ([mayAsk]) lets [DriveSlotException.NotAllPicked] through, to show Google's list.
+     */
+    fun finishMemberMove(groupId: String, account: String, mayAsk: Boolean = false): Boolean {
+        val invite = moves.memberStep(groupId, account) ?: return false
+        if (!mayAsk) {
+            try {
+                if (backend().folderOwner(invite.folderId) == null) return false
+            } catch (e: DriveSlotException.NotAllPicked) {
+                return false
+            } catch (e: DriveSyncException) {
+                if (e.code == 403 || e.code == 404) return false else throw e
+            }
+        }
+        join(invite, account, group(groupId).activeMember(account)?.name ?: "")
+        log("${groupId.take(8)}: this phone now syncs the group with its new Drive files")
+        return true
+    }
+
+    /** This member's phone must choose the new files of a group that moved. */
+    fun mustChooseNewFiles(groupId: String, account: String): Boolean = moves.memberStep(groupId, account) != null
+
+    /**
+     * One sync of every Drive group: the older folders of moved groups, the groups, then the next step
+     * of each move. One group's failure does not stop the others.
+     */
+    fun syncAll(account: String, onMustChoose: (FamilyGroup, String) -> Unit = { _, _ -> }, failed: (GroupZoneTarget, Throwable) -> Unit = { _, _ -> }) {
+        val bridges = GroupMoveBridges(local, account)
+        for (older in bridges.all()) {
+            runCatching {
+                runBridge(older, account)
+                local.zone(older.groupId, account)?.driveFolderId?.let { openSlotFiles(it, older, account) }
+            }.onFailure { failed(older, it) }
+        }
+        for (target in local.registeredZones(account).filter { it.isDrive }) {
+            runCatching { runGroup(target, account) }.onFailure { failed(target, it) }
+            runCatching { moveStep(target, account, onMustChoose) }.onFailure { failed(target, it) }
+        }
+        // After the runs: a member's "moved" note may have just come in.
+        for (older in bridges.all()) if (moves.everyoneMoved(older.groupId)) {
+            bridges.end(older.groupId)
+            log("${older.groupId.take(8)}: every member moved, the older folder is not synced any more")
+        }
+    }
+
+    private fun moveStep(target: GroupZoneTarget, account: String, onMustChoose: (FamilyGroup, String) -> Unit) {
+        val groupId = target.groupId
+        if (!target.isOlderDrive || local.zone(groupId, account) != target) return
+        if (target.ownedHere) {
+            // Another phone of the owner moved the group, or the move stopped half way.
+            val invite = moves.newFiles(groupId) ?: return
+            GroupDriveRunner.exclusive { if (local.zone(groupId, account) == target) finishOwnerMove(target, invite, account) }
+        } else if (moves.memberStep(groupId, account) != null && !finishMemberMove(groupId, account)) {
+            val group = local.load(groupId) ?: return
+            onMustChoose(group, moves.moveTag(groupId) ?: return)
+        }
     }
 
     // Permissions on the folder (layer 3)
@@ -408,7 +633,15 @@ class GroupDriveService(
             if (permission.role != wanted.wire) backend.setRole(folder, cloudId, wanted)
         }
         if (removed.isEmpty()) return
+        val older = olderFolders(groupId)
+        for (place in older) for (id in removed.mapNotNull { it.cloudId }) {
+            runCatching { backend.removePermission(place, id) }.onFailure { log("Older folder still open to a removed member: $it") }
+        }
         val chain = DriveGroupCloud.rotateKey(target, backend, keys)
+        for (place in older) {
+            // Members who did not move yet read the new key there.
+            runCatching { DriveGroupCloud.writeKeyFile(chain, groupId, place, backend) }.onFailure { log("New key not in the older folder: $it") }
+        }
         for (member in removed) relay.removeMember(groupId, member.uid)
         chain.currentKey?.let { relay.rotateJoinSecret(groupId, joinHash(it)) }
     }
@@ -473,7 +706,10 @@ class GroupDriveService(
         val folder = target.driveFolderId
         if (folder != null && !target.ownedHere) {
             val backend = backend()
-            backend.removePermission(folder, backend.myPermissionId())
+            val me = backend.myPermissionId()
+            val older = olderFolders(groupId)
+            backend.removePermission(folder, me)
+            for (place in older) runCatching { backend.removePermission(place, me) }
         }
         relay.leaveGroup(groupId)
         local.removeGroupLocally(groupId, account, { true }, "leave")
@@ -491,7 +727,9 @@ class GroupDriveService(
         val folder = target.driveFolderId
         if (!target.ownedHere || folder == null) throw GroupServiceException.NotAllowed(GroupDenial.ONLY_OWNER)
         if (!backup("pre-group-delete")) throw GroupServiceException.BackupFailed()
+        val older = olderFolders(groupId)
         backend().trashFolder(folder)
+        for (place in older) runCatching { backend().trashFolder(place) }
         relay.deleteGroup(groupId)
         notices.deleteOwner(groupId)
         local.removeGroupLocally(groupId, account, { true }, "delete")
@@ -542,7 +780,9 @@ class GroupDriveService(
         val target = exit.target
         val held = local.zone(exit.groupId, account) != null
         if (exit.deletes) {
+            val older = olderFolders(exit.groupId)
             target.driveFolderId?.let(backend::trashFolder)
+            for (place in older) runCatching { backend.trashFolder(place) }
             relay.deleteGroup(exit.groupId)
         } else {
             if (held && local.load(exit.groupId) != null) {
@@ -561,7 +801,9 @@ class GroupDriveService(
                 runGroup(target, account)
             }
             val folder = target.driveFolderId
+            val older = olderFolders(exit.groupId)
             if (!target.ownedHere && folder != null) backend.removePermission(folder, exit.cloudUser)
+            for (place in older) runCatching { backend.removePermission(place, exit.cloudUser) }
             relay.leaveGroup(exit.groupId)
         }
         if (local.zone(exit.groupId, account) != null) {

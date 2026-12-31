@@ -1602,6 +1602,14 @@
     <string name="groups_files_title">Choose the group\'s files</string>
     <string name="groups_files_missingTitle">Files still missing: %1$d</string>
     <string name="groups_files_message">Google shows a list. Files to choose: %1$d. Tap each one, one by one, until all have a check mark. Then confirm. You do this only once. Nituva can not see your other Drive files.</string>
+    <string name="groups_files_notice">%1$s has new files in Google Drive. Open the group and choose them to keep syncing.</string>
+    <string name="groups_update_row">Update the group\'s sharing</string>
+    <string name="groups_update_footer">The group moves to new files in your Google Drive. The older folder stays. Each member chooses the new files once.</string>
+    <string name="groups_update_confirmTitle">Update this group\'s sharing?</string>
+    <string name="groups_update_confirmMessage">Nituva makes a backup and copies the group to new files in your Google Drive. Nothing is deleted. Until every member changes, your phone keeps both in step.</string>
+    <string name="groups_update_confirmButton">Update</string>
+    <string name="groups_move_section">Cloud</string>
+    <string name="groups_move_progress">Moving to Google Drive: %1$d of %2$d members</string>
     <string name="groups_files_continue">Continue</string>
     <string name="groups_error_files">Some of the group\'s files are not chosen yet. Try again and tap every file in Google\'s list.</string>
     <string name="groups_error_full">This group is full. A group has you and up to 5 people.</string>

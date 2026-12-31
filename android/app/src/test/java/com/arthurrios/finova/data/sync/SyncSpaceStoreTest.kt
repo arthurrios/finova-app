@@ -137,7 +137,8 @@ class SyncSpaceStoreTest {
     @Test fun theStateKeysAreTheIphoneOnes() {
         val ios = iosFile("Sources/Core/Sync/DatabaseSyncStore.swift")
         assertTrue(ios.contains("\"sync_\\(name)\\(space.stateSuffix):\\(account)\""))
-        assertTrue(ios.contains("\"\\(name)@\\(place.rawValue)\""))
+        // `variant` is empty but for slot files on iOS; Android starts the group's keys again on a move (`movePlace`).
+        assertTrue(ios.contains("\"\\(name)@\\(place.rawValue)\\(variant)\""))
         assertTrue(iosFile("Sources/Core/Groups/FamilyGroup.swift").contains("case .group(let id): return \":group:\\(id)\""))
     }
 

@@ -57,6 +57,11 @@ class RoomSyncStore(
     private val currency: CurrencySetting? = null,
     /** The personal space of [account], or one family group. */
     val space: SyncSpace = SyncSpace.Personal,
+    /**
+     * A group that moves: this store is for the older Drive folder, kept in step next to the place the
+     * group is registered at. It has its own state and sent marks ([GroupBridgeMarks]).
+     */
+    private val bridge: Boolean = false,
 ) : FreshStartStore {
     interface CurrencySetting {
         /** The code the app uses now (a pick, or the phone's). */
@@ -76,6 +81,8 @@ class RoomSyncStore(
 
     // Set before init: promoteKnownExtras() reads it, and Kotlin sets fields top to bottom.
     private val columnCache = mutableMapOf<String, Map<String, Column>>()
+
+    private val bridgeMarks by lazy { GroupBridgeMarks(db, requireNotNull(space.groupId)) }
 
     init {
         db.execSQL(
@@ -219,7 +226,7 @@ class RoomSyncStore(
     // State
 
     /** "sync_<name>@drive:<account>" for personal (as before), "sync_<name>@drive:group:<id>:<account>" for a group. */
-    private fun stateKey(name: String) = SyncSpaceSql.stateKey(space, name, account)
+    private fun stateKey(name: String) = SyncSpaceSql.stateKey(space, if (bridge) SyncSpaceSql.BRIDGE + name else name, account)
 
     private fun state(name: String): String? =
         db.query("SELECT value FROM SyncState WHERE key = ?", arrayOf(stateKey(name))).use { if (it.moveToFirst()) it.getString(0) else null }
@@ -433,7 +440,10 @@ class RoomSyncStore(
             )
         }
         for ((field, clock) in write.row.clocks) {
-            val dirty: Int? = when (field) {
+            // The older folder holds this value now; the new files do not.
+            val fromBridge = bridge && field in write.clean
+            if (fromBridge) bridgeMarks.note(key, field, clock.toString())
+            val dirty: Int? = if (fromBridge) 1 else when (field) {
                 in write.dirty -> 1
                 in write.clean -> 0
                 else -> null
@@ -551,10 +561,13 @@ class RoomSyncStore(
 
     override fun dirtyChanges(): List<SyncChange> {
         stampRowsWithoutClocks()
-        val dirty = linkedMapOf<SyncRowKey, MutableSet<String>>()
         val filter = clockFilter
-        db.query("SELECT s.tbl, s.uuid, s.field FROM SyncFieldState s WHERE s.dirty = 1 AND ${filter.sql} ORDER BY s.tbl, s.uuid", filter.args.toTypedArray()).use { c ->
-            while (c.moveToNext()) dirty.getOrPut(SyncRowKey(c.getString(0), c.getString(1))) { mutableSetOf() } += c.getString(2)
+        val dirty: Map<SyncRowKey, Set<String>> = if (bridge) bridgeMarks.unsent(filter) else {
+            val out = linkedMapOf<SyncRowKey, MutableSet<String>>()
+            db.query("SELECT s.tbl, s.uuid, s.field FROM SyncFieldState s WHERE s.dirty = 1 AND ${filter.sql} ORDER BY s.tbl, s.uuid", filter.args.toTypedArray()).use { c ->
+                while (c.moveToNext()) out.getOrPut(SyncRowKey(c.getString(0), c.getString(1))) { mutableSetOf() } += c.getString(2)
+            }
+            out
         }
         return dirty.mapNotNull { (key, fields) ->
             val row = row(key) ?: return@mapNotNull null
@@ -611,7 +624,17 @@ class RoomSyncStore(
         }
     }
 
+    /**
+     * A group's first full pull from a place: what that place holds already is not sent back (after a
+     * move every field starts as "not sent").
+     */
+    override fun noteHeld(held: Map<SyncRowKey, Map<String, HybridLogicalClock>>) {
+        if (space == SyncSpace.Personal || bridge) return
+        database.runInTransaction { GroupHeldMarks.note(db, held) { row(it)?.clocks } }
+    }
+
     override fun markSent(changes: List<SyncChange>) {
+        if (bridge) { database.runInTransaction { bridgeMarks.markSent(changes) }; return }
         database.runInTransaction {
             for (change in changes) {
                 for ((field, clock) in change.clocks) {

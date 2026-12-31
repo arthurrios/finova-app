@@ -33,7 +33,7 @@ class RoomGroupLocalSpaceTest {
         db = { sql.db },
         transaction = { block -> sql.db.beginTransaction(); try { block(); sql.db.setTransactionSuccessful() } finally { sql.db.endTransaction() } },
         deviceId = "0000000a",
-        storeFor = { _, _ -> InMemorySyncStore(account, false, null) },
+        storeFor = { _, _, _ -> InMemorySyncStore(account, false, null) },
     )
 
     @Suppress("UNCHECKED_CAST")
@@ -215,5 +215,63 @@ class RoomGroupLocalSpaceTest {
         assertEquals(listOf("notice_address:G1"), space.stateKeys("notice_address:"))
         space.setState("notice_address:G1", null)
         assertNull(space.state("notice_address:G1"))
+    }
+
+    // The older folder of a group that moves: its own sent marks
+
+    private val g1 = SyncSpace.Group("G1")
+    private fun filter() = SyncSpaceSql.clockFilter(
+        g1, SyncFieldClocks.tables.filter { g1.includes(it.wire) && "shared_group_id" in SyncFieldClocks.columnNames(sql.db, it.local) }
+            .map { SyncSpaceSql.Table(it.wire, it.local, true) },
+    )
+
+    @Test fun aMoveKeepsTheOlderMarksAndCountsNothingAsSentToTheNewFiles() {
+        space.save(casa(), account)
+        insert("transactions", "T1", "G1"); insert("transactions", "T2", "G1"); insert("transactions", "P1", null)
+        space.registerZone(GroupZoneTarget.drive("G1", "f1", null), account)
+        for (name in listOf("pull_token" to "7", "first_pull_done" to "1")) space.setState(SyncSpaceSql.stateKey(g1, name.first, account), name.second)
+        sql.exec("UPDATE SyncFieldState SET dirty = 0 WHERE uuid <> 'T2'")
+
+        val slots = GroupZoneTarget.drive("G1", "slots:f2,s1,s2", null)
+        space.movePlace(slots, account, keepOlder = true)
+        assertEquals(slots, space.zone("G1", account))
+        assertEquals("all of the group", 0, count("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 0 AND uuid <> 'P1'"))
+        assertEquals("personal rows are not touched", 0, count("SELECT COUNT(*) FROM SyncFieldState WHERE dirty = 1 AND uuid = 'P1'"))
+        assertNull(space.state(SyncSpaceSql.stateKey(g1, "first_pull_done", account)))
+        assertEquals("7", space.state(SyncSpaceSql.stateKey(g1, "bridge_pull_token", account)))
+
+        val marks = com.arthurrios.finova.data.sync.GroupBridgeMarks(sql.db, "G1")
+        assertEquals("only the row the older folder does not hold", setOf("T2"), marks.unsent(filter()).keys.map { it.id }.toSet())
+        sql.exec("UPDATE transactions SET title = 'new' WHERE uuid = 'T1'")
+        assertEquals(setOf("title"), marks.unsent(filter())[SyncRowKey("transactions", "T1")])
+        val clock = com.arthurrios.finova.domain.sync.HybridLogicalClock(4_000_000_000_000, 0, "0000000a")
+        marks.markSent(listOf("T1", "T2").map { com.arthurrios.finova.domain.sync.SyncChange("transactions", it, emptyMap(), mapOf("title" to clock)) })
+        assertTrue(marks.unsent(filter()).isEmpty())
+
+        space.forgetBridge("G1", account)
+        assertEquals(0, count("SELECT COUNT(*) FROM GroupBridgeSent"))
+        assertNull(space.state(SyncSpaceSql.stateKey(g1, "bridge_pull_token", account)))
+    }
+
+    @Test fun whatTheNewFilesHoldAlreadyIsNotSentBack() {
+        insert("transactions", "T1", "G1"); insert("transactions", "T2", "G1")
+        fun clock(at: Long) = com.arthurrios.finova.domain.sync.HybridLogicalClock(at, 0, "0000000b")
+        for (uuid in listOf("T1", "T2")) {
+            sql.exec("DELETE FROM SyncFieldState WHERE uuid = ?", listOf(uuid))
+            for ((field, at) in listOf("*" to 10L, "title" to 20L)) {
+                sql.exec("INSERT INTO SyncFieldState (tbl, uuid, field, clock, dirty) VALUES ('transactions', ?, ?, ?, 1)", listOf(uuid, field, clock(at).toString()))
+            }
+        }
+        val mine = mapOf("amount" to clock(10), "title" to clock(20))
+        com.arthurrios.finova.data.sync.GroupHeldMarks.note(
+            sql.db,
+            mapOf(
+                SyncRowKey("transactions", "T1") to mine,
+                // The cloud holds an older title of T2: the row stays to send.
+                SyncRowKey("transactions", "T2") to mine + ("title" to clock(15)),
+            ),
+        ) { mine }
+        assertEquals(0, count("SELECT COUNT(*) FROM SyncFieldState WHERE uuid = 'T1' AND dirty = 1"))
+        assertEquals(2, count("SELECT COUNT(*) FROM SyncFieldState WHERE uuid = 'T2' AND dirty = 1"))
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -290,6 +291,15 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
     val needsFiles by produceState(false, version) {
         value = withContext(Dispatchers.IO) { runCatching { groups.needsFilePick(groupId, account) }.getOrDefault(false) }
     }
+    val drive by produceState(GroupDriveRow.None as GroupDriveRow, version) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val service = groups.service(account)
+                service.moveProgress(groupId, account)?.let { (moved, all) -> GroupDriveRow.Moving(moved, all) }
+                    ?: if (service.canUpdateSharing(groupId, account)) GroupDriveRow.Update else GroupDriveRow.None
+            }.getOrDefault(GroupDriveRow.None)
+        }
+    }
     val busy = remember { mutableStateOf(false) }
     val message = remember { mutableStateOf<GroupMessage?>(null) }
     val work = rememberGroupWork(busy, message)
@@ -323,6 +333,8 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
         onMerge = { dialog = DetailsDialog.Merge },
         needsFiles = needsFiles,
         onChooseFiles = { work.run(owner) { groups.service(account).chooseFiles(groupId, account) } },
+        drive = drive,
+        onUpdateDrive = { if (!locked(GroupAction.MoveCloud)) dialog = DetailsDialog.UpdateDrive },
     )
     GroupDetailsDialogs(groupId, account, model, owner, requests, dialog, { dialog = it }, work, onBack)
     GroupMessageDialog(message)
@@ -335,6 +347,7 @@ fun GroupDetailsContent(
     onAlerts: (Boolean) -> Unit, onMember: (String) -> Unit, onInvite: () -> Unit, onRename: () -> Unit,
     onDelete: () -> Unit, onLeave: () -> Unit, onCopyPersonal: () -> Unit = {}, onMerge: () -> Unit = {},
     needsFiles: Boolean = false, onChooseFiles: () -> Unit = {},
+    drive: GroupDriveRow = GroupDriveRow.None, onUpdateDrive: () -> Unit = {},
 ) {
     val owner = GroupText.ownerName(model.group)
     val subtitle = stringResource(
@@ -394,6 +407,28 @@ fun GroupDetailsContent(
         }
         GroupFooter(stringResource(R.string.groups_transparent_footer))
 
+        when (drive) {
+            GroupDriveRow.None -> {}
+            GroupDriveRow.Update -> {
+                GroupSectionTitle(stringResource(R.string.groups_move_section))
+                GroupCard {
+                    ActionRow(stringResource(R.string.groups_update_row), Icons.Outlined.Sync, locked = model.denied(GroupAction.MoveCloud) != null, onClick = onUpdateDrive)
+                }
+                GroupFooter(stringResource(R.string.groups_update_footer))
+            }
+            is GroupDriveRow.Moving -> {
+                GroupSectionTitle(stringResource(R.string.groups_move_section))
+                GroupCard {
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.groups_move_progress, drive.moved, drive.all), style = FinovaType.TextSM, color = FinovaColors.Gray700)
+                        },
+                        colors = rowColors,
+                    )
+                }
+            }
+        }
+
         GroupSectionTitle(stringResource(R.string.groupDetails_dangerZone_title))
         GroupCard {
             if (model.isOwner) {
@@ -451,6 +486,17 @@ private fun GroupDetailsDialogs(
                         setDialog(DetailsDialog.Done(context.getString(R.string.groups_copy_done, done.transactions), null))
                     }
                 }
+            },
+            destructive = false,
+        )
+        DetailsDialog.UpdateDrive -> ConfirmDialog(
+            title = stringResource(R.string.groups_update_confirmTitle),
+            message = stringResource(R.string.groups_update_confirmMessage),
+            confirm = stringResource(R.string.groups_update_confirmButton),
+            onDismiss = { setDialog(null) },
+            onConfirm = {
+                setDialog(null)
+                work.run(owner) { groups.service(account).moveToSlotFiles(groupId, account) }
             },
             destructive = false,
         )
@@ -529,6 +575,14 @@ private fun GroupDetailsDialogs(
     }
 }
 
+/** The owner's row about the group's place in Google Drive. */
+sealed interface GroupDriveRow {
+    data object None : GroupDriveRow
+    /** The group lives in an older folder: copy it to files the members can choose. */
+    data object Update : GroupDriveRow
+    data class Moving(val moved: Int, val all: Int) : GroupDriveRow
+}
+
 private sealed interface DetailsDialog {
     data object Invite : DetailsDialog
     data object Rename : DetailsDialog
@@ -536,6 +590,7 @@ private sealed interface DetailsDialog {
     data object Delete : DetailsDialog
     data object CopyPersonal : DetailsDialog
     data object Merge : DetailsDialog
+    data object UpdateDrive : DetailsDialog
     /** Before leave or delete: "copy to your personal account first?" */
     data class CopyFirst(val next: DetailsDialog) : DetailsDialog
     data class Done(val message: String, val next: DetailsDialog?) : DetailsDialog

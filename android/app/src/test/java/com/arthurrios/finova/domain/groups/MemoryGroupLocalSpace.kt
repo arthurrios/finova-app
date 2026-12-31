@@ -1,10 +1,13 @@
 package com.arthurrios.finova.domain.groups
 
+import com.arthurrios.finova.domain.sync.HybridLogicalClock
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
 import com.arthurrios.finova.domain.sync.InMemorySyncStore
+import com.arthurrios.finova.domain.sync.SyncChange
 import com.arthurrios.finova.domain.sync.SyncLocalStore
 import com.arthurrios.finova.domain.sync.SyncRowKey
 import com.arthurrios.finova.domain.sync.SyncRowState
+import com.arthurrios.finova.domain.sync.SyncRowWrite
 import com.arthurrios.finova.domain.sync.SyncValue
 
 /**
@@ -90,13 +93,56 @@ class MemoryGroupLocalSpace(override val deviceId: String, private val account: 
 
     override fun syncStore(groupId: String, account: String): SyncLocalStore = store(groupId)
 
+    /** The older folder of a moved group: the same rows, its own sent marks (what `GroupBridgeMarks` does in SQL). */
+    private class Bridge(private val main: InMemorySyncStore, override var firstPullDone: Boolean, override var pullToken: String?) : SyncLocalStore by main {
+        val sent = mutableMapOf<Pair<SyncRowKey, String>, HybridLogicalClock>()
+        override fun commit(writes: List<SyncRowWrite>, pullToken: String, firstPullDone: Boolean) {
+            for (write in writes) {
+                main.rows[write.key] = write.row
+                // The older folder holds these values; the new files do not.
+                main.dirty.getOrPut(write.key) { mutableSetOf() } += write.clean + write.dirty
+                for (field in write.clean) write.row.clocks[field]?.let { sent[write.key to field] = it }
+            }
+            this.pullToken = pullToken
+            this.firstPullDone = firstPullDone
+        }
+        override fun dirtyChanges(): List<SyncChange> = main.rows.toList().sortedWith(compareBy({ it.first.table }, { it.first.id })).mapNotNull { (key, row) ->
+            val fields = row.clocks.filter { (field, clock) -> sent[key to field]?.let { it < clock } ?: true }.keys
+            if (fields.isEmpty()) null
+            else SyncChange(key.table, key.id, fields.associateWith { row.values[it] ?: SyncValue.Null }, fields.associateWith { row.clocks.getValue(it) })
+        }
+        override fun markSent(changes: List<SyncChange>) {
+            for (change in changes) for ((field, clock) in change.clocks) sent[SyncRowKey(change.table, change.id) to field] = clock
+        }
+    }
+    private val bridges = mutableMapOf<String, Bridge>()
+    override fun bridgeStore(groupId: String, account: String): SyncLocalStore = bridges.getValue(groupId)
+
+    override fun movePlace(target: GroupZoneTarget, account: String, keepOlder: Boolean) {
+        val main = store(target.groupId)
+        if (keepOlder) {
+            val bridge = Bridge(main, main.firstPullDone, main.pullToken)
+            for ((key, row) in main.rows) for ((field, clock) in row.clocks) {
+                if (field !in main.dirty[key].orEmpty()) bridge.sent[key to field] = clock
+            }
+            bridges[target.groupId] = bridge
+        }
+        main.forgetPlace()
+        GroupCopying.start(this, target.groupId, account)
+        registerZone(target, account)
+    }
+
+    override fun forgetBridge(groupId: String, account: String) { bridges.remove(groupId) }
+
     override fun restamp(key: SyncRowKey, fields: Set<String>, clock: HybridLogicalClockGenerator) {
         val groupId = stores.entries.firstOrNull { key in it.value.rows }?.key ?: return
         val row = store(groupId).rows.getValue(key)
         store(groupId).write(key, fields.associateWith { row.values[it] ?: SyncValue.Null }, clock.next())
     }
 
-    override fun forgetPullPosition(groupId: String, account: String) { store(groupId).pullToken = null }
+    override fun forgetPullPosition(groupId: String, account: String, bridge: Boolean) {
+        if (bridge) bridges[groupId]?.pullToken = null else store(groupId).pullToken = null
+    }
 
     val removals = mutableListOf<String>()
 
@@ -105,6 +151,7 @@ class MemoryGroupLocalSpace(override val deviceId: String, private val account: 
         removals += reason
         val removed = stores.remove(groupId)?.rows?.keys.orEmpty()
         zones.remove(groupId)
+        GroupMoveBridges(this, account).end(groupId)
         return removed
     }
 

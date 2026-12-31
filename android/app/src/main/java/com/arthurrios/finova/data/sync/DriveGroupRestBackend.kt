@@ -240,12 +240,12 @@ class DriveGroupRestBackend(
     }
 
     override fun permissions(folderId: String): List<DriveFolderPermission> {
-        val answer = call("GET", "files/${enc(DriveSlotPlace.folderId(folderId))}/permissions", listOf("fields" to "permissions(id,role)"))
+        val answer = call("GET", "files/${enc(DriveSlotPlace.folderId(folderId))}/permissions", listOf("fields" to "permissions(id,role,emailAddress)"))
         return (answer["permissions"] as? List<*>).orEmpty().mapNotNull { item ->
             val map = item as? Map<*, *> ?: return@mapNotNull null
             val id = map["id"] as? String ?: return@mapNotNull null
             val role = map["role"] as? String ?: return@mapNotNull null
-            DriveFolderPermission(id, role)
+            DriveFolderPermission(id, role, map["emailAddress"] as? String)
         }
     }
 

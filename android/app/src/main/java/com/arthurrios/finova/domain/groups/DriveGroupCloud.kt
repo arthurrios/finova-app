@@ -47,6 +47,14 @@ data class GroupZoneTarget(val groupId: String, val zoneOwner: String) {
             return if (parts.size == 2) parts[1] else GroupGuardedCloud.CURRENT_USER
         }
 
+    /**
+     * Drive groups live in slot files; one made before them lives in an older folder. While a group
+     * moves, the owner's phone syncs both, each with its own marks and file numbers.
+     */
+    val isSlots: Boolean get() = driveFolderId?.let(DriveSlotPlace::parse) != null
+    val isOlderDrive: Boolean get() = isDrive && !isSlots
+    val storeVariant: String get() = if (isSlots) "-slots" else ""
+
     val ownedHere: Boolean get() = cloudOwner == GroupGuardedCloud.CURRENT_USER
 
     companion object {
@@ -70,7 +78,12 @@ interface GroupZoneCloud : SyncCloud {
 data class DriveGroupFolder(val folderId: String, val groupId: String, val ownerId: String?)
 
 /** One person's access to a group folder. [id] = their `about.user.permissionId`. */
-data class DriveFolderPermission(val id: String, val role: String)
+data class DriveFolderPermission(
+    val id: String,
+    val role: String,
+    /** Their Google email, when Google tells it (to the folder's owner). */
+    val email: String? = null,
+)
 
 enum class DriveShareRole(val wire: String) { WRITER("writer"), READER("reader") }
 
@@ -211,17 +224,22 @@ class DriveGroupCloud(
         fun rotateKey(target: GroupZoneTarget, backend: DriveGroupBackend, keys: GroupKeyStore): GroupKeyChain {
             val chain = keys.load(target.groupId) ?: throw GroupDriveCryptoException.MissingKey(0)
             val folder = target.driveFolderId ?: throw GroupDriveCryptoException.MissingKey(0)
-            val epoch = chain.current + 1
-            val next = chain.adding(GroupDriveCrypto.newKey(), epoch)
-            val body = GroupDriveCrypto.keyFile(next, epoch, target.groupId)
-            val space = space(target.groupId)
+            val next = chain.adding(GroupDriveCrypto.newKey(), chain.current + 1)
+            writeKeyFile(next, target.groupId, folder, backend)
+            keys.save(next, target.groupId)
+            return next
+        }
+
+        /** The key file of the newest key, for the phones that sync with [folder]. */
+        fun writeKeyFile(chain: GroupKeyChain, groupId: String, folder: String, backend: DriveGroupBackend) {
+            val epoch = chain.current
+            val body = GroupDriveCrypto.keyFile(chain, epoch, groupId)
+            val space = space(groupId)
             backend.files(folder).create(
                 "$space.key.${String.format(Locale.ROOT, "%06d", epoch)}.json",
                 mapOf("space" to space, "kind" to KEY_KIND, "epoch" to epoch.toString()),
                 body,
             )
-            keys.save(next, target.groupId)
-            return next
         }
     }
 }

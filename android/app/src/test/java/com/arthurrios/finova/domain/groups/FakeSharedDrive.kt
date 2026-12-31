@@ -16,6 +16,10 @@ class FakeSharedDrive {
     val files = linkedMapOf<String, StoredFile>()
     /** New groups are made of slot files. */
     var slotGroups = false
+    /** Who chose the files of slot groups. Null: nobody has to choose. */
+    var picked: MutableSet<String>? = null
+    /** Giving access fails (Google's sharing limit). */
+    var sharingFails = false
     class Slot(val folder: String, var person: String?, val versions: MutableList<Triple<String, String, ByteArray>>)
     val slots = linkedMapOf<String, Slot>()
 
@@ -60,7 +64,9 @@ class FakeDriveUser(val drive: FakeSharedDrive, val me: String) : DriveGroupBack
         val folderId = DriveSlotPlace.folderId(place)
         online()
         if (drive.role(me, folderId) == null) return null
-        return synchronized(drive) { drive.folders[folderId]?.owner }
+        val owner = synchronized(drive) { drive.folders[folderId]?.owner }
+        if (DriveSlotPlace.parse(place) != null && owner != me && drive.picked?.contains(me) == false) throw DriveSlotException.NotAllPicked(place)
+        return owner
     }
 
     override fun groupFolders(): List<DriveGroupFolder> {
@@ -74,6 +80,7 @@ class FakeDriveUser(val drive: FakeSharedDrive, val me: String) : DriveGroupBack
     override fun share(place: String, email: String, role: DriveShareRole): String {
         val folderId = DriveSlotPlace.folderId(place)
         online()
+        if (drive.sharingFails) throw DriveSyncException("sharing limit", 403)
         val mine = drive.role(me, folderId)
         val person = synchronized(drive) { drive.emails[email] }
         if ((mine != "owner" && mine != "writer") || person == null) throw DriveSyncException("no", 403)
@@ -88,7 +95,7 @@ class FakeDriveUser(val drive: FakeSharedDrive, val me: String) : DriveGroupBack
     override fun permissions(place: String): List<DriveFolderPermission> {
         val folderId = DriveSlotPlace.folderId(place)
         online()
-        return synchronized(drive) { drive.folders[folderId]?.access.orEmpty().map { DriveFolderPermission(it.key, it.value) } }
+        return synchronized(drive) { drive.folders[folderId]?.access.orEmpty().map { (id, role) -> DriveFolderPermission(id, role, drive.emails.entries.firstOrNull { it.value == id }?.key) } }
     }
 
     override fun setRole(place: String, permissionId: String, role: DriveShareRole) {
