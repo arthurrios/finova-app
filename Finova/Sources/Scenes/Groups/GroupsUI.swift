@@ -69,6 +69,15 @@ enum GroupsUI {
             if DriveRESTClient.needsReconnect(drive) { return "groups.error.driveAccess".localized }
             return "groups.error.drive".localized
         }
+        if let slot = error as? DriveSlotError {
+            switch slot {
+            case .notAllPicked: return "groups.error.files".localized
+            case .full: return "groups.error.full".localized
+            case .needsNewerApp: return "groups.error.newerApp".localized
+            case .noSlot, .busy: return "groups.error.drive".localized
+            }
+        }
+        if error is DriveFilePickError { return "groups.error.files".localized }
         guard let error = error as? GroupServiceError else { return "groups.error.generic".localized }
         switch error {
         case .notAllowed(let denial): return GroupLockedAction.message(for: denial, action: .rename, group: nil)

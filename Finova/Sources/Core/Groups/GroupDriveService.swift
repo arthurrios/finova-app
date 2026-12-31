@@ -43,7 +43,8 @@ final class GroupDriveService {
     let notices: GroupNoticeSending
     let backup: (String) -> Bool
     let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
-    /// Shows the Google Picker for one folder and waits (off the main thread). nil: no Picker.
+    /// Shows Google's list of these files and waits until the person chose all of them.
+    private let pickFiles: ([String]) throws -> Void
 
     init(db: DBHelper = .shared,
          backend: @escaping () -> DriveGroupBackend? = { GroupSyncController.defaultDriveBackend },
@@ -51,8 +52,10 @@ final class GroupDriveService {
          relay: GroupWakeRelaying = GroupSyncController.defaultRelay,
          backup: ((String) -> Bool)? = nil,
          runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil,
-         notices: GroupNoticeSending = GroupSyncController.defaultNoticeSender) {
+         notices: GroupNoticeSending = GroupSyncController.defaultNoticeSender,
+         pickFiles: @escaping ([String]) throws -> Void = { try DriveFilePicker.pickAndWait($0) }) {
         self.db = db
+        self.pickFiles = pickFiles
         self.notices = notices
         backendProvider = backend
         self.keys = keys
@@ -68,13 +71,40 @@ final class GroupDriveService {
         return backend
     }
 
-    /// The folder's owner. Members connect with the full `drive` scope, so a folder shared with
-    /// this Google account is readable; Google answers 403 (or no owner) when it is not shared yet.
-    private func reachableOwner(_ folderId: String, backend: DriveGroupBackend) throws -> String {
-        let owner: String?
-        do { owner = try backend.folderOwner(folderId) } catch DriveSyncError.http(403, _) { owner = nil }
-        guard let owner else { throw DriveGroupError.folderNotReachable }
+    /// The owner of the group's files. A member can open them only after choosing them once in Google's
+    /// list; `mayAsk` shows that list. Google answers 403 (or no owner) when they are not shared yet.
+    private func reachableOwner(_ folderId: String, backend: DriveGroupBackend, mayAsk: Bool) throws -> String {
+        func read() throws -> String? {
+            do { return try backend.folderOwner(folderId) } catch DriveSyncError.http(403, _) { return nil }
+        }
+        do {
+            if let owner = try read() { return owner }
+            guard mayAsk, DriveSlotPlace(text: folderId) != nil else { throw DriveGroupError.folderNotReachable }
+        } catch DriveSlotError.notAllPicked where mayAsk {}
+        try choose(folderId, backend: backend)
+        guard let owner = try read() else { throw DriveGroupError.folderNotReachable }
         return owner
+    }
+
+    private func choose(_ folderId: String, backend: DriveGroupBackend) throws {
+        let files = try backend.filesToPick(folderId)
+        if !files.isEmpty { try pickFiles(files) }
+        try backend.notePicked(folderId)
+    }
+
+    /// The row "Choose the group's files": Google's list, then a sync.
+    func chooseFiles(groupId: String, account: String) throws {
+        if case .waitingForOwner(.drive) = GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) {
+            guard try finishMemberMove(groupId: groupId, account: account, mayAsk: true) else {
+                throw DriveGroupError.folderNotReachable
+            }
+            return
+        }
+        let target = try target(groupId, account: account)
+        guard let folder = target.driveFolderId else { throw GroupServiceError.unknownGroup }
+        try choose(folder, backend: backend())
+        _ = try runGroup(target, account)
+        changed()
     }
 
     private func target(_ groupId: String, account: String) throws -> GroupZoneTarget {
@@ -151,7 +181,7 @@ final class GroupDriveService {
         guard let folder = target.driveFolderId else { throw GroupServiceError.unknownGroup }
         guard let chain = keys.load(groupId: groupId), let key = chain.currentKey else { throw DriveGroupError.noKey }
         let owner = target.ownedHere ? try backend().myPermissionId() : target.cloudOwner
-        return DriveGroupInvite(groupId: groupId, folderId: folder, ownerCloudId: owner, epoch: chain.current, key: key,
+        return DriveGroupInvite(groupId: groupId, folderId: try backend().currentPlace(folder), ownerCloudId: owner, epoch: chain.current, key: key,
                                 groupName: group.name, ownerName: group.activeMember(group.ownerUid)?.name ?? "")
     }
 
@@ -162,9 +192,9 @@ final class GroupDriveService {
     /// login's member row (`cloud_id` = this Google account: the join proof other phones check
     /// against Google's owner stamp), then a send. A second phone of a member only adds its id.
     @discardableResult
-    func join(_ invite: DriveGroupInvite, account: String, memberName: String) throws -> SyncRunReport {
+    func join(_ invite: DriveGroupInvite, account: String, memberName: String, mayAsk: Bool = true) throws -> SyncRunReport {
         let backend = try backend()
-        let owner = try reachableOwner(invite.folderId, backend: backend)
+        let owner = try reachableOwner(invite.folderId, backend: backend, mayAsk: mayAsk)
         guard owner == invite.ownerCloudId else { throw DriveGroupError.wrongOwner }
         let cloudId = try backend.myPermissionId()
 

@@ -299,6 +299,9 @@ class GroupDriveTests: XCTestCase {
         let relay = SpyRelay()
         let notices = SpyNotices()
         var backups: [String] = []
+        /// What the person does when Google's list opens.
+        var onPick: () throws -> Void = {}
+        var picks = 0
         private var seqStores: [String: MemoryDriveSeqStore] = [:]
         lazy var controller: GroupSyncController = {
             let made = GroupSyncController(
@@ -318,7 +321,8 @@ class GroupDriveTests: XCTestCase {
         lazy var service = GroupDriveService(db: db, backend: { [google] in google }, keys: keys, relay: relay,
                                              backup: { _ in true },
                                              runGroup: { [unowned self] in try self.controller.run($0, account: $1) },
-                                             notices: notices)
+                                             notices: notices,
+                                             pickFiles: { [unowned self] _ in self.picks += 1; try self.onPick() })
 
         init(_ drive: FakeSharedDrive, device: String, account: String, google: String) {
             self.account = account
@@ -754,9 +758,30 @@ final class GroupDriveSlotTests: GroupDriveTests {
 
         let link = try ana.service.invite(groupId: group.id, email: "carla@gmail.com", account: ana.account)
         drive.notPicked["g-carla"] = [one]
-        XCTAssertThrowsError(try carla.service.join(link, account: carla.account, memberName: "Carla")) {
+        XCTAssertThrowsError(try carla.service.join(link, account: carla.account, memberName: "Carla", mayAsk: false)) {
             XCTAssertEqual($0 as? DriveSlotError, .notAllPicked)
         }
+        XCTAssertNil(GroupLocalStore.zone(groupId: group.id, account: carla.account, db: carla.db))
+        carla.onPick = { throw DriveFilePickError.cancelled }
+        XCTAssertThrowsError(try carla.service.join(link, account: carla.account, memberName: "Carla")) {
+            XCTAssertEqual($0 as? DriveFilePickError, .cancelled)
+        }
+        XCTAssertNil(GroupLocalStore.zone(groupId: group.id, account: carla.account, db: carla.db), "stopped: nothing changed")
+        // The next try: the person picks, and the join goes on by itself.
+        carla.onPick = { [drive] in drive!.notPicked["g-carla"] = [] }
+        XCTAssertNoThrow(try carla.service.join(link, account: carla.account, memberName: "Carla"))
+        XCTAssertEqual(carla.title(groceries), "Groceries")
+        XCTAssertEqual(carla.picks, 2)
+    }
+
+    func testTheMemberChoosesTheFilesAgainFromTheGroupScreen() throws {
+        let (group, groceries) = try casaWithMembers([bruno])
+        let one = try XCTUnwrap(drive.slots.keys.sorted().last)
+        drive.notPicked["g-bruno"] = [one]
+        XCTAssertThrowsError(try bruno.sync(group.id))
+        bruno.onPick = { [drive] in drive!.notPicked = [:] }
+        XCTAssertNoThrow(try bruno.service.chooseFiles(groupId: group.id, account: bruno.account))
+        XCTAssertEqual(bruno.title(groceries), "Groceries")
     }
 
     func testASeventhPersonIsRefusedAndAReturningPersonKeepsTheirFile() throws {

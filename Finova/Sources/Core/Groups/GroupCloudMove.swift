@@ -216,6 +216,20 @@ enum GroupMoveStore {
         case waitingForOwner(SyncPlace)
     }
 
+    /// The member must choose the group's files in Google's list: after a move, once the owner's phone
+    /// opened them to the member's Google account; or later (`DriveSlotAccess`).
+    static func needsFilePick(groupId: String, account: String, db: DBHelper,
+                              access: DriveSlotAccess = DriveSlotAccess()) -> Bool {
+        if memberStep(groupId: groupId, account: account, db: db) == .waitingForOwner(.drive) {
+            guard let invite = movedTo(groupId: groupId, db: db), DriveSlotPlace(text: invite.folderId) != nil,
+                  let id = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(account)?.cloudId else { return false }
+            return !id.isEmpty && !id.hasPrefix("_")  // iCloud user names start with "_", Google ids do not
+        }
+        guard let folder = GroupLocalStore.zone(groupId: groupId, account: account, db: db)?.driveFolderId,
+              let place = DriveSlotPlace(text: folder) else { return false }
+        return access.needsPick(place.folder)
+    }
+
     static func memberStep(groupId: String, account: String, db: DBHelper) -> MemberStep {
         guard let destination = destination(groupId: groupId, db: db),
               let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db),
@@ -316,19 +330,24 @@ extension GroupDriveService {
     }
 
     /// Step 5, a member's phone on each sync: join the Drive folder once the owner shared it.
-    /// False while the folder is not shared yet. Never shows the Google Picker.
+    /// False while the files are not shared, or not chosen yet: only the screen (`mayAsk`) may show
+    /// Google's list.
     @discardableResult
-    func finishMemberMove(groupId: String, account: String) throws -> Bool {
+    func finishMemberMove(groupId: String, account: String, mayAsk: Bool = false) throws -> Bool {
         guard GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) == .waitingForOwner(.drive),
               let invite = GroupMoveStore.movedTo(groupId: groupId, db: db) else { return false }
         let backend = try backend()
-        do {
-            guard try backend.folderOwner(invite.folderId) != nil else { return false }
-        } catch DriveSyncError.http(let code, _) where code == 403 || code == 404 {
-            return false
+        if !mayAsk {
+            do {
+                guard try backend.folderOwner(invite.folderId) != nil else { return false }
+            } catch DriveSyncError.http(let code, _) where code == 403 || code == 404 {
+                return false
+            } catch DriveSlotError.notAllPicked {
+                return false
+            }
         }
         let name = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(account)?.name ?? ""
-        _ = try join(invite, account: account, memberName: name)
+        _ = try join(invite, account: account, memberName: name, mayAsk: mayAsk)
         GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
         if let drive = GroupLocalStore.zone(groupId: groupId, account: account, db: db), drive.isDrive {
             do { _ = try runGroup(drive, account) } catch { logWarning("[Groups] Moved note waits: \(error)") }

@@ -28,6 +28,18 @@ final class DriveSlotRESTStore: DriveSlotStore, @unchecked Sendable {
     }
 
     static let personKey = "person"
+    /// On the owner's slot: `more1`, `more2`… = the id of a slot added later, for a person who took the
+    /// place of a removed one.
+    static let moreKey = "more"
+
+    static func more(_ properties: [String: String]?) -> [String] {
+        (properties ?? [:]).filter { $0.key.hasPrefix(moreKey) && !$0.value.isEmpty }
+            .sorted { $0.key.count == $1.key.count ? $0.key < $1.key : $0.key.count < $1.key.count }.map(\.value)
+    }
+
+    /// Called on each `slots()`: true when a slot added later is closed for this account (not picked
+    /// yet). The rest of the group goes on.
+    var onLaterSlotClosed: ((Bool) -> Void)?
 
     private let ids: [String]
     /// Sends one signed request (`DriveRESTClient.send`): waits, retries and the token are there.
@@ -44,17 +56,31 @@ final class DriveSlotRESTStore: DriveSlotStore, @unchecked Sendable {
     /// Throws `http(404)` when a slot is gone or closed for this account: the caller decides what that
     /// means. Part of a group is never returned as if it were all of it.
     func slots() throws -> [DriveSlot] {
-        try ids.map { id in
-            let data = try get("files/\(id)", ["fields": "id,trashed,appProperties,headRevisionId"])
-            let file = try JSONDecoder().decode(SlotFile.self, from: data)
-            if file.trashed == true { throw DriveSyncError.http(404, "slot in the trash") }
-            guard let head = file.headRevisionId else {
-                throw DriveSyncError.badFile("slot \(id)")
-            }
-            let person = file.appProperties?[Self.personKey].flatMap { $0.isEmpty ? nil : $0 }
-            return DriveSlot(id: id, person: person, revision: head,
-                             lastWriter: person == nil ? nil : try writer(slot: id, revision: head))
+        var later: [String] = []
+        var out: [DriveSlot] = []
+        for (index, id) in ids.enumerated() {
+            let (slot, properties) = try slot(id)
+            if index == 0 { later = Self.more(properties).filter { !ids.contains($0) } }
+            out.append(slot)
         }
+        var closed = false
+        for id in later {
+            do { out.append(try slot(id).0) } catch DriveSyncError.http(let code, _) where code == 403 || code == 404 { closed = true }
+        }
+        onLaterSlotClosed?(closed)
+        return out
+    }
+
+    private func slot(_ id: String) throws -> (DriveSlot, [String: String]?) {
+        let data = try get("files/\(id)", ["fields": "id,trashed,appProperties,headRevisionId"])
+        let file = try JSONDecoder().decode(SlotFile.self, from: data)
+        if file.trashed == true { throw DriveSyncError.http(404, "slot in the trash") }
+        guard let head = file.headRevisionId else {
+            throw DriveSyncError.badFile("slot \(id)")
+        }
+        let person = file.appProperties?[Self.personKey].flatMap { $0.isEmpty ? nil : $0 }
+        return (DriveSlot(id: id, person: person, revision: head,
+                          lastWriter: person == nil ? nil : try writer(slot: id, revision: head)), file.appProperties)
     }
 
     func revisions(slot: String) throws -> [DriveSlotRevision] {

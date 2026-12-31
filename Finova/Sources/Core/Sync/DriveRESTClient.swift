@@ -14,17 +14,18 @@ import UIKit
 enum DriveLocation: Equatable {
     /// The hidden app data folder (personal sync, scope `drive.appdata`).
     case appData
-    /// A normal Drive folder that the app made or one shared with the user (family groups, scope `drive`).
+    /// A normal Drive folder that the app made or one shared with the user (family groups, scope `drive.file`).
     case folder(String)
 }
 
 final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     static let scope = "https://www.googleapis.com/auth/drive.appdata"
-    /// Family groups on Drive: only files and folders this app made or the user picked.
-    /// Full Drive (Arthur chose A, 2026-12-14). With `drive.file` a member saw only the files its
-    /// own login made in the shared folder, never the owner's, so a join never finished. Google
-    /// calls this scope "restricted": a public release needs Google's yearly security review.
-    static let groupScope = "https://www.googleapis.com/auth/drive"
+    /// Family groups on Drive: only files this app made or the user picked (Arthur, 2026-12-31: no
+    /// whole-Drive access, so no yearly paid security review). A member picks the group's slot files
+    /// once (`DriveFilePicker`).
+    static let groupScope = "https://www.googleapis.com/auth/drive.file"
+    /// What group logins gave before 2027. Never asked for again; a login that has it still works.
+    static let fullDriveScope = "https://www.googleapis.com/auth/drive"
     let location: DriveLocation
     /// The whole wait for "slow down" answers in one sync run.
     static let defaultWaitBudget: TimeInterval = 300
@@ -50,7 +51,6 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         self.location = location
     }
 
-    private var neededScope: String { location == .appData ? Self.scope : Self.groupScope }
 
     func beginRun(shouldKeepWaiting: @escaping () -> Bool) {
         lock.withLock { waited = 0; pausedUntil = .distantPast; self.shouldKeepWaiting = shouldKeepWaiting }
@@ -60,13 +60,18 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
 
     /// A Google account is signed in on this device and gave the Drive app folder permission.
     var isConnected: Bool {
-        GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(neededScope) == true
+        location == .appData ? Self.granted(Self.scope) : Self.groupsConnected
     }
 
-    /// A Google account is signed in and gave the family groups permission (`drive`).
-    static var groupsConnected: Bool {
-        GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(groupScope) == true
+    private static func granted(_ scope: String) -> Bool {
+        GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(scope) == true
     }
+
+    /// A Google account is signed in and gave the family groups permission (`drive.file`, or the
+    /// whole-Drive one of older versions).
+    static var groupsConnected: Bool { granted(groupScope) || granted(fullDriveScope) }
+    static var hasFullDrive: Bool { granted(fullDriveScope) }
+    static var googleUserId: String? { GIDSignIn.sharedInstance.currentUser?.userID }
 
     /// The Google account that gave the family groups permission (a member asks for access to a
     /// group's Drive folder with it, `GroupCloudMove`).
@@ -105,6 +110,7 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     /// Keychain and never learns that the grant was taken back (2026-12-15: a member's join failed
     /// with "check iCloud" for this reason). Tests replace it.
     static var dropRevokedLogin: () -> Void = {
+        DriveSlotAccess().accessTakenBack()
         DispatchQueue.main.async {
             guard GIDSignIn.sharedInstance.currentUser != nil else { return }
             logWarning("[Sync] Google refused the saved login; it is forgotten on this phone")
@@ -113,12 +119,15 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     }
 
     /// Google's sheet again after the access was taken back: forgets the refused login first (so
-    /// `connectGroups` cannot answer "already connected" from the cache), then asks for `drive`.
+    /// `connectGroups` cannot answer "already connected" from the cache), then asks for `drive.file`.
     /// Main thread.
-    /// A login whose cache does not claim `drive` is kept: `connectGroups` only adds the scope to
+    /// A login whose cache does not claim it is kept: `connectGroups` only adds the scope to
     /// it, so a working personal sync stays connected.
     static func reconnectGroups(presenting: UIViewController, completion: @escaping (Result<String, Error>) -> Void) {
-        if groupsConnected { GIDSignIn.sharedInstance.signOut() }
+        if groupsConnected {
+            DriveSlotAccess().accessTakenBack()
+            GIDSignIn.sharedInstance.signOut()
+        }
         connectGroups(presenting: presenting, completion: completion)
     }
 
@@ -170,8 +179,8 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         connect(scope: scope, presenting: presenting, completion: completion)
     }
 
-    /// Asks for the family groups permission (`drive`): folders the app makes, and folders the
-    /// the owner shared with this account. Main thread.
+    /// Asks for the family groups permission (`drive.file`): files the app makes, and files the
+    /// user picks. Main thread.
     static func connectGroups(presenting: UIViewController, completion: @escaping (Result<String, Error>) -> Void) {
         connect(scope: groupScope, presenting: presenting, completion: completion)
     }

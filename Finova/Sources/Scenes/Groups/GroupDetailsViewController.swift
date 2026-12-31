@@ -256,6 +256,8 @@ final class GroupDetailsViewController: UITableViewController {
             case .moveToICloud?:
                 return actionCell(indexPath, title: "groups.moveICloud.row".localized, image: "icloud",
                                   locked: !viewModel.moveDecision.isAllowed)
+            case .chooseFiles?:
+                return actionCell(indexPath, title: "groups.files.row".localized, image: "checklist", locked: false)
             case .connect(.icloud)?:
                 return actionCell(indexPath, title: "groups.moveICloud.connect".localized, image: "icloud", locked: false)
             case .connect?:
@@ -353,6 +355,7 @@ final class GroupDetailsViewController: UITableViewController {
             case .moveToDrive?: confirmMoveToDrive()
             case .moveToICloud?: confirmMoveToICloud()
             case .connect(.icloud)?: run { try await $0.requestICloudAccess() }
+            case .chooseFiles?: withGoogle { [weak self] _ in self?.run { try await $0.chooseFiles() } }
             case .connect?: connectGoogleForMove()
             default: break
             }
@@ -617,7 +620,7 @@ final class GroupDetailsViewController: UITableViewController {
 
     private func run(_ work: @escaping (GroupDetailsViewModel) async throws -> Void, afterReconnect: Bool = false) {
         // A Drive group needs Nituva's Drive access on this device first (asked again after the
-        // access changed to full Drive, 2026-12-14).
+        // access changed).
         let isDrive = GroupLocalStore.zone(groupId: viewModel.groupId, account: viewModel.account, db: .shared)?.isDrive == true
         if isDrive, !DriveRESTClient.groupsConnected {
             DriveRESTClient.connectGroups(presenting: self) { [weak self] result in

@@ -45,6 +45,19 @@ final class DriveSlotRESTStoreTests: XCTestCase {
         for bad in ["b", "gone"] { XCTAssertThrowsError(try store(["a", bad]).slots(), bad) }
     }
 
+    func testASlotAddedLaterIsReadAndAClosedOneDoesNotStopTheGroup() throws {
+        answers["a"] = #"{"id":"a","headRevisionId":"r1","appProperties":{"person":"","more7":"g","more8":"h"}}"#
+        answers["g"] = #"{"id":"g","headRevisionId":"r1","appProperties":{"person":""}}"#
+        let store = store(["a"])
+        var closed: Bool?
+        store.onLaterSlotClosed = { closed = $0 }
+        XCTAssertEqual(try store.slots().map(\.id), ["a", "g"])
+        XCTAssertEqual(closed, true)
+        answers["h"] = answers["g"]!.replacingOccurrences(of: "\"g\"", with: "\"h\"")
+        XCTAssertEqual(try store.slots().map(\.id), ["a", "g", "h"])
+        XCTAssertEqual(closed, false)
+    }
+
     func testVersionsComeFromEveryPage() throws {
         var pages = [#"{"nextPageToken":"p2","revisions":[{"id":"r1"}]}"#, #"{"revisions":[{"id":"r2","lastModifyingUser":{"permissionId":"ana"}}]}"#]
         var urls: [URL] = []

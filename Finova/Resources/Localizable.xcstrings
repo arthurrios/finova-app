@@ -35550,6 +35550,150 @@
         }
       }
     },
+    "groups.files.row": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the group's files to keep syncing"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha os arquivos do grupo para continuar sincronizando"
+          }
+        }
+      }
+    },
+    "groups.files.title": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the group's files"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha os arquivos do grupo"
+          }
+        }
+      }
+    },
+    "groups.files.missingTitle": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files still missing: %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivos que ainda faltam: %lld"
+          }
+        }
+      }
+    },
+    "groups.files.message": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google shows a list. Files to choose: %lld. Tap each one, one by one, until all have a check mark. Then confirm. You do this only once. Nituva can not see your other Drive files."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Google mostra uma lista. Arquivos para escolher: %lld. Toque em cada um, um por vez, até todos ficarem marcados. Depois confirme. Você faz isso só uma vez. O Nituva não vê seus outros arquivos do Drive."
+          }
+        }
+      }
+    },
+    "groups.files.continue": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar"
+          }
+        }
+      }
+    },
+    "groups.error.files": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some of the group's files are not chosen yet. Try again and tap every file in Google's list."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns arquivos do grupo ainda não foram escolhidos. Tente de novo e toque em todos os arquivos da lista do Google."
+          }
+        }
+      }
+    },
+    "groups.error.full": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group is full. A group has you and up to 5 people."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo está cheio. Um grupo tem você e até 5 pessoas."
+          }
+        }
+      }
+    },
+    "groups.error.newerApp": {
+      "comment": "Family groups on Google Drive: choosing the group's files",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Nituva to keep using this group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize o Nituva para continuar usando este grupo."
+          }
+        }
+      }
+    },
     "groups.error.driveAccess": {
       "comment": "Family groups: Google Drive access missing or a box left unchecked",
       "extractionState": "manual",

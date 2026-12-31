@@ -252,7 +252,7 @@ final class CreateGroupViewController: UIViewController {
 
     private func create(afterReconnect: Bool = false) {
         guard viewModel.isValid else { return }
-        // A Drive group needs the Google Drive permission (`drive`) first.
+        // A Drive group needs the Google Drive permission (`drive.file`) first.
         if viewModel.place == .drive, !DriveRESTClient.groupsConnected {
             DriveRESTClient.connectGroups(presenting: self) { [weak self] result in
                 switch result {

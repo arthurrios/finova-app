@@ -301,12 +301,15 @@ final class GroupDetailsViewModel {
         case connect(SyncPlace)
         /// A member answered; the owner's phone has not opened the new place yet.
         case waitingForOwner(SyncPlace)
+        /// The person must choose the group's files in Google's list.
+        case chooseFiles
     }
 
     /// The one cloud row the screen shows, if any.
     var cloudRow: CloudRow? {
         guard let group, group.activeMember(account) != nil,
               let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return nil }
+        if GroupMoveStore.needsFilePick(groupId: groupId, account: account, db: db) { return .chooseFiles }
         if isOwner {
             if GroupLocalStore.moveBridges(account: account, db: db).contains(where: { $0.groupId == groupId }),
                let destination = GroupMoveStore.destination(groupId: groupId, db: db) {
@@ -340,6 +343,11 @@ final class GroupDetailsViewModel {
     func moveToICloud() async throws {
         let (groupId, account) = (groupId, account)
         try await offMain { try GroupCloudKitService.shared.moveToICloud(groupId: groupId, account: account) }
+    }
+
+    func chooseFiles() async throws {
+        let (groupId, account) = (groupId, account)
+        try await offMain { try GroupDriveService.shared.chooseFiles(groupId: groupId, account: account) }
     }
 
     func requestICloudAccess() async throws {
@@ -583,6 +591,7 @@ final class GroupJoinViewModel {
         if let error = error as? GroupServiceError, case .notSignedIn = error { return "groups.join.error.signIn".localized }
         guard isDrive else { return "groups.join.error.generic".localized }
         if DriveRESTClient.needsReconnect(error) { return "groups.error.driveAccess".localized }
+        if error is DriveSlotError || error is DriveFilePickError { return GroupsUI.message(for: error) }
         return "groups.join.error.drive".localized
     }
 

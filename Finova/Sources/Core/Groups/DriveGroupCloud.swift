@@ -62,6 +62,18 @@ protocol DriveGroupBackend: AnyObject {
     func trashFolder(_ folderId: String) throws
     /// The files of one folder.
     func files(in folderId: String) -> DriveAPI
+    /// The files of this group that the person must still choose in Google's list.
+    func filesToPick(_ folderId: String) throws -> [String]
+    /// The person chose all of them.
+    func notePicked(_ folderId: String) throws
+    /// The place to put in a new invite.
+    func currentPlace(_ folderId: String) throws -> String
+}
+
+extension DriveGroupBackend {
+    func filesToPick(_ folderId: String) throws -> [String] { DriveSlotPlace(text: folderId)?.slots ?? [] }
+    func notePicked(_ folderId: String) throws {}
+    func currentPlace(_ folderId: String) throws -> String { folderId }
 }
 
 /// The change files of a group folder, sealed with the group key on the way out and opened on the
@@ -195,12 +207,14 @@ final class DriveGroupCloud: GroupZoneCloud {
 
 // MARK: - Google Drive web calls
 
-/// Folder and sharing calls of Drive groups (Drive v3, scope `drive`).
+/// Folder, file and sharing calls of Drive groups (Drive v3, scope `drive.file`).
 final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     static let folderMime = "application/vnd.google-apps.folder"
     private let client = DriveRESTClient(location: .folder("root"))
     private let lock = NSLock()
-    private var cachedPermissionId: String?
+    /// The Google user the cached id belongs to: another account on this phone has another id.
+    private var cachedPermissionId: (user: String?, id: String)?
+    private let access = DriveSlotAccess()
 
     private func call(_ method: String, _ path: String, query: [URLQueryItem] = [], json: Any? = nil) throws -> Data {
         var parts = URLComponents(string: "https://www.googleapis.com/drive/v3/\(path)")!
@@ -224,10 +238,11 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     }
 
     func myPermissionId() throws -> String {
-        if let cached = lock.withLock({ cachedPermissionId }) { return cached }
+        let user = DriveRESTClient.googleUserId
+        if let cached = lock.withLock({ cachedPermissionId }), cached.user == user { return cached.id }
         let answer = object(try call("GET", "about", query: [URLQueryItem(name: "fields", value: "user(permissionId)")]))
         guard let id = (answer["user"] as? [String: Any])?["permissionId"] as? String else { throw DriveSyncError.notConnected }
-        lock.withLock { cachedPermissionId = id }
+        lock.withLock { cachedPermissionId = (user, id) }
         return id
     }
 
@@ -246,6 +261,7 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
             // An empty first version: a slot always has one, written by the owner.
             let store = slotStore(place)
             for slot in slots { _ = try store.write(slot: slot, data: Data()) }
+            access.noteOpened(folder, me: me)
             return place.text
         } catch {
             try? trashFolder(folder)  // half a group is of no use
@@ -266,10 +282,43 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     func folderOwner(_ folderId: String) throws -> String? {
         guard let place = DriveSlotPlace(text: folderId) else { return try fileOwner(folderId) }
         // A member can not open the folder; the slots tell the same.
-        let owners = try place.slots.map(fileOwner)
-        if owners.allSatisfy({ $0 == nil }) { return nil }
-        guard let owner = owners[0], owners.allSatisfy({ $0 == owner }) else { throw DriveSlotError.notAllPicked }
-        return owner
+        return try access.owner(place.slots.map(fileOwner), folder: place.folder, me: myPermissionId(),
+                                fullDrive: DriveRESTClient.hasFullDrive)
+    }
+
+    /// The files this person must still choose, the owner's file first.
+    func filesToPick(_ folderId: String) throws -> [String] {
+        guard let place = DriveSlotPlace(text: folderId) else { return [] }
+        // An older login opens everything without a pick: it must choose all of them.
+        if DriveRESTClient.hasFullDrive { return try allSlots(place) }
+        let closed = try place.slots.filter { try fileOwner($0) == nil }
+        return try closed.isEmpty ? allSlots(place).filter { try fileOwner($0) == nil } : closed
+    }
+
+    func notePicked(_ folderId: String) throws {
+        guard let place = DriveSlotPlace(text: folderId) else { return }
+        access.noteOpened(place.folder, me: try myPermissionId())
+    }
+
+    /// The group's place for a new invite: with the slots added later.
+    func currentPlace(_ folderId: String) throws -> String {
+        guard let place = DriveSlotPlace(text: folderId) else { return folderId }
+        return DriveSlotPlace(folder: place.folder, slots: try allSlots(place)).text
+    }
+
+    private func allSlots(_ place: DriveSlotPlace) throws -> [String] {
+        guard let first = place.slots.first else { return [] }
+        do {
+            let more = DriveSlotRESTStore.more(try properties(first))
+            return place.slots + more.filter { !place.slots.contains($0) }
+        } catch DriveSyncError.http(404, _) {
+            return place.slots  // the owner's file is not picked yet
+        }
+    }
+
+    private func properties(_ id: String) throws -> [String: String] {
+        object(try call("GET", "files/\(id)", query: [URLQueryItem(name: "fields", value: "appProperties")]))["appProperties"]
+            as? [String: String] ?? [:]
     }
 
     private func fileOwner(_ id: String) throws -> String? {
@@ -278,7 +327,7 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
                                          query: [URLQueryItem(name: "fields", value: "id,trashed,owners(permissionId)")]))
             if answer["trashed"] as? Bool == true { return nil }
             return ((answer["owners"] as? [[String: Any]])?.first?["permissionId"] as? String) ?? ""
-        } catch DriveSyncError.http(404, _) {
+        } catch DriveSyncError.http(let code, _) where code == 403 || code == 404 {
             return nil
         }
     }
@@ -299,6 +348,7 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
             slots[folder, default: []].append((number, id))
             about[folder] = (groupId, Self.owner(file))
         }
+        // Slots added later (`kind` = later) are found through the owner's slot, not here.
         // Google's search can be late: a group counts only when all of its slots are there.
         let complete = slots.filter { Set($0.value.map(\.number)).count == DriveSlotPlace.slotCount && $0.value.count == DriveSlotPlace.slotCount }
         let found = complete.map { folder, files in
@@ -346,24 +396,34 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
                                      json: ["type": "user", "role": role.rawValue, "emailAddress": email]))
         guard let id = answer["id"] as? String else { throw DriveSyncError.badFile("permission") }
         if let place = DriveSlotPlace(text: folderId) {
-            do { try giveSlot(place, to: id) } catch DriveSlotError.full {
+            do {
+                guard try permissions(folderId: folderId).count <= DriveSlotPlace.slotCount else { throw DriveSlotError.full }
+                try giveSlot(place, to: id)
+            } catch {
                 // No file for this person: they must not keep access to the folder either.
-                try removePermission(folderId: folderId, permissionId: id)
-                throw DriveSlotError.full
+                try? removePermission(folderId: folderId, permissionId: id)
+                throw error
             }
         }
         return id
     }
 
-    /// Writes the person on a free slot, once. A person who comes back keeps the slot they had.
+    /// Writes the person on a free slot, once. A person who comes back keeps the slot they had. A
+    /// removed person's slot keeps their changes, so when none is free the group gets one more.
     private func giveSlot(_ place: DriveSlotPlace, to person: String) throws {
-        let files = try place.slots.map { id in
-            (id, Self.property(DriveSlotRESTStore.personKey,
-                               object(try call("GET", "files/\(id)", query: [URLQueryItem(name: "fields", value: "appProperties")]))) ?? "")
+        let ids = try allSlots(place)
+        let files = try ids.map { ($0, try properties($0)) }
+        if files.contains(where: { $0.1[DriveSlotRESTStore.personKey] == person }) { return }
+        if let free = files.first(where: { ($0.1[DriveSlotRESTStore.personKey] ?? "").isEmpty }) {
+            _ = try call("PATCH", "files/\(free.0)", json: ["appProperties": [DriveSlotRESTStore.personKey: person]])
+            return
         }
-        if files.contains(where: { $0.1 == person }) { return }
-        guard let free = files.first(where: { $0.1.isEmpty }) else { throw DriveSlotError.full }
-        _ = try call("PATCH", "files/\(free.0)", json: ["appProperties": [DriveSlotRESTStore.personKey: person]])
+        let number = ids.count + 1
+        let slot = try make(["name": "Nituva \(number)", "mimeType": "application/json", "parents": [place.folder],
+                             "appProperties": ["kind": "later", DriveSlotRESTStore.personKey: person]])
+        _ = try slotStore(place).write(slot: slot, data: Data())
+        _ = try call("PATCH", "files/\(place.slots[0])",
+                     json: ["appProperties": ["\(DriveSlotRESTStore.moreKey)\(number)": slot]])
     }
 
     func permissions(folderId: String) throws -> [DriveFolderPermission] {
@@ -398,7 +458,9 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     func files(in folderId: String) -> DriveAPI {
         guard let place = DriveSlotPlace(text: folderId) else { return DriveRESTClient(location: .folder(folderId)) }
         let client = DriveRESTClient(location: .folder(place.folder))
-        let files = SlotDriveFolder(store: DriveSlotRESTStore(ids: place.slots) { try client.send($0) },
+        let store = DriveSlotRESTStore(ids: place.slots) { try client.send($0) }
+        store.onLaterSlotClosed = { [access] in access.setNeedsPick($0, place.folder) }
+        let files = SlotDriveFolder(store: store,
                                     me: { [self] in try myPermissionId() },
                                     journal: { DriveSlotFileJournal(name: "\(place.folder)-\($0)") })
         files.onBeginRun = { client.beginRun(shouldKeepWaiting: { true }) }
