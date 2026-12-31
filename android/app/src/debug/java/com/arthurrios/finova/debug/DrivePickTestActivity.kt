@@ -2,7 +2,9 @@ package com.arthurrios.finova.debug
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.util.Base64
 import android.util.Log
 import android.widget.TextView
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -13,6 +15,8 @@ import com.google.android.gms.common.api.Scope
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
 import kotlin.concurrent.thread
 
 /**
@@ -20,6 +24,9 @@ import kotlin.concurrent.thread
  * files with the small `drive.file` access, picked here or picked before on an iPhone?
  *
  *   adb shell am start -n com.arthurrios.finova/.debug.DrivePickTestActivity --es files ID1,ID2 --ez pick true
+ *
+ * Add `--es client CLIENT_ID` to use Google's page in the browser instead (needs no new Play services).
+ * Its answer comes back through the scheme given to the build: `-PpickTestScheme=...`.
  *
  * `pick false` shows no file list: it reads files that were picked on another device. It touches no
  * Nituva data and saves nothing. Results: on the screen and in logcat (tag NituvaPickTest).
@@ -36,6 +43,7 @@ class DrivePickTestActivity : Activity() {
         if (files.isEmpty()) return say("No file ids given")
         if (savedInstanceState != null) return // Google's sheet is open: its answer comes to onActivityResult
         val pick = intent.getBooleanExtra("pick", false)
+        intent.getStringExtra("client")?.let { return browser(it, pick) }
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(SCOPE)))
             .setOptOutIncludingGrantedScopes(true)
@@ -68,8 +76,51 @@ class DrivePickTestActivity : Activity() {
 
     private fun read(result: AuthorizationResult) {
         val token = result.accessToken ?: return say("FAIL no access token")
-        val picked = result.tokenResponseParams?.getString("picked_file_ids").orEmpty().split(",").filter { it.isNotBlank() }
         say("answer keys ${result.tokenResponseParams?.keySet().orEmpty()}")
+        check(token, result.tokenResponseParams?.getString("picked_file_ids").orEmpty())
+    }
+
+    /** The one-pick page in the browser, as on iPhone: code + PKCE, back through a custom scheme. */
+    private fun browser(client: String, pick: Boolean) {
+        fun random() = Base64.encodeToString(ByteArray(32).also(SecureRandom()::nextBytes), URL_SAFE)
+        verifier = random(); state = random(); clientId = client
+        val hash = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray())
+        val url = Uri.parse("https://accounts.google.com/o/oauth2/v2/auth").buildUpon()
+            .appendQueryParameter("client_id", client).appendQueryParameter("redirect_uri", redirect())
+            .appendQueryParameter("response_type", "code").appendQueryParameter("scope", SCOPE)
+            .appendQueryParameter("state", state).appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("code_challenge", Base64.encodeToString(hash, URL_SAFE))
+            .appendQueryParameter("prompt", if (pick) "consent" else "select_account")
+        if (pick) {
+            url.appendQueryParameter("trigger_onepick", "true").appendQueryParameter("allow_multiple", "true")
+                .appendQueryParameter("file_ids", files.joinToString(","))
+        }
+        say("Browser: " + if (pick) "pick all ${files.size} files" else "reading ${files.size} files, no pick")
+        startActivity(Intent(Intent.ACTION_VIEW, url.build()))
+    }
+
+    private fun redirect() = clientId.split(".").reversed().joinToString(".") + ":/oauth2redirect"
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val answer = intent.data ?: return
+        if (answer.getQueryParameter("state") != state) return say("FAIL wrong state")
+        val code = answer.getQueryParameter("code") ?: return say("FAIL no code: ${answer.getQueryParameter("error")}")
+        thread {
+            runCatching {
+                val call = URL("https://oauth2.googleapis.com/token").openConnection() as HttpURLConnection
+                call.doOutput = true
+                val form = mapOf("client_id" to clientId, "code" to code, "code_verifier" to verifier,
+                    "grant_type" to "authorization_code", "redirect_uri" to redirect())
+                call.outputStream.use { o -> o.write(form.map { "${it.key}=${Uri.encode(it.value)}" }.joinToString("&").toByteArray()) }
+                JSONObject(call.inputStream.bufferedReader().readText()).getString("access_token")
+            }.onSuccess { check(it, answer.getQueryParameter("picked_file_ids").orEmpty()) }
+                .onFailure { say("FAIL no token: $it") }
+        }
+    }
+
+    private fun check(token: String, pickedIds: String) {
+        val picked = pickedIds.split(",")
         say("picked ${picked.count { it in files }} of ${files.size}")
         thread {
             // A wider token would make every file readable for the wrong reason, so ask Google what it can do.
@@ -99,7 +150,12 @@ class DrivePickTestActivity : Activity() {
         runOnUiThread { out.append("$line\n\n") }
     }
 
+    private var verifier = ""
+    private var state = ""
+    private var clientId = ""
+
     private companion object {
+        const val URL_SAFE = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         const val SCOPE = "https://www.googleapis.com/auth/drive.file"
         const val SHEET = 41
     }

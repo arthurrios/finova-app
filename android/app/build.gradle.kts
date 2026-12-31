@@ -66,6 +66,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Only for tools/drive-file-test on Android (DrivePickTestActivity).
+            manifestPlaceholders["pickTestScheme"] = (project.findProperty("pickTestScheme") as String?) ?: "nituva-pick-test"
+        }
         release {
             // Ads: the real ids from the top of this file.
             manifestPlaceholders["admobAppId"] = admobRealAppId

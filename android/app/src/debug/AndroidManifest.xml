@@ -10,6 +10,14 @@
         <activity
             android:name=".debug.DrivePickTestActivity"
             android:exported="true"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${pickTestScheme}" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

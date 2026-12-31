@@ -13,9 +13,15 @@ does not open the files in it (2026-12-14). Google names the last writer of a fi
 
 iPhone Simulator test (iOS 27.2, 2026-12-31): Google's page shows only the files we ask for. The member
 picked 8 of 8 and read all 8, and our tool had shared the folder with role reader
-(View only). A write by that member, which must fail with 403, is not tried yet. There is no "select
+(View only). A write by that member failed with 403, as it must. There is no "select
 all". A normal tap REPLACES the selected file: the person must HOLD the first file, then tap the others.
 Very fast taps get lost. So: few files, a clear hint before the page opens, and always check the picked ids.
+
+Android emulator (2026-12-31): Google's built-in list (`AuthorizationRequest`, library 21.6.0) did NOT open.
+Play services there is 25.47.30 (November 2025). It ignored the picker, the consent prompt and
+`setOptOutIncludingGrantedScopes`, and gave a token with ALL older access, full Drive included. Google's
+guide gives no minimum version. The app must check `picked_file_ids` and the token's scopes, and needs
+another way for old phones: the same browser page as on iPhone (being tested).
 
 ## Open, for the phone test (1 and 3 are answered for iPhone; Android and point 2 are not tested yet)
 
