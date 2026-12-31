@@ -59,6 +59,8 @@ class MemoryGroupLocalSpace(override val deviceId: String, private val account: 
                 if (isNew) mapOf(
                     GroupWire.OWNER_UID to SyncValue.Text(group.ownerUid),
                     "created_at" to SyncValue.Int(group.createdAtMillis / 1000),
+                    // As in the database: a new row sends its empty columns too.
+                    GroupWire.MOVED_TO to SyncValue.Null, GroupWire.NOTICE_KEY to SyncValue.Null,
                 ) else emptyMap(),
         )
         for (member in group.members) saveMember(member, group.id, account)

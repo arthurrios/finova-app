@@ -195,7 +195,8 @@ class GroupDriveRunner(
 
         // Owner's phones: send back refused values, vouch for members' device lists.
         var restamped = false
-        for ((key, fields) in guarded.restores) { local.restamp(key, fields, clock); restamped = true }
+        val putBack = guarded.restores.mapValues { it.value.toSet() }
+        for ((key, fields) in putBack) { local.restamp(key, fields, clock); restamped = true }
         for (key in guarded.endorsements) { local.restamp(key, setOf(GroupWire.DEVICE_IDS), clock); restamped = true }
         // This phone in this login's member row (a second phone of a member, or of the owner).
         if (store.firstPullDone) {
@@ -212,7 +213,8 @@ class GroupDriveRunner(
                 restamped = moves.setMoved(account, groupId) || restamped
             }
         }
-        if (store.firstPullDone && !bridge) {
+        // An owner's new phone may not have the group's notice key yet: it must not make another one.
+        if (store.firstPullDone && !bridge && !(target.ownedHere && guarded.needsRepull)) {
             restamped = runCatching { notices.prepare(target, account) }
                 .onFailure { log("Notice data not written: $it") }.getOrDefault(false) || restamped
         }
@@ -222,6 +224,11 @@ class GroupDriveRunner(
             report.changed += second.changed
             report.pushedChanges += second.pushedChanges
             report.pulledChanges += second.pulledChanges
+            // Refused in the second read: put back now, sent with the next sync.
+            for ((key, fields) in guarded.restores) {
+                val more = fields - putBack[key].orEmpty()
+                if (more.isNotEmpty()) local.restamp(key, more, clock)
+            }
         }
         if (target.ownedHere && report.changed.any { it.table == GroupWire.MEMBERS_TABLE }) {
             runCatching { onMembersChanged(groupId, account) }.onFailure { log("Folder access not updated: $it") }

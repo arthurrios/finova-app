@@ -133,6 +133,7 @@ class GroupGuardedCloud(
         val working = mutableMapOf<SyncRowKey, SyncRowState>()
         val accepted = mutableListOf<SyncChange>()
         var refusedUnknown = false
+        val back = mutableMapOf<SyncRowKey, Set<String>>()
 
         val ownerUid = group?.ownerUid ?: changes.firstOrNull {
             it.table == GroupWire.GROUPS_TABLE && it.id == groupId
@@ -164,8 +165,7 @@ class GroupGuardedCloud(
                 ) refusedUnknown = true
                 val current = group
                 if (current != null && GroupChangeGuard.ownerRestores(me, current) && local != null) {
-                    val back = verdict.refused.keys.filter { local.values[it] != null }.toSet()
-                    if (back.isNotEmpty()) restores.getOrPut(key) { mutableSetOf() } += back
+                    back[key] = back[key].orEmpty() + verdict.refused.keys.filter { local.values[it] != null }
                 }
                 log("[Groups] ${groupId.take(8)}: refused ${change.table}.${change.id.take(8)} fields ${verdict.refused.keys.sorted()}")
             }
@@ -207,7 +207,13 @@ class GroupGuardedCloud(
         }
 
         val devicesAfter = group?.let { GroupChangeGuard.deviceOwners(it).keys.toSet() } ?: emptySet()
-        if (refusedUnknown && (devicesAfter - devicesBefore).isNotEmpty()) needsRepull = true
+        if (refusedUnknown && (devicesAfter - devicesBefore).isNotEmpty()) {
+            // Judged again in the next read. Putting this phone's value back now would undo, for everyone,
+            // a good change of a phone that was only not known yet (a group's move, 2026-12-31).
+            needsRepull = true
+        } else {
+            for ((key, fields) in back) if (fields.isNotEmpty()) restores.getOrPut(key) { mutableSetOf() } += fields
+        }
         return accepted
     }
 

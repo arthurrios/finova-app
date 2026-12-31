@@ -181,6 +181,11 @@ class GroupDriveMoveTest : GroupDriveServiceTest() {
         second.syncAll()
         carla.syncAll()
         assertEquals("Rent", carla.title(group, rent))
+        // The new phone did not send its empty "moved" note, or a new notice key, over the real ones.
+        val before = listOf(GroupWire.MOVED_TO, GroupWire.NOTICE_KEY).map { ana.local.groupText(group, it) }
+        assertTrue(before.all { it != null })
+        ana.syncAll()
+        assertEquals(before, listOf(GroupWire.MOVED_TO, GroupWire.NOTICE_KEY).map { ana.local.groupText(group, it) })
     }
 
     @Test fun theOlderFolderGoneNeverTakesTheGroupAway() {
