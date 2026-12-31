@@ -110,8 +110,8 @@ Not checked again on real Google after these two changes (the tool is updated fo
   ("groupNotice answered 0").
 - Debug builds sync only `sync-test…` logins. The Android test build let its GROUP part use the signed-in
   login (Arthur's OK, never committed).
-- NOT yet on real Google: the time of the faster calls, the owner's phone getting the member's changes and the pick from the apps, changes both ways, the search for a
-  second phone.
+- NOT yet on real Google: the time of the faster calls, the owner's phone getting the member's changes, a change
+  from the owner to the member, the search for a second phone.
 
 ## Risks to settle while building
 
