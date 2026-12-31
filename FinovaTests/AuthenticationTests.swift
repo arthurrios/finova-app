@@ -1106,7 +1106,8 @@ class AuthenticationTests: XCTestCase {
                     isUserSaved: true,
                     hasFaceIdEnabled: false
                 )
-                UserDefaultsManager.saveUser(user: userToSave)
+                // As the login does: the Face ID setting is kept per signed-in user.
+                UserDefaultsManager.saveUserWithUID(user: userToSave)
                 
                 // Test enabling Face ID
                 let faceIDManager = FaceIDManager.shared

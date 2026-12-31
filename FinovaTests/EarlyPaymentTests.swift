@@ -366,6 +366,7 @@ final class EarlyPaymentTests: XCTestCase {
     func testEarlyPaymentSkipsAStatementThatClosesToday() throws {
         let uid = try XCTUnwrap(UIDUserDefaultsManager.shared.currentUserUID)
         let today = Calendar.current.component(.day, from: Date())
+        try XCTSkipIf(today > 28, "A card closes on day 1 to 28, so no card closes today")
 
         let repo = CreditCardRepository()
         let cardId = try XCTUnwrap(

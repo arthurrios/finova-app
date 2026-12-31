@@ -218,7 +218,9 @@ final class StatementReconcilerTests: XCTestCase {
         let interest = plan.rows[2]
         XCTAssertEqual(interest.parsed?.signedCents, 3)
         XCTAssertEqual(interest.disposition, .insert, "ticked by default")
-        XCTAssertEqual(interest.categorySuggestion?.category, .investments)
+        // "Rendimento" is a Brazil rule: those load only on a phone in the Brazil region.
+        let brazil = Locale.current.region?.identifier == "BR"
+        XCTAssertEqual(interest.categorySuggestion?.category, brazil ? .investments : .miscellaneous)
 
         let result = try XCTUnwrap(plan.reconciliation)
         XCTAssertEqual(result.status, .match, "123,45 − 34,50 + 0,03 = 88,98")
