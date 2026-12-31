@@ -1865,4 +1865,23 @@
     <string name="alloc_repeat_last_month">Last month</string>
     <string name="alloc_repeat_next_months">Next months</string>
     <string name="alloc_repeat_none">No date fits this repeat. Pick a later end.</string>
+    <string name="link_series_entry">Link matching months</string>
+    <string name="link_series_entry_count">%1$d months</string>
+    <string name="link_series_title">Link these months?</string>
+    <string name="link_series_message">%1$d transactions with this name, from %2$s to %3$s, will become one series. You can then edit or delete them together. Amounts and dates stay the same.</string>
+    <string name="link_series_extra_copies">Second copies in the same month: %1$d. They stay as they are.</string>
+    <string name="link_series_overlap">Another series with this name already uses some of these months. These will be linked, but will not repeat.</string>
+    <string name="link_series_overlap_other_day">Another series with this name, on another day, already uses some of these months. Repeat this one only if you want both.</string>
+    <string name="link_series_months_to_add">“Link and repeat” also adds the missing months: %1$d.</string>
+    <string name="link_series_repeat">Link and repeat</string>
+    <string name="link_series_link_only">Only link</string>
+    <string name="link_series_error">The months could not be linked. Nothing changed. Please try again.</string>
+    <string name="old_copies_entry">Delete old copies</string>
+    <string name="old_copies_title">Delete the old copies?</string>
+    <string name="old_copies_message">%1$d old transactions with this name, from %2$s to %3$s, are in the same months as the recurring one. They will be deleted. The recurring one and past dates stay.</string>
+    <string name="old_copies_other_amounts">The amount is different in some months: %1$d. Which amounts do you want to keep?</string>
+    <string name="old_copies_keep_old">Keep the old amounts</string>
+    <string name="old_copies_keep_new">Keep the new amounts</string>
+    <string name="old_copies_delete">Delete copies</string>
+    <string name="old_copies_error">The copies could not be deleted. Please try again.</string>
 </resources>

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.arthurrios.finova.ui.dashboard.CardBody
 import com.arthurrios.finova.ui.dashboard.CardHeader
@@ -50,10 +51,13 @@ import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.domain.series.RepeatDay
+import com.arthurrios.finova.domain.series.LooseSeriesPlan
+import com.arthurrios.finova.domain.series.OldCopiesPlan
 import com.arthurrios.finova.domain.series.RepeatSeries
 import com.arthurrios.finova.domain.series.SeriesEditOption
 import com.arthurrios.finova.ui.addtransaction.capitalTitle
 import com.arthurrios.finova.domain.series.SeriesKind
+import com.arthurrios.finova.domain.series.SeriesRepair
 import com.arthurrios.finova.ui.addtransaction.AddTransactionRequest
 import com.arthurrios.finova.ui.addtransaction.AddTransactionSheet
 import com.arthurrios.finova.ui.components.FinovaAccentOutlinedButton
@@ -99,6 +103,8 @@ fun TransactionDetailsScreen(
             onOpenTransaction(it)
         }
     }
+    val repair by viewModel.repair.collectAsStateWithLifecycle()
+    var repairing by remember { mutableStateOf<SeriesRepair?>(null) }
     var confirmCancel by rememberSaveable { mutableStateOf(false) }
     var confirmUndo by rememberSaveable { mutableStateOf(false) }
     var movingStatement by rememberSaveable { mutableStateOf(false) }
@@ -181,6 +187,14 @@ fun TransactionDetailsScreen(
                 onCancel = { confirmCancel = true },
                 onUndo = { confirmUndo = true },
             )
+            repair?.let { offer ->
+                ActionRow(
+                    icon = Icons.Outlined.Link,
+                    label = stringResource(if (offer is SeriesRepair.Link) R.string.link_series_entry else R.string.old_copies_entry),
+                    value = stringResource(R.string.link_series_entry_count, offer.count),
+                    onClick = { repairing = offer },
+                )
+            }
             // Who added it and who changed what: only for a row of a family group.
             (if (viewModel.isWallet) viewModel.walletEntryUuid(viewModel.transactionId) else row.uuid)?.let { uuid ->
                 com.arthurrios.finova.ui.groups.GroupHistoryCard(
@@ -330,6 +344,20 @@ fun TransactionDetailsScreen(
                 }) { Text(stringResource(R.string.cancel_confirm_action), color = FinovaColors.MainRed) }
             },
             dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text(stringResource(R.string.alert_cancel)) } },
+        )
+    }
+    repairing?.let { offer ->
+        SeriesRepairDialog(
+            offer,
+            onLink = { plan, repeats ->
+                repairing = null
+                viewModel.linkSeries(plan, repeats)
+            },
+            onDeleteCopies = { plan, keepOldAmounts ->
+                repairing = null
+                viewModel.deleteOldCopies(plan, keepOldAmounts)
+            },
+            onDismiss = { repairing = null },
         )
     }
     if (confirmUndo) {
@@ -659,6 +687,63 @@ private fun EarlyPaymentAndCancellation(
         Text(stringResource(R.string.cancel_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
         ActionRow(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.cancel_undo_title), null, onUndo, danger = true)
     }
+}
+
+/** The questions before months are linked or old copies go (iOS didTapLinkSeries / confirmDeleteOldCopies). */
+@Composable
+private fun SeriesRepairDialog(
+    offer: SeriesRepair,
+    onLink: (LooseSeriesPlan, Boolean) -> Unit,
+    onDeleteCopies: (OldCopiesPlan, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val months = DateTimeFormatter.ofPattern("MMMM yyyy", java.util.Locale.getDefault())
+    val text = mutableListOf<String>()
+    val title: String
+    val actions = mutableListOf<Pair<String, () -> Unit>>()
+    when (offer) {
+        is SeriesRepair.Link -> {
+            val plan = offer.plan
+            val mayRepeat = plan.overlap != LooseSeriesPlan.Overlap.SameDay
+            title = stringResource(R.string.link_series_title)
+            text += stringResource(R.string.link_series_message, plan.count, plan.firstMonth.format(months), plan.lastMonth.format(months))
+            if (plan.extraCopies > 0) text += stringResource(R.string.link_series_extra_copies, plan.extraCopies)
+            when (plan.overlap) {
+                LooseSeriesPlan.Overlap.None -> Unit
+                LooseSeriesPlan.Overlap.OtherDay -> text += stringResource(R.string.link_series_overlap_other_day)
+                LooseSeriesPlan.Overlap.SameDay -> text += stringResource(R.string.link_series_overlap)
+            }
+            if (mayRepeat && plan.monthsToAdd > 0) text += stringResource(R.string.link_series_months_to_add, plan.monthsToAdd)
+            if (mayRepeat) actions += stringResource(R.string.link_series_repeat) to { onLink(plan, true) }
+            actions += stringResource(R.string.link_series_link_only) to { onLink(plan, false) }
+        }
+        is SeriesRepair.DeleteCopies -> {
+            val plan = offer.plan
+            title = stringResource(R.string.old_copies_title)
+            text += stringResource(R.string.old_copies_message, plan.ids.size, plan.firstMonth.format(months), plan.lastMonth.format(months))
+            if (plan.otherAmounts.isNotEmpty()) text += stringResource(R.string.old_copies_other_amounts, plan.otherAmounts.size)
+            if (plan.extraCopies > 0) text += stringResource(R.string.link_series_extra_copies, plan.extraCopies)
+            if (plan.otherAmounts.isEmpty()) {
+                actions += stringResource(R.string.old_copies_delete) to { onDeleteCopies(plan, false) }
+            } else {
+                actions += stringResource(R.string.old_copies_keep_old) to { onDeleteCopies(plan, true) }
+                actions += stringResource(R.string.old_copies_keep_new) to { onDeleteCopies(plan, false) }
+            }
+        }
+    }
+    val color = if (offer is SeriesRepair.DeleteCopies) FinovaColors.MainRed else FinovaColors.MainMagenta
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text.joinToString("\n\n"), modifier = Modifier.verticalScroll(rememberScrollState())) },
+        // One under the other: the labels are too long for one line.
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                actions.forEach { (label, act) -> TextButton(onClick = act) { Text(label, color = color) } }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.alert_cancel)) }
+            }
+        },
+    )
 }
 
 /** A settings-style row: icon, label, optional value, chevron (makeActionRow on iOS). */

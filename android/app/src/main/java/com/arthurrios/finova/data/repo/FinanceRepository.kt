@@ -22,14 +22,21 @@ import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.series.RepeatChange
 import com.arthurrios.finova.domain.series.RepeatPattern
 import com.arthurrios.finova.domain.series.RepeatPlan
+import com.arthurrios.finova.domain.series.LooseSeriesPlan
+import com.arthurrios.finova.domain.series.LooseSeriesRows
+import com.arthurrios.finova.domain.series.OldCopiesPlan
 import com.arthurrios.finova.domain.series.RepeatSeries
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.series.SeriesDeletion
 import com.arthurrios.finova.domain.series.SeriesEditOption
 import com.arthurrios.finova.domain.series.SeriesEdit
 import com.arthurrios.finova.domain.series.SeriesExclusion
+import com.arthurrios.finova.domain.series.SeriesPlanChanged
+import com.arthurrios.finova.domain.series.SeriesRepair
 import com.arthurrios.finova.domain.series.SeriesRules
 import com.arthurrios.finova.domain.series.TransactionDraft
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
@@ -354,6 +361,64 @@ class FinanceRepository(
         }
         // A new head (after a split) or a new day may leave months to fill in.
         materializeRecurring(today)
+    }
+
+    // ---- Months that lost their series ------------------------------------------------------
+
+    /** This space's rows, and which of them this member may edit or delete. */
+    private suspend fun looseRows(): LooseSeriesRows {
+        val stored = db.transactions().getAll(g)
+        val rows = stored.map { it.toDomain() }
+        val makers = stored.associate { it.id to it.createdByUid }
+        val kind = com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS
+        // The rules read the group from the database: ask once per maker, not once per row.
+        val edits = mutableMapOf<String?, Boolean>()
+        val deletes = mutableMapOf<String?, Boolean>()
+        val excluded = db.recurringExclusions().getAll().map { SeriesExclusion(it.parentId, it.seriesPeriod) }.toSet()
+        return LooseSeriesRows(
+            rows,
+            splitIncomeIds = db.wallets().entries(g).filter { !it.isDeleted }.mapNotNull { it.splitOfTransactionId }.toSet(),
+            hiddenIds = rows.filter { SeriesExclusion(it.id, it.slot) in excluded }.map { it.id }.toSet(),
+            mayEdit = { id -> makers[id].let { uid -> edits.getOrPut(uid) { space.allows(com.arthurrios.finova.domain.groups.GroupAction.Edit(kind, uid)) } } },
+            mayDelete = { id -> makers[id].let { uid -> deletes.getOrPut(uid) { space.allows(com.arthurrios.finova.domain.groups.GroupAction.Delete(kind, uid)) } } },
+        )
+    }
+
+    /** "Link matching months" or "Delete old copies" for a row, or null when there is nothing to offer. */
+    suspend fun seriesRepair(rowId: Long, today: LocalDate = LocalDate.now()): SeriesRepair? =
+        withContext(Dispatchers.IO) { SeriesRepair.of(rowId, looseRows(), today) }
+
+    /**
+     * Links the rows. The plan is made again first: a different one throws [SeriesPlanChanged] and
+     * changes nothing. No amount or date changes; rows are added only when it [repeats] again.
+     */
+    suspend fun linkLooseSeries(plan: LooseSeriesPlan, repeats: Boolean, today: LocalDate = LocalDate.now()) {
+        db.withTransaction {
+            if (LooseSeriesPlan.make(plan.headId, looseRows(), today) != plan || (repeats && plan.overlap == LooseSeriesPlan.Overlap.SameDay)) {
+                throw SeriesPlanChanged()
+            }
+            val dao = db.transactions()
+            val ids = listOf(plan.headId) + plan.memberIds
+            dao.requireRows(ids, space, delete = false)
+            ids.forEach { dao.setParentRow(it, plan.headId) }
+            dao.setRecurringRows(listOf(plan.headId), repeats)
+        }
+        // A family group makes no rows before its first full download; a later start adds them.
+        if (repeats) materializeRecurring(today)
+    }
+
+    /**
+     * Deletes the copies. A plan that changed throws [SeriesPlanChanged] and changes nothing.
+     * [keepOldAmounts]: a month whose copy has another amount takes that amount first.
+     */
+    suspend fun deleteOldCopies(plan: OldCopiesPlan, keepOldAmounts: Boolean, today: LocalDate = LocalDate.now()): Unit = DeleteAct.run(db) {
+        db.withTransaction {
+            val rows = looseRows()
+            if (OldCopiesPlan.besides(plan.openedId, rows, today) != plan) throw SeriesPlanChanged()
+            db.transactions().requireRows(plan.ids, space, delete = true)
+            if (keepOldAmounts) db.transactions().updateAll(plan.rowsWithOldAmounts(rows.all).map { it.toEntity() }, space)
+            remove(plan.deletion(rows.all))
+        }
     }
 
     /**

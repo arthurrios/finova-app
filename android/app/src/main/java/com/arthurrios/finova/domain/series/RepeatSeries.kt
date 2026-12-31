@@ -342,11 +342,12 @@ class RepeatSeries(
          * Did the user type another amount? Money in another currency is compared in that currency:
          * its value in the app currency moves with the rate, with no edit at all.
          */
-        fun amountDiffers(old: Transaction, new: TransactionDraft): Boolean {
+        fun amountDiffers(old: Transaction, new: TransactionDraft): Boolean = amountDiffers(old, new.amount, new.foreign)
+
+        fun amountDiffers(old: Transaction, amount: Long, b: com.arthurrios.finova.domain.fx.ForeignAmount?): Boolean {
             val a = old.foreign
-            val b = new.foreign
-            if (a == null || b == null || a.currency != b.currency) return old.amount != new.amount || (a == null) != (b == null)
-            return a.amount != b.amount || (a.feeBps ?: 0) != (b.feeBps ?: 0) || (a.spreadMicros ?: 0) != (b.spreadMicros ?: 0)
+            if (a == null || b == null || a.currency != b.currency) return old.amount != amount || (a == null) != (b == null)
+            return a.amount != b.amount || (a.feeBps ?: 0L) != (b.feeBps ?: 0L) || (a.spreadMicros ?: 0L) != (b.spreadMicros ?: 0L)
         }
 
         /** Did the user change anything but the repeat? */

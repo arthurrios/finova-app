@@ -13,12 +13,15 @@ import com.arthurrios.finova.domain.model.CreditCardStatement
 import com.arthurrios.finova.domain.model.CreditCard
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionType
+import com.arthurrios.finova.domain.series.LooseSeriesPlan
+import com.arthurrios.finova.domain.series.OldCopiesPlan
 import com.arthurrios.finova.domain.series.RepeatChange
 import com.arthurrios.finova.domain.series.RepeatHasNoDates
 import com.arthurrios.finova.domain.series.RepeatSeries
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.series.SeriesEditOption
 import com.arthurrios.finova.domain.series.SeriesKind
+import com.arthurrios.finova.domain.series.SeriesRepair
 import com.arthurrios.finova.domain.series.SeriesRules
 import com.arthurrios.finova.domain.series.TransactionDraft
 import com.arthurrios.finova.ui.addtransaction.AddMode
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -215,6 +219,29 @@ class TransactionDetailsViewModel(
 
     fun moveToStatement(month: java.time.YearMonth) {
         viewModelScope.launch { repository.moveToStatement(transactionId, month) }
+    }
+
+    /** "Link matching months" or "Delete old copies", worked out again after every change. Main account only. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val repair: StateFlow<SeriesRepair?> = (if (wallet != null) flowOf(null) else repository.transactions.mapLatest { repository.seriesRepair(transactionId, today()) })
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun linkSeries(plan: LooseSeriesPlan, repeats: Boolean) {
+        viewModelScope.launch {
+            runCatching { repository.linkLooseSeries(plan, repeats, today()) }
+                .onFailure { _failure.value = com.arthurrios.finova.R.string.link_series_error }
+        }
+    }
+
+    /** When the opened row is one of the copies it goes too, and the screen closes ([TransactionDetailsUiState.gone]). */
+    fun deleteOldCopies(plan: OldCopiesPlan, keepOldAmounts: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                repository.deleteOldCopies(plan, keepOldAmounts, today())
+                // A month that was split and took another amount: its wallet parts follow.
+                if (keepOldAmounts) splits?.let { s -> s.resyncSplits(s.splitIncomeIds()) { fx?.cachedLatestMicros(it) } }
+            }.onFailure { _failure.value = com.arthurrios.finova.R.string.old_copies_error }
+        }
     }
 
     fun toggleValues() {

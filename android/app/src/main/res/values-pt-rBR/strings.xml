@@ -1868,4 +1868,23 @@
     <string name="alloc_repeat_last_month">Último mês</string>
     <string name="alloc_repeat_next_months">Próximos meses</string>
     <string name="alloc_repeat_none">Nenhuma data se encaixa nesta repetição. Escolha um fim mais tarde.</string>
+    <string name="link_series_entry">Vincular meses iguais</string>
+    <string name="link_series_entry_count">%1$d meses</string>
+    <string name="link_series_title">Vincular estes meses?</string>
+    <string name="link_series_message">%1$d transações com este nome, de %2$s a %3$s, vão virar uma série. Depois você pode editar ou excluir todas juntas. Valores e datas não mudam.</string>
+    <string name="link_series_extra_copies">Segundas cópias no mesmo mês: %1$d. Elas ficam como estão.</string>
+    <string name="link_series_overlap">Outra série com este nome já usa alguns destes meses. Estes serão vinculados, mas não vão se repetir.</string>
+    <string name="link_series_overlap_other_day">Outra série com este nome, em outro dia, já usa alguns destes meses. Repita esta só se você quiser as duas.</string>
+    <string name="link_series_months_to_add">“Vincular e repetir” também adiciona os meses que faltam: %1$d.</string>
+    <string name="link_series_repeat">Vincular e repetir</string>
+    <string name="link_series_link_only">Só vincular</string>
+    <string name="link_series_error">Não foi possível vincular os meses. Nada mudou. Tente de novo.</string>
+    <string name="old_copies_entry">Excluir cópias antigas</string>
+    <string name="old_copies_title">Excluir as cópias antigas?</string>
+    <string name="old_copies_message">%1$d transações antigas com este nome, de %2$s a %3$s, estão nos mesmos meses da recorrente. Elas serão excluídas. A recorrente e as datas passadas ficam.</string>
+    <string name="old_copies_other_amounts">O valor é diferente em alguns meses: %1$d. Quais valores você quer manter?</string>
+    <string name="old_copies_keep_old">Manter os valores antigos</string>
+    <string name="old_copies_keep_new">Manter os valores novos</string>
+    <string name="old_copies_delete">Excluir cópias</string>
+    <string name="old_copies_error">Não foi possível excluir as cópias. Tente de novo.</string>
 </resources>

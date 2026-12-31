@@ -321,4 +321,13 @@ class RepeatSeriesTest {
         create(20270210, RepeatPattern(every = 2, days = listOf(RepeatDay.day(10))))
         assertTrue(SeriesRules.missingOccurrences(stored, emptySet(), d(20270620)).isEmpty())
     }
+
+    /** With no fee and no difference, the same foreign money is not another amount. */
+    @Test fun theSameForeignMoneyIsNotAnotherAmount() {
+        val money = ForeignAmount("USD", 1_000)
+        val old = SeriesRules.recurringParent(draft(20270115, amount = 5_000, foreign = money))
+        assertEquals(false, RepeatSeries.amountDiffers(old, draft(20270115, amount = 5_100, foreign = money)))
+        assertEquals(true, RepeatSeries.amountDiffers(old, draft(20270115, amount = 5_000, foreign = money.copy(feeBps = 20))))
+        assertEquals(true, RepeatSeries.amountDiffers(old, draft(20270115, amount = 5_000, foreign = money.copy(amount = 1_001))))
+    }
 }
