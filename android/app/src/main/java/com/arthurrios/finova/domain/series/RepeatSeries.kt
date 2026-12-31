@@ -137,7 +137,7 @@ class RepeatSeries(
 
         val moveOne = moved && wanted == null
         val written = writeValues(target, rule, draft, option, moveOne, rows).associateBy { it.id }
-        val plan = wanted?.let { applyChange(it, target.id, draft.date, moved, rows.map { r -> written[r.id] ?: r }, deletedSlots, hiddenIds) } ?: RepeatPlan()
+        val plan = wanted?.let { applyChange(it, target.id, draft.date, draft.rule, moved, rows.map { r -> written[r.id] ?: r }, deletedSlots, hiddenIds) } ?: RepeatPlan()
         val changed = plan.updates.associateBy { it.id }
         return plan.copy(updates = written.values.filter { it.id !in changed && it.id !in plan.removeIds } + plan.updates)
     }
@@ -211,7 +211,7 @@ class RepeatSeries(
      * rows go, missing ones are made. Earlier rows keep the old days and stop there.
      */
     private fun applyChange(
-        change: RepeatChange, targetId: Long, picked: LocalDate, moved: Boolean, rows: List<Transaction>,
+        change: RepeatChange, targetId: Long, picked: LocalDate, formRule: BusinessDayRule, moved: Boolean, rows: List<Transaction>,
         deletedSlots: Map<Long, Set<YearMonth>>, hiddenIds: Set<Long>,
     ): RepeatPlan {
         val target = rows.first { it.id == targetId }
@@ -266,12 +266,12 @@ class RepeatSeries(
         days.forEachIndexed { index, next ->
             val row = match[index]
             val id = if (row != null) {
-                updates += place(row, next.day, if (next.isLastWorkday) BusinessDayRule.PreviousBusinessDay else plainRule(row))
+                updates += place(row, next.day, if (next.isLastWorkday) BusinessDayRule.PreviousBusinessDay else plainRule(row, formRule))
                     .copy(isRecurring = false, parentTransactionId = heads[next.lane] ?: row.id, repeatRule = rule.copy(lane = next.lane).text)
                 row.id
             } else {
                 val template = templates[next.lane] ?: target
-                made.add(template, next, rule, heads[next.lane], plainRule(template))
+                made.add(template, next, rule, heads[next.lane], plainRule(template, formRule))
             }
             heads.getOrPutHead(next.lane, id)
         }
@@ -289,9 +289,10 @@ class RepeatSeries(
 
     /**
      * The weekend rule of a row on a plain day. A last-workday row always holds "previous business
-     * day"; when it moves to a plain day, that rule goes.
+     * day"; when it moves to a plain day, it takes the rule the form shows.
      */
-    private fun plainRule(row: Transaction) = if (row.repeat?.lane == RepeatDay.LastWorkday.token) BusinessDayRule.Exact else row.businessDayRule
+    private fun plainRule(row: Transaction, formRule: BusinessDayRule) =
+        if (row.repeat?.lane == RepeatDay.LastWorkday.token) formRule else row.businessDayRule
 
     /** The day a row's series repeats on: the largest one, as short months clamp it. */
     private fun anchorDay(row: Transaction, rows: List<Transaction>): Int =

@@ -232,11 +232,13 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
   }
 
   func didRequestRepeatOptions(
-    pattern: RepeatPattern, date: Date, editing: Transaction?, completion: @escaping (RepeatPattern, Set<Int>) -> Void
+    pattern: RepeatPattern, date: Date, workdayRule: BusinessDayRule?, editing: Transaction?,
+    completion: @escaping (RepeatPattern, Set<Int>, BusinessDayRule?) -> Void
   ) {
     contentView.endEditing(true)
     let joinable = editing?.id.map(viewModel.joinableSeries) ?? []
-    let options = RepeatOptionsViewController(pattern: pattern, date: date, joinable: joinable, onDone: completion)
+    let options = RepeatOptionsViewController(
+      pattern: pattern, date: date, joinable: joinable, workdayRule: workdayRule, onDone: completion)
     present(GroupsUI.sheet(options), animated: true)
   }
 

@@ -107,6 +107,20 @@ final class TransactionDetailsViewModel {
     RecurringTransactionManager().linkLooseSeries(plan, repeats: repeats, completion: completion)
   }
 
+  /// Old single copies in the months of this repeat, or nil.
+  func oldCopiesPlan() -> OldCopiesPlan? {
+    guard walletCurrency == nil, let id = transaction.id,
+      let repo = transactionRepository as? TransactionRepository
+    else { return nil }
+    return LooseSeriesLinker(repo: repo).oldCopies(besides: id)
+  }
+
+  func deleteOldCopies(
+    _ plan: OldCopiesPlan, keepOldAmounts: Bool, completion: @escaping (Result<Void, Error>) -> Void
+  ) {
+    RecurringTransactionManager().deleteOldCopies(plan, keepOldAmounts: keepOldAmounts, completion: completion)
+  }
+
   // MARK: - Family groups
 
   /// Who added this row and who changed what since. Nil for a personal row.

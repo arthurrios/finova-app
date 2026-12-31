@@ -352,15 +352,30 @@ final class AddTransactionModalView: UIView {
     repeatButton.accessibilityLabel = "repeat.title".localized + ", " + text
   }
 
+  /// The date field is the start: after the days are picked it shows the first of them. An edited row
+  /// stays in its month.
+  private func moveStart(to first: Date?, from old: Date) {
+    guard let first, !isEditMode || first.monthAnchor == old.monthAnchor else { return }
+    dateTextField.text = DateFormatter.fullDateFormatter.string(from: first)
+    dateTextField.setInitialDateFromTextField()
+    // The repeat already has this day: nothing follows the date this time.
+    repeatAnchorDay = nil
+  }
+
   @objc private func repeatTapped() {
     let date = currentlyPickedDate() ?? Date()
     delegate?.didRequestRepeatOptions(
-      pattern: shownRepeat, date: date, editing: isEditMode ? editingTransaction : nil
-    ) { [weak self] pattern, joining in
+      pattern: shownRepeat, date: date,
+      workdayRule: getSelectedCreditCardId() == nil ? selectedBusinessDayRule : nil,
+      editing: isEditMode ? editingTransaction : nil
+    ) { [weak self] pattern, joining, workdayRule in
       guard let self else { return }
+      // The same choice as the button under the date.
+      if let workdayRule { self.selectedBusinessDayRule = workdayRule }
       self.joiningSeries = joining
       self.pickedRepeat = pattern == self.editedRepeat && joining.isEmpty ? nil : pattern
-      self.updateRepeatButton()
+      self.moveStart(to: pattern.firstDate(from: date), from: date)
+      self.dateDidChange()
     }
   }
 

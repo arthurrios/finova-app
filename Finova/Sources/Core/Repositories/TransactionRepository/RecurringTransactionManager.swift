@@ -164,7 +164,8 @@ final class RecurringTransactionManager {
     Self.operationQueue.async { [self] in
       let result = Result { () throws -> Void in
         try LooseSeriesLinker(repo: transactionRepo, db: db).link(plan, repeats: repeats)
-        if repeats { _ = materializeSeriesInline(parentId: plan.headId) }
+        // A family group makes no rows before its first full download; the next start adds them.
+        if repeats, GroupWriteGate.mayGenerateRows() { _ = materializeSeriesInline(parentId: plan.headId) }
       }
       if case .success = result {
         // These months had one reminder per row. A series has one per month.
@@ -177,6 +178,18 @@ final class RecurringTransactionManager {
         }
         completion(result)
       }
+    }
+  }
+
+  /// Deletes the old copies next to a series the user made again. Answers on the main queue.
+  func deleteOldCopies(
+    _ plan: OldCopiesPlan, keepOldAmounts: Bool, completion: @escaping (Result<Void, Error>) -> Void
+  ) {
+    Self.operationQueue.async { [self] in
+      let result = Result {
+        try LooseSeriesLinker(repo: transactionRepo, db: db).deleteOldCopies(plan, keepOldAmounts: keepOldAmounts)
+      }
+      DispatchQueue.main.async { completion(result) }
     }
   }
 

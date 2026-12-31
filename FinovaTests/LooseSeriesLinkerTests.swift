@@ -152,6 +152,76 @@ final class LooseSeriesLinkerTests: XCTestCase {
     XCTAssertEqual(Set(rows().compactMap(\.id)), Set(kept), "Only the old copies go")
   }
 
+  // MARK: - Old copies next to a new repeat
+
+  private func repeating(_ title: String = "Phone", months: ClosedRange<Int>, day: Int = 10, amount: Int = 5_000) throws -> [Int] {
+    let head = try add(title, month: months.lowerBound, day: day, amount: amount, recurring: true)
+    try repo.updateParentTransactionId(transactionId: head, parentId: head)
+    return [head] + (try months.dropFirst().map { try add(title, month: $0, day: day, amount: amount, parent: head) })
+  }
+
+  func testOldCopiesAreOfferedFromEveryMonthOfTheNewRepeat() throws {
+    let past = try add(month: -2)
+    let kept = try repeating(months: 1...4)
+    let old = try [1, 2, 3].map { try add(month: $0, day: 11) }
+    let later = try add(month: 6)
+    let other = try add("Water", month: 2)
+
+    XCTAssertEqual(linker.oldCopies(besides: kept[0])?.ids, old)
+    let plan = try XCTUnwrap(linker.oldCopies(besides: kept[3]))
+    XCTAssertEqual(plan.ids, old)
+    XCTAssertTrue(plan.otherAmounts.isEmpty)
+    try linker.deleteOldCopies(plan)
+    XCTAssertEqual(Set(rows().compactMap(\.id)), Set(kept + [past, later, other]))
+    XCTAssertNil(linker.oldCopies(besides: kept[0]))
+  }
+
+  func testCopiesOnAnotherDayOrOfARealRepeatStay() throws {
+    let kept = try repeating("Salary", months: 1...3, day: 15)
+    try add("Salary", month: 1, day: 27)
+    _ = try repeating("Salary", months: 1...3, day: 14)
+    XCTAssertNil(linker.oldCopies(besides: kept[0]))
+  }
+
+  func testOneCopyAMonthGoesAndOtherAmountsAreCounted() throws {
+    let kept = try repeating(months: 1...2)
+    let near = try add(month: 1, amount: 7_000)
+    let same = try add(month: 1)
+    let changed = try add(month: 2, amount: 6_000)
+    let plan = try XCTUnwrap(linker.oldCopies(besides: kept[0]))
+    XCTAssertEqual(plan.ids, [same, changed])
+    XCTAssertEqual(plan.otherAmounts, [.init(copyId: changed, rowId: kept[1])])
+    XCTAssertEqual(plan.extraCopies, 1)
+    try linker.deleteOldCopies(plan, keepOldAmounts: true)
+    let left = Dictionary(uniqueKeysWithValues: rows().map { ($0.id ?? 0, $0.amount) })
+    XCTAssertEqual(left, [kept[0]: 5_000, kept[1]: 6_000, near: 7_000], "The month takes the old amount")
+    XCTAssertEqual(rows().first { $0.id == kept[1] }?.parentTransactionId, kept[0])
+  }
+
+  /// The old months were linked first ("Only link"): a stopped series, some of it in the past.
+  func testAStoppedOldSeriesLosesOnlyItsCopiesAndStaysLinked() throws {
+    let head = try add(month: 1)
+    let rest = try [2, 3].map { try add(month: $0) } + [try add(month: 8), try add(month: 9)]
+    try linker.link(try XCTUnwrap(linker.plan(from: head)), repeats: false)
+    let kept = try repeating(months: 1...3)
+    let plan = try XCTUnwrap(linker.oldCopies(besides: kept[0]))
+    XCTAssertEqual(plan.ids, [head] + rest.prefix(2))
+    try linker.deleteOldCopies(plan)
+    let left = rows().filter { rest.suffix(2).contains($0.id ?? 0) }
+    XCTAssertEqual(left.count, 2)
+    XCTAssertTrue(left.allSatisfy { $0.parentTransactionId == rest[2] })
+  }
+
+  func testAChangedPlanDeletesNothing() throws {
+    let kept = try repeating(months: 1...3)
+    _ = try [1, 2].map { try add(month: $0) }
+    let plan = try XCTUnwrap(linker.oldCopies(besides: kept[0]))
+    try add(month: 3)
+    let before = faces()
+    XCTAssertThrowsError(try linker.deleteOldCopies(plan))
+    XCTAssertEqual(faces(), before)
+  }
+
   /// A salary paid twice a month: the 15th lost its first row, the 27th still repeats.
   func testASecondSeriesOnAnotherDayMayRepeatAndKeepsItsOwnMonths() throws {
     let live = try add("Salary", month: 1, day: 27, recurring: true)

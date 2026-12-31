@@ -335,16 +335,28 @@ final class RepeatSeriesTests: XCTestCase {
     XCTAssertEqual(try row(20270415).foreign?.amount, 600_000)
   }
 
+  /// The form's date after the menu: the first picked day on or after the date that was there.
+  func testTheStartMovesToTheFirstPickedDay() throws {
+    func first(_ days: [RepeatDay], from day: Int) -> Int? {
+      RepeatPattern(days: days).firstDate(from: RepeatCalendar.date(day)!).map(RepeatCalendar.number)
+    }
+    XCTAssertEqual(first([.day(15), .day(27)], from: 20270120), 20270127)
+    XCTAssertEqual(first([.day(15)], from: 20270115), 20270115)
+    XCTAssertEqual(first([.day(10)], from: 20270120), 20270210)
+    XCTAssertEqual(first([.day(31)], from: 20270201), 20270228)
+    XCTAssertEqual(first([.lastWorkday], from: 20270105), 20270129)
+  }
+
   /// The options screen on real cells: joining adds the other day, and the look in light and dark.
   @MainActor
   func testTheOptionsScreenJoinsASeries() throws {
     for style in [UIUserInterfaceStyle.light, .dark] {
-      var answer: (RepeatPattern, Set<Int>)?
+      var answer: (RepeatPattern, Set<Int>, BusinessDayRule?)?
       let screen = RepeatOptionsViewController(
         pattern: RepeatPattern(days: [.day(15)]), date: RepeatCalendar.date(20270115)!,
-        joinable: [JoinableSeries(headId: 7, day: 27, count: 24)]
-      ) { answer = ($0, $1) }
-      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 1_150))
+        joinable: [JoinableSeries(headId: 7, day: 27, count: 24)], workdayRule: .exact
+      ) { answer = ($0, $1, $2) }
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 1_400))
       window.overrideUserInterfaceStyle = style
       window.rootViewController = screen
       window.makeKeyAndVisible()
@@ -355,6 +367,8 @@ final class RepeatSeriesTests: XCTestCase {
       let toggle = try XCTUnwrap(find("repeat.join", in: screen.view) as? UISwitch)
       toggle.isOn = true
       toggle.sendActions(for: .valueChanged)
+      let next = try XCTUnwrap(BusinessDayRule.allCases.firstIndex(of: .nextBusinessDay))
+      screen.tableView(screen.tableView, didSelectRowAt: IndexPath(row: next, section: 2))
       RunLoop.main.run(until: Date().addingTimeInterval(0.4))
       let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
       if let dir = ProcessInfo.processInfo.environment["FINOVA_SNAPSHOT_DIR"] {
@@ -364,6 +378,7 @@ final class RepeatSeriesTests: XCTestCase {
       UIButton(primaryAction: done).sendActions(for: .primaryActionTriggered)
       XCTAssertEqual(answer?.0.days, [.day(15), .day(27)])
       XCTAssertEqual(answer?.1, [7])
+      XCTAssertEqual(answer?.2, .nextBusinessDay)
     }
   }
 }

@@ -155,7 +155,10 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
   }
 
   func didTapLinkSeries() {
-    guard let plan = viewModel.looseSeriesPlan() else { return }
+    guard let plan = viewModel.looseSeriesPlan() else {
+      if let copies = viewModel.oldCopiesPlan() { confirmDeleteOldCopies(copies) }
+      return
+    }
     let months = DateFormatter.monthYearFormatter
     var message = "linkSeries.message".localized(
       plan.count, months.string(from: Date.fromMonthAnchor(plan.firstMonth)),
@@ -195,6 +198,44 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
       if case .failure(let error) = result {
         logError("[SeriesLink] \(error)")
         self.showErrorAlert(message: "linkSeries.error".localized)
+      }
+    }
+  }
+
+  private func confirmDeleteOldCopies(_ plan: OldCopiesPlan) {
+    let months = DateFormatter.monthYearFormatter
+    var message = "oldCopies.message".localized(
+      plan.ids.count, months.string(from: Date.fromMonthAnchor(plan.firstMonth)),
+      months.string(from: Date.fromMonthAnchor(plan.lastMonth)))
+    if !plan.otherAmounts.isEmpty { message += "\n\n" + "oldCopies.otherAmounts".localized(plan.otherAmounts.count) }
+    if plan.extraCopies > 0 { message += "\n\n" + "linkSeries.extraCopies".localized(plan.extraCopies) }
+    let alert = UIAlertController(
+      title: "oldCopies.title".localized, message: message, preferredStyle: .alert)
+    if plan.otherAmounts.isEmpty {
+      alert.addAction(UIAlertAction(title: "oldCopies.delete".localized, style: .destructive) { [weak self] _ in
+        self?.deleteOldCopies(plan, keepOldAmounts: false)
+      })
+    } else {
+      alert.addAction(UIAlertAction(title: "oldCopies.keepOld".localized, style: .destructive) { [weak self] _ in
+        self?.deleteOldCopies(plan, keepOldAmounts: true)
+      })
+      alert.addAction(UIAlertAction(title: "oldCopies.keepNew".localized, style: .destructive) { [weak self] _ in
+        self?.deleteOldCopies(plan, keepOldAmounts: false)
+      })
+    }
+    alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+    present(alert, animated: true)
+  }
+
+  private func deleteOldCopies(_ plan: OldCopiesPlan, keepOldAmounts: Bool) {
+    view.isUserInteractionEnabled = false
+    viewModel.deleteOldCopies(plan, keepOldAmounts: keepOldAmounts) { [weak self] result in
+      guard let self else { return }
+      self.view.isUserInteractionEnabled = true
+      self.refreshTransactionData()
+      if case .failure(let error) = result {
+        logError("[SeriesLink] \(error)")
+        self.showErrorAlert(message: "oldCopies.error".localized)
       }
     }
   }

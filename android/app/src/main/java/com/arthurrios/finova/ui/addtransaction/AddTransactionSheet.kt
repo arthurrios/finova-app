@@ -106,6 +106,7 @@ import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
@@ -584,8 +585,15 @@ fun AddTransactionSheet(
             initial = shownRepeat,
             date = repeatDate,
             joinable = joinable,
-            onDone = { pattern, joined ->
+            workdayRule = rule.takeIf { card == null },
+            onDone = { pattern, joined, workdayRule ->
                 joining = joined
+                // The same choice as the button under the date.
+                workdayRule?.let { rule = it }
+                // The date field is the start: it shows the first picked day. An edited row stays in its month.
+                pattern.firstDate(repeatDate)?.let { first ->
+                    if (editing == null || YearMonth.from(first) == YearMonth.from(repeatDate)) date = first
+                }
                 pickedRepeat = pattern.takeUnless { it == editedRepeat && joined.isEmpty() }
                 showRepeat = false
             },
@@ -724,7 +732,7 @@ internal fun BusinessDayRuleButton(rule: BusinessDayRule, onSelect: (BusinessDay
     }
 }
 
-private val BusinessDayRule.label: Int
+internal val BusinessDayRule.label: Int
     get() = when (this) {
         BusinessDayRule.Exact -> R.string.business_day_rule_exact
         BusinessDayRule.NextBusinessDay -> R.string.business_day_rule_next

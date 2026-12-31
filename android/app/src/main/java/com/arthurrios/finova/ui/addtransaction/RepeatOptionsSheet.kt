@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
@@ -47,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.model.BusinessDayRule
 import com.arthurrios.finova.domain.series.JoinableSeries
 import com.arthurrios.finova.domain.series.RepeatDay
 import com.arthurrios.finova.domain.series.RepeatPattern
@@ -66,7 +69,9 @@ fun RepeatOptionsSheet(
     initial: RepeatPattern,
     date: LocalDate,
     joinable: List<JoinableSeries>,
-    onDone: (RepeatPattern, Set<Long>) -> Unit,
+    /** Where a day on a weekend goes. Null for a card purchase: the bill sets its date. */
+    workdayRule: BusinessDayRule?,
+    onDone: (RepeatPattern, Set<Long>, BusinessDayRule?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var pattern by remember { mutableStateOf(initial) }
@@ -74,14 +79,17 @@ fun RepeatOptionsSheet(
     var asking by remember { mutableStateOf<JoinableSeries?>(null) }
     var pickingEnd by remember { mutableStateOf(false) }
     val monthly = pattern.unit == RepeatPattern.Unit.Month
-    val next = pattern.nextDates(date)
+    var rule by remember { mutableStateOf(workdayRule) }
+    val next = pattern.nextDates(date, rule ?: BusinessDayRule.Exact)
+    // The last workday is never on a weekend, so alone it has nothing to ask.
+    val asksWorkday = rule != null && !(monthly && pattern.days == listOf(RepeatDay.LastWorkday))
 
     fun pick(days: List<RepeatDay>) {
         pattern = pattern.copy(days = days.sorted())
         if (pattern.days.size <= joining.size) joining = emptySet()
     }
     // Fewer days than series to join would delete one of them.
-    fun finish(joined: Set<Long>) = onDone(pattern, if (monthly && pattern.days.size > joined.size) joined else emptySet())
+    fun finish(joined: Set<Long>) = onDone(pattern, if (monthly && pattern.days.size > joined.size) joined else emptySet(), rule)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -143,6 +151,12 @@ fun RepeatOptionsSheet(
                     SwitchRow(stringResource(R.string.repeat_last_workday_row), RepeatDay.LastWorkday in pattern.days) { on ->
                         pick(if (on) pattern.days + RepeatDay.LastWorkday else pattern.days - RepeatDay.LastWorkday)
                     }
+                }
+            }
+
+            if (asksWorkday) {
+                Section(stringResource(R.string.repeat_section_workday), stringResource(R.string.repeat_footer_workday)) {
+                    BusinessDayRule.entries.forEach { option -> CheckRow(stringResource(option.label), option == rule) { rule = option } }
                 }
             }
 
@@ -259,6 +273,20 @@ private fun Choice(titles: List<String>, selected: Int, onSelect: (Int) -> Unit)
                 icon = {},
             ) { Text(title, style = FinovaType.TextSM) }
         }
+    }
+}
+
+@Composable
+private fun CheckRow(title: String, on: Boolean, onSelect: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = on, role = Role.RadioButton, onClick = onSelect),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
+        if (on) Icon(Icons.Outlined.Check, contentDescription = null, tint = FinovaColors.MainMagenta)
     }
 }
 

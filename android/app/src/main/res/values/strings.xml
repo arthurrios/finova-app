@@ -1796,6 +1796,8 @@
     <string name="repeat_last_workday_row">Last workday of the month</string>
     <string name="repeat_preview_none">No date fits this repeat. Pick a day, or a later end date.</string>
     <string name="repeat_section_days">Days of the month</string>
+    <string name="repeat_section_workday">If the day is on a weekend</string>
+    <string name="repeat_footer_workday">Moves dates off weekends only, not holidays.</string>
     <string name="repeat_section_end">Ends</string>
     <string name="repeat_section_every">How often</string>
     <string name="repeat_section_join">Same transaction on another day</string>

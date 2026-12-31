@@ -86,6 +86,40 @@
         }
       }
     },
+    "repeat.footer.workday": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moves dates off weekends only, not holidays."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move apenas datas em fins de semana, não em feriados."
+          }
+        }
+      }
+    },
+    "repeat.section.workday": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If the day is on a weekend"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se o dia cair no fim de semana"
+          }
+        }
+      }
+    },
     "repeat.section.preview": {
       "extractionState": "manual",
       "localizations": {
@@ -762,6 +796,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Só vincular"
+          }
+        }
+      }
+    },
+    "oldCopies.entry.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete old copies"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir cópias antigas"
+          }
+        }
+      }
+    },
+    "oldCopies.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the old copies?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir as cópias antigas?"
+          }
+        }
+      }
+    },
+    "oldCopies.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d old transactions with this name, from %@ to %@, are in the same months as this repeat. They will be deleted. This repeat and past dates stay."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d transações antigas com este nome, de %@ a %@, estão nos mesmos meses desta repetição. Elas serão excluídas. Esta repetição e as datas passadas ficam."
+          }
+        }
+      }
+    },
+    "oldCopies.otherAmounts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The amount is different in some months: %d. Which amounts do you want to keep?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O valor é diferente em alguns meses: %d. Quais valores você quer manter?"
+          }
+        }
+      }
+    },
+    "oldCopies.keepNew" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the new amounts"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter os valores novos"
+          }
+        }
+      }
+    },
+    "oldCopies.keepOld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the old amounts"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manter os valores antigos"
+          }
+        }
+      }
+    },
+    "oldCopies.delete" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete copies"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir cópias"
+          }
+        }
+      }
+    },
+    "oldCopies.error" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copies could not be deleted. Please try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível excluir as cópias. Tente de novo."
           }
         }
       }

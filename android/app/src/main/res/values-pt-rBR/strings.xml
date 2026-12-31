@@ -1799,6 +1799,8 @@
     <string name="repeat_last_workday_row">Último dia útil do mês</string>
     <string name="repeat_preview_none">Nenhuma data cabe nessa repetição. Escolha um dia ou um término mais tarde.</string>
     <string name="repeat_section_days">Dias do mês</string>
+    <string name="repeat_section_workday">Se o dia cair no fim de semana</string>
+    <string name="repeat_footer_workday">Move apenas datas em fins de semana, não em feriados.</string>
     <string name="repeat_section_end">Término</string>
     <string name="repeat_section_every">Frequência</string>
     <string name="repeat_section_join">Mesma transação em outro dia</string>

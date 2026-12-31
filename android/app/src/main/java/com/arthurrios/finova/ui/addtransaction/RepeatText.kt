@@ -3,9 +3,11 @@ package com.arthurrios.finova.ui.addtransaction
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.model.BusinessDayRule
 import com.arthurrios.finova.domain.series.RepeatDay
 import com.arthurrios.finova.domain.series.RepeatPattern
 import com.arthurrios.finova.domain.series.RepeatRule
+import com.arthurrios.finova.domain.time.BusinessDayAdjuster
 import com.arthurrios.finova.ui.format.LocaleDates
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -53,9 +55,13 @@ private fun join(words: List<String>): String =
     if (words.size < 2) words.firstOrNull().orEmpty()
     else words.dropLast(1).joinToString(", ") + " " + stringResource(R.string.repeat_and) + " " + words.last()
 
-/** The next dates from [date] on, as they will show for a last workday. */
-fun RepeatPattern.nextDates(date: LocalDate): List<LocalDate> =
-    RepeatRule("preview", this, date).occurrences(date, date.plusYears(4)).take(4).map { it.landing }
+/** The next dates from [date] on, as they will be saved: a day on a weekend moves as [rule] says. */
+fun RepeatPattern.nextDates(date: LocalDate, rule: BusinessDayRule = BusinessDayRule.Exact): List<LocalDate> =
+    RepeatRule("preview", this, date).occurrences(date, date.plusYears(4)).take(3)
+        .map { if (it.isLastWorkday) it.landing else BusinessDayAdjuster.adjust(it.day, rule) }
+
+/** The first day of this repeat on or after [date]: where it starts. Null when it has none. */
+fun RepeatPattern.firstDate(date: LocalDate): LocalDate? = nextDates(date).firstOrNull()
 
 /** The date field went from day [old] to day [new]: that day of the repeat goes with it. */
 fun RepeatPattern.movingDay(old: Int, new: Int): RepeatPattern {

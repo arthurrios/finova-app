@@ -14,21 +14,29 @@ final class RepeatOptionsViewController: UITableViewController {
   private let joinable: [JoinableSeries]
   private var joining: Set<Int> = []
   private let daysAtStart: Int
-  private let onDone: (RepeatPattern, Set<Int>) -> Void
+  /// Where a day on a weekend goes. Nil for a card purchase: the bill sets its date.
+  private var workdayRule: BusinessDayRule?
+  private let onDone: (RepeatPattern, Set<Int>, BusinessDayRule?) -> Void
 
-  private enum Section { case every, days, end, join, preview }
+  private enum Section { case every, days, workday, end, join, preview }
   private var sections: [Section] {
-    [.every] + (pattern.unit == .month ? [.days] : []) + [.end]
+    [.every] + (pattern.unit == .month ? [.days] : []) + (asksWorkday ? [.workday] : []) + [.end]
       + (pattern.unit == .month && !joinable.isEmpty ? [.join] : []) + [.preview]
   }
 
+  /// The last workday is never on a weekend, so alone it has nothing to ask.
+  private var asksWorkday: Bool {
+    workdayRule != nil && !(pattern.unit == .month && pattern.days == [.lastWorkday])
+  }
+
   init(
-    pattern: RepeatPattern, date: Date, joinable: [JoinableSeries] = [],
-    onDone: @escaping (RepeatPattern, Set<Int>) -> Void
+    pattern: RepeatPattern, date: Date, joinable: [JoinableSeries] = [], workdayRule: BusinessDayRule?,
+    onDone: @escaping (RepeatPattern, Set<Int>, BusinessDayRule?) -> Void
   ) {
     self.pattern = pattern
     self.date = date
     self.joinable = joinable
+    self.workdayRule = workdayRule
     self.onDone = onDone
     daysAtStart = pattern.days.count
     super.init(style: .insetGrouped)
@@ -50,11 +58,14 @@ final class RepeatOptionsViewController: UITableViewController {
 
   private var firstDay: DayNumber { RepeatCalendar.number(date) }
 
-  /// The next dates, as they will be saved for a last workday.
+  /// The next dates, as they will be saved.
   private var nextDates: [Date] {
     let rule = RepeatRule(group: "preview", pattern: pattern, from: firstDay)
-    return rule.occurrences(from: firstDay, through: firstDay + 40_000).prefix(4).compactMap {
-      RepeatCalendar.date($0.isLastWorkday ? RepeatCalendar.lastWorkday($0.day) : $0.day)
+    return rule.occurrences(from: firstDay, through: firstDay + 40_000).prefix(3).compactMap {
+      if $0.isLastWorkday { return RepeatCalendar.date(RepeatCalendar.lastWorkday($0.day)) }
+      return RepeatCalendar.date($0.day).map {
+        BusinessDayAdjuster.adjust($0, rule: workdayRule ?? .exact, calendar: RepeatCalendar.calendar)
+      }
     }
   }
 
@@ -94,7 +105,7 @@ final class RepeatOptionsViewController: UITableViewController {
   private func finish() {
     // Fewer days than series to join would delete one of them.
     let kept = pattern.unit == .month && pattern.days.count > joining.count ? joining : []
-    onDone(pattern, kept)
+    onDone(pattern, kept, workdayRule)
     dismiss(animated: true)
   }
 
@@ -106,6 +117,7 @@ final class RepeatOptionsViewController: UITableViewController {
     switch sections[section] {
     case .every: return 2
     case .days: return 2
+    case .workday: return BusinessDayRule.allCases.count
     case .end: return pattern.until == nil ? 1 : 2
     case .join: return joinable.count
     case .preview: return 1
@@ -116,6 +128,7 @@ final class RepeatOptionsViewController: UITableViewController {
     switch sections[section] {
     case .every: return "repeat.section.every".localized
     case .days: return "repeat.section.days".localized
+    case .workday: return "repeat.section.workday".localized
     case .end: return "repeat.section.end".localized
     case .join: return "repeat.section.join".localized
     case .preview: return "repeat.section.preview".localized
@@ -126,6 +139,7 @@ final class RepeatOptionsViewController: UITableViewController {
     switch sections[section] {
     case .every: return pattern.unit == .week ? "repeat.footer.week".localized(RepeatPattern.weekday(of: date)) : nil
     case .days: return "repeat.footer.days".localized
+    case .workday: return "repeat.footer.workday".localized
     case .join: return "repeat.footer.join".localized
     case .end, .preview: return nil
     }
@@ -170,6 +184,12 @@ final class RepeatOptionsViewController: UITableViewController {
         guard let self else { return }
         self.pick(days: self.pattern.days.filter { $0 != .lastWorkday } + (on ? [.lastWorkday] : []))
       }
+    case (.workday, let row):
+      let rule = BusinessDayRule.allCases[row]
+      setText(cell, rule.title)
+      cell.accessoryType = rule == workdayRule ? .checkmark : .none
+      cell.accessibilityIdentifier = "repeat.workday.\(rule.rawValue)"
+      cell.accessibilityTraits = rule == workdayRule ? [.button, .selected] : .button
     case (.end, 0):
       let control = segment(["repeat.end.never".localized, "repeat.end.date".localized],
                             selected: pattern.until == nil ? 0 : 1) { [weak self] index in
@@ -205,6 +225,13 @@ final class RepeatOptionsViewController: UITableViewController {
     return cell
   }
 
+  override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+    guard sections[indexPath.section] == .workday else { return }
+    workdayRule = BusinessDayRule.allCases[indexPath.row]
+    tableView.reloadSections([indexPath.section], with: .none)
+    changed(reload: false)
+  }
+
   // MARK: - Changes
 
   private func pick(unit: RepeatPattern.Unit) {
@@ -216,8 +243,10 @@ final class RepeatOptionsViewController: UITableViewController {
   }
 
   private func pick(days: [RepeatDay]) {
+    let before = sections
     pattern.days = days.sorted()
     if pattern.days.count <= joining.count { joining = [] }
+    guard sections == before else { return changed() }
     changed(reload: false)
     if let index = sections.firstIndex(of: .join) { tableView.reloadSections([index], with: .none) }
   }

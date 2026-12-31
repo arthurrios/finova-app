@@ -191,6 +191,67 @@ final class ActiveSpaceScopingTests: XCTestCase {
         XCTAssertEqual(titles(), ["g1-bob", "g1-mine"])
     }
 
+    // MARK: - Lost repeats
+
+    /// Months 1...4 of a repeat in one space. `head` nil: single rows.
+    private func months(_ group: String?, maker: String, repeats: Bool) throws -> [Int] {
+        let repo = TransactionRepository(db: db)
+        var ids: [Int] = []
+        for offset in 1...4 {
+            let anchor = Date().monthAnchor(offsetByMonths: offset)
+            let date = Calendar.current.date(byAdding: .day, value: 9, to: Date.fromMonthAnchor(anchor))!
+            let id = try repo.insertTransactionAndGetId(TransactionModel(
+                title: "Phone", category: "utilities", amount: 5_000, type: "expense",
+                dateTimestamp: Int(date.timeIntervalSince1970), budgetMonthDate: anchor,
+                isRecurring: repeats && ids.isEmpty, parentTransactionId: repeats ? ids.first : nil, seriesPeriod: anchor))
+            db.runStatement("UPDATE Transactions SET shared_group_id = ?, created_by_uid = ? WHERE id = ?;", [group, maker, id])
+            ids.append(id)
+        }
+        if repeats { try repo.updateParentTransactionId(transactionId: ids[0], parentId: ids[0]) }
+        TransactionRepository.invalidateCache()
+        return ids
+    }
+
+    func testLostMonthsInAGroupCanBeLinked() throws {
+        switchTo(.group(g2))
+        let lost = try months(g2, maker: ana, repeats: false)
+        _ = try months(nil, maker: me, repeats: false)
+        let linker = LooseSeriesLinker(repo: TransactionRepository(db: db), db: db)
+        let plan = try XCTUnwrap(linker.plan(from: lost[0]))
+        XCTAssertEqual(Set([plan.headId] + plan.memberIds), Set(lost), "Only the group's rows")
+        try linker.link(plan, repeats: true)
+        let rows = TransactionRepository(db: db).fetchAllTransactions().filter { $0.title == "Phone" }
+        XCTAssertTrue(rows.allSatisfy { $0.parentTransactionId == lost[0] })
+    }
+
+    func testOldCopiesInAGroupGoAndTheOtherSpaceStays() throws {
+        switchTo(.group(g2))
+        let old = try months(g2, maker: me, repeats: false)
+        let kept = try months(g2, maker: me, repeats: true)
+        let personal = try months(nil, maker: me, repeats: false)
+        let linker = LooseSeriesLinker(repo: TransactionRepository(db: db), db: db)
+        let plan = try XCTUnwrap(linker.oldCopies(besides: kept[2]))
+        XCTAssertEqual(Set(plan.ids), Set(old))
+        try linker.deleteOldCopies(plan)
+        let left = TransactionRepository(db: db).fetchAllTransactions().filter { $0.title == "Phone" }.compactMap(\.id)
+        XCTAssertEqual(Set(left), Set(kept))
+        switchTo(.personal)
+        let mine = TransactionRepository(db: db).fetchAllTransactions().filter { $0.title == "Phone" }.compactMap(\.id)
+        XCTAssertEqual(Set(mine), Set(personal))
+        XCTAssertNil(linker.oldCopies(besides: personal[0]))
+    }
+
+    /// A member may delete only their own rows here, so the other member's copies are not offered.
+    func testAMemberIsNotOfferedCopiesTheyMayNotDelete() throws {
+        switchTo(.group(g1))
+        _ = try months(g1, maker: bob, repeats: false)
+        let kept = try months(g1, maker: me, repeats: true)
+        let linker = LooseSeriesLinker(repo: TransactionRepository(db: db), db: db)
+        XCTAssertNil(linker.oldCopies(besides: kept[0]))
+        let own = try months(g1, maker: me, repeats: false)
+        XCTAssertEqual(Set(try XCTUnwrap(linker.oldCopies(besides: kept[0])).ids), Set(own))
+    }
+
     func testBudgetsFollowTheActiveSpace() {
         XCTAssertEqual(BudgetRepository(db: db).fetchBudgets().map(\.amount), [100])
         switchTo(.group(g1))

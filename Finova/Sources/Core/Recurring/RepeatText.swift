@@ -17,6 +17,13 @@ extension RepeatDay {
 }
 
 extension RepeatPattern {
+  /// The first day of this repeat on or after `date`: where it starts. Nil when it has none.
+  func firstDate(from date: Date) -> Date? {
+    let day = RepeatCalendar.number(date)
+    return RepeatRule(group: "first", pattern: self, from: day).occurrences(from: day, through: day + 40_000).first
+      .flatMap { RepeatCalendar.date($0.isLastWorkday ? RepeatCalendar.lastWorkday($0.day) : $0.day) }
+  }
+
   /// `date` gives a weekly repeat its weekday.
   func summary(from date: Date) -> String {
     var parts: [String] = []

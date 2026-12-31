@@ -91,7 +91,8 @@ protocol AddTransactionModalViewDelegate: AnyObject {
     current: BusinessDayRule, completion: @escaping (BusinessDayRule) -> Void)
   /// Opens the repeat options (how often, which days, until when).
   func didRequestRepeatOptions(
-    pattern: RepeatPattern, date: Date, editing: Transaction?, completion: @escaping (RepeatPattern, Set<Int>) -> Void)
+    pattern: RepeatPattern, date: Date, workdayRule: BusinessDayRule?, editing: Transaction?,
+    completion: @escaping (RepeatPattern, Set<Int>, BusinessDayRule?) -> Void)
   func didTapCreateCreditCard()
   func closeModal()
   /// No rate is cached for `currency` (offline, first use). Asks the user to type one; the

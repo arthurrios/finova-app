@@ -335,10 +335,10 @@ final class RepeatSeries {
     try GroupWriteGate.checkRows(.transactions, ids: poolIds, delete: true)
 
     // The weekend rule of a row on a plain day. A last-workday row always holds "previous business
-    // day"; when it moves to a plain day, that rule goes.
+    // day"; when it moves to a plain day, it takes the rule the form shows.
     func plainRule(_ row: Transaction) -> BusinessDayRule {
       let lane = row.id.flatMap { Self.rule(of: $0, db: db)?.lane }
-      return lane == RepeatDay.lastWorkday.token ? .exact : row.businessDayRule
+      return lane == RepeatDay.lastWorkday.token ? newData.data.businessDayRule : row.businessDayRule
     }
 
     // Values for days that have no row yet: a row now on the same day of the month, else the opened one.
