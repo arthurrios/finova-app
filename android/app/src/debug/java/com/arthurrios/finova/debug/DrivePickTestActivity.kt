@@ -28,6 +28,8 @@ import kotlin.concurrent.thread
  * Add `--es client CLIENT_ID` to use Google's page in the browser instead (needs no new Play services).
  * Its answer comes back through the scheme given to the build: `-PpickTestScheme=...`.
  *
+ * With it, `--es browser com.android.chrome --ez authtab true` uses Chrome's Auth Tab.
+ *
  * `pick false` shows no file list: it reads files that were picked on another device. It touches no
  * Nituva data and saves nothing. Results: on the screen and in logcat (tag NituvaPickTest).
  */
@@ -68,6 +70,10 @@ class DrivePickTestActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == AUTH_TAB) {
+            say("Auth Tab result $resultCode, answer ${data?.data != null}")
+            data?.data?.let(::answer)
+        }
         if (requestCode != SHEET) return
         runCatching { Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data) }
             .onSuccess(::read)
@@ -100,14 +106,23 @@ class DrivePickTestActivity : Activity() {
         // and the sign-in ended with error 400.
         val tab = Intent(Intent.ACTION_VIEW, url.build())
         tab.putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
-        startActivity(tab.setPackage(intent.getStringExtra("browser")))
+        tab.setPackage(intent.getStringExtra("browser"))
+        if (!intent.getBooleanExtra("authtab", false)) return startActivity(tab)
+        // Chrome 137+: a window made for sign-in, which gives the answer straight back to this screen.
+        tab.putExtra("androidx.browser.auth.extra.LAUNCH_AUTH_TAB", true)
+            .putExtra("androidx.browser.auth.extra.REDIRECT_SCHEME", redirect().substringBefore(":"))
+        startActivityForResult(tab, AUTH_TAB)
     }
 
     private fun redirect() = clientId.split(".").reversed().joinToString(".") + ":/oauth2redirect"
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val answer = intent.data ?: return
+        say("Answer came through a normal link")
+        intent.data?.let(::answer)
+    }
+
+    private fun answer(answer: Uri) {
         if (answer.getQueryParameter("state") != state) return say("FAIL wrong state")
         val code = answer.getQueryParameter("code") ?: return say("FAIL no code: ${answer.getQueryParameter("error")}")
         thread {
@@ -162,5 +177,6 @@ class DrivePickTestActivity : Activity() {
         const val URL_SAFE = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
         const val SCOPE = "https://www.googleapis.com/auth/drive.file"
         const val SHEET = 41
+        const val AUTH_TAB = 42
     }
 }
