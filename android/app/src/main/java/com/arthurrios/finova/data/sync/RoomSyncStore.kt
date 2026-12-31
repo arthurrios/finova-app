@@ -18,6 +18,7 @@ import com.arthurrios.finova.domain.sync.SyncRowKey
 import com.arthurrios.finova.domain.sync.SyncRowState
 import com.arthurrios.finova.domain.sync.SyncRowWrite
 import com.arthurrios.finova.domain.sync.SyncSpace
+import com.arthurrios.finova.domain.series.RepeatRule
 import com.arthurrios.finova.domain.sync.SyncValue
 import java.time.ZoneId
 
@@ -242,6 +243,7 @@ class RoomSyncStore(
         var found = false
         val table = table(key.table)
         val localLinks = mutableSetOf<String>()
+        val madeHere = mutableSetOf<String>()
 
         if (table != null) {
             val cols = travelling(table)
@@ -264,12 +266,17 @@ class RoomSyncStore(
                             if (keepsOriginal(kind) && original != null && (raw as? Number)?.toLong() == original.second) {
                                 SyncValue.Int(original.first) // unchanged here: the value as it came
                             } else {
-                                WireValues.toWire(kind, raw, zone)
+                                WireValues.toWire(kind, raw, zone).also { if (kind == WireValues.Kind.DAY) madeHere += wire }
                             }
                         }
                     }
                 }
             }
+        }
+        // Each day of a repeat has its own second (`RepeatRule.wireSeconds`).
+        (values["repeat_rule"] as? SyncValue.Text)?.let { rule ->
+            val seconds = RepeatRule.wireSeconds(rule.value)
+            for (field in madeHere) (values[field] as? SyncValue.Int)?.let { values[field] = SyncValue.Int(it.value + seconds) }
         }
         db.query("SELECT field, value FROM SyncExtraFields WHERE tbl = ? AND uuid = ?", arrayOf(key.table, key.id)).use { c ->
             while (c.moveToNext()) {

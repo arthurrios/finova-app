@@ -46,7 +46,7 @@ class PersonalDaoScopeTest {
     @Suppress("UNCHECKED_CAST")
     private val entities: List<Map<String, Any?>> by lazy {
         val dir = listOf("schemas", "app/schemas").map { File(it, "com.arthurrios.finova.data.db.FinovaDatabase") }.first { it.exists() }
-        val json = SyncJson.parse(File(dir, "12.json").readText()) as Map<String, Any?>
+        val json = SyncJson.parse(File(dir, "13.json").readText()) as Map<String, Any?>
         (json["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
     }
 
@@ -107,7 +107,10 @@ class PersonalDaoScopeTest {
         val reads = queries.filter { it.startsWith("SELECT *") && !it.replace(":space", "").contains(":") && touches(it).isNotEmpty() }.map(::personal)
         assertTrue("found ${reads.size}", reads.size >= 12)
         for (q in reads) {
+            // The deleted rows of a repeat need rows that are deleted and have a rule.
+            if ("repeat_rule" in q) sql.exec("UPDATE transactions SET is_deleted = 1, repeat_rule = 'x'")
             val spaces = sql.rows("SELECT shared_group_id FROM ($q)").map { it[0] }
+            if ("repeat_rule" in q) sql.exec("UPDATE transactions SET is_deleted = 0, repeat_rule = NULL")
             assertTrue("$q gave no personal row", spaces.isNotEmpty())
             assertTrue("$q gave a group row", spaces.all { it == null })
         }

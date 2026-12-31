@@ -49,7 +49,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionType
+import com.arthurrios.finova.domain.series.RepeatDay
+import com.arthurrios.finova.domain.series.RepeatSeries
 import com.arthurrios.finova.domain.series.SeriesEditOption
+import com.arthurrios.finova.ui.addtransaction.capitalTitle
 import com.arthurrios.finova.domain.series.SeriesKind
 import com.arthurrios.finova.ui.addtransaction.AddTransactionRequest
 import com.arthurrios.finova.ui.addtransaction.AddTransactionSheet
@@ -221,6 +224,7 @@ fun TransactionDetailsScreen(
             editing = state.editRequest,
             cards = cards,
             allowForeignAndCards = !viewModel.isWallet,
+            joinable = state.joinable,
             onCreateCard = {
                 showEdit = false
                 onCreateCard()
@@ -236,10 +240,28 @@ fun TransactionDetailsScreen(
             onDismiss = { showEdit = false },
         )
     }
-    pendingEdit?.let { request -> EditScopeDialog(state.kind, onPick = { option ->
-        pendingEdit = null
-        if (state.kind == SeriesKind.Installments) viewModel.saveInstallments(request) else viewModel.saveRecurring(request, option)
-    }, onDismiss = { pendingEdit = null }) }
+    pendingEdit?.let { request ->
+        val row = state.row
+        val note = if (request.repeat != null && row != null) {
+            stringResource(R.string.repeat_change_note, maxOf(row.unadjusted, java.time.LocalDate.now()).format(DateFormat))
+        } else null
+        val save = { option: SeriesEditOption ->
+            pendingEdit = null
+            if (state.kind == SeriesKind.Installments) viewModel.saveInstallments(request) else viewModel.saveRecurring(request, option)
+        }
+        if (note != null && row != null && !request.splitEdited && !RepeatSeries.valuesChanged(request.draft, row)) {
+            // Only the repeat changed: nothing to ask about the values.
+            AlertDialog(
+                onDismissRequest = { pendingEdit = null },
+                title = { Text(stringResource(R.string.repeat_change_title)) },
+                text = { Text(note) },
+                confirmButton = { TextButton(onClick = { save(SeriesEditOption.ThisOnly) }) { Text(stringResource(R.string.repeat_change_action)) } },
+                dismissButton = { TextButton(onClick = { pendingEdit = null }) { Text(stringResource(R.string.alert_cancel)) } },
+            )
+        } else {
+            EditScopeDialog(state.kind, RepeatSeries.oneDay(row), note, onPick = save, onDismiss = { pendingEdit = null })
+        }
+    }
     if (movingStatement) {
         MoveToStatementSheet(
             options = state.moveOptions,
@@ -299,6 +321,7 @@ fun TransactionDetailsScreen(
     if (showDelete) {
         DeleteTransactionDialog(
             kind = state.kind,
+            oneDay = RepeatSeries.oneDay(state.row),
             onDelete = { option ->
                 showDelete = false
                 viewModel.delete(option)
@@ -317,22 +340,26 @@ fun TransactionDetailsScreen(
 
 /** Port of `showEditScopeAlert`: three choices for recurring, "Edit All" only for installments. */
 @Composable
-private fun EditScopeDialog(kind: SeriesKind, onPick: (SeriesEditOption) -> Unit, onDismiss: () -> Unit) {
+private fun EditScopeDialog(kind: SeriesKind, oneDay: RepeatDay?, note: String?, onPick: (SeriesEditOption) -> Unit, onDismiss: () -> Unit) {
     val recurring = kind == SeriesKind.Recurring
     val choices = if (recurring) listOf(
-        SeriesEditOption.ThisOnly to R.string.edit_alert_edit_single,
-        SeriesEditOption.ThisAndLater to R.string.edit_alert_edit_future,
-        SeriesEditOption.All to R.string.edit_alert_edit_all,
-    ) else listOf(SeriesEditOption.All to R.string.edit_alert_edit_all)
+        SeriesEditOption.ThisOnly to stringResource(R.string.edit_alert_edit_single),
+        // A repeat with several days a month: only this day (the 15th, not the 31st).
+        SeriesEditOption.ThisDayAndLater to oneDay?.let { stringResource(R.string.repeat_edit_this_day, it.capitalTitle()) },
+        SeriesEditOption.ThisAndLater to stringResource(R.string.edit_alert_edit_future),
+        SeriesEditOption.All to stringResource(R.string.edit_alert_edit_all),
+    ) else listOf(SeriesEditOption.All to stringResource(R.string.edit_alert_edit_all))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (recurring) R.string.edit_alert_recurring_title else R.string.edit_alert_installments_title)) },
         text = {
             Column {
                 Text(stringResource(if (recurring) R.string.edit_alert_recurring_message else R.string.edit_alert_installments_message))
+                if (note != null) Text(note, modifier = Modifier.padding(top = Spacing.S3))
                 choices.forEach { (option, label) ->
+                    if (label == null) return@forEach
                     TextButton(onClick = { onPick(option) }, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(label), color = FinovaColors.AccentText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
+                        Text(label, color = FinovaColors.AccentText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End)
                     }
                 }
             }

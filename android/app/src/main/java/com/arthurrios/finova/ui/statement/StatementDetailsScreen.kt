@@ -220,6 +220,7 @@ fun StatementDetailsScreen(
     pendingDelete?.let { row ->
         DeleteTransactionDialog(
             kind = row.seriesKind,
+            oneDay = row.oneDay,
             onDelete = { option ->
                 pendingDelete = null
                 viewModel.delete(row, option)

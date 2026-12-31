@@ -363,6 +363,7 @@ fun DashboardScreen(
     pendingDelete?.let { row ->
         DeleteTransactionDialog(
             kind = row.seriesKind,
+            oneDay = row.oneDay,
             onDelete = { option ->
                 pendingDelete = null
                 actions.onDeleteTransaction(row, option)

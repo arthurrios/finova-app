@@ -6,6 +6,7 @@ import com.arthurrios.finova.data.db.SyncFieldClocks
 import com.arthurrios.finova.domain.allocation.AllocationRow
 import com.arthurrios.finova.domain.importer.DeterministicIdentity
 import com.arthurrios.finova.domain.model.Transaction
+import com.arthurrios.finova.domain.series.RepeatRule
 
 /**
  * Gives a generated row the uuid every device derives for it (sync plan step 3d), so two devices
@@ -25,6 +26,16 @@ internal class SyncIdentity(private val db: FinovaDatabase) {
         val parentUuid = db.transactions().uuidOf(parentId) ?: return
         val uuid = row.installmentNumber?.let { DeterministicIdentity.installment(parentUuid, it) }
             ?: DeterministicIdentity.recurringInstance(parentUuid, row.slot)
+        db.withTransaction {
+            SyncFieldClocks.dropTombstone(db.openHelper.writableDatabase, "transactions", uuid, id)
+            db.transactions().setUuid(id, uuid)
+        }
+    }
+
+    /** A row of a repeat with a rule gets (repeat, day of the repeat, date), as iOS `RepeatSeries.insert`. */
+    suspend fun assignRepeat(id: Long, row: Transaction) {
+        val rule = row.repeat ?: return
+        val uuid = DeterministicIdentity.repeatInstance(rule.group, rule.lane, RepeatRule.number(row.unadjusted))
         db.withTransaction {
             SyncFieldClocks.dropTombstone(db.openHelper.writableDatabase, "transactions", uuid, id)
             db.transactions().setUuid(id, uuid)

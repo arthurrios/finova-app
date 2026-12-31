@@ -35,6 +35,18 @@ interface TransactionDao {
     @Query("SELECT parent_transaction_id AS parentId, COALESCE(series_period, budget_month) AS slot FROM transactions WHERE is_deleted = 1 AND parent_transaction_id IS NOT NULL AND shared_group_id IS :space")
     suspend fun deletedSlots(space: String?): List<DeletedSlot>
 
+    /** Deleted rows of repeats with their own rule: the top-up never goes past one of them. */
+    @Query("SELECT * FROM transactions WHERE is_deleted = 1 AND repeat_rule IS NOT NULL AND shared_group_id IS :space")
+    suspend fun deletedWithRule(space: String?): List<TransactionEntity>
+
+    /** Rows about to be deleted leave their series first (`SeriesDeletion.detach`). Ask [requireRows] before. */
+    @Query("UPDATE transactions SET parent_transaction_id = id, repeat_rule = NULL WHERE id IN (:ids)")
+    suspend fun detachRows(ids: List<Long>)
+
+    /** The app's own follow-up of a delete, as on iOS: no permission question of its own. */
+    @Query("UPDATE transactions SET repeat_rule = :rule WHERE id = :id")
+    suspend fun setRepeatRuleRow(id: Long, rule: String?)
+
     /** A row's uuid, tombstones too. */
     @Query("SELECT uuid FROM transactions WHERE id = :id")
     suspend fun uuidOf(id: Long): String?
@@ -78,7 +90,8 @@ interface TransactionDao {
     /** Deletes by leaving tombstones: the row stays, hidden, so the delete can reach other devices. */
     suspend fun deleteByIds(ids: List<Long>, space: DataSpace) {
         requireRows(ids, space, delete = true)
-        deleteRows(ids)
+        // In parts: a long repeat has more rows than an old SQLite takes in one statement.
+        ids.chunked(500).forEach { deleteRows(it) }
     }
 
     @Query("UPDATE transactions SET is_deleted = 1 WHERE id IN (:ids)")

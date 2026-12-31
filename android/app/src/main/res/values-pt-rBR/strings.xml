@@ -1752,4 +1752,44 @@
     <string name="sync_fresh_unreachable">Não dá para recomeçar o Google Drive agora. Nada foi apagado. Confira a conexão e tente de novo.</string>
     <string name="sync_fresh_no_backup">O backup falhou, então nada foi apagado.</string>
     <string name="sync_fresh_waits">Outro aparelho está recomeçando o Google Drive. A sincronização espera até terminar.</string>
+
+    <!-- Repeat options (iOS `repeat.*`) -->
+    <string name="repeat_and">e</string>
+    <string name="repeat_change_action">Mudar</string>
+    <string name="repeat_change_note">A nova repetição começa em %1$s. As datas anteriores não mudam.</string>
+    <string name="repeat_change_title">Mudar a repetição?</string>
+    <string name="repeat_day">dia %1$d</string>
+    <string name="repeat_days">dias %1$s</string>
+    <string name="repeat_delete_this_day">Excluir %1$s, a partir desta</string>
+    <string name="repeat_edit_this_day">%1$s, a partir desta</string>
+    <string name="repeat_end_date">Em uma data</string>
+    <string name="repeat_end_last">Última data</string>
+    <string name="repeat_end_never">Nunca</string>
+    <string name="repeat_every_month">Todo mês</string>
+    <string name="repeat_every_months">A cada %1$d meses</string>
+    <string name="repeat_every_week">Toda semana</string>
+    <string name="repeat_every_weeks">A cada %1$d semanas</string>
+    <string name="repeat_footer_days">Escolha um ou mais dias. Em um mês mais curto, os dias 29 a 31 são o último dia. O último dia útil pula fins de semana, não feriados.</string>
+    <string name="repeat_footer_join">Elas viram uma só repetição com dois dias. Cada dia mantém seu valor.</string>
+    <string name="repeat_footer_week">Repete no dia da semana da data: %1$s.</string>
+    <string name="repeat_join_ask_message">Já existe uma com este nome que repete no dia %1$d. Junte as duas para o novo dia não aparecer duas vezes.</string>
+    <string name="repeat_join_ask_no">Manter as duas</string>
+    <string name="repeat_join_ask_title">É a mesma transação?</string>
+    <string name="repeat_join_ask_yes">Juntar</string>
+    <string name="repeat_join_row">Juntar com a do dia %1$d (%2$d futuras)</string>
+    <string name="repeat_last_workday">último dia útil</string>
+    <string name="repeat_last_workday_row">Último dia útil do mês</string>
+    <string name="repeat_preview_none">Nenhuma data cabe nessa repetição. Escolha um dia ou um término mais tarde.</string>
+    <string name="repeat_section_days">Dias do mês</string>
+    <string name="repeat_section_end">Término</string>
+    <string name="repeat_section_every">Frequência</string>
+    <string name="repeat_section_join">Mesma transação em outro dia</string>
+    <string name="repeat_section_preview">Próximas datas</string>
+    <string name="repeat_title">Repetição</string>
+    <string name="repeat_unit_months">Meses</string>
+    <string name="repeat_unit_weeks">Semanas</string>
+    <string name="repeat_until">até %1$s</string>
+    <string name="repeat_done">OK</string>
+    <string name="repeat_every_less">Menos um</string>
+    <string name="repeat_every_more">Mais um</string>
 </resources>

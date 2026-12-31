@@ -1749,4 +1749,44 @@
     <string name="sync_fresh_unreachable">Google Drive cannot be started fresh now. Nothing was deleted. Check the connection and try again.</string>
     <string name="sync_fresh_no_backup">The backup failed, so nothing was deleted.</string>
     <string name="sync_fresh_waits">Another device is starting Google Drive fresh. Sync waits until it ends.</string>
+
+    <!-- Repeat options (iOS `repeat.*`) -->
+    <string name="repeat_and">and</string>
+    <string name="repeat_change_action">Change</string>
+    <string name="repeat_change_note">The new repeat starts on %1$s. Earlier dates do not move.</string>
+    <string name="repeat_change_title">Change the repeat?</string>
+    <string name="repeat_day">day %1$d</string>
+    <string name="repeat_days">days %1$s</string>
+    <string name="repeat_delete_this_day">Delete %1$s, From This One On</string>
+    <string name="repeat_edit_this_day">%1$s, From This One On</string>
+    <string name="repeat_end_date">On a date</string>
+    <string name="repeat_end_last">Last date</string>
+    <string name="repeat_end_never">Never</string>
+    <string name="repeat_every_month">Every month</string>
+    <string name="repeat_every_months">Every %1$d months</string>
+    <string name="repeat_every_week">Every week</string>
+    <string name="repeat_every_weeks">Every %1$d weeks</string>
+    <string name="repeat_footer_days">Pick one or more days. In a shorter month, days 29 to 31 are the last day. The last workday skips weekends, not holidays.</string>
+    <string name="repeat_footer_join">They become one repeat with two days. Each day keeps its amount.</string>
+    <string name="repeat_footer_week">Repeats on the weekday of the date: %1$s.</string>
+    <string name="repeat_join_ask_message">There is already one with this name that repeats on day %1$d. Join them, so the new day does not show twice.</string>
+    <string name="repeat_join_ask_no">Keep both</string>
+    <string name="repeat_join_ask_title">Is this the same transaction?</string>
+    <string name="repeat_join_ask_yes">Join them</string>
+    <string name="repeat_join_row">Join with the one on day %1$d (%2$d to come)</string>
+    <string name="repeat_last_workday">last workday</string>
+    <string name="repeat_last_workday_row">Last workday of the month</string>
+    <string name="repeat_preview_none">No date fits this repeat. Pick a day, or a later end date.</string>
+    <string name="repeat_section_days">Days of the month</string>
+    <string name="repeat_section_end">Ends</string>
+    <string name="repeat_section_every">How often</string>
+    <string name="repeat_section_join">Same transaction on another day</string>
+    <string name="repeat_section_preview">Next dates</string>
+    <string name="repeat_title">Repeat</string>
+    <string name="repeat_unit_months">Months</string>
+    <string name="repeat_unit_weeks">Weeks</string>
+    <string name="repeat_until">until %1$s</string>
+    <string name="repeat_done">Done</string>
+    <string name="repeat_every_less">One less</string>
+    <string name="repeat_every_more">One more</string>
 </resources>

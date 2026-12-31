@@ -90,7 +90,7 @@ class WalletDetailsSource(
         val uuid = uuidOf(row.id) ?: return
         val scope = when (option) {
             SeriesEditOption.ThisOnly -> WalletEditScope.ThisOnly
-            SeriesEditOption.ThisAndLater -> WalletEditScope.ThisAndNext
+            SeriesEditOption.ThisDayAndLater, SeriesEditOption.ThisAndLater -> WalletEditScope.ThisAndNext
             SeriesEditOption.All -> WalletEditScope.All
         }
         service.editSeries(uuid, scope, draft.amount, draft.date, draft.rule, draft.title, draft.category.key, kindOf(draft), installmentCount)

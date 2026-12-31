@@ -45,7 +45,7 @@ data class GroupRowHistory(
         val BOOKKEEPING: Set<String> = setOf(
             GroupWire.CREATED_BY, "budget_month_date", "unadjusted_date", "statement_uuid",
             "parent_transaction_uuid", "settled_by_transaction_uuid", "cancelled_by_transaction_uuid",
-            "statement_payment_uuid", "series_period", "import_batch_uuid", "created_at",
+            "statement_payment_uuid", "series_period", "repeat_rule", "import_batch_uuid", "created_at",
         )
 
         val FIELD_ORDER = listOf(

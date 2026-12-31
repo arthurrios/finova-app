@@ -219,6 +219,7 @@ fun AllocationDetailsScreen(
     pendingDelete?.let { row ->
         DeleteTransactionDialog(
             kind = row.seriesKind,
+            oneDay = row.oneDay,
             onDelete = { option ->
                 pendingDelete = null
                 viewModel.deleteTransaction(row, option)

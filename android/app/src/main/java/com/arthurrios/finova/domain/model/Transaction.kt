@@ -57,7 +57,14 @@ data class Transaction(
      * balance like any row, but it is never spending or income in a budget or a chart.
      */
     val walletTransferUuid: String? = null,
+    /** How the row's series repeats (`RepeatRule` text). Null: a one-off, or the plain monthly repeat. */
+    val repeatRule: String? = null,
 ) {
+    /** The rule, or null when there is none or this version can not read it. */
+    val repeat: com.arthurrios.finova.domain.series.RepeatRule? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        com.arthurrios.finova.domain.series.RepeatRule.parse(repeatRule)
+    }
+
     val isWalletTransfer: Boolean get() = walletTransferUuid != null
 
     val signedAmount: Long get() = if (type == TransactionType.Income) amount else -amount

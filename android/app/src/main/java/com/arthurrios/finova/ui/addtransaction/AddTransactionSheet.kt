@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -64,6 +67,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -84,6 +89,9 @@ import com.arthurrios.finova.domain.model.BusinessDayRule
 import com.arthurrios.finova.domain.model.CreditCard
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
+import com.arthurrios.finova.domain.series.JoinableSeries
+import com.arthurrios.finova.domain.series.RepeatDay
+import com.arthurrios.finova.domain.series.RepeatPattern
 import com.arthurrios.finova.domain.series.TransactionDraft
 import com.arthurrios.finova.domain.time.BusinessDayAdjuster
 import com.arthurrios.finova.ui.components.CurrencyTextField
@@ -112,6 +120,10 @@ data class AddTransactionRequest(
     val split: List<com.arthurrios.finova.domain.wallet.IncomeSplitPart>? = null,
     /** True once the user changed the parts in this sheet. */
     val splitEdited: Boolean = false,
+    /** How it repeats (recurring only). Opening an edit: the repeat it has. Saving: the new one, or null when untouched. */
+    val repeat: RepeatPattern? = null,
+    /** First rows of other series that become part of this repeat. */
+    val joining: Set<Long> = emptySet(),
 )
 
 // Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
@@ -137,6 +149,8 @@ fun AddTransactionSheet(
     onCreateCard: () -> Unit = {},
     /** False for a wallet entry (2.0): it is already in its own currency and never on a card. */
     allowForeignAndCards: Boolean = true,
+    /** Editing a repeat: other series that look like the same money on another day. */
+    joinable: List<JoinableSeries> = emptyList(),
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focusManager = LocalFocusManager.current
@@ -211,6 +225,22 @@ fun AddTransactionSheet(
     var splitTouched by remember { mutableStateOf(!editing?.split.isNullOrEmpty()) }
     var splitEdited by remember { mutableStateOf(false) }
     var showSplit by remember { mutableStateOf(false) }
+
+    // The repeat. Nothing picked: every month on the date's day (add), or as it is (edit).
+    var pickedRepeat by remember { mutableStateOf<RepeatPattern?>(null) }
+    var editedRepeat by remember { mutableStateOf(editing?.repeat) }
+    var joining by remember { mutableStateOf(emptySet<Long>()) }
+    var showRepeat by remember { mutableStateOf(false) }
+    var showNoDates by remember { mutableStateOf(false) }
+    val repeatDate = date ?: LocalDate.now()
+    val shownRepeat = pickedRepeat ?: editedRepeat ?: RepeatPattern(days = listOf(RepeatDay.day(repeatDate.dayOfMonth)))
+    // A repeat in a wallet of another currency is a plain monthly one.
+    val repeatAvailable = mode == AddMode.Recurring && allowForeignAndCards
+    /** The date field moved: that day of the repeat follows it. */
+    fun moveRepeatDay(old: Int, new: Int) {
+        pickedRepeat = pickedRepeat?.movingDay(old, new)
+        editedRepeat = editedRepeat?.movingDay(old, new)
+    }
     // A new income splits in every mode (Arthur 2026-12-18): a repeating one copies the parts to
     // every month, installments to every installment. An edit still splits all but installments.
     val splitAvailable = allowForeignAndCards && hasWallets && type == TransactionType.Income &&
@@ -309,6 +339,13 @@ fun AddTransactionSheet(
                     keyboardType = KeyboardType.Number,
                     suffix = if (installments.isEmpty()) null else " " + stringResource(R.string.add_transaction_installments_suffix),
                 )
+            }
+
+            AnimatedVisibility(visible = repeatAvailable) {
+                RepeatRow(shownRepeat.summary(repeatDate)) {
+                    closeKeyboard()
+                    showRepeat = true
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S5)) {
@@ -469,6 +506,10 @@ fun AddTransactionSheet(
                     if (!valid) return@FinovaButton
                     // Parts larger than the income: the row shows the rest in red and nothing is saved.
                     if (splitInvalid) return@FinovaButton
+                    if (repeatAvailable && pickedRepeat != null && shownRepeat.nextDates(date!!).isEmpty()) {
+                        showNoDates = true
+                        return@FinovaButton
+                    }
                     val chosenType = type ?: run {
                         showTypeAlert = true
                         return@FinovaButton
@@ -513,6 +554,8 @@ fun AddTransactionSheet(
                             installments = installmentCount,
                             split = splitParts.takeIf { splitAvailable && splitTouched && chosenType == TransactionType.Income },
                             splitEdited = splitEdited,
+                            repeat = pickedRepeat.takeIf { repeatAvailable },
+                            joining = joining.takeIf { repeatAvailable && pickedRepeat != null }.orEmpty(),
                         )
                     )
                 },
@@ -536,6 +579,29 @@ fun AddTransactionSheet(
         )
     }
 
+    if (showRepeat) {
+        RepeatOptionsSheet(
+            initial = shownRepeat,
+            date = repeatDate,
+            joinable = joinable,
+            onDone = { pattern, joined ->
+                joining = joined
+                pickedRepeat = pattern.takeUnless { it == editedRepeat && joined.isEmpty() }
+                showRepeat = false
+            },
+            onDismiss = { showRepeat = false },
+        )
+    }
+
+    if (showNoDates) {
+        AlertDialog(
+            onDismissRequest = { showNoDates = false },
+            title = { Text(stringResource(R.string.alert_error)) },
+            text = { Text(stringResource(R.string.repeat_preview_none)) },
+            confirmButton = { TextButton(onClick = { showNoDates = false }) { Text(stringResource(R.string.alert_ok)) } },
+        )
+    }
+
     if (showDatePicker) {
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = (date ?: LocalDate.now()).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
@@ -545,7 +611,9 @@ fun AddTransactionSheet(
             confirmButton = {
                 TextButton(onClick = {
                     pickerState.selectedDateMillis?.let {
+                        val old = repeatDate.dayOfMonth
                         date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                        moveRepeatDay(old, date!!.dayOfMonth)
                         coachMarks?.post(CoachMarkEvent.FieldFilled(CoachMarkTarget.TransactionDate))
                     }
                     showDatePicker = false
@@ -752,6 +820,29 @@ private fun PaymentMethodSection(
                 }
             }
         }
+    }
+}
+
+/** "Every month · day 15 ›": how a recurring transaction repeats. */
+@Composable
+private fun RepeatRow(summary: String, onClick: () -> Unit) {
+    val title = stringResource(R.string.repeat_title)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Spacing.InputHeight)
+            .clip(RoundedCornerShape(CornerRadius.Large))
+            .border(1.dp, FinovaColors.Gray300, RoundedCornerShape(CornerRadius.Large))
+            .background(FinovaColors.Gray200)
+            .clickable(onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = title }
+            .padding(horizontal = Spacing.S3, vertical = Spacing.S2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.S2),
+    ) {
+        Icon(Icons.Outlined.Repeat, null, tint = FinovaColors.Gray700, modifier = Modifier.size(18.dp))
+        Text(summary, style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
+        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = FinovaColors.Gray500, modifier = Modifier.size(12.dp))
     }
 }
 

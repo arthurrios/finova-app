@@ -36,7 +36,7 @@ object SyncFieldClocks {
                 "title", "category", "type", "amount", "date", "is_recurring", "has_installments",
                 "installment_number", "total_installments", "original_amount", "is_statement_overridden",
                 "is_early_payment", "is_cancellation_refund", "is_statement_payment", "business_day_rule",
-                "unadjusted_date", "series_period", "fx_currency", "fx_amount", "fx_rate_micros", "fx_rate_date",
+                "unadjusted_date", "series_period", "repeat_rule", "fx_currency", "fx_amount", "fx_rate_micros", "fx_rate_date",
                 "fx_locked_at", "fx_entry_rate_micros", "fx_entry_rate_date", "fx_is_received", "fx_rate_source",
                 "fx_fee_bps", "fx_spread_micros", "wallet_transfer_uuid",
             ) + mapOf(

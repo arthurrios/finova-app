@@ -109,7 +109,7 @@ class GroupSchemaMigrationTest {
     @Test fun theMigrationIsDeclared() {
         val source = listOf("src/main/java", "app/src/main/java").map { File(it, "com/arthurrios/finova/data/db/FinovaDatabase.kt") }.first { it.exists() }.readText()
         assertTrue(source.contains("Migration11To12(uid)"))
-        assertTrue(source.contains("const val VERSION = 12"))
+        assertTrue(source.contains("const val VERSION = 13"))
         assertTrue(source.contains("SpaceIndexes.ensure(db)"))
     }
 

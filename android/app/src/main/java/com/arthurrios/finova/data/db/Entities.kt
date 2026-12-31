@@ -81,6 +81,8 @@ data class TransactionEntity(
     @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
     /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
     @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
+    /** How the series repeats (version 13, iOS `repeat_rule`): `RepeatRule` text. Null on every older row. */
+    @ColumnInfo(name = "repeat_rule") val repeatRule: String? = null,
 )
 
 /**

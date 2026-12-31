@@ -98,6 +98,8 @@ data class TransactionRowUi(
     val foreign: com.arthurrios.finova.domain.fx.ForeignAmount? = null,
     /** An income with parts in wallets: the row shows the split mark after the date (iOS). */
     val isSplit: Boolean = false,
+    /** A repeat with several days a month: the day this row stands for (the delete question names it). */
+    val oneDay: com.arthurrios.finova.domain.series.RepeatDay? = null,
 )
 
 /** How a stored (or statement) row shows in a list. Shared by the dashboard and statement details. */
@@ -122,4 +124,5 @@ fun Transaction.toRowUi() = TransactionRowUi(
     isSettledEarly = isSettledEarly,
     seriesKind = SeriesRules.kindOf(this),
     foreign = foreign.takeUnless { isCreditCardStatement },
+    oneDay = com.arthurrios.finova.domain.series.RepeatSeries.oneDay(this),
 )
