@@ -29,6 +29,12 @@ final class TransactionDetailsViewModel {
     return WalletService.shared.entry(uuid: uuid)
   }
 
+  /// An income in a wallet of another currency has a value in the main currency the user can type.
+  var canEnterWalletFinalValue: Bool {
+    guard let entry = walletEntry, let currency = walletCurrency else { return false }
+    return entry.kind == .income && entry.transferUuid == nil && currency != AppConfig.currencyCode
+  }
+
   func deleteTransaction() -> Result<Void, Error> {
     guard let transactionId = transaction.id else {
       return .failure(

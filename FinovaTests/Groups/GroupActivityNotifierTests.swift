@@ -350,6 +350,13 @@ final class GroupActivityNotifierTests: XCTestCase {
         moved.values["amount"] = .int(1_760_000)
         moved.values["fx_rate_micros"] = .int(5_415_000)
         XCTAssertTrue(GroupActivityNotifier.onlyRateMoved(before: before, after: moved))
+        var final = moved
+        final.values["fx_is_received"] = .bool(true)
+        XCTAssertFalse(GroupActivityNotifier.onlyRateMoved(before: final, after: {
+            var again = final
+            again.values["amount"] = .int(1_800_000)
+            return again
+        }()), "a second final value is an edit")
 
         var typed = moved
         typed.values["fx_amount"] = .int(350000)

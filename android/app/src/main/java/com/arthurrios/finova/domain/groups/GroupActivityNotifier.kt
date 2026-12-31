@@ -156,6 +156,8 @@ object GroupActivityNotifier {
     /** A foreign row where only the conversion changed: the app moved it to a newer rate or locked it. */
     fun onlyRateMoved(before: SyncRowState?, after: SyncRowState?): Boolean {
         if (before == null || after == null || text(after.values["fx_currency"]) == null) return false
+        // A final value typed by hand is an edit, also when it replaces an earlier typed one.
+        if (after.values["fx_is_received"] == SyncValue.Bool(true)) return false
         val changed = changedFields(before, after)
         return changed.isNotEmpty() && RATE_FIELDS.containsAll(changed)
     }

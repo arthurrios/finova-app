@@ -53,6 +53,12 @@ class WalletMonthIncomeTest {
         assertEquals(emptyList<String>(), s.missingRateCurrencies)
     }
 
+    @Test fun aFinalValueCountsBeforePaydayWithNoEstimate() {
+        val s = summary(listOf(entry("a", "usd", 100_000, december.atDay(20), kept = 545_000).copy(marketRateMicros = 5_000_000)))
+        assertEquals(545_000L, s.totalMainMinor)
+        assertFalse(s.isEstimate)
+    }
+
     /**
      * A R$ 10.000 salary split: R$ 6.000 sent to the USD wallet (US$ 1.150 arrived) and R$ 1.000 to
      * the EUR wallet. Each part shows in its wallet; Main keeps R$ 3.000; the total is still R$ 10.000.

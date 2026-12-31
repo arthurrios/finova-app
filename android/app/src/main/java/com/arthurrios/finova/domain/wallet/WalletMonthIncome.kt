@@ -70,7 +70,7 @@ data class WalletMonthIncome(
          * after [today] has not arrived yet.
          *
          * An entry that arrived and kept its value in the main currency on the day received uses
-         * that value. Any other entry uses today's rate and makes its row an estimate.
+         * that value, and so does an entry with a final value typed by the user, arrived or not. Any other entry uses today's rate and makes its row an estimate.
          *
          * [mainIncomeIds] are the ids of the incomes in [mainIncomeMinor]. A split part of one of them
          * moves to its wallet's row, at the main amount its transfer took out, and that amount
@@ -103,7 +103,7 @@ data class WalletMonthIncome(
                         continue
                     }
                     val kept = e.counterAmountMinor
-                    if (!e.date.isAfter(today) && e.counterCurrency == mainCurrency && kept != null) {
+                    if ((!e.date.isAfter(today) || e.hasFinalValue) && e.counterCurrency == mainCurrency && kept != null) {
                         main = main?.plus(kept)
                         continue
                     }

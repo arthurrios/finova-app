@@ -1388,8 +1388,8 @@ final class TransactionDetailsView: UIView {
         row("wallet.details.wallet".localized, "\(wallet.name) · \(wallet.currency)"))
       if entry.kind == .income, let counter = entry.counterAmountMinor {
         transactionDetailsContentView.addArrangedSubview(row(
-          "wallet.details.valueThen".localized,
-          ValueMask.isActive ? ValueMask.placeholder : "≈ " + WalletText.main(counter)))
+          (entry.hasFinalValue ? "fx.received.title" : "wallet.details.valueThen").localized,
+          ValueMask.isActive ? ValueMask.placeholder : (entry.hasFinalValue ? "" : "≈ ") + WalletText.main(counter)))
       }
     }
   }
@@ -1519,6 +1519,7 @@ final class TransactionDetailsView: UIView {
 
     configureEarlyPaymentSections(with: viewModel)
     configureExchangeRate(with: viewModel.transaction, valueHidden: isValueHidden)
+    if viewModel.canEnterWalletFinalValue { showEnterFinalValue() }
   }
 
   /// The two faces of early payment on this screen: the entry point on an installment that still has
@@ -1743,8 +1744,14 @@ extension TransactionDetailsView {
     delegate?.didTapEnterAmountReceived()
   }
 
+  fileprivate func showEnterFinalValue() {
+    enterReceivedRow.container.isHidden = false
+    enterReceivedRow.label.text = "fx.details.enterReceived".localized
+    enterReceivedRow.value.text = nil
+  }
+
   /// The EXCHANGE RATE card: received in, rate, rate date, change since added, and a footnote. The
-  /// "Enter amount received" row shows only after the lock.
+  /// "Enter final value" row under it shows at any time, before payday too.
   fileprivate func configureExchangeRate(with transaction: Transaction, valueHidden: Bool) {
     guard let fx = transaction.foreign else {
       exchangeRateHeaderView.isHidden = true
@@ -1856,14 +1863,7 @@ extension TransactionDetailsView {
 
     exchangeRateHeaderView.isHidden = false
     exchangeRateCard.isHidden = false
-    // A split income: the amount received is for the share that stayed in the main account. When
-    // every unit went to wallets there is no share, so the row hides.
-    let sentToWallets = transaction.id.map {
-      WalletService.shared.splitParts(incomeId: $0).reduce(0) { $0 + $1.sourceMinor }
-    } ?? 0
-    enterReceivedRow.container.isHidden = !fx.isLocked || fx.amount - sentToWallets <= 0
-    enterReceivedRow.label.text = "fx.details.enterReceived".localized
-    enterReceivedRow.value.text = nil
+    showEnterFinalValue()
   }
 
   private func row(_ title: String, _ value: String?, trailing: UIView? = nil) -> UIView {

@@ -29499,13 +29499,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Amount received, typed by you."
+            "value": "Final value, typed by you."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Valor recebido, digitado por você."
+            "value": "Valor final, digitado por você."
           }
         }
       }
@@ -29517,13 +29517,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter amount received"
+            "value": "Enter final value"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Informar valor recebido"
+            "value": "Informar valor final"
           }
         }
       }
@@ -29535,13 +29535,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Amount received"
+            "value": "Final value"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Valor recebido"
+            "value": "Valor final"
           }
         }
       }
@@ -29553,13 +29553,47 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "How much arrived in your account for %@?"
+            "value": "How much do you get for %@? The exchange rate will not change this value."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quanto caiu na sua conta pelos %@?"
+            "value": "Quanto você recebe pelos %@? A cotação não vai mudar esse valor."
+          }
+        }
+      }
+    },
+    "fx.received.useRate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the exchange rate"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar a cotação"
+          }
+        }
+      }
+    },
+    "fx.card.finalValue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Final value typed by you"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valor final digitado por você"
           }
         }
       }

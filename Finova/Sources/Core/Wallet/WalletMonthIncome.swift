@@ -64,7 +64,7 @@ struct WalletMonthIncome: Equatable {
   /// - `now`: epoch seconds. An entry dated after it has not arrived yet.
   ///
   /// An entry that arrived and kept its value in the main currency on the day received uses that
-  /// value. Any other entry uses today's rate and makes its row an estimate.
+  /// value, and so does an entry with a final value typed by the user, arrived or not. Any other entry uses today's rate and makes its row an estimate.
   static func summary(
     month: Int, mainCurrency: String, mainIncomeMinor: Int, mainIncomeIds: Set<Int> = [], wallets: [Wallet],
     entries: [WalletEntry], todayRates: [String: Int], now: Int
@@ -89,7 +89,7 @@ struct WalletMonthIncome: Equatable {
           main = main.map { $0 + moved }
           continue
         }
-        if e.date <= now, e.counterCurrency == mainCurrency, let kept = e.counterAmountMinor {
+        if e.date <= now || e.hasFinalValue, e.counterCurrency == mainCurrency, let kept = e.counterAmountMinor {
           main = main.map { $0 + kept }
           continue
         }

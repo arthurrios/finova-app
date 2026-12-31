@@ -415,7 +415,10 @@ fun AddTransactionSheet(
                 val cached = fx.cachedLatest(selectedCurrency)
                 val typedRate = manualRate
                 val rateMicros = locked?.rateMicros ?: typedRate ?: cached?.rateMicros
+                // A final value typed by the user already has every fee and difference inside.
+                val hasFinalValue = locked?.isReceivedAmount == true
                 val rateLabel = when {
+                    hasFinalValue -> stringResource(R.string.fx_card_final_value)
                     locked != null -> stringResource(R.string.fx_card_locked, locked.lockedAt?.let(FxFormat::shortDate).orEmpty())
                     typedRate != null -> stringResource(R.string.fx_hint_manual)
                     cached != null -> fxSourceText(cached)
@@ -438,9 +441,9 @@ fun AddTransactionSheet(
                     rateLabel = rateLabel,
                     rateTappable = locked == null,
                     onRateTap = { showManualRate = true },
-                    diffCents = diffCentsValue,
+                    diffCents = if (hasFinalValue) 0 else diffCentsValue,
                     onDiffChange = { diffCentsValue = it },
-                    feeText = feeText,
+                    feeText = if (hasFinalValue) "" else feeText,
                     onFeeChange = { feeText = it },
                     defaultState = defaultState,
                     onSaveDefault = {
@@ -535,6 +538,7 @@ fun AddTransactionSheet(
                             else cached?.let { it.quotedAt ?: FxDay.epoch(it.date) },
                             feeBps = fee,
                             spreadMicros = spreadMicros(diffCentsValue, currencyCode),
+                            oldAmount = editing?.draft?.amount,
                         ) ?: run {
                             // No rate anywhere: ask for one, then the user taps Save again.
                             showManualRate = true

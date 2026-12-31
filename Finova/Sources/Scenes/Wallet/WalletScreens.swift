@@ -822,8 +822,9 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
     }
     info.append(WalletViews.keyValue("wallet.details.wallet".localized, "\(wallet.name) · \(wallet.currency)", bold: false))
     if e.kind == .income, let counter = e.counterAmountMinor {
-      info.append(WalletViews.keyValue("wallet.details.valueThen".localized,
-        WalletText.shown("≈ " + WalletText.main(counter)), bold: false))
+      info.append(WalletViews.keyValue(
+        (e.hasFinalValue ? "fx.received.title" : "wallet.details.valueThen").localized,
+        WalletText.shown((e.hasFinalValue ? "" : "≈ ") + WalletText.main(counter)), bold: false))
     }
     stack.addArrangedSubview(WalletViews.card(info, spacing: Metrics.spacing3))
 

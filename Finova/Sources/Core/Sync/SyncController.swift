@@ -490,7 +490,9 @@ final class SyncController {
     static let userStartedReasons: Set<String> = ["enable", "resume", "command", "confirm deletes", "connect", "sync now"]
 
     /// Read and written on `queue` only. Opened by the dashboard, closed by the login screen.
-    private var loginGate = SyncLoginGate()
+    private var loginGate = SyncLoginGate() {
+        didSet { let open = loginGate.isOpen; runEndLock.withLock { _isPastLogin = open } }
+    }
 
     /// The dashboard is on screen: the user is in. The first time, this is the launch's run.
     func userPassedLogin() {
@@ -563,10 +565,31 @@ final class SyncController {
                 self?.pendingReason = nil
                 self?.runNow(reason: reason)
                 self?.openNotTold = false
+                self?.runEndLock.withLock { self?._lastRunEnd = Date() }
             }
             self.pendingRun = item
             self.pendingReason = reason
             self.queue.asyncAfter(deadline: .now() + delay, execute: item)
+        }
+    }
+
+    private let runEndLock = NSLock()
+    private var _lastRunEnd = Date.distantPast
+    private var _isPastLogin = false
+
+    /// Waits for the first run that ends after `opened`, at most `seconds`. The exchange rate pass at
+    /// app open comes after it: a final value typed on another device must arrive before this device
+    /// may lock the same row with the market rate. No wait when nothing syncs.
+    func waitForRun(since opened: Date, atMost seconds: TimeInterval = 20) async {
+        guard (isEnabled && !isPaused) || groupsRunAlone else { return }
+        // No run starts at the login screen: count from the moment the user is in (10 minutes at most).
+        while !runEndLock.withLock({ _isPastLogin }), Date().timeIntervalSince(opened) < 600 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        let start = Date()
+        while Date().timeIntervalSince(start) < seconds,
+              runEndLock.withLock({ _lastRunEnd }) < opened {
+            try? await Task.sleep(nanoseconds: 250_000_000)
         }
     }
 

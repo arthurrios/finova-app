@@ -1073,10 +1073,12 @@
     <string name="fx_details_locks_on_payday">Trava no dia do pagamento.</string>
     <string name="fx_details_locked_on">Travado em %s.</string>
     <string name="fx_details_estimate">Estimativa: spread, IOF e taxas do banco podem mudar o valor.</string>
-    <string name="fx_details_received_note">Valor recebido, digitado por você.</string>
-    <string name="fx_details_enter_received">Informar valor recebido</string>
-    <string name="fx_received_title">Valor recebido</string>
-    <string name="fx_received_message">Quanto caiu na sua conta pelos %s?</string>
+    <string name="fx_details_received_note">Valor final, digitado por você.</string>
+    <string name="fx_details_enter_received">Informar valor final</string>
+    <string name="fx_received_title">Valor final</string>
+    <string name="fx_received_message">Quanto você recebe pelos %s? A cotação não vai mudar esse valor.</string>
+    <string name="fx_received_use_rate">Usar a cotação</string>
+    <string name="fx_card_final_value">Valor final digitado por você</string>
     <string name="fx_received_save">Salvar</string>
     <string name="fx_source_market">Cotação de mercado · %s</string>
     <string name="fx_day_today">hoje</string>

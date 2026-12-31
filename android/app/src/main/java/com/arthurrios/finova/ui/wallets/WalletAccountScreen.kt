@@ -241,7 +241,10 @@ fun WalletEntryDetailsScreen(
                 }
                 KeyValue(stringResource(R.string.wallet_details_wallet), "${wallet.name} · ${wallet.currency}")
                 if (e.kind == WalletEntryKind.Income) e.counterAmountMinor?.let {
-                    KeyValue(stringResource(R.string.wallet_details_value_then), "≈ " + WalletText.money(it, main))
+                    KeyValue(
+                        stringResource(if (e.hasFinalValue) R.string.fx_received_title else R.string.wallet_details_value_then),
+                        (if (e.hasFinalValue) "" else "≈ ") + WalletText.money(it, main),
+                    )
                 }
             }
             d.splitParent?.let { (income, title) ->

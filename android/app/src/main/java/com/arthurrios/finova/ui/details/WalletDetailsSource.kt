@@ -50,6 +50,15 @@ class WalletDetailsSource(
         family.mapNotNull { transaction(it) }
     }
 
+    /** The opened income's value in the main currency, when its wallet is in another one (null otherwise). */
+    suspend fun finalValue(): WalletFinalValueUi? {
+        val e = service.entry(entryUuid)?.takeIf { it.kind == WalletEntryKind.Income && it.transferUuid == null } ?: return null
+        if (service.wallet(e.walletUuid)?.currency?.takeIf { it != service.mainCurrency } == null) return null
+        return WalletFinalValueUi(service.mainCurrency, e.counterAmountMinor, e.hasFinalValue)
+    }
+
+    suspend fun setFinalValue(mainMinor: Long?, latestRateMicros: Long?) = service.setFinalValue(entryUuid, mainMinor, latestRateMicros)
+
     /** Port of WalletLedger.transaction: only a plain income or expense is a row. */
     fun transaction(e: WalletEntry): Transaction? {
         if (e.transferUuid != null || e.splitOfTransactionId != null) return null

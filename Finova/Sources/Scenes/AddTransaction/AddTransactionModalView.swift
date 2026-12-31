@@ -1530,7 +1530,7 @@ final class AddTransactionModalView: UIView {
         newDate: Int(pickedDate.timeIntervalSince1970), currency: selectedCurrency,
         typedAmount: amount, appCurrency: AppConfig.currencyCode,
         liveRateMicros: live?.micros, liveRateDate: live?.date,
-        feeBps: typedFeeBps, spreadMicros: typedSpreadMicros)
+        feeBps: typedFeeBps, spreadMicros: typedSpreadMicros, oldAmount: editingTransaction?.amount)
       if fx == nil {
         // No rate anywhere: ask for one, then the user taps Save again.
         fxRateTapped()
@@ -1816,9 +1816,11 @@ final class AddTransactionModalView: UIView {
     fxDiffUnitLabel.text = "fx.diff.unit".localized("\(symbol) 1")
     updateDefaultButton()
 
-    let fee = typedFeeBps
+    // A final value typed by the user already has every fee and difference inside.
+    let hasFinalValue = editingTransaction?.foreign.map { $0.isReceivedAmount && $0.currency == selectedCurrency } ?? false
+    let fee = hasFinalValue ? 0 : typedFeeBps
     fxFeeField.setError(!feeTextIsValid)
-    let spread = typedSpreadMicros
+    let spread = hasFinalValue ? 0 : typedSpreadMicros
 
     let rateMicros: Int
     if let fx = editingTransaction?.foreign, fx.isLocked, fx.currency == selectedCurrency,
@@ -1826,7 +1828,8 @@ final class AddTransactionModalView: UIView {
     {
       rateMicros = locked
       let day = fx.lockedAt.map { ForeignCurrencyService.shortDate(epoch: $0) } ?? ""
-      fxRateButton.setTitle("fx.card.locked".localized(day), for: .normal)
+      fxRateButton.setTitle(
+        hasFinalValue ? "fx.card.finalValue".localized : "fx.card.locked".localized(day), for: .normal)
       fxRateButton.setTitleColor(Colors.gray500, for: .disabled)
       fxRateButton.setTitleColor(Colors.gray500, for: .normal)
       fxRateButton.isEnabled = false

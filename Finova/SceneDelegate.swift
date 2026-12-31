@@ -201,8 +201,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     logInfo("Scene will enter foreground - triggering app refresh")
     triggerAppRefresh()
     // Foreign-currency income: lock what reached payday (with that day's rate, even after days
-    // closed) and move live rows to the newest rate. Also runs on a cold launch.
-    Task { await ForeignCurrencyService.shared.refresh() }
+    // closed) and move live rows to the newest rate. Also runs on a cold launch. Sync goes first, so
+    // a final value typed on another device is here before a row locks.
+    let opened = Date()
+    Task {
+      await SyncController.shared.waitForRun(since: opened)
+      await ForeignCurrencyService.shared.refresh()
+    }
   }
 
   func sceneDidEnterBackground(_ scene: UIScene) {

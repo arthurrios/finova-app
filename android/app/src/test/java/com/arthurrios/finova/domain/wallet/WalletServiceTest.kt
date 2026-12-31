@@ -5,6 +5,7 @@ import com.arthurrios.finova.domain.model.TransactionType
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -518,10 +519,30 @@ class WalletServiceTest {
         assertEquals(2_725_000L, r.amount)
         assertEquals(500_000L, r.foreign!!.amount)
         assertEquals(5_450_000L, r.foreign!!.rateMicros)
-        assertNull(
-            "nothing stayed in the main account: there is no share to receive",
-            com.arthurrios.finova.domain.fx.FxEditPlanner.received(locked, 2_725_000, "BRL", listOf(500_000L)),
-        )
+        val all = com.arthurrios.finova.domain.fx.FxEditPlanner.received(locked, 2_725_000, "BRL", listOf(500_000L))!!
+        assertEquals("everything went to wallets: the value is for the whole income", 2_725_000L, all.amount)
+        assertNull(com.arthurrios.finova.domain.fx.FxEditPlanner.received(locked, 2_725_000, "BRL", listOf(600_000L)))
+    }
+
+    /** "Enter final value" on an income kept in a wallet of another currency (Arthur 2026-12-31). */
+    @Test fun aFinalValueOnAWalletIncome() = runBlocking {
+        val w = wallets.createWallet("Wise", "EUR", 0)
+        val day = month(0).atDay(9)
+        val e = wallets.addEntry(w.uuid, WalletEntryKind.Income, 100_000, day, "Pay", null, 6_000_000, 600_000)
+        assertFalse(e.hasFinalValue)
+        wallets.setFinalValue(e.uuid, 580_000)
+        val typed = wallets.entry(e.uuid)!!
+        assertTrue(typed.hasFinalValue)
+        assertEquals(580_000L, typed.counterAmountMinor)
+        assertEquals(100_000L, typed.amountMinor)
+        wallets.updateEntry(e.uuid, 100_000, day.plusDays(2), "Pay 2", null)
+        assertEquals(580_000L, wallets.entry(e.uuid)!!.counterAmountMinor)
+        wallets.updateEntry(e.uuid, 200_000, day, "Pay 2", null)
+        assertEquals("a new amount keeps its rate", 1_160_000L, wallets.entry(e.uuid)!!.counterAmountMinor)
+        wallets.setFinalValue(e.uuid, null)
+        val back = wallets.entry(e.uuid)!!
+        assertFalse(back.hasFinalValue)
+        assertEquals(1_200_000L, back.counterAmountMinor)
     }
 
     /** US$ 1.000 at R$ 5 = R$ 5.000; half goes to the USD wallet. The rate moves to R$ 6: the part follows. */

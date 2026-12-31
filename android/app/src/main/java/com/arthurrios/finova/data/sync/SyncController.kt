@@ -188,11 +188,40 @@ class SyncController(private val context: Context, private val container: AppCon
         db.openHelper.readableDatabase.query(SyncEditTrigger.EDITED_AFTER, arrayOf<Any?>(runStartClock))
             .use { it.moveToFirst() && it.getInt(0) > 0 }
 
+    /** When the app last came to the front, epoch milliseconds (`MainActivity.onResume`). */
+    @Volatile var openedAt = 0L
+    @Volatile private var lastRunEnd = 0L
+
+    /**
+     * Waits for the first run that ends after the app came to the front, 20 seconds at most. No wait
+     * when this login does not sync. No run starts at the login screen, so the time counts from the
+     * moment the user is in (10 minutes at most). iOS `SyncController.waitForRun`.
+     */
+    suspend fun waitForOpenRun() {
+        val opened = openedAt
+        val syncs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { syncAccount() != null && auth.isConnected }
+        if (!syncs) return
+        kotlinx.coroutines.withTimeoutOrNull(600_000) { while (!loginGate.isOpen) kotlinx.coroutines.delay(500) }
+        kotlinx.coroutines.withTimeoutOrNull(20_000) { while (lastRunEnd < opened) kotlinx.coroutines.delay(250) }
+    }
+
     /**
      * One run. Called by `SyncWorker` on a background thread. [foreground] is called with the progress
      * notification when the run becomes big (the worker keeps the process alive with it).
      */
     fun runOnce(
+        reason: String,
+        confirmDeletes: Boolean,
+        shouldStop: () -> Boolean,
+        foreground: (android.app.Notification) -> Unit,
+    ): Boolean =
+        try {
+            run(reason, confirmDeletes, shouldStop, foreground)
+        } finally {
+            lastRunEnd = System.currentTimeMillis()
+        }
+
+    private fun run(
         reason: String,
         confirmDeletes: Boolean,
         shouldStop: () -> Boolean,

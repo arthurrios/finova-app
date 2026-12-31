@@ -27,7 +27,7 @@ struct ForeignAmount: Codable, Equatable {
   var entryRateMicros: Int?
   /// Provider date of the entry rate, epoch seconds at local midnight.
   var entryRateDate: Int?
-  /// The user typed the R$ actually received after the lock ("Enter amount received").
+  /// The user typed the final R$ ("Enter final value"), before or after payday. The row is locked then.
   /// Then `rateMicros` holds the implied rate and Details says "Amount received".
   var isReceivedAmount: Bool = false
   /// "market" or "ecb": where the locked rate came from (`FxSource.rawValue`). For a market rate

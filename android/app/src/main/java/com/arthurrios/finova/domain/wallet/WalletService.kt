@@ -216,11 +216,39 @@ class WalletService(
         val newKind = kind ?: e.kind
         val plain = setOf(WalletEntryKind.Income, WalletEntryKind.Expense)
         if (newKind != e.kind && !(e.kind in plain && newKind in plain)) throw WalletException(WalletException.Reason.InvalidSides)
-        var updated = e.copy(amountMinor = amountMinor, date = date, title = title, category = category, kind = newKind)
+        var updated = e.withAmount(amountMinor).copy(date = date, title = title, category = category, kind = newKind)
         if (rule != null) {
             val adjusted = com.arthurrios.finova.domain.time.BusinessDayAdjuster.adjust(date, rule)
             val shifts = rule != BusinessDayRule.Exact
             updated = updated.copy(date = adjusted, businessDayRule = if (shifts) rule else null, unadjustedDate = if (shifts) date else null)
+        }
+        store.upsertEntries(listOf(updated))
+        changed()
+    }
+
+    /**
+     * "Enter final value" on an income kept in a wallet of another currency: what it is worth in the
+     * main currency. Only this entry changes, never the other months of its series, and no balance or
+     * budget moves. Null takes the typed value back. [latestRateMicros] is the newest saved rate.
+     */
+    suspend fun setFinalValue(uuid: String, mainMinor: Long?, latestRateMicros: Long? = null) {
+        val e = entry(uuid)?.takeIf { it.kind == WalletEntryKind.Income && it.transferUuid == null }
+            ?: throw WalletException(WalletException.Reason.InvalidSides)
+        val currency = wallet(e.walletUuid)?.currency?.takeIf { it != mainCurrency }
+            ?: throw WalletException(WalletException.Reason.InvalidSides)
+        val updated = if (mainMinor != null) {
+            val implied = FxMath.impliedRateMicros(mainMinor, e.amountMinor, FxCurrency.digits(currency), FxCurrency.digits(mainCurrency))
+                ?: throw WalletException(WalletException.Reason.InvalidAmount)
+            e.copy(
+                counterCurrency = mainCurrency, counterAmountMinor = mainMinor, rateMicros = implied,
+                marketRateMicros = e.marketRateMicros ?: e.rateMicros ?: latestRateMicros ?: implied,
+            )
+        } else {
+            val before = e.marketRateMicros?.takeIf { e.hasFinalValue } ?: return
+            e.copy(
+                counterCurrency = mainCurrency, rateMicros = before, marketRateMicros = null,
+                counterAmountMinor = com.arthurrios.finova.domain.fx.FxConversion.convert(e.amountMinor, currency, before, mainCurrency),
+            )
         }
         store.upsertEntries(listOf(updated))
         changed()
@@ -618,8 +646,8 @@ class WalletService(
                         WalletMath.pair(pickedDate, period, rule)
                     else -> continue
                 }
-                changes += row.copy(
-                    amountMinor = amountMinor, date = dates.second, unadjustedDate = dates.first, businessDayRule = rule,
+                changes += row.withAmount(amountMinor).copy(
+                    date = dates.second, unadjustedDate = dates.first, businessDayRule = rule,
                     title = title, category = category, kind = kind,
                 )
             }
@@ -638,8 +666,8 @@ class WalletService(
                         totalInstallments = count, originalAmountMinor = amountMinor,
                     )
                     val row = byNumber[number]
-                    changes += row?.copy(
-                        amountMinor = amount, date = adjusted, unadjustedDate = unadjusted, series = newInfo,
+                    changes += row?.withAmount(amount)?.copy(
+                        date = adjusted, unadjustedDate = unadjusted, series = newInfo,
                         businessDayRule = rule, title = title, category = category, kind = kind, isDeleted = false,
                     ) ?: WalletEntry(
                         uuid = DeterministicIdentity.walletInstallment(info.uuid, number), walletUuid = edited.walletUuid,

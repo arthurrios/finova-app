@@ -213,9 +213,42 @@ class FxMathTest {
         assertEquals(6_000_000L, r.foreign!!.entryRateMicros)
     }
 
-    @Test fun amountReceivedNeedsALockAndStoresTheImpliedRate() {
+    /** Arthur 2026-12-31: the final value can be typed before payday, and nothing changes it later. */
+    @Test fun aFinalValueTypedBeforePaydayStays() {
+        val live = ForeignAmount("USD", 333_333, entryRateMicros = 5_600_000)
+        val typed = FxEditPlanner.received(live, 1_812_347, "BRL", now = 77)!!
+        assertEquals(77L, typed.foreign!!.lockedAt)
+        assertEquals(1_812_347L, typed.amount)
+        for (day in listOf("2026-11-01", "2027-01-05")) assertNull(
+            FxRowPlanner.plan(1, LocalDate.parse(day), typed.amount, typed.foreign!!, "BRL", today, quote(6_000_000), quote(6_000_000), now),
+        )
+        val moved = FxEditPlanner.apply(
+            typed.foreign, LocalDate.of(2026, 12, 5), LocalDate.of(2026, 12, 9), "USD", 333_333, "BRL", 6_000_000, null,
+            oldAmount = typed.amount,
+        )!!
+        assertEquals(typed, moved)
+    }
+
+    @Test fun useTheExchangeRateTakesTheFinalValueBack() {
+        val live = ForeignAmount("USD", 500_000, entryRateMicros = 5_600_000)
+        val typed = FxEditPlanner.received(live, 2_725_000, "BRL")!!.foreign!!
+        val back = FxEditPlanner.followRateAgain(typed, "BRL", 6_000_000)!!
+        assertEquals(3_000_000L, back.amount)
+        assertEquals(live, back.foreign)
+        assertNull(FxEditPlanner.followRateAgain(live, "BRL", 6_000_000))
+    }
+
+    @Test fun anAmountMovedByAnotherDeviceGoesBackToTheTypedValue() {
+        val typed = FxEditPlanner.received(ForeignAmount("USD", 500_000), 2_725_000, "BRL")!!.foreign!!
+        assertEquals(2_725_000L, FxEditPlanner.repairMovedReceived(typed, 3_000_000, "BRL")!!.amount)
+        assertNull(FxEditPlanner.repairMovedReceived(typed, 2_725_000, "BRL"))
+        // A tiny rate (IDR) loses digits: that is no reason to touch the row.
+        val low = FxEditPlanner.received(ForeignAmount("IDR", 1_000_000_000), 333_333, "BRL")!!
+        assertNull(FxEditPlanner.repairMovedReceived(low.foreign!!, low.amount, "BRL"))
+    }
+
+    @Test fun amountReceivedStoresTheImpliedRate() {
         val live = ForeignAmount("USD", 500_000)
-        assertNull(FxEditPlanner.received(live, 2_800_000, "BRL"))
         val r = FxEditPlanner.received(live.copy(rateMicros = 5_000_000, lockedAt = 1), 2_800_000, "BRL")!!
         assertEquals(5_600_000L, r.foreign!!.rateMicros)
         assertTrue(r.foreign!!.isReceivedAmount)

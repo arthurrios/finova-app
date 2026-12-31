@@ -449,8 +449,6 @@ private struct DeletionPromptContent {
 // MARK: - Foreign-currency income
 
 extension TransactionDetailsViewController {
-  /// "Enter amount received": only after the lock. Saves the typed R$ as `amount`, keeps the foreign
-  /// amount and stores the implied rate, so the badge then includes spread, IOF and fees.
   func didTapSendToWallet() {
     guard let wallet = WalletService.shared.wallets().first else { return }
     WalletNavigator.present(
@@ -458,36 +456,87 @@ extension TransactionDetailsViewController {
       from: self)
   }
 
+  /// "Enter final value", at any time. The typed value locks this row: rate updates and the payday
+  /// lock leave it alone. Only this row changes, never the other months of its series.
   func didTapEnterAmountReceived() {
-    guard let id = viewModel.transaction.id, let fx = viewModel.transaction.foreign, fx.isLocked
+    if viewModel.walletCurrency != nil { return enterWalletFinalValue() }
+    guard GroupLockedAction.ensure(.transactions, id: viewModel.transaction.id, delete: false, from: self),
+      let id = viewModel.transaction.id, let fx = viewModel.transaction.foreign
     else { return }
     let app = AppConfig.currencyCode
-    // A split income: the amount received is only for the share that stayed in the main account
-    // (the money the bank converted). The parts in wallets never change here.
+    // A split income: the final value is only for the share that stayed in the main account (the
+    // money the bank converted). With nothing left there, it is for the whole income.
     let parts = WalletService.shared.splitParts(incomeId: id).map(\.sourceMinor)
-    let shareMinor = fx.amount - parts.reduce(0, +)
-    guard shareMinor > 0 else { return }
-    let legs = WalletService.shared.splitTotals()[id]?.mainMinor ?? 0
+    let restMinor = fx.amount - parts.reduce(0, +)
+    guard restMinor >= 0 else { return }
+    let legs = restMinor == 0 ? 0 : WalletService.shared.splitTotals()[id]?.mainMinor ?? 0
+    askFinalValue(
+      foreignText: ForeignCurrencyService.format(amountMinor: restMinor == 0 ? fx.amount : restMinor, currency: fx.currency),
+      currentMinor: viewModel.transaction.amount - legs,
+      onSave: { [weak self] typed in
+        // Read again: a rate pass or sync may have written the row while the question was open.
+        guard let self, let now = DBHelper.shared.fetchForeignAmounts()[id],
+          let result = FxEditPlanner.received(
+            old: now, typedAmount: typed, appCurrency: app, splitPartsMinor: parts)
+        else { return }
+        ForeignCurrencyService.shared.save(result, transactionId: id)
+        self.refreshTransactionData()
+      },
+      onUseRate: !fx.isReceivedAmount ? nil : { [weak self] in
+        guard let self,
+          let result = FxEditPlanner.followRateAgain(
+            old: fx, appCurrency: app,
+            liveRateMicros: ForeignCurrencyService.shared.cachedLatest(for: fx.currency)?.rateMicros)
+        else { return }
+        ForeignCurrencyService.shared.save(result, transactionId: id)
+        self.refreshTransactionData()
+        // A payday that came already locks again now, with that day's rate.
+        Task { @MainActor [weak self] in
+          await ForeignCurrencyService.shared.refresh()
+          self?.refreshTransactionData()
+        }
+      })
+  }
+
+  /// The same for an income kept in a wallet of another currency: its value in the main currency.
+  private func enterWalletFinalValue() {
+    guard viewModel.canEnterWalletFinalValue, let entry = viewModel.walletEntry, let currency = viewModel.walletCurrency
+    else { return }
+    func save(_ value: Int?) {
+      do {
+        try WalletService.shared.setFinalValue(uuid: entry.uuid, mainMinor: value)
+        refreshTransactionData()
+      } catch {
+        logError("[Wallet] final value not saved: \(error)")
+        let alert = UIAlertController(title: "wallet.form.failed".localized, message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default))
+        present(alert, animated: true)
+      }
+    }
+    askFinalValue(
+      foreignText: ForeignCurrencyService.format(amountMinor: entry.amountMinor, currency: currency),
+      currentMinor: entry.counterAmountMinor, onSave: { save($0) },
+      onUseRate: entry.hasFinalValue ? { save(nil) } : nil)
+  }
+
+  private func askFinalValue(
+    foreignText: String, currentMinor: Int?, onSave: @escaping (Int) -> Void, onUseRate: (() -> Void)?
+  ) {
+    let app = AppConfig.currencyCode
     let alert = UIAlertController(
-      title: "fx.received.title".localized,
-      message: "fx.received.message".localized(
-        ForeignCurrencyService.format(amountMinor: shareMinor, currency: fx.currency)),
+      title: "fx.received.title".localized, message: "fx.received.message".localized(foreignText),
       preferredStyle: .alert)
     alert.addTextField { field in
       field.keyboardType = .decimalPad
-      field.placeholder = (self.viewModel.transaction.amount - legs).currencyString
+      field.placeholder = currentMinor?.currencyString
+    }
+    alert.addAction(UIAlertAction(title: "fx.received.save".localized, style: .default) { _ in
+      if let typed = Self.minorUnits(from: alert.textFields?.first?.text ?? "", currency: app) { onSave(typed) }
+    })
+    if let onUseRate {
+      alert.addAction(UIAlertAction(title: "fx.received.useRate".localized, style: .default) { _ in onUseRate() })
     }
     alert.addAction(UIAlertAction(title: "fx.cancel".localized, style: .cancel))
-    alert.addAction(UIAlertAction(title: "fx.received.save".localized, style: .default) { [weak self] _ in
-      guard let self = self else { return }
-      let text = alert.textFields?.first?.text ?? ""
-      guard let typed = Self.minorUnits(from: text, currency: app),
-        let result = FxEditPlanner.received(
-          old: fx, typedAmount: typed, appCurrency: app, splitPartsMinor: parts)
-      else { return }
-      ForeignCurrencyService.shared.save(result, transactionId: id)
-      self.refreshTransactionData()
-    })
     present(alert, animated: true)
   }
 

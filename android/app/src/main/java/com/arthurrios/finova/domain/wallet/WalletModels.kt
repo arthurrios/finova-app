@@ -86,7 +86,11 @@ data class WalletEntry(
     /** The other leg's money (transfers) or the value in the main currency on the day received. */
     val counterCurrency: String? = null,
     val counterAmountMinor: Long? = null,
-    /** Transfers only: the market rate and the costs used for this one transfer. Display only. */
+    /**
+     * Transfers: the market rate and the costs used for this one transfer. Display only. An income:
+     * set only when the user typed its final value ("Enter final value"); [rateMicros] is then the
+     * rate that value implies, and this keeps the rate the app had used.
+     */
     val marketRateMicros: Long? = null,
     val costs: WalletCosts? = null,
     val feeMainMinor: Long? = null,
@@ -106,6 +110,19 @@ data class WalletEntry(
     /** Insertion order, for a stable sort among rows of one day (the iOS `id`). */
     val createdAt: Long = 0,
 ) {
+    /** The value in the main currency was typed by the user, so no rate replaces it. */
+    val hasFinalValue: Boolean
+        get() = kind == WalletEntryKind.Income && transferUuid == null && marketRateMicros != null && counterAmountMinor != null
+
+    /** A new amount keeps the rate of a typed final value, so that value grows or shrinks with it. */
+    fun withAmount(newMinor: Long): WalletEntry {
+        val value = counterAmountMinor
+        if (transferUuid != null || marketRateMicros == null || value == null || amountMinor <= 0 || newMinor == amountMinor) {
+            return copy(amountMinor = newMinor)
+        }
+        return copy(amountMinor = newMinor, counterAmountMinor = Math.round(value.toDouble() * newMinor / amountMinor))
+    }
+
     val signedAmount: Long get() = if (kind == WalletEntryKind.Adjustment) amountMinor else kind.sign * amountMinor
 
     /**

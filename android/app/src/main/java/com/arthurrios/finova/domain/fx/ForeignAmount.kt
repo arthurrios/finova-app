@@ -28,7 +28,7 @@ data class ForeignAmount(
     val entryRateMicros: Long? = null,
     /** When that entry rate was quoted, epoch seconds. */
     val entryRateDate: Long? = null,
-    /** The user typed the amount actually received after the lock ("Enter amount received"). */
+    /** The user typed the final value ("Enter final value"), before or after payday. The row is locked then. */
     val isReceivedAmount: Boolean = false,
     /** "market" or "ecb": where the locked rate came from. */
     val rateSource: String? = null,

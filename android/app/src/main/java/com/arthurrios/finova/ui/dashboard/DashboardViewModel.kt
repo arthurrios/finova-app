@@ -138,7 +138,7 @@ class DashboardViewModel(
             // iOS also tops up repeating allocations after every dashboard load.
             runCatching { allocationRepository.materializeAll(today()) }
                 .onFailure { if (it !is com.arthurrios.finova.data.db.GroupWriteDenied) throw it }
-            fx?.refresh()
+            fx?.refreshAtOpen()
         }
         // Every add, edit, delete, recurring top-up and rate move changes the stored rows; the
         // months that follow income take their new budget from them (a no-op when it is off).

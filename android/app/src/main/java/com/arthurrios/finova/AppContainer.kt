@@ -113,6 +113,7 @@ class AppContainer(private val context: Context) {
                 personalWallets.resyncSplits(ids, service::cachedLatestMicros)
                 wallets.markChanged()
             }
+            service.beforeOpenPass = { sync.waitForOpenRun() }
             service.splitPartsOf = { id -> personalWallets.splitParts(id).map { it.sourceMinor } }
         }
     }

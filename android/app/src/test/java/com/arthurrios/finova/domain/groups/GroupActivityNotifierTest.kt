@@ -61,6 +61,9 @@ class GroupActivityNotifierTest {
         assertTrue(GroupActivityNotifier.notices(run(listOf(moved)), casa(), en).isEmpty())
         val typed = Row(SyncRowKey("transactions", "t1"), b, before, usd(1_895_250, 5_415_000, typed = 350000))
         assertEquals(1, GroupActivityNotifier.notices(run(listOf(typed)), casa(), en).size)
+        val final = SyncRowState(before.values + ("fx_is_received" to SyncValue.Bool(true)))
+        assertFalse("a second final value is an edit", GroupActivityNotifier.onlyRateMoved(
+            final, SyncRowState(final.values + ("amount" to int(1_800_000)))))
         assertFalse("a BRL row's amount is news", GroupActivityNotifier.onlyRateMoved(
             SyncRowState(mapOf("amount" to int(1))), SyncRowState(mapOf("amount" to int(2)))))
     }

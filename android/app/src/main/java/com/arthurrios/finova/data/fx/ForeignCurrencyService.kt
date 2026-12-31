@@ -177,6 +177,18 @@ class ForeignCurrencyService(
         }
     }
 
+    /** Waits for the sync run of this app open. Set by the app container. */
+    var beforeOpenPass: (suspend () -> Unit)? = null
+
+    /**
+     * The pass at app open. Sync goes first: a final value typed on another device must arrive before
+     * this device may lock the same row with the market rate.
+     */
+    suspend fun refreshAtOpen() {
+        beforeOpenPass?.invoke()
+        refresh()
+    }
+
     /** Locks every due row and moves every live row to the newest rate. */
     suspend fun refresh(force: Boolean = false) {
         if (!mutex.tryLock()) return
@@ -218,7 +230,7 @@ class ForeignCurrencyService(
         }
 
         val stamp = nowSeconds()
-        val changes = rows.mapNotNull { row ->
+        val planned = rows.mapNotNull { row ->
             val fx = row.foreign ?: return@mapNotNull null
             FxRowPlanner.plan(
                 id = row.id, date = row.date, amount = row.amount, fx = fx, appCurrency = app, today = todayText,
@@ -226,8 +238,17 @@ class ForeignCurrencyService(
                 now = stamp,
             )
         }
+        if (planned.isEmpty()) return
+        // The rates came over the network. A row the user (or sync) changed meanwhile, for one a final
+        // value just typed, is left alone: the next pass reads it again.
+        val read = rows.associate { it.id to it.foreign }
+        val changes = db.withTransaction {
+            val current = db.transactions().getAll(null).map { it.toDomain() }.associate { it.id to it.foreign }
+            planned.filter { current[it.id] == read[it.id] }.onEach {
+                write(db, it.id, it.foreign, it.amount, com.arthurrios.finova.data.db.DataSpace.PERSONAL)
+            }
+        }
         if (changes.isEmpty()) return
-        db.withTransaction { changes.forEach { write(db, it.id, it.foreign, it.amount, com.arthurrios.finova.data.db.DataSpace.PERSONAL) } }
         // A split income's parts follow its new rate (iOS ForeignCurrencyService.apply).
         afterRowsWritten?.invoke(changes.map { it.id })
 
@@ -238,7 +259,12 @@ class ForeignCurrencyService(
         }
     }
 
-    /** Saves one row's conversion (an "amount received", for one). */
+    /** One row's conversion as stored now (a pass or sync may have written it while a dialog was open). */
+    suspend fun stored(id: Long): ForeignAmount? = withContext(Dispatchers.IO) {
+        database().transactions().getAll(null).firstOrNull { it.id == id }?.toDomain()?.foreign
+    }
+
+    /** Saves one row's conversion (a typed final value, for one). */
     suspend fun save(id: Long, foreign: ForeignAmount?, amount: Long) = withContext(Dispatchers.IO) {
         write(database(), id, foreign, amount, activeSpace())
         afterRowsWritten?.invoke(listOf(id))
@@ -256,7 +282,10 @@ class ForeignCurrencyService(
         }
     }
 
-    /** Rows saved by tester builds with the amount received on the whole split income. */
+    /**
+     * Rows saved by tester builds with the amount received on the whole split income, and typed final
+     * values whose amount another device moved.
+     */
     private suspend fun repairReceivedOnSplits(db: FinovaDatabase, app: String) {
         val partsOf = splitPartsOf ?: return
         val repaired = mutableListOf<Long>()
@@ -264,8 +293,8 @@ class ForeignCurrencyService(
             val fx = row.foreign ?: continue
             if (!fx.isReceivedAmount) continue
             val parts = partsOf(row.id)
-            if (parts.isEmpty()) continue
-            val result = FxEditPlanner.repairReceivedOnSplit(fx, row.amount, parts, app) ?: continue
+            val result = FxEditPlanner.repairReceivedOnSplit(fx, row.amount, parts, app)
+                ?: FxEditPlanner.repairMovedReceived(fx, row.amount, app) ?: continue
             write(db, row.id, result.foreign, result.amount, com.arthurrios.finova.data.db.DataSpace.PERSONAL)
             repaired += row.id
         }

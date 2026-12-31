@@ -182,13 +182,14 @@ extension WalletService {
       try db.inTransaction {
         for u in updates {
           guard db.runStatement("""
-            UPDATE WalletEntries SET amount_minor = ?, date = ?, unadjusted_date = ?, series_period = ?,
+            UPDATE WalletEntries SET \(WalletService.scaleFinalValueSQL),
+                   amount_minor = ?, date = ?, unadjusted_date = ?, series_period = ?,
                    business_day_rule = ?, title = ?, category = ?, kind = ?,
                    original_amount_minor = CASE WHEN series_kind = 'installments' THEN ? ELSE original_amount_minor END,
                    total_installments = COALESCE(?, total_installments),
                    updated_at = ?, sync_status = 'pending'
              WHERE uuid = ?;
-            """, [u.amount, Int(u.date.timeIntervalSince1970), Int(u.unadjusted.timeIntervalSince1970), u.period,
+            """, [u.amount, u.amount, u.amount, Int(u.date.timeIntervalSince1970), Int(u.unadjusted.timeIntervalSince1970), u.period,
                   rule.rawValue, title, category, kind.rawValue, amountMinor, newTotal, nowEpochValue, u.uuid])
           else { throw WalletError.writeFailed }
         }

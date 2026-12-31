@@ -328,9 +328,94 @@ final class WalletSplitTests: XCTestCase {
     XCTAssertEqual(result.amount, 2_725_000)
     XCTAssertEqual(result.foreign?.amount, 500_000)
     XCTAssertEqual(result.foreign?.rateMicros, 5_450_000)
+    let all = try XCTUnwrap(FxEditPlanner.received(
+      old: fx, typedAmount: 2_725_000, appCurrency: "BRL", splitPartsMinor: [500_000]))
+    XCTAssertEqual(all.amount, 2_725_000, "everything went to wallets: the value is for the whole income")
     XCTAssertNil(FxEditPlanner.received(
-      old: fx, typedAmount: 2_725_000, appCurrency: "BRL", splitPartsMinor: [500_000]),
-      "nothing stayed in the main account: there is no share to receive")
+      old: fx, typedAmount: 2_725_000, appCurrency: "BRL", splitPartsMinor: [600_000]), "parts larger than the income")
+  }
+
+  // MARK: Final value typed at any time (Arthur 2026-12-31)
+
+  private let live = ForeignAmount(currency: "USD", amount: 500_000, entryRateMicros: 5_600_000)
+
+  func testAFinalValueTypedBeforePaydayLocksTheRow() throws {
+    let result = try XCTUnwrap(FxEditPlanner.received(old: live, typedAmount: 2_725_000, appCurrency: "BRL", now: 77))
+    let typed = try XCTUnwrap(result.foreign)
+    XCTAssertEqual(result.amount, 2_725_000)
+    XCTAssertEqual(typed.lockedAt, 77)
+    XCTAssertTrue(typed.isReceivedAmount)
+    let quote = FxQuote(base: "USD", quote: "BRL", date: "2026-12-31", rateMicros: 6_000_000)
+    for payday in [1, 4_000_000_000] {
+      XCTAssertNil(FxRowPlanner.plan(
+        row: .init(id: 1, dateTimestamp: payday, amount: 2_725_000, foreign: typed), appCurrency: "BRL",
+        today: "2026-12-31", latest: quote, historical: quote, now: 99), "no pass moves or locks it again")
+    }
+  }
+
+  func testEditsKeepTheFinalValueToTheCent() throws {
+    let old = ForeignAmount(currency: "USD", amount: 333_333, entryRateMicros: 5_600_000)
+    let typed = try XCTUnwrap(FxEditPlanner.received(old: old, typedAmount: 1_812_347, appCurrency: "BRL"))
+    let moved = FxEditPlanner.apply(
+      old: typed.foreign, oldDate: Int(day(2).timeIntervalSince1970), newDate: Int(day(9).timeIntervalSince1970),
+      currency: "USD", typedAmount: 333_333, appCurrency: "BRL", liveRateMicros: 6_000_000, liveRateDate: nil,
+      oldAmount: typed.amount)
+    XCTAssertEqual(moved?.amount, 1_812_347)
+    XCTAssertEqual(moved?.foreign, typed.foreign, "another day keeps the typed value and its lock")
+  }
+
+  func testUseTheExchangeRateTakesTheFinalValueBack() throws {
+    let typed = try XCTUnwrap(FxEditPlanner.received(old: live, typedAmount: 2_725_000, appCurrency: "BRL")?.foreign)
+    let back = try XCTUnwrap(FxEditPlanner.followRateAgain(old: typed, appCurrency: "BRL", liveRateMicros: 6_000_000))
+    XCTAssertEqual(back.amount, 3_000_000)
+    XCTAssertEqual(back.foreign?.isLocked, false)
+    XCTAssertEqual(back.foreign?.isReceivedAmount, false)
+    XCTAssertNil(FxEditPlanner.followRateAgain(old: live, appCurrency: "BRL", liveRateMicros: 6_000_000))
+  }
+
+  func testAnAmountMovedByAnotherDeviceGoesBackToTheTypedValue() throws {
+    let typed = try XCTUnwrap(FxEditPlanner.received(old: live, typedAmount: 2_725_000, appCurrency: "BRL")?.foreign)
+    XCTAssertEqual(
+      FxEditPlanner.repairMovedReceived(foreign: typed, amount: 3_000_000, appCurrency: "BRL")?.amount, 2_725_000)
+    XCTAssertNil(FxEditPlanner.repairMovedReceived(foreign: typed, amount: 2_725_000, appCurrency: "BRL"))
+    // A tiny rate (IDR) loses digits: that is no reason to touch the row.
+    let idr = ForeignAmount(currency: "IDR", amount: 1_000_000_000, entryRateMicros: 330)
+    let low = try XCTUnwrap(FxEditPlanner.received(old: idr, typedAmount: 333_333, appCurrency: "BRL"))
+    XCTAssertNil(FxEditPlanner.repairMovedReceived(
+      foreign: try XCTUnwrap(low.foreign), amount: low.amount, appCurrency: "BRL"))
+  }
+
+  func testAFinalValueOnASplitIncomeBeforePayday() throws {
+    let usd = try wallets.createWallet(name: "Higlobe", currency: "USD", openingBalanceMinor: 0)
+    let income = try addUSDSalary(on: day(2))
+    try wallets.saveSplit(incomeId: income, parts: [IncomeSplitPart(walletUuid: usd.uuid, sourceMinor: 200_000)])
+    let result = try XCTUnwrap(FxEditPlanner.received(
+      old: live, typedAmount: 1_600_000, appCurrency: "BRL", splitPartsMinor: [200_000]))
+    XCTAssertTrue(db.updateForeign(transactionId: income, foreign: result.foreign, amount: result.amount))
+    wallets.resyncSplits(incomeIds: [income])
+    XCTAssertEqual(result.amount - legSum(), 1_600_000, "the share that stayed is worth what was typed")
+    XCTAssertEqual(wallets.balance(walletUuid: usd.uuid), 200_000)
+  }
+
+  func testAFinalValueOnAWalletIncome() throws {
+    let eur = try wallets.createWallet(name: "Wise", currency: "EUR", openingBalanceMinor: 0)
+    let e = try wallets.addEntry(
+      walletUuid: eur.uuid, kind: .income, amountMinor: 100_000, date: day(9), title: "Pay", category: nil,
+      rateMicros: 6_000_000, counterAmountMinor: 600_000)
+    XCTAssertFalse(e.hasFinalValue)
+    try wallets.setFinalValue(uuid: e.uuid, mainMinor: 580_000)
+    var now = try XCTUnwrap(wallets.entry(uuid: e.uuid))
+    XCTAssertTrue(now.hasFinalValue)
+    XCTAssertEqual(now.counterAmountMinor, 580_000)
+    XCTAssertEqual(now.amountMinor, 100_000, "the wallet balance does not move")
+    try wallets.updateEntry(uuid: e.uuid, amountMinor: 100_000, date: day(12), title: "Pay 2", category: nil)
+    XCTAssertEqual(wallets.entry(uuid: e.uuid)?.counterAmountMinor, 580_000, "a new day or name keeps it")
+    try wallets.updateEntry(uuid: e.uuid, amountMinor: 200_000, date: day(12), title: "Pay 2", category: nil)
+    XCTAssertEqual(wallets.entry(uuid: e.uuid)?.counterAmountMinor, 1_160_000, "a new amount keeps its rate")
+    try wallets.setFinalValue(uuid: e.uuid, mainMinor: nil)
+    now = try XCTUnwrap(wallets.entry(uuid: e.uuid))
+    XCTAssertFalse(now.hasFinalValue)
+    XCTAssertEqual(now.counterAmountMinor, 1_200_000)
   }
 
   func testSameCurrencyPartMovesAtTheIncomeRateWithNoCosts() throws {

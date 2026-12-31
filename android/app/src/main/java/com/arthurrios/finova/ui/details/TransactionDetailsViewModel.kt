@@ -62,11 +62,16 @@ data class TransactionDetailsUiState(
     val splitCount: Int = 0,
     /** "SPLIT ACROSS WALLETS": what stayed here, then one line per part (iOS configureSplit). */
     val split: SplitCardUi? = null,
+    /** A wallet income in another currency: its value in the main currency, which the user can type. */
+    val walletFinalValue: WalletFinalValueUi? = null,
     /** For a card transaction: "Nubank ****1234" (deleted cards too). */
     val paymentMethod: String? = null,
     /** Where it can be moved: a closing month and that statement's due date (6 back, 2 ahead). */
     val moveOptions: List<Pair<java.time.YearMonth, LocalDate>> = emptyList(),
 )
+
+/** [valueMinor] is the value kept so far (null = none); [typed] when the user typed it. */
+data class WalletFinalValueUi(val mainCurrency: String, val valueMinor: Long?, val typed: Boolean)
 
 /** One wallet part of a split income, on the details screen. */
 data class SplitLineUi(
@@ -145,6 +150,7 @@ class TransactionDetailsViewModel(
                 repeat = if (kind == SeriesKind.Recurring && wallet == null) RepeatSeries.shownPattern(row, rows) else null,
             ),
             joinable = if (kind == SeriesKind.Recurring && wallet == null) RepeatSeries.joinable(row, rows, today()) else emptyList(),
+            walletFinalValue = wallet?.finalValue(),
             splitCount = splitParts.size,
             split = if (splitParts.isEmpty()) null else splitCard(row.id),
             // Paying ahead and cancelling are main-account card features.
@@ -343,16 +349,43 @@ class TransactionDetailsViewModel(
         }
     }
 
-    /** Set while "Enter amount received" is open. */
+    /**
+     * "Enter final value", at any time. The typed value locks this row: rate updates and the payday
+     * lock leave it alone. Only this row changes, never the other months of its series.
+     */
     fun saveReceived(typedAmount: Long) {
         val row = state.value.row ?: return
-        val old = row.foreign ?: return
+        if (wallet != null) return setWalletFinalValue(typedAmount)
+        val shown = row.foreign ?: return
         viewModelScope.launch {
-            // A split income: the amount received is only for the share that stayed in the main
-            // account. The parts in wallets never change here.
+            // Read again: a rate pass or sync may have written the row while the question was open.
+            val old = fx?.stored(row.id) ?: shown
+            // A split income: the final value is only for the share that stayed in the main account.
+            // With nothing left there, it is for the whole income.
             val parts = splits?.splitParts(row.id)?.map { it.sourceMinor }.orEmpty()
             val result = FxEditPlanner.received(old, typedAmount, settings.currencyCode, parts) ?: return@launch
             fx?.save(row.id, result.foreign, result.amount)
+        }
+    }
+
+    /** Takes the typed final value back: the exchange rate sets the amount again. */
+    fun useExchangeRate() {
+        val row = state.value.row ?: return
+        if (wallet != null) return setWalletFinalValue(null)
+        val old = row.foreign ?: return
+        viewModelScope.launch {
+            val result = FxEditPlanner.followRateAgain(old, settings.currencyCode, fx?.cachedLatestMicros(old.currency)) ?: return@launch
+            fx?.save(row.id, result.foreign, result.amount)
+            // A payday that came already locks again now, with that day's rate.
+            fx?.refresh()
+        }
+    }
+
+    private fun setWalletFinalValue(value: Long?) {
+        val source = wallet ?: return
+        viewModelScope.launch {
+            runCatching { source.setFinalValue(value, fx?.cachedLatestMicros(source.currency)) }
+                .onFailure { _failure.value = com.arthurrios.finova.R.string.wallet_form_failed }
         }
     }
 

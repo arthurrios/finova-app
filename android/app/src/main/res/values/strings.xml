@@ -1073,10 +1073,12 @@
     <string name="fx_details_locks_on_payday">Locks on payday.</string>
     <string name="fx_details_locked_on">Locked on %s.</string>
     <string name="fx_details_estimate">Estimate: your bank\'s spread, IOF and fees can change it.</string>
-    <string name="fx_details_received_note">Amount received, typed by you.</string>
-    <string name="fx_details_enter_received">Enter amount received</string>
-    <string name="fx_received_title">Amount received</string>
-    <string name="fx_received_message">How much arrived in your account for %s?</string>
+    <string name="fx_details_received_note">Final value, typed by you.</string>
+    <string name="fx_details_enter_received">Enter final value</string>
+    <string name="fx_received_title">Final value</string>
+    <string name="fx_received_message">How much do you get for %s? The exchange rate will not change this value.</string>
+    <string name="fx_received_use_rate">Use the exchange rate</string>
+    <string name="fx_card_final_value">Final value typed by you</string>
     <string name="fx_received_save">Save</string>
     <string name="fx_source_market">Market rate · %s</string>
     <string name="fx_day_today">today</string>

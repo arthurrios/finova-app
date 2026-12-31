@@ -66,6 +66,14 @@ final class WalletMonthIncomeTests: XCTestCase {
     XCTAssertEqual(s.missingRateCurrencies, [])
   }
 
+  func testAFinalValueCountsBeforePaydayWithNoEstimate() {
+    var typed = entry("a", wallet: "usd", amount: 100_000, date: day(12, 20), kept: 545_000)
+    typed.marketRateMicros = 5_000_000
+    let s = summary([typed])
+    XCTAssertEqual(s.totalMainMinor, 545_000)
+    XCTAssertFalse(s.isEstimate)
+  }
+
   func testTransfersAndUnlinkedSplitPartsAreNotIncome() {
     var split = entry("s", wallet: "usd", kind: .transferIn, amount: 30_000, date: day(12, 2), transfer: "t2")
     split.splitOfTransactionId = 7

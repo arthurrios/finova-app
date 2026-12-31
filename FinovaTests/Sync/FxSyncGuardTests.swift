@@ -76,6 +76,42 @@ final class FxSyncGuardTests: XCTestCase {
         XCTAssertNotEqual(amount(), 500_000, "a newer quote re-prices the row")
     }
 
+    /// Arthur 2026-12-31: a final value typed while the rates download is not overwritten.
+    func testAFinalValueTypedDuringThePassStays() async throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("FxTyped-\(UUID().uuidString).sqlite")
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) } }
+        let db = DBHelper(path: path, syncDeviceId: "0000000e")
+        UIDUserDefaultsManager.shared.currentUserUID = "sync_\(UUID().uuidString)"
+        UserDefaults.standard.set(false, forKey: LegacySyncState.firstDownloadRunningKey)
+        TransactionRepository.invalidateCache()
+        defer { TransactionRepository.invalidateCache() }
+        let app = ForeignCurrencyService(db: db).appCurrency
+        let code = app == "USD" ? "EUR" : "USD"
+        let id = try TransactionRepository(db: db).insertTransactionAndGetId(TransactionTestFixtures.makeTransactionModel(
+            title: "Salary", amount: 500_000, type: "income",
+            dateTimestamp: Int(Date().timeIntervalSince1970) + 40 * 86_400))
+        let live = ForeignAmount(currency: code, amount: 100_000, entryRateMicros: 5_000_000)
+        XCTAssertTrue(db.updateForeign(transactionId: id, foreign: live, amount: 500_000))
+
+        final class TypingProvider: FxRateProvider {
+            let quote: FxQuote
+            let type: () -> Void
+            init(_ quote: FxQuote, type: @escaping () -> Void) { self.quote = quote; self.type = type }
+            func latest(base: String, quote: String) async throws -> FxQuote { type(); return self.quote }
+            func historical(base: String, quote: String, day: String) async throws -> FxQuote { self.quote }
+        }
+        let quote = FxQuote(base: code, quote: app, date: "2026-12-31", rateMicros: 6_000_000, source: .market,
+                            quotedAt: Int(Date().timeIntervalSince1970) + 120)
+        let service = ForeignCurrencyService(provider: TypingProvider(quote) {
+            guard let typed = FxEditPlanner.received(old: live, typedAmount: 545_000, appCurrency: app) else { return }
+            db.updateForeign(transactionId: id, foreign: typed.foreign, amount: typed.amount)
+        }, db: db)
+        await service.refresh(force: true)
+        await ForeignCurrencyService(provider: FixedProvider(quote), db: db).refresh(force: true)
+        XCTAssertEqual(db.fetchSingleInt("SELECT amount FROM Transactions WHERE id = ?;", intBindings: [id]), 545_000)
+        XCTAssertEqual(db.fetchForeignAmounts()[id]?.isReceivedAmount, true)
+    }
+
     func testTheAmountClockOfALocalRowIsFound() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("FxGuard-\(UUID().uuidString).sqlite")
         defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) } }

@@ -166,6 +166,8 @@ object FxEditPlanner {
      * @param currency the currency picked in the form (the app currency means "no conversion").
      * @param typedAmount the amount typed, in [currency]'s minor units.
      * @param liveRateMicros newest cached rate for [currency], or a rate typed by hand.
+     * @param oldAmount the row's app-currency amount before the edit, kept to the cent when the user
+     *   typed the final value and the foreign amount did not change.
      * @return null when a foreign currency has no rate at all (the form must ask for one).
      */
     fun apply(
@@ -179,6 +181,7 @@ object FxEditPlanner {
         liveRateDate: Long?,
         feeBps: Long? = null,
         spreadMicros: Long? = null,
+        oldAmount: Long? = null,
     ): Result? {
         val fee = feeBps?.takeIf { it > 0 }
         val spread = spreadMicros?.takeIf { it > 0 }
@@ -187,7 +190,10 @@ object FxEditPlanner {
 
         if (old != null && old.currency == currency && old.isLocked) {
             val locked = old.rateMicros
-            if (oldDate == newDate && locked != null) {
+            // A final value the user typed stays on another day too: the money is known, the day is
+            // not what sets it. A rate the app locked belongs to its day.
+            if ((oldDate == newDate || old.isReceivedAmount) && locked != null) {
+                if (old.isReceivedAmount && typedAmount == old.amount && oldAmount != null) return Result(old, oldAmount)
                 // New foreign amount × the LOCKED rate. An "amount received" row's rate already
                 // holds every fee and difference, so nothing comes off again.
                 val keptFee = if (old.isReceivedAmount) null else fee
@@ -218,27 +224,33 @@ object FxEditPlanner {
     }
 
     /**
-     * "Enter amount received": allowed only after the lock. Stores the implied rate; the badge then
-     * compares the entry rate with it, so it includes the bank's spread, IOF and fees.
-     */
-    /**
+     * "Enter final value": allowed at any time (Arthur, 2026-12-31), before payday too. Stores the
+     * implied rate and locks the row, so no rate move or payday lock replaces what the user typed.
+     * The badge then compares the entry rate with it, so it includes the bank's spread, IOF and fees.
+     *
      * [splitPartsMinor]: the income's parts sent to wallets, in the income's currency. With parts, the
      * typed amount is what arrived for the share that STAYED in the main account (the only money the
      * bank converted), never for the whole income. The foreign amount and the parts stay as they are.
      * The whole row is priced at the share's implied rate, and `amount` is chosen so that
      * `amount − the parts' main legs` is exactly the typed amount (the legs are priced from
-     * `amount / foreign amount`, see `WalletService.splitIncome`). Port of iOS `received`.
+     * `amount / foreign amount`, see `WalletService.splitIncome`). When every unit went to wallets, the typed amount
+     * is the value of the whole income, and the parts follow it. Port of iOS `received`.
      */
     fun received(
         old: ForeignAmount, typedAmount: Long, appCurrency: String, splitPartsMinor: List<Long> = emptyList(),
+        now: Long = System.currentTimeMillis() / 1000,
     ): Result? {
         val fxDigits = FxCurrency.digits(old.currency)
         val baseDigits = FxCurrency.digits(appCurrency)
-        val parts = splitPartsMinor.filter { it > 0 }
-        val share = old.amount - parts.sum()
-        if (!old.isLocked || typedAmount <= 0 || share <= 0) return null
+        var parts = splitPartsMinor.filter { it > 0 }
+        var share = old.amount - parts.sum()
+        if (share == 0L) {
+            parts = emptyList()
+            share = old.amount
+        }
+        if (typedAmount <= 0 || share <= 0) return null
         val implied = FxMath.impliedRateMicros(typedAmount, share, fxDigits, baseDigits) ?: return null
-        val updated = old.copy(rateMicros = implied, isReceivedAmount = true)
+        val updated = old.copy(rateMicros = implied, isReceivedAmount = true, lockedAt = old.lockedAt ?: now)
         if (parts.isEmpty()) return Result(updated, typedAmount)
 
         // The legs depend on the row's rate, and the rate on `amount`: settle both (a few rounds at most).
@@ -250,6 +262,34 @@ object FxEditPlanner {
             amount = next
         }
         return Result(updated, amount)
+    }
+
+    /**
+     * Takes a typed final value back: the row follows the exchange rate again. The next pass locks it
+     * when its payday came. Null when the row has no typed value, or no rate is known.
+     */
+    fun followRateAgain(old: ForeignAmount, appCurrency: String, liveRateMicros: Long?): Result? {
+        if (!old.isReceivedAmount) return null
+        val live = liveRateMicros ?: old.rateMicros ?: return null
+        val foreign = old.unlockedCopy()
+        return Result(foreign, FxConversion.convert(foreign, live, appCurrency))
+    }
+
+    /**
+     * Another device that did not know the typed value yet may re-price the row to its live rate.
+     * Fields merge one by one, so the row can end up with the typed rate and the other `amount`. The
+     * typed rate gives the value back. Null when the two agree (within 0.5%, or one rate step).
+     */
+    fun repairMovedReceived(foreign: ForeignAmount, amount: Long, appCurrency: String): Result? {
+        val rate = foreign.rateMicros ?: return null
+        if (!foreign.isReceivedAmount || !foreign.isLocked || foreign.currency == appCurrency) return null
+        if (rate <= 0 || foreign.amount <= 0) return null
+        val shown = FxMath.impliedRateMicros(
+            amount, foreign.amount, FxCurrency.digits(foreign.currency), FxCurrency.digits(appCurrency),
+        ) ?: 0L
+        val gap = kotlin.math.abs(shown - rate)
+        if (gap <= 1 || gap * 200 <= rate) return null
+        return Result(foreign, FxConversion.convert(foreign.amount, foreign.currency, rate, appCurrency))
     }
 
     /**

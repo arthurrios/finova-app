@@ -236,6 +236,14 @@ final class WalletService {
   /// `kind` may switch an income to an expense or back (never to or from a transfer or adjustment).
   /// `rule`, when given, moves `date` off a weekend and keeps the picked date (nil = leave the
   /// stored rule alone and store `date` as it is).
+  /// A new amount keeps the rate of a final value the user typed, so that value grows or shrinks with
+  /// it (`setFinalValue`). Takes the new amount twice.
+  static let scaleFinalValueSQL = """
+    counter_amount_minor = CASE WHEN transfer_uuid IS NULL AND market_rate_micros IS NOT NULL
+      AND counter_amount_minor IS NOT NULL AND amount_minor > 0 AND amount_minor <> ?
+      THEN CAST(ROUND(counter_amount_minor * 1.0 * ? / amount_minor) AS INTEGER) ELSE counter_amount_minor END
+    """
+
   func updateEntry(
     uuid: String, amountMinor: Int, date: Date, title: String?, category: String?, kind: WalletEntryKind? = nil,
     rule: BusinessDayRule? = nil
@@ -248,9 +256,10 @@ final class WalletService {
       throw WalletError.invalidSides
     }
     guard db.runStatement("""
-      UPDATE WalletEntries SET amount_minor = ?, date = ?, title = ?, category = ?, kind = ?, updated_at = ?,
+      UPDATE WalletEntries SET \(Self.scaleFinalValueSQL),
+             amount_minor = ?, date = ?, title = ?, category = ?, kind = ?, updated_at = ?,
              sync_status = 'pending' WHERE uuid = ?;
-      """, [amountMinor, Int(date.timeIntervalSince1970), title, category, newKind.rawValue, nowEpoch, uuid])
+      """, [amountMinor, amountMinor, amountMinor, Int(date.timeIntervalSince1970), title, category, newKind.rawValue, nowEpoch, uuid])
     else { throw WalletError.writeFailed }
     if let rule {
       let p = OccurrenceDateCalculator.pair(for: date, rule: rule, calendar: Self.calendar)
@@ -261,6 +270,38 @@ final class WalletService {
               shifts ? Int(p.unadjusted.timeIntervalSince1970) : nil, uuid])
       else { throw WalletError.writeFailed }
     }
+    changed()
+  }
+
+  /// "Enter final value" on an income kept in a wallet of another currency: what it is worth in the
+  /// main currency. Only this entry changes, never the other months of its series, and no balance
+  /// or budget moves. Nil takes the typed value back.
+  func setFinalValue(uuid: String, mainMinor: Int?) throws {
+    guard let e = entry(uuid: uuid), e.kind == .income, e.transferUuid == nil,
+          let wallet = wallet(uuid: e.walletUuid), wallet.currency != mainCurrency else { throw WalletError.invalidSides }
+    try requireEntryRight(uuid, delete: false)
+    var counter: Int?
+    var rate: Int?
+    var market: Int?
+    if let mainMinor {
+      guard mainMinor > 0, let implied = FxMath.impliedRateMicros(
+        typedAmount: mainMinor, fxAmount: e.amountMinor,
+        fxDigits: CurrencyUtils.fractionDigits(for: wallet.currency),
+        baseDigits: CurrencyUtils.fractionDigits(for: mainCurrency)) else { throw WalletError.invalidAmount }
+      counter = mainMinor
+      rate = implied
+      market = e.marketRateMicros ?? e.rateMicros
+        ?? ForeignCurrencyService.shared.cachedLatest(for: wallet.currency)?.rateMicros ?? implied
+    } else {
+      guard e.hasFinalValue, let before = e.marketRateMicros else { return }
+      rate = before
+      counter = FxConversion.convert(
+        fxAmount: e.amountMinor, currency: wallet.currency, rateMicros: before, appCurrency: mainCurrency)
+    }
+    guard db.runStatement("""
+      UPDATE WalletEntries SET counter_currency = ?, counter_amount_minor = ?, rate_micros = ?, market_rate_micros = ?,
+             updated_at = ?, sync_status = 'pending' WHERE uuid = ?;
+      """, [mainCurrency, counter, rate, market, nowEpoch, uuid]) else { throw WalletError.writeFailed }
     changed()
   }
 

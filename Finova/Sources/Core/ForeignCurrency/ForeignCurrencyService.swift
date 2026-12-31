@@ -95,11 +95,13 @@ enum FxEditPlanner {
   ///   - liveRateMicros: newest cached rate for `currency`, or a rate typed by hand.
   ///   - feeBps: an old row's fee, kept as it was (new rows use the provider difference instead).
   ///   - spreadMicros: the provider difference typed in the form (nil or 0 = none).
+  ///   - oldAmount: the row's app-currency amount before the edit, kept to the cent when the user
+  ///     typed the final value and the foreign amount did not change.
   /// - Returns: nil when a foreign currency has no rate at all (the caller must ask for one).
   static func apply(
     old: ForeignAmount?, oldDate: Int, newDate: Int, currency: String, typedAmount: Int,
     appCurrency: String, liveRateMicros: Int?, liveRateDate: Int?, feeBps: Int? = nil,
-    spreadMicros: Int? = nil, calendar: Calendar = .current
+    spreadMicros: Int? = nil, oldAmount: Int? = nil, calendar: Calendar = .current
   ) -> Result? {
     let fee = (feeBps ?? 0) > 0 ? feeBps : nil
     let spread = (spreadMicros ?? 0) > 0 ? spreadMicros : nil
@@ -110,7 +112,12 @@ enum FxEditPlanner {
       let sameDay =
         FxDay.string(from: Date(timeIntervalSince1970: TimeInterval(oldDate)), calendar: calendar)
         == FxDay.string(from: Date(timeIntervalSince1970: TimeInterval(newDate)), calendar: calendar)
-      if sameDay, let locked = old.rateMicros {
+      // A final value the user typed stays on another day too: the money is known, the day is not
+      // what sets it. A rate the app locked belongs to its day.
+      if sameDay || old.isReceivedAmount, let locked = old.rateMicros {
+        if old.isReceivedAmount, typedAmount == old.amount, let oldAmount {
+          return Result(foreign: old, amount: oldAmount)
+        }
         // New foreign amount × the LOCKED rate. The rate stays. An "amount received" row's rate is
         // already what arrived (every fee and difference inside), so nothing is taken off again.
         let keptFee = old.isReceivedAmount ? nil : fee
@@ -153,29 +160,37 @@ enum FxEditPlanner {
         feeBps: fee, spreadMicros: spread))
   }
 
-  /// "Enter amount received": allowed only after the lock. Stores the implied rate; the badge then
-  /// compares the entry rate with it, so it includes the bank's spread, IOF and fees.
+  /// "Enter final value": allowed at any time (Arthur, 2026-12-31), before payday too. Stores the
+  /// implied rate and locks the row, so no rate move or payday lock replaces what the user typed.
+  /// The badge then compares the entry rate with it, so it includes the bank's spread, IOF and fees.
   ///
   /// `splitPartsMinor`: the income's parts sent to wallets, in the income's currency. With parts,
   /// the typed amount is what arrived for the share that STAYED in the main account (the only money
   /// the bank converted), never for the whole income. The foreign amount and the parts stay as they
   /// are. The whole row is priced at the share's implied rate, and `amount` is chosen so that
   /// `amount − the parts' main legs` is exactly the typed amount (the legs are priced from
-  /// `amount / foreign amount`, see `WalletService.splitIncomeRow`).
+  /// `amount / foreign amount`, see `WalletService.splitIncomeRow`). When every unit went to wallets,
+  /// the typed amount is the value of the whole income, and the parts follow it.
   static func received(
-    old: ForeignAmount, typedAmount: Int, appCurrency: String, splitPartsMinor: [Int] = []
+    old: ForeignAmount, typedAmount: Int, appCurrency: String, splitPartsMinor: [Int] = [],
+    now: Int = Int(Date().timeIntervalSince1970)
   ) -> Result? {
     let fxDigits = CurrencyUtils.fractionDigits(for: old.currency)
     let baseDigits = CurrencyUtils.fractionDigits(for: appCurrency)
-    let parts = splitPartsMinor.filter { $0 > 0 }
-    let share = old.amount - parts.reduce(0, +)
-    guard old.isLocked, typedAmount > 0, share > 0,
+    var parts = splitPartsMinor.filter { $0 > 0 }
+    var share = old.amount - parts.reduce(0, +)
+    if share == 0 {
+      parts = []
+      share = old.amount
+    }
+    guard typedAmount > 0, share > 0,
       let implied = FxMath.impliedRateMicros(
         typedAmount: typedAmount, fxAmount: share, fxDigits: fxDigits, baseDigits: baseDigits)
     else { return nil }
     var updated = old
     updated.rateMicros = implied
     updated.isReceivedAmount = true
+    updated.lockedAt = old.lockedAt ?? now
     guard !parts.isEmpty else { return Result(foreign: updated, amount: typedAmount) }
 
     // The legs depend on the row's rate, and the rate on `amount`: settle both (a few rounds at most).
@@ -193,6 +208,37 @@ enum FxEditPlanner {
       amount = next
     }
     return Result(foreign: updated, amount: amount)
+  }
+
+  /// Takes a typed final value back: the row follows the exchange rate again. The next pass locks it
+  /// when its payday came. Nil when the row has no typed value, or no rate is known.
+  static func followRateAgain(old: ForeignAmount, appCurrency: String, liveRateMicros: Int?) -> Result? {
+    guard old.isReceivedAmount, let live = liveRateMicros ?? old.rateMicros else { return nil }
+    let foreign = old.unlockedCopy()
+    return Result(
+      foreign: foreign,
+      amount: FxConversion.convert(
+        fxAmount: foreign.amount, currency: foreign.currency, rateMicros: live, appCurrency: appCurrency,
+        feeBps: foreign.feeBps, spreadMicros: foreign.spreadMicros))
+  }
+
+  /// Another device that did not know the typed value yet may re-price the row to its live rate.
+  /// Fields merge one by one, so the row can end up with the typed rate and the other `amount`.
+  /// The typed rate gives the value back. Nil when the two agree (within 0.5%, or one rate step).
+  static func repairMovedReceived(foreign: ForeignAmount, amount: Int, appCurrency: String) -> Result? {
+    guard foreign.isReceivedAmount, foreign.isLocked, foreign.currency != appCurrency,
+      let rate = foreign.rateMicros, rate > 0, foreign.amount > 0
+    else { return nil }
+    let shown = FxMath.impliedRateMicros(
+      typedAmount: amount, fxAmount: foreign.amount,
+      fxDigits: CurrencyUtils.fractionDigits(for: foreign.currency),
+      baseDigits: CurrencyUtils.fractionDigits(for: appCurrency)) ?? 0
+    let gap = abs(shown - rate)
+    guard gap > 1, gap * 200 > rate else { return nil }
+    return Result(
+      foreign: foreign,
+      amount: FxConversion.convert(
+        fxAmount: foreign.amount, currency: foreign.currency, rateMicros: rate, appCurrency: appCurrency))
   }
 
   /// Repair for 2.0 tester builds up to TestFlight 58: "Enter amount received" on a split income
@@ -425,7 +471,7 @@ final class ForeignCurrencyService {
         rateQuotedAt: latestByCurrency[currency].flatMap(quoteTime))
     }
     guard !fresh.isEmpty else { return }
-    await MainActor.run { self.apply(fresh, latest: latestByCurrency) }
+    await MainActor.run { self.apply(fresh, read: rowsById, latest: latestByCurrency) }
   }
 
   /// Synced devices each fetch their own rate (real run, 2026-12-11): a device holding an older rate
@@ -465,7 +511,11 @@ final class ForeignCurrencyService {
   }
 
   @MainActor
-  private func apply(_ changes: [FxRowPlanner.Change], latest: [String: FxQuote]) {
+  private func apply(_ planned: [FxRowPlanner.Change], read: [Int: FxRowPlanner.Row], latest: [String: FxQuote]) {
+    // The rates came over the network. A row the user (or sync) changed meanwhile, for one a final
+    // value just typed, is left alone: the next pass reads it again.
+    let current = db.fetchForeignAmounts()
+    let changes = planned.filter { current[$0.id] == read[$0.id]?.foreign }
     var written: [Int] = []
     try? db.inTransaction {
       for change in changes
@@ -561,7 +611,8 @@ final class ForeignCurrencyService {
     return group.isOwner(me)
   }
 
-  /// Runs `FxEditPlanner.repairReceivedOnSplit` on every pass (rows from TestFlight ≤ 58). It is
+  /// Runs `FxEditPlanner.repairReceivedOnSplit` (rows from TestFlight ≤ 58) and
+  /// `repairMovedReceived` (another device moved the amount) on every pass. It is
   /// safe to repeat: a repaired row's rate is near the entry rate, so it is left alone. Every pass,
   /// not once: a row or its split may arrive by sync after the first pass. Same rule as the pass:
   /// amounts are written only in the account's own currency.
@@ -575,19 +626,19 @@ final class ForeignCurrencyService {
     var repaired: [Int] = []
     for (id, fx) in db.fetchForeignAmounts() where fx.isReceivedAmount && !others.contains(id) {
       let parts = wallets.splitParts(incomeId: id).map(\.sourceMinor)
-      guard !parts.isEmpty,
-        let amount = db.fetchSingleInt(
+      guard let amount = db.fetchSingleInt(
           "SELECT amount FROM Transactions WHERE id = ? AND (is_deleted IS NULL OR is_deleted = 0);",
           intBindings: [id]),
         let result = FxEditPlanner.repairReceivedOnSplit(
-          foreign: fx, amount: amount, splitPartsMinor: parts, appCurrency: app),
+          foreign: fx, amount: amount, splitPartsMinor: parts, appCurrency: app)
+          ?? FxEditPlanner.repairMovedReceived(foreign: fx, amount: amount, appCurrency: app),
         Self.mayRepair(transactionId: id, db: db, requireRight: wallets.requireRight),
         db.updateForeign(transactionId: id, foreign: result.foreign, amount: result.amount)
       else { continue }
       repaired.append(id)
     }
     guard !repaired.isEmpty else { return }
-    logInfo("[FX] Repaired the amount received on \(repaired.count) split income(s)")
+    logInfo("[FX] Repaired the amount received on \(repaired.count) income(s)")
     TransactionRepository.invalidateCache()
     wallets.resyncSplits(incomeIds: repaired)
     reconcileNotifications(for: repaired)

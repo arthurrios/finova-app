@@ -760,6 +760,8 @@ final class GroupActivityNotifier {
     /// it on payday. Nobody edited it.
     static func onlyRateMoved(before: SyncRowState?, after: SyncRowState?) -> Bool {
         guard let before, let after, text(after.values["fx_currency"]) != nil else { return false }
+        // A final value typed by hand is an edit, also when it replaces an earlier typed one.
+        if after.values["fx_is_received"] == .bool(true) { return false }
         let fields = Set(before.values.keys).union(after.values.keys)
         let changed = fields.filter { before.values[$0] != after.values[$0] }
         return !changed.isEmpty && changed.isSubset(of: rateFields)

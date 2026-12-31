@@ -60,6 +60,8 @@ struct WalletEntry: Equatable {
   /// Transfers only: the market rate on the day and the costs used for this one transfer (copied
   /// from the wallet or overridden), plus the fee and IOF in the main currency. Display only: the
   /// real rate stays `rateMicros`, implied from the two typed amounts.
+  /// An income: set only when the user typed its final value ("Enter final value"). `rateMicros` is
+  /// then the rate that value implies, and this keeps the rate the app had used.
   var marketRateMicros: Int?
   var costs: WalletCosts?
   var feeMainMinor: Int?
@@ -76,6 +78,9 @@ struct WalletEntry: Equatable {
   /// Paid by a card in the wallet's currency (Q1 = 4A). Nil = paid from the wallet itself.
   var creditCardUuid: String? = nil
   var statementUuid: String? = nil
+
+  /// The value in the main currency was typed by the user, so no rate replaces it.
+  var hasFinalValue: Bool { kind == .income && transferUuid == nil && marketRateMicros != nil && counterAmountMinor != nil }
 
   var signedAmount: Int { kind == .adjustment ? amountMinor : kind.sign * amountMinor }
   /// The month the entry counts in: a series row counts in the month it was scheduled for (a

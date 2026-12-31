@@ -138,16 +138,27 @@ fun TransactionDetailsScreen(
             DetailsCard(row, state)
             row.foreign?.let { fx ->
                 ExchangeRateCard(row, fx, state, viewModel.fx)
-                // Only after the lock: the amount that really arrived, with every fee inside.
-                // A split income with nothing left in the main account has no share to receive.
-                if (fx.isLocked && (state.split?.restMinor ?: 1L) > 0) {
-                    ActionRow(
-                        icon = Icons.Outlined.Edit,
-                        label = stringResource(R.string.fx_details_enter_received),
-                        value = null,
-                        onClick = { enteringReceived = true },
+            }
+            // At any time, before payday too: the user types what the money is worth, and no rate changes it.
+            val finalLock = com.arthurrios.finova.ui.groups.rememberRowLock(
+                com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, false, viewModel.transactionId,
+                owner = { if (viewModel.isWallet) null else currentDatabase().transactions().ownerOf(viewModel.transactionId) },
+            )
+            state.walletFinalValue?.let { value ->
+                Card(stringResource(R.string.fx_details_header)) {
+                    DetailRow(
+                        stringResource(if (value.typed) R.string.fx_received_title else R.string.wallet_details_value_then),
+                        value.valueMinor?.let { (if (value.typed || state.valuesHidden) "" else "≈ ") + Money.formatMasked(it, value.mainCurrency, state.valuesHidden) } ?: "—",
                     )
                 }
+            }
+            if ((row.foreign != null && (state.split?.restMinor ?: 0L) >= 0) || state.walletFinalValue != null) {
+                ActionRow(
+                    icon = Icons.Outlined.Edit,
+                    label = stringResource(R.string.fx_details_enter_received),
+                    value = null,
+                    onClick = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(finalLock)) enteringReceived = true },
+                )
             }
             state.split?.let { SplitCard(it, onOpenWalletEntry) }
             if (state.installments.isNotEmpty()) InstallmentsCard(row, state)
@@ -204,16 +215,29 @@ fun TransactionDetailsScreen(
     }
 
     val receivedFor = state.row?.foreign
-    if (enteringReceived && receivedFor != null) {
+    val walletValue = state.walletFinalValue
+    val receivedText = when {
+        walletValue != null -> state.row?.let { FxFormat.amount(it.amount, state.currencyCode) }
+        // A split income: ask only for the share that stayed in the main account. With nothing left
+        // there, for the whole income.
+        receivedFor != null -> FxFormat.amount(state.split?.restMinor?.takeIf { it > 0 } ?: receivedFor.amount, receivedFor.currency)
+        else -> null
+    }
+    if (enteringReceived && receivedText != null) {
         ReceivedAmountDialog(
-            // A split income: ask only for the share that stayed in the main account.
-            fxText = FxFormat.amount(state.split?.restMinor ?: receivedFor.amount, receivedFor.currency),
-            currencyCode = state.currencyCode,
+            fxText = receivedText,
+            currencyCode = walletValue?.mainCurrency ?: state.currencyCode,
             onDismiss = { enteringReceived = false },
             onSave = {
                 viewModel.saveReceived(it)
                 enteringReceived = false
             },
+            onUseRate = if (walletValue?.typed ?: (receivedFor?.isReceivedAmount == true)) {
+                {
+                    viewModel.useExchangeRate()
+                    enteringReceived = false
+                }
+            } else null,
         )
     }
 
@@ -522,9 +546,9 @@ private fun ExchangeRateCard(
     }
 }
 
-/** "Amount received": how much arrived in the account, in the app currency. */
+/** "Final value": what the money is worth in the app currency, typed by the user. */
 @Composable
-private fun ReceivedAmountDialog(fxText: String, currencyCode: String, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+private fun ReceivedAmountDialog(fxText: String, currencyCode: String, onDismiss: () -> Unit, onSave: (Long) -> Unit, onUseRate: (() -> Unit)?) {
     var cents by remember { mutableStateOf(0L) }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
@@ -533,6 +557,7 @@ private fun ReceivedAmountDialog(fxText: String, currencyCode: String, onDismiss
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3)) {
                 Text(stringResource(R.string.fx_received_message, fxText))
                 com.arthurrios.finova.ui.components.CurrencyTextField(cents = cents, onCentsChange = { cents = it }, currencyCode = currencyCode)
+                onUseRate?.let { TextButton(onClick = it) { Text(stringResource(R.string.fx_received_use_rate)) } }
             }
         },
         confirmButton = {
