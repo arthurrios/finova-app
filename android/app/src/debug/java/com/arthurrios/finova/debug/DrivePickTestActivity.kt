@@ -10,6 +10,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationRequest.ResourcePar
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -68,13 +69,23 @@ class DrivePickTestActivity : Activity() {
     private fun read(result: AuthorizationResult) {
         val token = result.accessToken ?: return say("FAIL no access token")
         val picked = result.tokenResponseParams?.getString("picked_file_ids").orEmpty().split(",").filter { it.isNotBlank() }
-        // A wider token would make every file readable for the wrong reason.
-        if (result.grantedScopes.any { it.endsWith("/auth/drive") }) return say("FAIL the token has full Drive access")
+        say("answer keys ${result.tokenResponseParams?.keySet().orEmpty()}")
         say("picked ${picked.count { it in files }} of ${files.size}")
         thread {
+            // A wider token would make every file readable for the wrong reason, so ask Google what it can do.
+            val scopes = runCatching { scopes(token) }.getOrElse { return@thread say("FAIL no scope answer: $it") }
+            say("token scopes $scopes")
+            if (scopes.any { it.endsWith("/auth/drive") }) return@thread say("FAIL the token has full Drive access")
             val codes = files.map { id -> runCatching { status(id, token) }.getOrElse { -1 } }
             say((if (codes.all { it == 200 }) "PASS" else "FAIL") + " read answers $codes")
         }
+    }
+
+    private fun scopes(token: String): List<String> {
+        val call = URL("https://oauth2.googleapis.com/tokeninfo").openConnection() as HttpURLConnection
+        call.doOutput = true
+        call.outputStream.use { it.write("access_token=$token".toByteArray()) }
+        return JSONObject(call.inputStream.bufferedReader().readText()).getString("scope").split(" ")
     }
 
     private fun status(id: String, token: String): Int {
