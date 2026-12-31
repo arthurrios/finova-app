@@ -746,6 +746,69 @@ final class DatabaseSyncStoreTests: XCTestCase {
         }
     }
 
+    /// A repeat on two days: the other phone gets the rows and the rule, and both make the same later
+    /// months. A changed rule moves both phones, also when each made months on its own.
+    func testARepeatOnTwoDaysIsTheSameOnBothDevices() throws {
+        let now = RepeatCalendar.date(20270120)!
+        func series(_ device: Device, _ at: Date) -> RepeatSeries {
+            RepeatSeries(repo: TransactionRepository(db: device.db), db: device.db, now: at)
+        }
+        func rows(_ device: Device) -> Set<String> {
+            Set(device.db.queryRows("""
+                SELECT uuid || '|' || amount || '|' || date || '|' || series_period || '|' || COALESCE(repeat_rule, '-')
+                    || '|' || COALESCE(parent_transaction_uuid, '-') AS r
+                FROM Transactions WHERE COALESCE(is_deleted, 0) = 0;
+                """, []).compactMap { $0["r"] as? String })
+        }
+        func syncAll() throws {
+            for device in [a!, b!, a!, b!] { _ = try device.sync(cloud); TransactionRepository.invalidateCache() }
+        }
+        let first = RepeatCalendar.date(20270115)!
+        let model = TransactionModel(
+            title: "Salary", category: "salary", amount: 1_000, type: "income",
+            dateTimestamp: Int(first.timeIntervalSince1970), budgetMonthDate: first.monthAnchor, isRecurring: true,
+            unadjustedDateTimestamp: Int(first.timeIntervalSince1970), seriesPeriod: first.monthAnchor)
+        TransactionRepository.invalidateCache()
+        try series(a, now).create(model, pattern: RepeatPattern(days: [.day(15), .lastWorkday]))
+        try syncAll()
+        XCTAssertFalse(rows(a).isEmpty)
+        XCTAssertEqual(rows(b), rows(a))
+
+        // Both phones add the next months alone, then meet.
+        let later = RepeatCalendar.date(20270420)!
+        for device in [a!, b!] {
+            TransactionRepository.invalidateCache()
+            XCTAssertGreaterThan(series(device, later).topUp(), 0)
+        }
+        XCTAssertEqual(rows(b), rows(a), "the same months get the same ids")
+        try syncAll()
+        XCTAssertEqual(rows(b), rows(a))
+
+        // The second phone changes the rule: every two months, one day.
+        TransactionRepository.invalidateCache()
+        let target = try XCTUnwrap(TransactionRepository(db: b.db).fetchAllTransactions()
+            .first { RepeatCalendar.number($0.unadjustedDate) == 20270515 }?.id)
+        let may = RepeatCalendar.date(20270515)!
+        try series(b, later).edit(
+            id: target,
+            newData: TransactionModel(
+                title: "Salary", category: "salary", amount: 1_000, type: "income",
+                dateTimestamp: Int(may.timeIntervalSince1970), budgetMonthDate: may.monthAnchor, isRecurring: true,
+                unadjustedDateTimestamp: Int(may.timeIntervalSince1970), seriesPeriod: may.monthAnchor),
+            option: .currentSelection,
+            change: RepeatChange(pattern: RepeatPattern(every: 2, days: [.day(15)])))
+        try syncAll()
+        XCTAssertEqual(rows(b), rows(a))
+        for device in [a!, b!] {
+            TransactionRepository.invalidateCache()
+            let days = TransactionRepository(db: device.db).fetchAllTransactions()
+                .map { RepeatCalendar.number($0.unadjustedDate) }.filter { $0 > 20270501 }.sorted()
+            XCTAssertEqual(Array(days.prefix(3)), [20270515, 20270715, 20270915])
+            XCTAssertEqual(series(device, later).topUp(), 0, "nothing comes back")
+            XCTAssertTrue(RecurringDuplicateCleanup.findDuplicates(db: device.db).isEmpty)
+        }
+    }
+
     func testAFieldThisAppDoesNotKnowIsKeptAndSentAgain() throws {
         let uuid = try addTransaction(on: a, title: "Future")
         _ = try a.sync(cloud)

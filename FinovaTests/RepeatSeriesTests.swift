@@ -310,4 +310,60 @@ final class RepeatSeriesTests: XCTestCase {
     XCTAssertGreaterThan(RepeatSeries(repo: repo, db: db, now: RepeatCalendar.date(20270320)!).topUp(), 0)
     assertOneRowPerSeriesAndMonth()
   }
+
+  // MARK: - Foreign money, cards, the add form
+
+  /// The rate of each month differs, so the app-currency amounts do too. A new name must not copy
+  /// one month's rate over the others, and a new amount in dollars must reach the days asked for.
+  func testADollarSalaryKeepsItsRates() throws {
+    func dollars(_ amount: Int, _ rate: Int) -> ForeignAmount {
+      ForeignAmount(currency: "USD", amount: amount, rateMicros: rate, lockedAt: 1)
+    }
+    try series.create(model(20270215, amount: 2_800_000, foreign: dollars(500_000, 5_600_000)), pattern: twoDays)
+    XCTAssertTrue(rows().allSatisfy { $0.foreign?.amount == 500_000 })
+    let id = try XCTUnwrap(row(20270315).id)
+    try series.edit(
+      id: id, newData: model(20270315, amount: 3_360_000, foreign: dollars(600_000, 5_600_000)),
+      option: .futureThisDay, change: nil)
+    XCTAssertEqual(try [20270215, 20270228, 20270315, 20270331, 20270415].map { try row($0).foreign?.amount },
+                   [500_000, 500_000, 600_000, 500_000, 600_000])
+    // Another rate, the same dollars: the other day keeps its own dollars.
+    try series.edit(
+      id: id, newData: model(20270315, amount: 3_000_000, foreign: dollars(600_000, 5_000_000)),
+      option: .futureOnly, change: RepeatChange(pattern: RepeatPattern(days: [.day(15), .lastWorkday])))
+    XCTAssertEqual(try row(20270331).foreign?.amount, 500_000)
+    XCTAssertEqual(try row(20270415).foreign?.amount, 600_000)
+  }
+
+  /// The options screen on real cells: joining adds the other day, and the look in light and dark.
+  @MainActor
+  func testTheOptionsScreenJoinsASeries() throws {
+    for style in [UIUserInterfaceStyle.light, .dark] {
+      var answer: (RepeatPattern, Set<Int>)?
+      let screen = RepeatOptionsViewController(
+        pattern: RepeatPattern(days: [.day(15)]), date: RepeatCalendar.date(20270115)!,
+        joinable: [JoinableSeries(headId: 7, day: 27, count: 24)]
+      ) { answer = ($0, $1) }
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 1_150))
+      window.overrideUserInterfaceStyle = style
+      window.rootViewController = screen
+      window.makeKeyAndVisible()
+      window.layoutIfNeeded()
+      func find(_ id: String, in view: UIView) -> UIView? {
+        view.accessibilityIdentifier == id ? view : view.subviews.lazy.compactMap { find(id, in: $0) }.first
+      }
+      let toggle = try XCTUnwrap(find("repeat.join", in: screen.view) as? UISwitch)
+      toggle.isOn = true
+      toggle.sendActions(for: .valueChanged)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+      let image = UIGraphicsImageRenderer(bounds: window.bounds).image { window.layer.render(in: $0.cgContext) }
+      if let dir = ProcessInfo.processInfo.environment["FINOVA_SNAPSHOT_DIR"] {
+        try image.pngData()?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("repeat-\(style.rawValue).png"))
+      }
+      let done = try XCTUnwrap(screen.navigationItem.rightBarButtonItem?.primaryAction)
+      UIButton(primaryAction: done).sendActions(for: .primaryActionTriggered)
+      XCTAssertEqual(answer?.0.days, [.day(15), .day(27)])
+      XCTAssertEqual(answer?.1, [7])
+    }
+  }
 }

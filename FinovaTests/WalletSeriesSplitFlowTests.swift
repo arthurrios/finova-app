@@ -152,4 +152,49 @@ final class WalletSeriesSplitFlowTests: XCTestCase {
        WHERE e.is_deleted = 0 AND i.is_deleted = 1;
       """) ?? -1
   }
+
+  /// A repeat on two days: "future" reaches both days, "only this day" reaches one.
+  func testASplitOnARepeatWithTwoDays() throws {
+    let wallet = try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 0)
+    let start = RepeatCalendar.date(RepeatCalendar.number(Date()) / 100 * 100 + 15)!
+    let series = RepeatSeries(repo: transactionRepo, db: .shared, manager: recurringManager)
+    try series.create(
+      TransactionModel(
+        title: "Two days", category: "salary", amount: 2_800_000, type: "income",
+        dateTimestamp: Int(start.timeIntervalSince1970), budgetMonthDate: start.monthAnchor, isRecurring: true,
+        unadjustedDateTimestamp: Int(start.timeIntervalSince1970), seriesPeriod: start.monthAnchor,
+        foreign: ForeignAmount(currency: "USD", amount: 500_000, rateMicros: 5_600_000, lockedAt: 1)),
+      pattern: RepeatPattern(days: [.day(15), .day(28)]))
+    let rows = incomeRows("Two days").sorted { $0.dateTimestamp < $1.dateTimestamp }
+    let edited = try XCTUnwrap(rows.dropFirst(2).first)
+    let part = [IncomeSplitPart(walletUuid: wallet.uuid, sourceMinor: 100_000)]
+
+    try wallets.applySplitToSeries(editedIncomeId: edited.id!, parts: part, futureOnly: true, onlyThisDay: true)
+    let sameDay = rows.dropFirst(2).filter { RepeatCalendar.parts(of: $0.unadjustedDate).day == 15 }
+    XCTAssertEqual(wallets.splitIncomeIds(), Set(sameDay.compactMap(\.id)))
+
+    try wallets.applySplitToSeries(editedIncomeId: edited.id!, parts: part, futureOnly: true)
+    XCTAssertEqual(wallets.splitIncomeIds(), Set(rows.dropFirst(2).compactMap(\.id)))
+  }
+
+  func testTheAddFormMakesARuledRepeatOnlyWhenItIsNotPlainMonthly() throws {
+    let twoDays = RepeatPattern(days: [.day(15), .lastWorkday])
+    let date = RepeatCalendar.date(20270115)!
+    func add(_ title: String, _ pattern: RepeatPattern?) {
+      let done = expectation(description: title)
+      addViewModel.addRecurringTransactionAsync(
+        title: title, amount: 1_000, dateString: DateFormatter.fullDateFormatter.string(from: date),
+        categoryKey: "salary", typeRaw: "income", pattern: pattern
+      ) { result in
+        if case .failure(let error) = result { XCTFail("\(error)") }
+        done.fulfill()
+      }
+      wait(for: [done], timeout: 20)
+    }
+    add("Plain", RepeatPattern(days: [.day(15)]))
+    add("Two", twoDays)
+    XCTAssertTrue(incomeRows("Plain").allSatisfy { RepeatSeries.rule(of: $0.id!) == nil })
+    XCTAssertFalse(incomeRows("Two").isEmpty)
+    XCTAssertTrue(incomeRows("Two").allSatisfy { RepeatSeries.rule(of: $0.id!)?.pattern == twoDays })
+  }
 }
