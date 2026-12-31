@@ -153,6 +153,7 @@ final class GroupGuardedCloud: SyncCloud {
         var working: [SyncRowKey: SyncRowState] = [:]
         var accepted: [SyncChange] = []
         var refusedUnknown = false
+        var putBack: [SyncRowKey: Set<String>] = [:]
 
         let ownerUid = group?.ownerUid ?? changes.first {
             $0.table == GroupWire.groupsTable && $0.id == groupId
@@ -181,8 +182,7 @@ final class GroupGuardedCloud: SyncCloud {
                     refusedUnknown = true
                 }
                 if let known = group, GroupChangeGuard.ownerRestores(me: me, group: known), let local {
-                    let back = Set(verdict.refused.keys.filter { local.values[$0] != nil })
-                    if !back.isEmpty { restores[key, default: []].formUnion(back) }
+                    putBack[key, default: []].formUnion(verdict.refused.keys.filter { local.values[$0] != nil })
                 }
                 logWarning("[Groups] \(groupId.prefix(8)): refused \(change.table).\(change.id.prefix(8)) fields \(verdict.refused.keys.sorted())")
             }
@@ -220,7 +220,13 @@ final class GroupGuardedCloud: SyncCloud {
         }
 
         let devicesAfter = group.map { Set(GroupChangeGuard.deviceOwners($0).keys) } ?? []
-        if refusedUnknown, !devicesAfter.subtracting(devicesBefore).isEmpty { needsRepull = true }
+        if refusedUnknown, !devicesAfter.subtracting(devicesBefore).isEmpty {
+            // Judged again in the next read. Putting this phone's value back now would undo, for
+            // everyone, a good change of a phone that was only not known yet (a group's move).
+            needsRepull = true
+        } else {
+            for (key, fields) in putBack where !fields.isEmpty { restores[key, default: []].formUnion(fields) }
+        }
         return accepted
     }
 

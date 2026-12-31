@@ -443,6 +443,10 @@ final class GroupSyncController {
         let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: target.place,
                                               variant: target.storeVariant, backup: backup)
         let wasHydrated = store.firstPullDone
+        // The first runs with the place a group moved to only copy it: no alerts until one is done.
+        if !bridge, !wasHydrated, GroupMoveStore.destination(groupId: groupId, db: db)?.isNew(for: target) == false {
+            GroupLocalStore.setCopying(true, groupId: groupId, account: account, db: db)
+        }
         let zone = cloud(target)
         zone.beginRun()
         let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)
@@ -470,8 +474,9 @@ final class GroupSyncController {
 
         // Owner's phones: send back refused values, vouch for members' device lists.
         var restamped = false
+        let putBack = guarded.restores
         if !guarded.restores.isEmpty || !guarded.endorsements.isEmpty {
-            for (key, fields) in guarded.restores {
+            for (key, fields) in putBack {
                 GroupLocalStore.restamp(key, fields: fields, clock: clock, db: db)
             }
             for key in guarded.endorsements {
@@ -496,7 +501,8 @@ final class GroupSyncController {
         // Encrypted notices: the owner's phone makes the group's notice key once; every phone puts
         // its push address on its own member row (`GroupNoticeData`). Not on the iCloud bridge.
         if store.firstPullDone, !bridge {
-            if target.ownedHere, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
+            // An owner's new phone may not have the key yet: it must not make another one.
+            if target.ownedHere, !guarded.needsRepull, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
             // A member left or was removed: a new key, so their copy of the old one stops working.
             if target.ownedHere, GroupNoticeData.rotateIfMemberLeft(groupId: groupId, db: db) { restamped = true }
             let viewOnly = GroupNoticeData.isViewOnly(groupId: groupId, uid: account, db: db)
@@ -544,6 +550,11 @@ final class GroupSyncController {
             report.changed.formUnion(second.changed)
             report.pushedChanges += second.pushedChanges
             report.pulledChanges += second.pulledChanges
+            // Refused in the second read: put back now, sent with the next sync.
+            for (key, fields) in guarded.restores {
+                let more = fields.subtracting(putBack[key] ?? [])
+                if !more.isEmpty { GroupLocalStore.restamp(key, fields: more, clock: clock, db: db) }
+            }
         }
 
         if !bridge, target.ownedHere, report.changed.contains(where: { $0.table == GroupWire.membersTable }) {
@@ -558,8 +569,13 @@ final class GroupSyncController {
             }
         }
         if target.isDrive, report.pushedChanges > 0 { onDriveSent?(groupId) }
-        if !bridge, store.firstPullDone { sendNotices(groupId: groupId, account: account, target: target,
-                                                     guarded: guarded, store: store) }
+        if !bridge, store.firstPullDone {
+            if GroupLocalStore.isCopying(groupId: groupId, account: account, db: db) {
+                GroupLocalStore.setCopying(false, groupId: groupId, account: account, db: db)
+            } else {
+                sendNotices(groupId: groupId, account: account, target: target, guarded: guarded, store: store)
+            }
+        }
 
         if bridge {
             if !report.changed.isEmpty {
@@ -626,11 +642,13 @@ final class GroupSyncController {
         // The extension opens boxes with it (this build's App Group keychain; none in Demo or tests).
         if db === DBHelper.shared { GroupNoticeShared.saveKey(key, groupId: groupId) }
         if target.ownedHere { noticeSender.registerOwner(groupId: groupId, noticeKey: key) }
-        guard !guarded.sent.isEmpty, let group = GroupSpaceStore.load(groupId: groupId, db: db) else { return }
+        // Not what this phone only carried across from the old place of a group that moved.
+        let sent = guarded.sent.filter { change in change.clocks.values.contains { $0.device == db.syncDeviceId } }
+        guard !sent.isEmpty, let group = GroupSpaceStore.load(groupId: groupId, db: db) else { return }
         let mine = GroupNoticeData.myTokens(groupId: groupId, me: account, db: db)
         let tokens = GroupNoticeData.otherMembersTokens(groupId: groupId, me: account, db: db).filter { !mine.contains($0) }
         guard !tokens.isEmpty else { return }
-        let run = GroupNoticeOutgoing.run(groupId: groupId, sent: guarded.sent, me: account,
+        let run = GroupNoticeOutgoing.run(groupId: groupId, sent: sent, me: account,
                                           newFields: guarded.sentFields) { store.row($0) }
         let notices = GroupActivityNotifier.notices(for: run, group: group, lookup: GroupActivityNotifier.lookup(db))
         guard !notices.isEmpty else { return }

@@ -243,6 +243,18 @@ private final class MoveICloudBackend: GroupCloudBackend {
     func groupShareURL(zoneID: CKRecordZone.ID, title: String) throws -> URL { MoveICloudWorld.url(zoneID.zoneName) }
 }
 
+/// Counts the alerts a phone sends.
+private final class MoveNoticeSpy: GroupNoticeSending {
+    var sent: [[GroupActivityNotice]] = []
+    func send(groupId: String, notices: [GroupActivityNotice], rows: Set<SyncRowKey>, noticeKey: Data, tokens: [String]) {
+        sent.append(notices)
+    }
+    func registerOwner(groupId: String, noticeKey: Data) {}
+    func deleteOwner(groupId: String) {}
+    func retryPendingDeletes() {}
+    func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String]) {}
+}
+
 // MARK: - Tests
 
 final class GroupCloudMoveTests: XCTestCase {
@@ -576,6 +588,55 @@ final class GroupCloudMoveTests: XCTestCase {
         XCTAssertEqual(carla.groupTitles(), ana.groupTitles())
     }
 
+    func testTheMoveAndCarriedRowsAreNoNews() throws {
+        try driveCasa(world: MoveICloudWorld())
+        drive.makesSlots = true
+        let spies = [ana!, bruno!, carla!].map { phone -> MoveNoticeSpy in
+            let spy = MoveNoticeSpy()
+            phone.controller.noticeSender = spy
+            phone.controller.pushToken = { "token-of-\(phone.deviceId)-0000000000" }
+            return spy
+        }
+        for _ in 0..<3 { for phone in [ana!, bruno!, carla!] { phone.syncAll() } }
+        _ = try ana.add("Milk")
+        ana.syncAll()
+        XCTAssertEqual(spies[0].sent.count, 1, "alerts work before the move")
+        spies.forEach { $0.sent = [] }
+
+        try ana.service.moveToSlotFiles(groupId: Self.groupId, account: ana.account)
+        XCTAssertTrue(spies[0].sent.isEmpty, "the copy is no news")
+        bruno.syncAll()
+        try bruno.service.chooseFiles(groupId: Self.groupId, account: bruno.account)
+        XCTAssertTrue(spies[1].sent.isEmpty)
+        // Ana's phone only carries Carla's row across: Carla's phone told the others.
+        _ = try carla.add("Water")
+        carla.syncAll()
+        ana.syncAll()
+        XCTAssertTrue(spies[0].sent.isEmpty, "a carried row is not her news")
+        _ = try ana.add("Bread")
+        ana.syncAll()
+        XCTAssertEqual(spies[0].sent.count, 1)
+    }
+
+    func testAViewOnlyMemberChoosesTheNewFilesAndStillReads() throws {
+        try driveCasa(world: MoveICloudWorld())
+        drive.makesSlots = true
+        ana.syncAll()
+        var row = try XCTUnwrap(GroupSpaceStore.load(groupId: Self.groupId, db: ana.db)?.activeMember(carla.account))
+        row.permissions = .viewOnly
+        XCTAssertTrue(GroupSpaceStore.saveMember(row, groupId: Self.groupId, db: ana.db, account: ana.account))
+        ana.syncAll()
+        carla.syncAll()
+        try ana.service.moveToSlotFiles(groupId: Self.groupId, account: ana.account)
+        XCTAssertEqual(drive.role("g-carla", newFolderId()), "reader")
+        carla.syncAll()
+        try carla.service.chooseFiles(groupId: Self.groupId, account: carla.account)
+        let rent = try ana.add("Rent")
+        ana.syncAll()
+        carla.syncAll()
+        XCTAssertEqual(carla.title(rent), "Rent")
+    }
+
     func testAMoveThatStoppedHalfWayGoesOnAtTheNextSync() throws {
         try driveCasa(world: MoveICloudWorld())
         drive.makesSlots = true
@@ -634,6 +695,11 @@ final class GroupCloudMoveTests: XCTestCase {
         XCTAssertEqual(second.zone?.isSlots, true)
         XCTAssertEqual(second.zone?.driveFolderId, ana.zone?.driveFolderId)
         XCTAssertEqual(second.title(groceries), "Groceries")
+        // The new phone did not send its empty "moved" note over the real one.
+        let note = GroupMoveStore.moveTag(groupId: Self.groupId, db: ana.db)
+        XCTAssertNotNil(note)
+        ana.syncAll()
+        XCTAssertEqual(GroupMoveStore.moveTag(groupId: Self.groupId, db: ana.db), note)
     }
 
     func testOwnerMovesADriveGroupToICloudAndMembersFollow() throws {

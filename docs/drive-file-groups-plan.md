@@ -77,9 +77,18 @@ Not checked again on real Google after these two changes (the tool is updated fo
 - Each member opens a new invite link and picks once.
 - Old app versions can not read the new shape: they must show "update Nituva" and stop writing.
 
-- Way to build it (2026-12-31): reuse `GroupCloudMove` (iCloud → Drive has the backup, the `moved_to`
-  note, the bridge that keeps the old place in step, and the join). It compares the two PLACES today;
-  Drive → Drive must compare the folders. Android has only the `moved_to` column and no move code.
+- BUILT on both phones (2026-12-31), tested with a pretend Drive only: `GroupCloudMove.swift` (iOS) and
+  `GroupDriveMove.kt` + `GroupDriveService.moveToSlotFiles` (Android).
+  1. The owner taps "Update the group's sharing": backup, a last sync of the older folder, new slot files
+     opened to every member (emails come from the older folder's access list), then the `moved_to` note goes
+     out through the older folder.
+  2. The owner's phone syncs with both places until every active member has `moved_for`. Nothing is deleted.
+  3. A member gets one notice, opens the group, taps "Choose the group's files", and is in.
+  4. The copy, and rows the owner's phone only carries across, make no alerts.
+- Android keeps the older folder's sent marks in `GroupBridgeSent` (iOS has marks per place already).
+- Limits: a View only member can not write "moved", so the owner's phone keeps the older folder in step for
+  ever in such a group. A member whose login has no whole-Drive access can not read the note in the older
+  folder: the owner sends them a new `d2.` invite.
 - Until then an older group keeps working for a login that still has full Drive. A login without it
   gets "The group owner must update Nituva" and keeps its data (`oldGroup`), never "deleted".
 

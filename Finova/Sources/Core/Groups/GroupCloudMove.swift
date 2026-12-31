@@ -73,6 +73,22 @@ extension GroupLocalStore {
         db.runStatement("DELETE FROM SyncState WHERE substr(key, 1, ?) = ?;", [prefix.count, prefix])
     }
 
+    private static func copyingKey(account: String, groupId: String) -> String { "group_copying:\(account):\(groupId)" }
+
+    /// The group is being copied to a new place: what is sent is not news.
+    static func setCopying(_ on: Bool, groupId: String, account: String, db: DBHelper) {
+        let key = copyingKey(account: account, groupId: groupId)
+        if on {
+            db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, '1');", [key])
+        } else {
+            db.runStatement("DELETE FROM SyncState WHERE key = ?;", [key])
+        }
+    }
+
+    static func isCopying(groupId: String, account: String, db: DBHelper) -> Bool {
+        !db.queryRows("SELECT value FROM SyncState WHERE key = ?;", [copyingKey(account: account, groupId: groupId)]).isEmpty
+    }
+
     /// The owner opened the new place to this member's account (the account it was opened to).
     static func sharedForMove(groupId: String, uid: String, account: String, db: DBHelper) -> String? {
         db.queryRows("SELECT value FROM SyncState WHERE key = ?;",
@@ -364,7 +380,10 @@ extension GroupDriveService {
         }
         let name = GroupSpaceStore.load(groupId: groupId, db: db)?.activeMember(account)?.name ?? ""
         _ = try join(invite, account: account, memberName: name, mayAsk: mayAsk)
-        GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
+        // A View only member can not write to the new place, so not this note either.
+        if !GroupNoticeData.isViewOnly(groupId: groupId, uid: account, db: db) {
+            GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
+        }
         if let drive = GroupLocalStore.zone(groupId: groupId, account: account, db: db), drive.isDrive {
             do { _ = try runGroup(drive, account) } catch { logWarning("[Groups] Moved note waits: \(error)") }
         }
