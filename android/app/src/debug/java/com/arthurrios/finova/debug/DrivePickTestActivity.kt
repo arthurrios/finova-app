@@ -96,7 +96,11 @@ class DrivePickTestActivity : Activity() {
                 .appendQueryParameter("file_ids", files.joinToString(","))
         }
         say("Browser: " + if (pick) "pick all ${files.size} files" else "reading ${files.size} files, no pick")
-        startActivity(Intent(Intent.ACTION_VIEW, url.build()))
+        // A custom tab, not plain Chrome: there the Google Drive app took over drive.google.com/picker
+        // and the sign-in ended with error 400.
+        val tab = Intent(Intent.ACTION_VIEW, url.build())
+        tab.putExtras(Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) })
+        startActivity(tab.setPackage(intent.getStringExtra("browser")))
     }
 
     private fun redirect() = clientId.split(".").reversed().joinToString(".") + ":/oauth2redirect"

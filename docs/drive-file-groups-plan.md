@@ -1,6 +1,6 @@
 # Drive family groups with the small `drive.file` access
 
-Status 2026-12-31: PLAN. Only the test tools are built (`tools/drive-file-test/`). Arthur decided that
+Status 2026-12-31: PLAN. The phone test passed with limits (below). Only the test tools are built (`tools/drive-file-test/`). Arthur decided that
 group sharing must not need Google's restricted-access approval or the paid yearly check (CASA).
 Deadline in Google's email: March 30, 2027.
 
@@ -14,23 +14,30 @@ does not open the files in it (2026-12-14). Google names the last writer of a fi
 iPhone Simulator test (iOS 27.2, 2026-12-31): Google's page shows only the files we ask for. The member
 picked 8 of 8 and read all 8, and our tool had shared the folder with role reader
 (View only). A write by that member failed with 403, as it must. There is no "select
-all". A normal tap REPLACES the selected file: the person must HOLD the first file, then tap the others.
-Very fast taps get lost. So: few files, a clear hint before the page opens, and always check the picked ids.
+all": the person taps each file. Normal taps add files (two taps in less than about a second can lose one). So:
+few files, a clear hint before the page opens, and always check the picked ids.
 
 Android emulator (2026-12-31): Google's built-in list (`AuthorizationRequest`, library 21.6.0) did NOT open.
 What we saw: no consent page, no file list, and a token with ALL older access of this account, full Drive
 included, although `setOptOutIncludingGrantedScopes(true)` was set. Cause NOT proven. Probable: Play services
 there is 25.47.30 (November 2025), older than the library. The older full Drive permission of this account may
 also play a part. Not tested without it, because removing it also cuts Nituva's sync for that account.
-The app must always check `picked_file_ids` and the token's scopes, and needs another way when the list does
-not open: the same browser page as on iPhone (being tested).
+The app must always check `picked_file_ids` and the token's scopes.
 
-## Open, for the phone test (1 and 3 are answered for iPhone; Android and point 2 are not tested yet)
+Second way on Android, the iPhone's browser page: picked 8 of 8, token with drive.file only, read all 8.
+BUT the installed Google Drive APP took over drive.google.com/picker, from Chrome and from a custom tab, and the
+sign-in ended with error 400. It passed only after Drive's links were turned off on the emulator
+(`pm set-app-links-allowed`), which we can not ask of users. Chrome's Auth Tab (Chrome 137+, androidx.browser
+1.9+) may prevent this. The emulator has Chrome 133, so it is NOT tested.
 
-1. Is it easy to pick 8 files on a phone? If not, the number of files must go down.
-2. Does a pick on an iPhone also count on Android, and the reverse? (Same Google Cloud project, other
-   client id.) If not, each person picks once per system.
-3. Can a View only member (Drive role reader) pick and read?
+Cross-phone: files picked on Android opened on iPhone with no new pick (404 before, 200 after), and files
+picked on iPhone opened on Android. Both used the iPhone's client id. With an Android client id it is not tested.
+
+## Open
+
+1. A current Android phone: does the built-in list open, and if not, does Auth Tab keep the Drive app away?
+2. The pick with Nituva's own Android client id. The browser way needs "custom URI scheme" turned on for that
+   client in Google Cloud (needs Arthur's yes).
 
 ## The new shape
 
