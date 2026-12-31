@@ -171,10 +171,14 @@ fun FinovaNavHost(
     // An invite link opens the join screen once the user is past the splash and signed in.
     var pendingJoinLink by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
     LaunchedEffect(joinLink, currentEntry) {
-        if (joinLink == null || joinLink == pendingJoinLink) return@LaunchedEffect
+        if (joinLink == null) return@LaunchedEffect
         if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
+        // Used once, so the same link opens again after the person left the join screen. The same link
+        // while that screen shows changes nothing; another link takes its place.
+        val showing = currentEntry?.destination?.route == Routes.GROUP_JOIN && joinLink == pendingJoinLink
         pendingJoinLink = joinLink
-        navController.navigate(Routes.GROUP_JOIN)
+        onJoinLinkOpened()
+        if (!showing) navController.navigate(Routes.GROUP_JOIN) { popUpTo(Routes.GROUP_JOIN) { inclusive = true } }
     }
 
     // Any screen past the login is the user being in, also one Android restores after the process
@@ -688,8 +692,8 @@ fun FinovaNavHost(
         composable(Routes.GROUP_JOIN) {
             com.arthurrios.finova.ui.groups.GroupJoinScreen(
                 link = pendingJoinLink ?: "",
-                onClose = { onJoinLinkOpened(); navController.popBackStack() },
-                onJoined = { id -> onJoinLinkOpened(); navController.navigate(Routes.group(id)) { popUpTo(Routes.GROUP_JOIN) { inclusive = true } } },
+                onClose = { navController.popBackStack() },
+                onJoined = { id -> navController.navigate(Routes.group(id)) { popUpTo(Routes.GROUP_JOIN) { inclusive = true } } },
             )
         }
         composable(Routes.SYNC) {
