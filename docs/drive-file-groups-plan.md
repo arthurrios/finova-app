@@ -11,7 +11,12 @@ once in Google's page and can then read and write them, also after later changes
 token refresh, and after a new sign-in. A file made after the pick answers 404. Picking the FOLDER
 does not open the files in it (2026-12-14). Google names the last writer of a file.
 
-## Open, for the phone test
+iPhone Simulator test (iOS 27.2, 2026-12-31): Google's page shows only the files we ask for. The member
+picked 8 of 8 and read all 8, and the folder was shared as View only (role reader). There is no "select
+all". A normal tap REPLACES the selected file: the person must HOLD the first file, then tap the others.
+Very fast taps get lost. So: few files, a clear hint before the page opens, and always check the picked ids.
+
+## Open, for the phone test (1 and 3 are answered for iPhone; Android and point 2 are not tested yet)
 
 1. Is it easy to pick 8 files on a phone? If not, the number of files must go down.
 2. Does a pick on an iPhone also count on Android, and the reverse? (Same Google Cloud project, other
