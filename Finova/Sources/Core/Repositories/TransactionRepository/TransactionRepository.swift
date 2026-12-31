@@ -786,7 +786,8 @@ final class TransactionRepository: TransactionRepositoryProtocol {
       case .currentSelection:
         // Deleting only a series' first occurrence: hand the series to the next one first, or
         // deleting the parent row would end the whole series.
-        if isRecurringTransaction, transaction.isRecurring == true,
+        // A stopped series has a head too: it points at itself and does not repeat.
+        if isRecurringTransaction,
           transaction.parentTransactionId == nil || transaction.parentTransactionId == id
         {
           RecurringTransactionManager(transactionRepo: self)

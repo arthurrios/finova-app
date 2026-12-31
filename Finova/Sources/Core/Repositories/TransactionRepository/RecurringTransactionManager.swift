@@ -152,6 +152,30 @@ final class RecurringTransactionManager {
     }
   }
 
+  /// Links the rows of a lost series, on the serial queue so no month is generated half way. With
+  /// `repeats` it then fills the series to the horizon. Answers on the main queue.
+  func linkLooseSeries(
+    _ plan: LooseSeriesPlan, repeats: Bool, completion: @escaping (Result<Void, Error>) -> Void
+  ) {
+    Self.operationQueue.async { [self] in
+      let result = Result { () throws -> Void in
+        try LooseSeriesLinker(repo: transactionRepo, db: db).link(plan, repeats: repeats)
+        if repeats { _ = materializeSeriesInline(parentId: plan.headId) }
+      }
+      if case .success = result {
+        // These months had one reminder per row. A series has one per month.
+        TransactionNotificationManager.shared.cancelNotifications(for: [plan.headId] + plan.memberIds)
+        RecurringNotificationManager.shared.rescheduleNotifications(parentTransactionId: plan.headId)
+      }
+      DispatchQueue.main.async {
+        if case .success = result {
+          NotificationCenter.default.post(name: .transactionDataChanged, object: nil)
+        }
+        completion(result)
+      }
+    }
+  }
+
   /// Synchronous core of `materializeSeries`. Safe to call inline when already serialized on
   /// `operationQueue` — the edit and delete paths do exactly that.
   private func materializeSeriesInline(parentId: Int) -> Int {
@@ -337,7 +361,8 @@ final class RecurringTransactionManager {
     guard let heirId = heir.id else { return nil }
 
     do {
-      try transactionRepo.updateIsRecurring(transactionId: heirId, isRecurring: true)
+      // A stopped series stays stopped under its new head.
+      try transactionRepo.updateIsRecurring(transactionId: heirId, isRecurring: parent.isRecurring == true)
       try transactionRepo.updateTransactionParentId(transactionId: heirId, parentId: heirId)
       for child in children where child.id != heirId {
         if let childId = child.id {
@@ -619,10 +644,11 @@ final class RecurringTransactionManager {
       }
 
       // Determine the correct isRecurring value
-      // Parent (id == parentTransactionId) should keep isRecurring = true
+      // Parent (id == parentTransactionId) should keep isRecurring = true, unless the series was
+      // stopped (an explicit false): editing its months must not start it again.
       // Children should keep their original isRecurring value (usually nil or false)
       let isParent = instanceId == parentTransactionId
-      let finalIsRecurring = isParent ? true : originalIsRecurring
+      let finalIsRecurring = isParent ? (originalIsRecurring ?? true) : originalIsRecurring
 
       // Determine the correct parentTransactionId value
       // Parent points to itself, children point to parent

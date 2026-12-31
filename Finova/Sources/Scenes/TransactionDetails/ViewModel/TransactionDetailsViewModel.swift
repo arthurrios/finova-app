@@ -91,6 +91,22 @@ final class TransactionDetailsViewModel {
     }
   }
 
+  // MARK: - Lost series
+
+  /// The months this single row can be linked with, or nil when there is nothing to link.
+  func looseSeriesPlan() -> LooseSeriesPlan? {
+    guard walletCurrency == nil, let id = transaction.id,
+      let repo = transactionRepository as? TransactionRepository
+    else { return nil }
+    return LooseSeriesLinker(repo: repo).plan(from: id)
+  }
+
+  func linkLooseSeries(
+    _ plan: LooseSeriesPlan, repeats: Bool, completion: @escaping (Result<Void, Error>) -> Void
+  ) {
+    RecurringTransactionManager().linkLooseSeries(plan, repeats: repeats, completion: completion)
+  }
+
   // MARK: - Family groups
 
   /// Who added this row and who changed what since. Nil for a personal row.

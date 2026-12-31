@@ -1,6 +1,193 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "linkSeries.entry.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link matching months"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vincular meses iguais"
+          }
+        }
+      }
+    },
+    "linkSeries.entry.count" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d months"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d meses"
+          }
+        }
+      }
+    },
+    "linkSeries.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link these months?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vincular estes meses?"
+          }
+        }
+      }
+    },
+    "linkSeries.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d transactions with this name, from %@ to %@, will become one series. You can then edit or delete them together. Amounts and dates stay the same."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d transações com este nome, de %@ a %@, vão virar uma série. Depois você pode editar ou excluir todas juntas. Valores e datas não mudam."
+          }
+        }
+      }
+    },
+    "linkSeries.extraCopies" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Second copies in the same month: %d. They stay as they are."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segundas cópias no mesmo mês: %d. Elas ficam como estão."
+          }
+        }
+      }
+    },
+    "linkSeries.overlap" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another series with this name already uses some of these months. These will be linked, but will not repeat."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outra série com este nome já usa alguns destes meses. Estes serão vinculados, mas não vão se repetir."
+          }
+        }
+      }
+    },
+    "linkSeries.overlapOtherDay" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another series with this name, on another day, already uses some of these months. Repeat this one only if you want both."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outra série com este nome, em outro dia, já usa alguns destes meses. Repita esta só se você quiser as duas."
+          }
+        }
+      }
+    },
+    "linkSeries.monthsToAdd" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Link and repeat” also adds the missing months: %d."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Vincular e repetir” também adiciona os meses que faltam: %d."
+          }
+        }
+      }
+    },
+    "linkSeries.repeat" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link and repeat"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vincular e repetir"
+          }
+        }
+      }
+    },
+    "linkSeries.linkOnly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only link"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só vincular"
+          }
+        }
+      }
+    },
+    "linkSeries.error" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The months could not be linked. Nothing changed. Please try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível vincular os meses. Nada mudou. Tente de novo."
+          }
+        }
+      }
+    },
     "groups.activity.stack.made": {
       "comment": "Group alert, several changes: line 1 under the group name. 1 member, 2 number of changes (2 or more)",
       "extractionState": "manual",

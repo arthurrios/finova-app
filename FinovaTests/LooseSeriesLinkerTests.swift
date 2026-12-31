@@ -1,0 +1,226 @@
+//
+//  LooseSeriesLinkerTests.swift
+//  FinovaTests
+//
+//  Months that lost their series can be linked again, and the sync repair no longer breaks them up.
+//  No row may be deleted, change its amount or change its date on the way.
+//
+
+import XCTest
+
+@testable import Finova
+
+final class LooseSeriesLinkerTests: XCTestCase {
+  private var dbPath: URL!
+  private var db: DBHelper!
+  private var repo: TransactionRepository!
+  private var linker: LooseSeriesLinker!
+  private var user = ""
+
+  override func setUp() {
+    super.setUp()
+    user = "test_loose_\(UUID().uuidString)"
+    UIDUserDefaultsManager.shared.currentUserUID = user
+    dbPath = FileManager.default.temporaryDirectory.appendingPathComponent("loose-\(UUID().uuidString).sqlite")
+    db = DBHelper(path: dbPath)
+    repo = TransactionRepository(db: db)
+    linker = LooseSeriesLinker(repo: repo, db: db)
+    TransactionRepository.invalidateCache()
+  }
+
+  override func tearDown() {
+    try? FileManager.default.removeItem(at: dbPath)
+    TransactionRepository.invalidateCache()
+    UIDUserDefaultsManager.shared.signOut()
+    super.tearDown()
+  }
+
+  // MARK: - Helpers
+
+  @discardableResult
+  private func add(
+    _ title: String = "Phone", month: Int, day: Int = 10, amount: Int = 5_000,
+    category: String = "utilities", parent: Int? = nil, recurring: Bool? = nil
+  ) throws -> Int {
+    let anchor = Date().monthAnchor(offsetByMonths: month)
+    let date = Calendar.current.date(byAdding: .day, value: day - 1, to: Date.fromMonthAnchor(anchor))!
+    let id = try repo.insertTransactionAndGetId(
+      TransactionModel(
+        title: title, category: category, amount: amount, type: "expense",
+        dateTimestamp: Int(date.timeIntervalSince1970), budgetMonthDate: anchor,
+        isRecurring: recurring, parentTransactionId: parent, seriesPeriod: anchor))
+    TransactionRepository.invalidateCache()
+    return id
+  }
+
+  private func rows() -> [Transaction] {
+    TransactionRepository.invalidateCache()
+    return repo.fetchAllTransactions()
+  }
+
+  /// What the user sees of each row, so a test can say "nothing else changed".
+  private func faces() -> Set<String> {
+    Set(rows().map { "\($0.id ?? 0)|\($0.title)|\($0.amount)|\($0.dateTimestamp)|\($0.budgetMonthDate)" })
+  }
+
+  private func parentUuid(_ id: Int) -> String? {
+    db.queryRows("SELECT parent_transaction_uuid AS u FROM Transactions WHERE id = ?;", [id]).first?["u"] as? String
+  }
+
+  private func uuid(_ id: Int) -> String? {
+    db.queryRows("SELECT uuid AS u FROM Transactions WHERE id = ?;", [id]).first?["u"] as? String
+  }
+
+  // MARK: - Plan
+
+  func testThePlanTakesTheOpenedMonthAndLaterOnesOnly() throws {
+    try add(month: -2)
+    let head = try add(month: 1)
+    let later = try [2, 3, 4].map { try add(month: $0, amount: 5_000 + $0) }
+    try add("Rent", month: 2)
+    try add(month: 2, category: "housing")
+
+    let plan = try XCTUnwrap(linker.plan(from: head))
+    XCTAssertEqual(plan.memberIds, later)
+    XCTAssertEqual(plan.overlap, .none)
+  }
+
+  func testASecondCopyInAMonthNeverJoins() throws {
+    let head = try add(month: 1)
+    try add(month: 2, day: 20)
+    let sameDay = try add(month: 2)
+    let plan = try XCTUnwrap(linker.plan(from: head))
+    XCTAssertEqual(plan.memberIds, [sameDay])
+    XCTAssertEqual(plan.extraCopies, 1)
+  }
+
+  func testPastRowsWithOneNameAreNotOffered() throws {
+    let first = try add("Taxi", month: -4)
+    try add("Taxi", month: -3)
+    try add("Taxi", month: -2)
+    XCTAssertNil(linker.plan(from: first))
+  }
+
+  func testARowOfALiveSeriesIsNotOfferedOrTaken() throws {
+    let live = try add(month: 1, recurring: true)
+    let child = try add(month: 2, parent: live)
+    XCTAssertNil(linker.plan(from: live))
+    XCTAssertNil(linker.plan(from: child))
+  }
+
+  // MARK: - Link
+
+  func testLinkingOnlyKeepsEveryRowAndGivesTheSeriesChoices() throws {
+    let head = try add(month: 1)
+    let others = try [2, 3, 5].map { try add(month: $0) }
+    let before = faces()
+
+    try linker.link(try XCTUnwrap(linker.plan(from: head)), repeats: false)
+
+    XCTAssertEqual(faces(), before, "Linking may not add, remove or change a row")
+    let after = rows()
+    XCTAssertTrue(after.allSatisfy { $0.parentTransactionId == head && $0.mode == .recurring })
+    XCTAssertFalse(after.contains { $0.isRecurring == true }, "Only linked: it must not repeat")
+    for id in others + [head] { XCTAssertEqual(parentUuid(id), uuid(head), "The link must travel to other devices") }
+    XCTAssertEqual(RecurringTransactionManager(transactionRepo: repo, db: db).materializeSeries(parentId: head), 0)
+    XCTAssertTrue(RecurringDuplicateCleanup.findDuplicates(db: db).isEmpty)
+  }
+
+  func testRepeatingAgainMarksTheHead() throws {
+    let head = try add(month: 1)
+    try add(month: 2)
+    let plan = try XCTUnwrap(linker.plan(from: head))
+    XCTAssertEqual(plan.monthsToAdd, SeriesMonths.horizonMonths - 1)
+    try linker.link(plan, repeats: true)
+    XCTAssertEqual(rows().first { $0.id == head }?.isRecurring, true)
+  }
+
+  func testOldCopiesNextToANewSeriesCanBeDeletedTogether() throws {
+    let live = try add(month: 0, recurring: true)
+    try repo.updateParentTransactionId(transactionId: live, parentId: live)
+    let kept = try [1, 2, 3].map { try add(month: $0, parent: live) } + [live]
+    let head = try add(month: 1)
+    try add(month: 2)
+    try add(month: 3)
+
+    let plan = try XCTUnwrap(linker.plan(from: head))
+    XCTAssertEqual(plan.overlap, .sameDay)
+    XCTAssertThrowsError(try linker.link(plan, repeats: true), "Repeating would show every month twice")
+    try linker.link(plan, repeats: false)
+    try repo.deleteTransactionWithOption(id: head, option: .futureOnly)
+
+    XCTAssertEqual(Set(rows().compactMap(\.id)), Set(kept), "Only the old copies go")
+  }
+
+  /// A salary paid twice a month: the 15th lost its first row, the 27th still repeats.
+  func testASecondSeriesOnAnotherDayMayRepeatAndKeepsItsOwnMonths() throws {
+    let live = try add("Salary", month: 1, day: 27, recurring: true)
+    try repo.updateParentTransactionId(transactionId: live, parentId: live)
+    let liveRows = try [2, 3].map { try add("Salary", month: $0, day: 27, parent: live) } + [live]
+    let lost = try [1, 2, 3].map { try add("Salary", month: $0, day: 15 - $0 % 2, parent: 90_100) }
+    let old = try add("Salary", month: 2, day: 26)
+
+    let plan = try XCTUnwrap(linker.plan(from: lost[0]))
+    XCTAssertEqual(plan.memberIds, Array(lost.dropFirst()))
+    XCTAssertEqual(plan.overlap, .otherDay)
+    XCTAssertNil(linker.plan(from: old), "It must not borrow the months of the 15th")
+    try linker.link(plan, repeats: true)
+    XCTAssertTrue(rows().filter { liveRows.contains($0.id!) }.allSatisfy { $0.parentTransactionId == live })
+  }
+
+  func testAChangedLedgerRefusesAnOldPlan() throws {
+    let head = try add(month: 1)
+    try add(month: 2)
+    let plan = try XCTUnwrap(linker.plan(from: head))
+    try add(month: 3)
+    XCTAssertThrowsError(try linker.link(plan, repeats: false))
+    XCTAssertTrue(rows().allSatisfy { $0.parentTransactionId == nil })
+  }
+
+  // MARK: - A stopped series stays whole and stopped
+
+  func testDeletingOnlyTheHeadOfAStoppedSeriesKeepsItLinkedAndStopped() throws {
+    let head = try add(month: 1)
+    let others = try [2, 3].map { try add(month: $0) }
+    try linker.link(try XCTUnwrap(linker.plan(from: head)), repeats: false)
+    try repo.deleteTransactionWithOption(id: head, option: .currentSelection)
+    let after = rows()
+    XCTAssertEqual(Set(after.compactMap(\.id)), Set(others))
+    XCTAssertTrue(after.allSatisfy { $0.parentTransactionId == others[0] && $0.isRecurring != true })
+  }
+
+  func testEditingAStoppedSeriesReachesEveryMonthAndDoesNotStartIt() throws {
+    let head = try add(month: 1)
+    try add(month: 2)
+    try add(month: 3)
+    try linker.link(try XCTUnwrap(linker.plan(from: head)), repeats: false)
+    let row = try XCTUnwrap(rows().first { $0.id == head })
+    try RecurringTransactionManager(transactionRepo: repo, db: db).editRecurringTransactionsFromDate(
+      parentTransactionId: head, selectedTransactionDate: row.date, editOption: .futureOnly,
+      newData: TransactionModel(
+        title: "Phone", category: "utilities", amount: 7_700, type: "expense",
+        dateTimestamp: row.dateTimestamp, budgetMonthDate: row.budgetMonthDate))
+    XCTAssertEqual(rows().map(\.amount), [7_700, 7_700, 7_700])
+    XCTAssertFalse(rows().contains { $0.isRecurring == true })
+  }
+
+  // MARK: - The sync repair (the cause)
+
+  func testTheRepairKeepsMonthsWithADeadParentTogether() throws {
+    let ids = try [1, 2, 3].map { try add(month: $0, parent: 90_000 + $0) }
+    let lone = try add("Gym", month: 1, parent: 90_009)
+    // As old rows are: only the local number says they had a parent.
+    db.runStatement("UPDATE Transactions SET parent_transaction_uuid = NULL;", [])
+    let before = faces()
+
+    db.repairDanglingSeriesLinks(userId: user)
+
+    XCTAssertEqual(faces(), before)
+    let after = rows()
+    XCTAssertTrue(after.filter { ids.contains($0.id!) }.allSatisfy { $0.parentTransactionId == ids[0] && $0.isRecurring != true })
+    XCTAssertNil(after.first { $0.id == lone }?.parentTransactionId)
+    XCTAssertEqual(parentUuid(ids[2]), uuid(ids[0]))
+    let again = db.repairDanglingSeriesLinks(userId: user)
+    XCTAssertEqual(again.heads + again.adopted + again.detached, 0, "A second run finds nothing")
+  }
+}
