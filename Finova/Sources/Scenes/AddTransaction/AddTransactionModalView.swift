@@ -224,7 +224,7 @@ final class AddTransactionModalView: UIView {
 
   private lazy var transactionModeStackView = UIStackView(
     axis: .vertical,
-    arrangedSubviews: [transactionModelControl, installmentsInputContainer])
+    arrangedSubviews: [transactionModelControl, installmentsInputContainer, repeatButton])
 
   // Container for total value input with its label
   private lazy var totalValueInputContainer: UIStackView = {
@@ -277,6 +277,92 @@ final class AddTransactionModalView: UIView {
   }()
 
   private var installmentsHeightConstraint: NSLayoutConstraint?
+
+  // MARK: Repeat options
+
+  /// The repeat picked in this form. Nil: every month on the date's day (add), or as it is (edit).
+  private var pickedRepeat: RepeatPattern?
+  /// The repeat of the row being edited.
+  private var editedRepeat: RepeatPattern?
+  private var joiningSeries: Set<Int> = []
+  /// The day of the month in the date field; when it changes, that day of the repeat follows.
+  private var repeatAnchorDay: Int?
+  private var repeatHeightConstraint: NSLayoutConstraint?
+
+  /// "Every month · day 15" with a chevron. Opens the repeat options.
+  private lazy var repeatButton: UIButton = {
+    var config = UIButton.Configuration.plain()
+    config.image = UIImage(systemName: "repeat", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))
+    config.imagePadding = Metrics.spacing2
+    config.baseForegroundColor = Colors.gray700
+    config.titleLineBreakMode = .byTruncatingTail
+    config.cornerStyle = .fixed
+    config.background.cornerRadius = CornerRadius.large
+    config.contentInsets = NSDirectionalEdgeInsets(
+      top: 0, leading: Metrics.spacing3, bottom: 0, trailing: Metrics.spacing8)
+    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+      var attributes = attributes
+      attributes.font = Fonts.textSM.font
+      return attributes
+    }
+    let button = UIButton(configuration: config)
+    button.contentHorizontalAlignment = .leading
+    button.backgroundColor = Colors.gray200
+    button.layer.cornerRadius = CornerRadius.large
+    button.layer.borderWidth = 1
+    button.dynamicBorderColor = Colors.gray300
+    button.clipsToBounds = true
+    button.alpha = 0
+    button.accessibilityIdentifier = "addTransaction.repeat"
+    let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
+    chevron.tintColor = Colors.gray500
+    chevron.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+    chevron.translatesAutoresizingMaskIntoConstraints = false
+    button.addSubview(chevron)
+    NSLayoutConstraint.activate([
+      chevron.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -Metrics.spacing3),
+      chevron.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+    ])
+    button.addTarget(self, action: #selector(repeatTapped), for: .touchUpInside)
+    return button
+  }()
+
+  private var shownRepeat: RepeatPattern {
+    pickedRepeat ?? editedRepeat
+      ?? RepeatPattern(days: [.day(RepeatCalendar.parts(of: currentlyPickedDate() ?? Date()).day)])
+  }
+
+  private func updateRepeatButton() {
+    let date = currentlyPickedDate() ?? Date()
+    let day = RepeatCalendar.parts(of: date).day
+    if let old = repeatAnchorDay, old != day {
+      func moved(_ pattern: RepeatPattern?) -> RepeatPattern? {
+        guard var pattern, pattern.unit == .month, let index = pattern.days.firstIndex(of: .day(old)),
+          !pattern.days.contains(.day(day)) else { return pattern }
+        pattern.days[index] = .day(day)
+        pattern.days.sort()
+        return pattern
+      }
+      pickedRepeat = moved(pickedRepeat)
+      editedRepeat = moved(editedRepeat)
+    }
+    repeatAnchorDay = day
+    let text = shownRepeat.summary(from: date)
+    repeatButton.configuration?.title = text
+    repeatButton.accessibilityLabel = "repeat.title".localized + ", " + text
+  }
+
+  @objc private func repeatTapped() {
+    let date = currentlyPickedDate() ?? Date()
+    delegate?.didRequestRepeatOptions(
+      pattern: shownRepeat, date: date, editing: isEditMode ? editingTransaction : nil
+    ) { [weak self] pattern, joining in
+      guard let self else { return }
+      self.joiningSeries = joining
+      self.pickedRepeat = pattern == self.editedRepeat && joining.isEmpty ? nil : pattern
+      self.updateRepeatButton()
+    }
+  }
 
   private lazy var transactionButtonsStackView = UIStackView(
     axis: .horizontal, spacing: Metrics.spacing3, distribution: .fillEqually,
@@ -904,6 +990,10 @@ final class AddTransactionModalView: UIView {
     installmentsHeightConstraint = installmentsInputContainer.heightAnchor.constraint(
       equalToConstant: 0)
     installmentsHeightConstraint?.isActive = true
+    repeatHeightConstraint = repeatButton.heightAnchor.constraint(equalToConstant: 0)
+    repeatHeightConstraint?.isActive = true
+    transactionModeStackView.setCustomSpacing(0, after: installmentsInputContainer)
+    updateRepeatButton()
   }
 
   private func setupConstraints() {
@@ -952,6 +1042,7 @@ final class AddTransactionModalView: UIView {
   }
 
   @objc private func dateDidChange() {
+    updateRepeatButton()
     // Refreshes the business-day hint too — see `updateStatementInfoBanner`.
     updateStatementInfoBanner()
   }
@@ -981,6 +1072,8 @@ final class AddTransactionModalView: UIView {
     pendingMode = nil
 
     let targetHeight: CGFloat = shouldShowInstallments ? Metrics.inputHeight : 0
+    // A repeat in a wallet of another currency is a plain monthly one.
+    let shouldShowRepeat = mode == .recurring && lockedWalletCurrency == nil
 
     // The constraint and the stack spacing change outside the animation block, and only the
     // top-most view is laid out inside it. The other order hung the app. The scroll view
@@ -992,6 +1085,8 @@ final class AddTransactionModalView: UIView {
     // Repro: expense -> credit card -> installments -> recurring.
     installmentsHeightConstraint?.constant = targetHeight
     transactionModeStackView.spacing = shouldShowInstallments ? Metrics.spacing3 : 0
+    repeatHeightConstraint?.constant = shouldShowRepeat ? Metrics.inputHeight : 0
+    transactionModeStackView.setCustomSpacing(shouldShowRepeat ? Metrics.spacing3 : 0, after: installmentsInputContainer)
 
     let layoutRoot = findViewController()?.view ?? self
     layoutRoot.setNeedsLayout()
@@ -1004,6 +1099,7 @@ final class AddTransactionModalView: UIView {
       options: [.beginFromCurrentState, .allowUserInteraction],
       animations: {
         self.installmentsInputContainer.alpha = shouldShowInstallments ? 1.0 : 0.0
+        self.repeatButton.alpha = shouldShowRepeat ? 1.0 : 0.0
         layoutRoot.layoutIfNeeded()
       },
       completion: { [weak self] _ in
@@ -1146,6 +1242,12 @@ final class AddTransactionModalView: UIView {
       installmentsHeightConstraint?.constant = Metrics.inputHeight
     } else {
       // For normal/recurring transactions, show basic fields only
+      if transaction.mode == .recurring, lockedWalletCurrency == nil, editingWalletEntryUuid == nil {
+        editedRepeat = RepeatSeries.shownPattern(of: transaction, in: TransactionRepository().fetchAllTransactions())
+        editModeInputStackView.addArrangedSubview(repeatButton)
+        repeatHeightConstraint?.constant = Metrics.inputHeight
+        repeatButton.alpha = 1
+      }
       editModeInputStackView.addArrangedSubview(moneyAndFxStack)
 
       // Hide the labels for total value and initial date (not needed for normal/recurring)
@@ -1427,6 +1529,7 @@ final class AddTransactionModalView: UIView {
     if splitAvailable, !splitParts.isEmpty, splitRemainder < 0 { return }
     let splitToSave = splitAvailable && splitTouched ? splitParts : nil
     let splitPreviousDate = editingTransaction?.dateTimestamp
+    let selectedModeForRepeat = editingTransaction?.mode ?? transactionModelControl.getSelectedMode()
     func withForeign(_ data: AddTransactionData) -> AddTransactionData {
       var data = data
       data.foreign = fx?.foreign
@@ -1434,6 +1537,10 @@ final class AddTransactionModalView: UIView {
       data.splitParts = splitToSave
       data.splitPreviousDate = splitPreviousDate
       data.splitEdited = splitEdited
+      if selectedModeForRepeat == .recurring, let picked = pickedRepeat {
+        data.repeatPattern = picked
+        data.joining = joiningSeries
+      }
       return data
     }
 
@@ -2047,6 +2154,9 @@ final class AddTransactionModalView: UIView {
     // days further each time. The shifted date is shown separately by the "effective" hint.
     let dateString = DateFormatter.fullDateFormatter.string(from: transaction.unadjustedDate)
     dateTextField.text = dateString
+    // Day 31 shows as 28 in February: the repeat's own day is the one that follows the date field.
+    repeatAnchorDay = nil
+    updateRepeatButton()
 
     // Populate installment-specific fields for installment transactions
     if transaction.mode == .installments {
@@ -2135,6 +2245,23 @@ final class AddTransactionModalView: UIView {
     if mode == .recurring, transactionData.splitEdited {
       alert.message = "wallet.split.recurringScope".localized
     }
+    if mode == .recurring, transactionData.repeatPattern != nil, let editing = editingTransaction {
+      let start = max(editing.unadjustedDate, Date())
+      let note = "repeat.change.note".localized(DateFormatter.fullDateFormatter.string(from: start))
+      // Only the repeat changed: nothing to ask about the values.
+      if !valuesChanged(transactionData, from: editing) {
+        let confirm = UIAlertController(
+          title: "repeat.change.title".localized, message: note, preferredStyle: .alert)
+        confirm.addAction(UIAlertAction(title: "repeat.change.action".localized, style: .default) { [weak self] _ in
+          self?.delegate?.updateRecurringTransactionDataWithOption(
+            id: transactionId, transactionData, editOption: .currentSelection)
+        })
+        confirm.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        viewController.present(confirm, animated: true)
+        return
+      }
+      alert.message = [alert.message, note].compactMap { $0 }.joined(separator: "\n\n")
+    }
 
     if mode == .installments {
       // For installments, only allow editing all (no single edit option)
@@ -2186,12 +2313,28 @@ final class AddTransactionModalView: UIView {
       let cancelAction = UIAlertAction(title: "alert.cancel".localized, style: .cancel)
 
       alert.addAction(editSingleAction)
+      // A repeat with several days a month: only this day (the 15th, not the 31st).
+      if let title = RepeatSeries.oneDayTitle(for: transactionId, deleting: false) {
+        alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+          self?.delegate?.updateRecurringTransactionDataWithOption(
+            id: transactionId, transactionData, editOption: .futureThisDay)
+        })
+      }
       alert.addAction(editFutureAction)
       alert.addAction(editAllAction)
       alert.addAction(cancelAction)
     }
 
     viewController.present(alert, animated: true)
+  }
+
+  /// Did the user change anything but the repeat?
+  private func valuesChanged(_ data: AddTransactionData, from old: Transaction) -> Bool {
+    data.title != old.title || data.category != old.category.key
+      || data.transactionType != String(describing: old.type) || data.creditCardId != old.creditCardId
+      || data.businessDayRule != old.businessDayRule || data.splitEdited
+      || data.date != DateFormatter.fullDateFormatter.string(from: old.unadjustedDate)
+      || RepeatSeries.amountDiffers(old, amount: data.amount, foreign: data.foreign)
   }
 
   private func performSingleEdit(
@@ -2203,6 +2346,9 @@ final class AddTransactionModalView: UIView {
     switch mode {
     case .normal:
       delegate?.updateTransactionData(id: transactionId, transactionData)
+    case .recurring where transactionData.repeatPattern != nil:
+      delegate?.updateRecurringTransactionDataWithOption(
+        id: transactionId, transactionData, editOption: .currentSelection)
     case .recurring:
       delegate?.updateSingleRecurringTransactionData(id: transactionId, transactionData)
     case .installments:

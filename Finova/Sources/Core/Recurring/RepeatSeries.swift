@@ -98,7 +98,7 @@ final class RepeatSeries {
     let rule = RepeatRule(group: UUID().uuidString, pattern: pattern, from: first)
     let template = Transaction(data: try UITransactionData(from: model.data))
     let days = rule.occurrences(from: first, through: lastDay(from: first))
-    guard !days.isEmpty else { throw TransactionError.invalidDateFormat }
+    guard !days.isEmpty else { throw TransactionError.repeatHasNoDates }
 
     var heads: [String: Int] = [:]
     var ids: [Int] = []
@@ -200,17 +200,19 @@ final class RepeatSeries {
     let from = day(target)
 
     var written: [Int] = []
-    for row in rows {
-      let isTarget = row.tx.id == target.id
-      let sameDay = row.lane == lane || rule?.pattern.unit == .week
-      switch option {
-      case .currentSelection: guard isTarget else { continue }
-      case .futureThisDay: guard sameDay, day(row.tx) >= from else { continue }
-      case .futureOnly: guard day(row.tx) >= from else { continue }
-      case .all: break
+    try db.inTransaction {
+      for row in rows {
+        let isTarget = row.tx.id == target.id
+        let sameDay = row.lane == lane || rule?.pattern.unit == .week
+        switch option {
+        case .currentSelection: guard isTarget else { continue }
+        case .futureThisDay: guard sameDay, day(row.tx) >= from else { continue }
+        case .futureOnly: guard day(row.tx) >= from else { continue }
+        case .all: break
+        }
+        try write(newData, over: row.tx, comparedTo: sameDay ? nil : target, lane: row.lane)
+        if let id = row.tx.id { written.append(id) }
       }
-      try write(newData, over: row.tx, comparedTo: sameDay ? nil : target, lane: row.lane)
-      if let id = row.tx.id { written.append(id) }
     }
     remind(written)
   }
@@ -220,7 +222,7 @@ final class RepeatSeries {
     guard let id = tx.id else { return }
     let data = new.data
     let all = base == nil
-    let amountChanged = base.map { Self.amountDiffers($0, data) } ?? true
+    let amountChanged = base.map { Self.amountDiffers($0, amount: data.amount, foreign: data.foreign) } ?? true
     let businessRule: BusinessDayRule
     if lane == RepeatDay.lastWorkday.token {
       businessRule = .previousBusinessDay
@@ -241,9 +243,9 @@ final class RepeatSeries {
 
   /// Did the user type another amount? Money in another currency is compared in that currency: its
   /// value in the app currency moves with the rate, with no edit at all.
-  private static func amountDiffers(_ old: Transaction, _ new: DBTransactionData) -> Bool {
-    guard let a = old.foreign, let b = new.foreign, a.currency == b.currency else {
-      return old.amount != new.amount || (old.foreign == nil) != (new.foreign == nil)
+  static func amountDiffers(_ old: Transaction, amount: Int, foreign: ForeignAmount?) -> Bool {
+    guard let a = old.foreign, let b = foreign, a.currency == b.currency else {
+      return old.amount != amount || (old.foreign == nil) != (foreign == nil)
     }
     return a.amount != b.amount || a.feeBps != b.feeBps || a.spreadMicros != b.spreadMicros
   }
@@ -255,7 +257,11 @@ final class RepeatSeries {
     guard let id = tx.id else { return }
     let slot = RepeatCalendar.number(unadjusted) == day(tx) ? tx.seriesPeriod : unadjusted.monthAnchor
     let isHead = tx.parentTransactionId == nil || tx.parentTransactionId == id
-    try repo.updateTransactionDirectly(
+    // Not `updateTransactionDirectly`: that cancels a reminder per row, a call that blocks, and a
+    // series has over a hundred rows. `remind` does it once for all.
+    try GroupWriteGate.checkRows(.transactions, ids: [id], delete: false)
+    TransactionRepository.invalidateCache()
+    try db.updateTransaction(
       TransactionModel(
         id: id, title: title, category: category, amount: amount, type: type,
         dateTimestamp: Int(adjusted.timeIntervalSince1970), budgetMonthDate: slot,
@@ -306,7 +312,7 @@ final class RepeatSeries {
     for (parent, rows) in Dictionary(grouping: old, by: { $0.parentTransactionId ?? $0.id ?? 0 }) {
       let live = Set(rows.map(\.seriesPeriod))
       let holes = (deletedSlots[parent] ?? []).filter { $0 < live.max() ?? 0 && !live.contains($0) }
-      if !holes.isEmpty, let first = rows.first { gone.append((laneToken(first), holes)) }
+      if !holes.isEmpty, let first = rows.first { gone.append((laneToken(first, in: rows), holes)) }
     }
     let days = rule.occurrences(from: cutoff, through: lastDay(from: start)).filter { next in
       !gone.contains { $0.slots.contains(slot(of: next)) && ($0.lane == next.lane || !newLanes.contains($0.lane)) }
@@ -345,42 +351,44 @@ final class RepeatSeries {
 
     var heads: [String: Int] = [:]
     var made: [Int] = []
-    for (index, next) in days.enumerated() {
-      let id: Int
-      if let row = match[index], let rowId = row.id {
-        id = rowId
-        let businessRule: BusinessDayRule = next.isLastWorkday ? .previousBusinessDay : plainRule(row)
-        if day(row) != next.day || row.businessDayRule != businessRule, let unadjusted = RepeatCalendar.date(next) {
-          try update(
-            row, title: row.title, category: row.category.key, type: row.type.key, amount: row.amount,
-            card: row.creditCardId, unadjusted: unadjusted,
-            adjusted: BusinessDayAdjuster.adjust(unadjusted, rule: businessRule, calendar: RepeatCalendar.calendar),
-            businessRule: businessRule)
+    try db.inTransaction {
+      for (index, next) in days.enumerated() {
+        let id: Int
+        if let row = match[index], let rowId = row.id {
+          id = rowId
+          let businessRule: BusinessDayRule = next.isLastWorkday ? .previousBusinessDay : plainRule(row)
+          if day(row) != next.day || row.businessDayRule != businessRule, let unadjusted = RepeatCalendar.date(next) {
+            try update(
+              row, title: row.title, category: row.category.key, type: row.type.key, amount: row.amount,
+              card: row.creditCardId, unadjusted: unadjusted,
+              adjusted: BusinessDayAdjuster.adjust(unadjusted, rule: businessRule, calendar: RepeatCalendar.calendar),
+              businessRule: businessRule)
+          }
+          if row.isRecurring == true { stopOldSeries(id) }
+          try repo.updateTransactionParentId(transactionId: id, parentId: heads[next.lane] ?? id)
+          setRule(rule.onLane(next.lane), ids: [id])
+        } else {
+          let template = templates[next.lane] ?? target
+          id = try insert(
+            template, on: next, rule: rule, parentId: heads[next.lane], scope: scope, baseRule: plainRules[next.lane] ?? targetRule)
+          made.append(id)
         }
-        if row.isRecurring == true { stopOldSeries(id) }
-        try repo.updateTransactionParentId(transactionId: id, parentId: heads[next.lane] ?? id)
-        setRule(rule.onLane(next.lane), ids: [id])
-      } else {
-        let template = templates[next.lane] ?? target
-        id = try insert(
-          template, on: next, rule: rule, parentId: heads[next.lane], scope: scope, baseRule: plainRules[next.lane] ?? targetRule)
-        made.append(id)
+        heads[next.lane] = heads[next.lane] ?? id
       }
-      heads[next.lane] = heads[next.lane] ?? id
-    }
 
-    // The old days end before the new ones start. They stay part of this repeat.
-    let last = RepeatCalendar.dayBefore(cutoff)
-    for row in past {
-      guard let id = row.id else { continue }
-      if row.isRecurring == true { stopOldSeries(id) }
-      var ended = Self.rule(of: id, db: db)
-        ?? RepeatRule(
-          group: rule.group, pattern: RepeatPattern(days: [.day(anchorDay(of: row, in: past))]), from: day(row),
-          lane: laneToken(row))
-      ended.group = rule.group
-      ended.pattern.until = min(ended.pattern.until ?? last, last)
-      setRule(ended, ids: [id])
+      // The old days end before the new ones start. They stay part of this repeat.
+      let last = RepeatCalendar.dayBefore(cutoff)
+      for row in past {
+        guard let id = row.id else { continue }
+        if row.isRecurring == true { stopOldSeries(id) }
+        var ended = Self.rule(of: id, db: db)
+          ?? RepeatRule(
+            group: rule.group, pattern: RepeatPattern(days: [.day(anchorDay(of: row, in: past))]), from: day(row),
+            lane: laneToken(row, in: past))
+        ended.group = rule.group
+        ended.pattern.until = min(ended.pattern.until ?? last, last)
+        setRule(ended, ids: [id])
+      }
     }
     try remove(poolIds)
     if !made.isEmpty { WalletService.shared.copySplitToNewMonths(ids: made) }
@@ -393,9 +401,9 @@ final class RepeatSeries {
     return rows.filter { ($0.parentTransactionId ?? $0.id) == head }.map { day($0) % 100 }.max() ?? day(row) % 100
   }
 
-  private func laneToken(_ row: Transaction) -> String {
+  private func laneToken(_ row: Transaction, in rows: [Transaction]) -> String {
     if let id = row.id, let rule = Self.rule(of: id, db: db) { return rule.lane }
-    return String(anchorDay(of: row, in: repo.fetchAllTransactions()))
+    return String(anchorDay(of: row, in: rows))
   }
 
   private func stopOldSeries(_ id: Int) {
@@ -541,15 +549,20 @@ final class RepeatSeries {
     return id
   }
 
+  private static let reminderQueue = DispatchQueue(label: "recurring.repeat.reminders", qos: .utility)
+
   /// Every row has its own reminder, made only for the next 30 days. One cancel call for all of
-  /// them: that call blocks.
+  /// them, and away from the save: that call waits for the system and took seconds when measured.
   private func remind(_ ids: [Int]) {
     guard !ids.isEmpty else { return }
-    TransactionNotificationManager.shared.cancelNotifications(for: ids)
     let wanted = Set(ids)
     let limit = now.addingTimeInterval(31 * 86_400)
-    for tx in repo.fetchAllTransactions() where tx.creditCardId == nil && tx.date >= now && tx.date <= limit {
-      if let id = tx.id, wanted.contains(id) { TransactionNotificationManager.shared.scheduleNotification(for: tx) }
+    let near = repo.fetchAllTransactions().filter { tx in
+      tx.creditCardId == nil && tx.date >= now && tx.date <= limit && tx.id.map(wanted.contains) ?? false
+    }
+    Self.reminderQueue.async {
+      TransactionNotificationManager.shared.cancelNotifications(for: ids)
+      for tx in near { TransactionNotificationManager.shared.scheduleNotification(for: tx) }
     }
   }
 }

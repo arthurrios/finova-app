@@ -327,6 +327,11 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
     }
 
     alertController.addAction(deleteCurrentAction)
+    if let title = RepeatSeries.oneDayTitle(for: transaction.id, deleting: true) {
+      alertController.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+        self?.performInstallmentDeletion(transaction: transaction, cleanupOption: .futureThisDay)
+      })
+    }
     alertController.addAction(deleteFutureAction)
     alertController.addAction(deleteAllAction)
     alertController.addAction(cancelAction)

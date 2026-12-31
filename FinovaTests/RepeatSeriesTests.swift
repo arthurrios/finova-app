@@ -262,6 +262,19 @@ final class RepeatSeriesTests: XCTestCase {
     XCTAssertEqual(Set(rows().map(\.amount)), [2_000])
   }
 
+  /// A person with years of data waits for this with the form open.
+  func testAChangeIsQuickWithThousandsOfRows() throws {
+    try db.inTransaction {
+      for index in 0..<3_000 { _ = try repo.insertTransactionAndGetId(model(20240101 + index % 28, title: "Other \(index)")) }
+    }
+    try plainSeries(from: 20261115, months: 38)
+    let start = Date()
+    try edit(20270215, amount: 2_000, .futureOnly, change: RepeatChange(pattern: twoDays))
+    let taken = Date().timeIntervalSince(start)
+    print("[RepeatPerf] \(taken)")
+    XCTAssertLessThan(taken, 10)
+  }
+
   // MARK: - Delete
 
   func testDeleteOnlyThisDay() throws {

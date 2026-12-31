@@ -200,6 +200,7 @@ final class AddTransactionModalViewModel {
     creditCardId: Int? = nil,
     businessDayRule: BusinessDayRule = .exact,
     foreign: ForeignAmount? = nil,
+    pattern: RepeatPattern? = nil,
     completion: @escaping (Result<Void, Error>) -> Void
   ) {
     guard let date = DateFormatter.fullDateFormatter.date(from: dateString) else {
@@ -244,6 +245,15 @@ final class AddTransactionModalViewModel {
       seriesPeriod: date.monthAnchor,
       foreign: foreign
     )
+
+    // Its own days, interval or end: the rows carry a rule. A plain monthly repeat stays as it was.
+    if let pattern, !pattern.isPlainMonthly(on: date) {
+      recurringManager.createRepeat(model, pattern: pattern) { [weak self] result in
+        if case .success = result { self?.invalidateLedgerCache() }
+        completion(result)
+      }
+      return
+    }
 
     do {
       let insertedId = try transactionRepo.insertTransactionAndGetId(model)
@@ -1282,6 +1292,10 @@ final class AddTransactionModalViewModel {
     }
   }
 
+  func joinableSeries(with id: Int) -> [JoinableSeries] {
+    RepeatSeries(repo: transactionRepo, db: .shared, manager: recurringManager).joinable(with: id)
+  }
+
   /// Async version that doesn't block the UI
   func updateRecurringTransactionWithOptionAsync(
     id: Int,
@@ -1294,6 +1308,7 @@ final class AddTransactionModalViewModel {
     editOption: RecurringEditOption,
     businessDayRule: BusinessDayRule = .exact,
     foreign: ForeignAmount? = nil,
+    change: RepeatChange? = nil,
     completion: @escaping (Result<Void, Error>) -> Void
   ) {
     guard
@@ -1376,6 +1391,15 @@ final class AddTransactionModalViewModel {
         seriesPeriod: dateObj.monthAnchor,
         foreign: foreign
       )
+
+      if change != nil || RepeatSeries.rule(of: id) != nil {
+        self.recurringManager.editRepeat(id: id, newData: newTransactionData, option: editOption, change: change) {
+          [weak self] result in
+          if case .success = result { self?.invalidateLedgerCache() }
+          completion(result)
+        }
+        return
+      }
 
       // Use async editing method
       self.recurringManager.editRecurringTransactionsFromDateAsync(

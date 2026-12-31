@@ -32,6 +32,12 @@ public struct AddTransactionData {
   var splitPreviousDate: Int? = nil
   /// True when the user changed the parts in this edit (a recurring edit is then "this month only").
   var splitEdited = false
+  /// Repeating: the repeat the user picked (nil = every month on the date's day, or no change).
+  var repeatPattern: RepeatPattern? = nil
+  /// Edit: other series that become part of this one.
+  var joining: Set<Int> = []
+
+  var repeatChange: RepeatChange? { repeatPattern.map { RepeatChange(pattern: $0, joining: joining) } }
 
   init(title: String, amount: Int, date: String, category: String, transactionType: String, creditCardId: Int? = nil, businessDayRule: BusinessDayRule = .exact) {
     self.title = title
@@ -83,6 +89,9 @@ protocol AddTransactionModalViewDelegate: AnyObject {
   /// The view is a `UIView` and cannot present, so the picker is raised through the controller.
   func didRequestBusinessDayRulePicker(
     current: BusinessDayRule, completion: @escaping (BusinessDayRule) -> Void)
+  /// Opens the repeat options (how often, which days, until when).
+  func didRequestRepeatOptions(
+    pattern: RepeatPattern, date: Date, editing: Transaction?, completion: @escaping (RepeatPattern, Set<Int>) -> Void)
   func didTapCreateCreditCard()
   func closeModal()
   /// No rate is cached for `currency` (offline, first use). Asks the user to type one; the

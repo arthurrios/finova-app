@@ -133,6 +133,12 @@ extension StatementDetailsViewController: StatementDetailsViewDelegate {
                 transaction: transaction, option: .currentSelection)
         })
 
+        if let title = RepeatSeries.oneDayTitle(for: transaction.id, deleting: true) {
+            alertController.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.performTransactionDeletionWithOption(transaction: transaction, option: .futureThisDay)
+            })
+        }
+
         alertController.addAction(UIAlertAction(
             title: content.futureTitle,
             style: .default
