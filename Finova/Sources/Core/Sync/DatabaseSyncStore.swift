@@ -42,6 +42,7 @@ final class DatabaseSyncStore: SyncLocalStore {
     let account: String
     /// The cloud this store reads and sends for.
     let place: SyncPlace
+    private let variant: String
     /// The personal space of `account`, or one family group.
     let space: SyncSpace
     /// Rows per write transaction while applying inbound changes.
@@ -64,13 +65,16 @@ final class DatabaseSyncStore: SyncLocalStore {
         "budget_allocations", "currency_budget_allocations", "transactions", "wallet_entries",
     ]
 
-    init(db: DBHelper, account: String, place: SyncPlace = .icloud, space: SyncSpace = .personal,
+    /// `variant`: a second copy of the space in the same cloud (a Drive group's new files, next to its
+    /// older folder) keeps its own marks and pull position.
+    init(db: DBHelper, account: String, place: SyncPlace = .icloud, variant: String = "", space: SyncSpace = .personal,
          backup: ((String) -> Bool)? = nil,
          now: @escaping () -> Date = Date.init,
          settingsApplied: ((String) -> Void)? = nil) {
         self.db = db
         self.account = account
         self.place = place
+        self.variant = variant
         self.space = space
         self.now = now
         self.settingsApplied = settingsApplied ?? { account in
@@ -184,7 +188,7 @@ final class DatabaseSyncStore: SyncLocalStore {
     }
 
     /// `SyncSent.place` of this store: the place for personal, "<place>:group:<id>" for a group.
-    private var sentTag: String { space.sentTag(place) }
+    private var sentTag: String { space.sentTag(place) + variant }
 
     /// Records that this store's cloud holds `clock` (or newer) for the field.
     private func noteSent(table: String, id: String, field: String, clock: HybridLogicalClock) throws {
@@ -212,7 +216,7 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// "sync_<name>:<account>" for personal (as before), "sync_<name>:group:<id>:<account>" for a group.
     private func stateKey(_ name: String) -> String { "sync_\(name)\(space.stateSuffix):\(account)" }
     /// The key of a per-cloud value: "sync_pull_token@drive:<account>".
-    private func placeKey(_ name: String, _ place: SyncPlace) -> String { "\(name)@\(place.rawValue)" }
+    private func placeKey(_ name: String, _ place: SyncPlace) -> String { "\(name)@\(place.rawValue)\(variant)" }
 
     private func state(_ name: String) -> String? {
         db.queryRows("SELECT value FROM SyncState WHERE key = ?;", [stateKey(name)]).first?["value"] as? String
@@ -229,7 +233,9 @@ final class DatabaseSyncStore: SyncLocalStore {
     }
 
     var firstPullDone: Bool { state(placeKey("first_pull_done", place)) == "1" }
-    var anyPlacePulled: Bool { SyncPlace.allCases.contains { state(placeKey("first_pull_done", $0)) == "1" } }
+    var anyPlacePulled: Bool {
+        firstPullDone || SyncPlace.allCases.contains { state("first_pull_done@\($0.rawValue)") == "1" }
+    }
     var pullToken: String? { state(placeKey("pull_token", place)) }
 
     /// Forgets this cloud's pull position (the next pull starts from the beginning).
@@ -810,7 +816,7 @@ final class DatabaseSyncStore: SyncLocalStore {
                 }
             }
             for place in SyncPlace.allCases {
-                db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [space.sentTag(place)])
+                db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [space.sentTag(place) + variant])
                 try clearPullToken(place)
             }
         }

@@ -37,6 +37,13 @@ struct GroupZoneTarget: Hashable {
     var isDrive: Bool { zoneOwner.hasPrefix(Self.drivePrefix) }
     var place: SyncPlace { isDrive ? .drive : .icloud }
 
+    /// Drive groups live in slot files; one made before them lives in an older folder. While a group moves
+    /// from the older folder to slot files the owner's phone syncs both, each with its own marks.
+    static let slotsVariant = "-slots"
+    var isSlots: Bool { driveFolderId.map { DriveSlotPlace(text: $0) != nil } ?? false }
+    var isOlderDrive: Bool { isDrive && !isSlots }
+    var storeVariant: String { isSlots ? Self.slotsVariant : "" }
+
     private var driveParts: [String] {
         zoneOwner.dropFirst(Self.drivePrefix.count).split(separator: "|", maxSplits: 1).map(String.init)
     }
@@ -117,8 +124,9 @@ enum GroupLocalStore {
 
     /// The group's first full pull is done on this device (GroupRules' `hydrated`).
     static func isHydrated(groupId: String, account: String, db: DBHelper) -> Bool {
-        let place = zone(groupId: groupId, account: account, db: db)?.place ?? .icloud
-        return GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: place,
+        let target = zone(groupId: groupId, account: account, db: db)
+        return GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: target?.place ?? .icloud,
+                                         variant: target?.storeVariant ?? "",
                                          backup: { _ in true }).firstPullDone
     }
 
@@ -163,7 +171,8 @@ enum GroupLocalStore {
             }
             // Sent marks and state (pull position, first pull) of this group's space, every cloud.
             for place in SyncPlace.allCases {
-                db.runStatement("DELETE FROM SyncSent WHERE place = ?;", [SyncSpace.group(groupId).sentTag(place)])
+                let tag = SyncSpace.group(groupId).sentTag(place)
+                db.runStatement("DELETE FROM SyncSent WHERE place IN (?, ?);", [tag, tag + GroupZoneTarget.slotsVariant])
             }
             let suffix = "\(SyncSpace.group(groupId).stateSuffix):\(account)"
             for row in db.queryRows("SELECT key FROM SyncState WHERE substr(key, 1, 5) = 'sync_';", []) {

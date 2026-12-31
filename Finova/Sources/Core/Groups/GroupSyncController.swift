@@ -187,7 +187,8 @@ final class GroupSyncController {
             if target.isDrive, let driveBackend {
                 let device = db.syncDeviceId
                 return DriveGroupCloud(target: target, backend: driveBackend, keys: keys, device: device,
-                                       seqStore: UserDefaultsDriveSeqStore(space: DriveGroupCloud.space(groupId: target.groupId),
+                                       seqStore: UserDefaultsDriveSeqStore(space: DriveGroupCloud.space(groupId: target.groupId)
+                                                                               + target.storeVariant,
                                                                            device: device))
             }
             #if DEMO
@@ -266,7 +267,7 @@ final class GroupSyncController {
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastError = "\(error)"
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastProblem = SyncCloudProblem.classify(error)
             }
-            if !target.ownedHere { memberMoveStep(target, account: account) }
+            if target.ownedHere { ownerMoveStep(target, account: account) } else { memberMoveStep(target, account: account) }
         }
         // After the Drive runs: a member's "on Drive" note may have just come in.
         for bridge in GroupLocalStore.moveBridges(account: account, db: db)
@@ -286,7 +287,11 @@ final class GroupSyncController {
             _ = try run(bridge, account: account, bridge: true)
             switch GroupMoveStore.destination(groupId: groupId, db: db) {
             case .drive?:
-                if driveBackend != nil, driveConnected() {
+                if bridge.isDrive {
+                    if let place = GroupLocalStore.zone(groupId: groupId, account: account, db: db)?.driveFolderId {
+                        try driveService.openSlotFiles(place, older: bridge, account: account)
+                    }
+                } else if driveBackend != nil, driveConnected() {
                     try driveService.shareWithMovingMembers(groupId: groupId, account: account)
                 }
             case .icloud?:
@@ -296,6 +301,20 @@ final class GroupSyncController {
             }
         } catch {
             logWarning("[Groups] \(groupId.prefix(8)) bridge to the old place waits: \(error)")
+        }
+    }
+
+    /// The owner's phone, when the group row names new Drive files and this phone still syncs with the
+    /// older folder: another phone of the owner moved the group, or the move stopped half way.
+    private func ownerMoveStep(_ target: GroupZoneTarget, account: String) {
+        guard target.isOlderDrive, driveBackend != nil, driveConnected(),
+              GroupLocalStore.zone(groupId: target.groupId, account: account, db: db) == target,
+              case .drive(let invite)? = GroupMoveStore.destination(groupId: target.groupId, db: db),
+              GroupMoveDestination.drive(invite).isNew(for: target) else { return }
+        do {
+            try driveService.finishOwnerMove(target, to: invite, account: account)
+        } catch {
+            logWarning("[Groups] \(target.groupId.prefix(8)) move to the new files waits: \(error)")
         }
     }
 
@@ -329,7 +348,8 @@ final class GroupSyncController {
     /// group step must ask for the resume task (before 2026-12-16 only the personal ledger did).
     func hasUnsentChanges(account: String) -> Bool {
         GroupLocalStore.registeredZones(account: account, db: db).contains { target in
-            GroupSpaceStore.syncStore(db: db, account: account, groupId: target.groupId, place: target.place)
+            GroupSpaceStore.syncStore(db: db, account: account, groupId: target.groupId, place: target.place,
+                                      variant: target.storeVariant)
                 .dirtyFieldCount() > 0
         }
     }
@@ -420,7 +440,8 @@ final class GroupSyncController {
         runLock.lock()
         defer { runLock.unlock() }
         let groupId = target.groupId
-        let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: target.place, backup: backup)
+        let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: target.place,
+                                              variant: target.storeVariant, backup: backup)
         let wasHydrated = store.firstPullDone
         let zone = cloud(target)
         zone.beginRun()
@@ -464,6 +485,14 @@ final class GroupSyncController {
             me.deviceIds.insert(db.syncDeviceId)
             restamped = GroupSpaceStore.saveMember(me, groupId: groupId, db: db, account: account) || restamped
         }
+        // A member's phone already syncs with the place the group moved to (it joined with a new invite,
+        // or the join stopped half way): say so, or the owner's phone keeps the old place in step for ever.
+        if store.firstPullDone, !bridge, !target.ownedHere,
+           let destination = GroupMoveStore.destination(groupId: groupId, db: db), !destination.isNew(for: target),
+           GroupMoveStore.member(account, groupId: groupId, db: db)?.isMoved == false,
+           !GroupNoticeData.isViewOnly(groupId: groupId, uid: account, db: db) {
+            restamped = GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db) || restamped
+        }
         // Encrypted notices: the owner's phone makes the group's notice key once; every phone puts
         // its push address on its own member row (`GroupNoticeData`). Not on the iCloud bridge.
         if store.firstPullDone, !bridge {
@@ -506,7 +535,7 @@ final class GroupSyncController {
         if guarded.needsRepull {
             // Phones became known in this pull: read the zone again so their changes are judged anew.
             db.runStatement("DELETE FROM SyncState WHERE key = ?;",
-                            ["sync_pull_token@\(target.place.rawValue)\(SyncSpace.group(groupId).stateSuffix):\(account)"])
+                            ["sync_pull_token@\(target.place.rawValue)\(target.storeVariant)\(SyncSpace.group(groupId).stateSuffix):\(account)"])
         }
         if restamped || guarded.needsRepull {
             let second = try SyncSession(store: store, cloud: guarded, clock: clock) { [db] changed in

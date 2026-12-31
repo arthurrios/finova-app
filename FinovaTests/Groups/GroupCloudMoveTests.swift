@@ -65,11 +65,18 @@ private final class MoveDrive {
     var folders: [String: Folder] = [:]
     var files: [String: Stored] = [:]
     var emails: [String: String] = [:]
+    /// New groups get slot files (`DriveSlotPlace`), which a member can open only after choosing them.
+    var makesSlots = false
+    var picked: Set<String> = []
+    /// Set to make sharing fail, as with no internet.
+    var sharingFails = false
     private var counter = 0
     let lock = NSRecursiveLock()
 
     func nextId(_ prefix: String) -> String { lock.withLock { counter += 1; return "\(prefix)\(counter)" } }
-    func role(_ user: String, _ folder: String) -> String? { lock.withLock { folders[folder]?.access[user] } }
+    func role(_ user: String, _ folder: String) -> String? {
+        lock.withLock { folders[DriveSlotPlace.folderId(folder)]?.access[user] }
+    }
 }
 
 private final class MoveDriveUser: DriveGroupBackend {
@@ -82,12 +89,18 @@ private final class MoveDriveUser: DriveGroupBackend {
     func createFolder(name: String, groupId: String) throws -> String {
         let id = drive.nextId("folder-")
         drive.lock.withLock { drive.folders[id] = .init(owner: me, groupId: groupId, access: [me: "owner"]) }
-        return id
+        return drive.makesSlots ? DriveSlotPlace(folder: id, slots: (1...6).map { "\(id)-\($0)" }).text : id
     }
 
     func folderOwner(_ folderId: String) throws -> String? {
         guard drive.role(me, folderId) != nil else { throw DriveSyncError.http(404, "not found") }
-        return drive.lock.withLock { drive.folders[folderId]?.owner }
+        let id = DriveSlotPlace.folderId(folderId)
+        return try drive.lock.withLock {
+            if folderId != id, drive.folders[id]?.owner != me, !drive.picked.contains("\(me) \(id)") {
+                throw DriveSlotError.notAllPicked
+            }
+            return drive.folders[id]?.owner
+        }
     }
 
     func groupFolders() throws -> [DriveGroupFolder] {
@@ -97,7 +110,13 @@ private final class MoveDriveUser: DriveGroupBackend {
         }
     }
 
+    func notePicked(_ folderId: String) throws {
+        _ = drive.lock.withLock { drive.picked.insert("\(me) \(DriveSlotPlace.folderId(folderId))") }
+    }
+
     func share(folderId: String, email: String, role: DriveShareRole) throws -> String {
+        let folderId = DriveSlotPlace.folderId(folderId)
+        if drive.sharingFails { throw DriveSyncError.http(500, "no") }
         guard drive.role(me, folderId) == "owner", let person = drive.lock.withLock({ drive.emails[email] }) else {
             throw DriveSyncError.http(403, "no")
         }
@@ -106,20 +125,22 @@ private final class MoveDriveUser: DriveGroupBackend {
     }
 
     func permissions(folderId: String) throws -> [DriveFolderPermission] {
-        drive.lock.withLock { (drive.folders[folderId]?.access ?? [:]).map { DriveFolderPermission(id: $0.key, role: $0.value) } }
+        drive.lock.withLock { (drive.folders[DriveSlotPlace.folderId(folderId)]?.access ?? [:]).map { person in
+            DriveFolderPermission(id: person.key, role: person.value, email: drive.emails.first { $0.value == person.key }?.key)
+        } }
     }
 
     func setRole(folderId: String, permissionId: String, role: DriveShareRole) throws {
-        drive.lock.withLock { drive.folders[folderId]?.access[permissionId] = role.rawValue }
+        drive.lock.withLock { drive.folders[DriveSlotPlace.folderId(folderId)]?.access[permissionId] = role.rawValue }
     }
 
     func removePermission(folderId: String, permissionId: String) throws {
-        drive.lock.withLock { drive.folders[folderId]?.access[permissionId] = nil }
+        drive.lock.withLock { drive.folders[DriveSlotPlace.folderId(folderId)]?.access[permissionId] = nil }
     }
 
-    func trashFolder(_ folderId: String) throws { drive.lock.withLock { drive.folders[folderId] = nil } }
+    func trashFolder(_ folderId: String) throws { drive.lock.withLock { drive.folders[DriveSlotPlace.folderId(folderId)] = nil } }
 
-    func files(in folderId: String) -> DriveAPI { MoveFolderView(drive: drive, folder: folderId, me: me) }
+    func files(in folderId: String) -> DriveAPI { MoveFolderView(drive: drive, folder: DriveSlotPlace.folderId(folderId), me: me) }
 }
 
 private final class MoveFolderView: DriveAPI {
@@ -244,14 +265,15 @@ final class GroupCloudMoveTests: XCTestCase {
             driveIdentity: { [google] in google.me }, driveConnected: { true }, relay: relay,
             makeCloud: { [unowned self] target in
                 guard target.isDrive else { return MoveICloudView(self.iCloud, saver: self.iCloudId) }
-                let seq = self.seqStores[target.groupId] ?? MemoryDriveSeqStore()
-                self.seqStores[target.groupId] = seq
+                let seq = self.seqStores[target.zoneOwner] ?? MemoryDriveSeqStore()
+                self.seqStores[target.zoneOwner] = seq
                 return DriveGroupCloud(target: target, backend: self.google, keys: self.keys,
                                        device: self.deviceId, seqStore: seq)
             })
         lazy var service = GroupDriveService(db: db, backend: { [google] in google }, keys: keys, relay: relay,
                                              backup: { [unowned self] in self.backups.append($0); return true },
-                                             runGroup: { [unowned self] in try self.controller.run($0, account: $1) })
+                                             runGroup: { [unowned self] in try self.controller.run($0, account: $1) },
+                                             pickFiles: { _ in })
         lazy var icloudService = GroupCloudKitService(
             db: db, backend: icloudBackend!, backup: { [unowned self] in self.backups.append($0); return true },
             runGroup: { [unowned self] in try self.controller.run($0, account: $1) }, drive: { [unowned self] in self.service })
@@ -506,6 +528,112 @@ final class GroupCloudMoveTests: XCTestCase {
             XCTAssertEqual(phone.title(groceries), "Groceries")
         }
         return groceries
+    }
+
+    // MARK: - Older Drive folder → slot files
+
+    private func olderFolderId() -> String { drive.folders.keys.min()! }
+    private func newFolderId() -> String { drive.folders.keys.max()! }
+
+    func testOwnerMovesAnOlderFolderToSlotFilesAndMembersFollowWithNothingLost() throws {
+        let groceries = try driveCasa(world: MoveICloudWorld())
+        drive.makesSlots = true
+        let older = olderFolderId()
+
+        try ana.service.moveToSlotFiles(groupId: Self.groupId, account: ana.account)
+        XCTAssertEqual(ana.zone?.isSlots, true)
+        XCTAssertTrue(ana.backups.contains("pre-group-move"))
+        XCTAssertEqual(drive.folders.count, 2, "the older folder stays")
+        XCTAssertEqual(drive.role("g-bruno", newFolderId()), "writer")
+        XCTAssertTrue(drive.files.values.contains { $0.folder == newFolderId() }, "the group was copied")
+
+        // Bruno's phone reads the note in the older folder. It may not ask by itself.
+        bruno.syncAll()
+        XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: bruno.account, db: bruno.db), .waitingForOwner(.drive))
+        XCTAssertTrue(GroupMoveStore.needsFilePick(groupId: Self.groupId, account: bruno.account, db: bruno.db))
+        XCTAssertEqual(bruno.zone?.driveFolderId, older)
+        try bruno.service.chooseFiles(groupId: Self.groupId, account: bruno.account)
+        XCTAssertEqual(bruno.zone?.isSlots, true)
+        XCTAssertEqual(bruno.title(groceries), "Groceries")
+
+        // Bruno (new files) and Carla (older folder) see each other's rows through Ana's phone.
+        let rent = try bruno.add("Rent")
+        bruno.syncAll()
+        let water = try carla.add("Water")
+        carla.syncAll()
+        ana.syncAll(); ana.syncAll()
+        bruno.syncAll(); carla.syncAll()
+        XCTAssertEqual(bruno.title(water), "Water")
+        XCTAssertEqual(carla.title(rent), "Rent")
+        XCTAssertEqual(GroupLocalStore.moveBridges(account: ana.account, db: ana.db).count, 1, "Carla has not moved")
+
+        try carla.service.chooseFiles(groupId: Self.groupId, account: carla.account)
+        ana.syncAll()
+        XCTAssertTrue(GroupLocalStore.moveBridges(account: ana.account, db: ana.db).isEmpty)
+        XCTAssertNotNil(drive.folders[older], "nothing is deleted")
+        XCTAssertEqual(ana.groupTitles(), ["Groceries", "Rent", "Water"])
+        XCTAssertEqual(bruno.groupTitles(), ana.groupTitles())
+        XCTAssertEqual(carla.groupTitles(), ana.groupTitles())
+    }
+
+    func testAMoveThatStoppedHalfWayGoesOnAtTheNextSync() throws {
+        try driveCasa(world: MoveICloudWorld())
+        drive.makesSlots = true
+        try ana.service.moveToSlotFiles(groupId: Self.groupId, account: ana.account)
+        // As if the app closed right after the note went out: still at the older folder, no bridge.
+        GroupLocalStore.endMoveBridge(groupId: Self.groupId, account: ana.account, db: ana.db)
+        GroupLocalStore.registerZone(.drive(groupId: Self.groupId, folderId: olderFolderId(), ownerCloudId: nil),
+                                     account: ana.account, db: ana.db)
+        ana.syncAll()
+        XCTAssertEqual(ana.zone?.isSlots, true)
+        XCTAssertEqual(GroupLocalStore.moveBridges(account: ana.account, db: ana.db).count, 1)
+        XCTAssertEqual(drive.folders.count, 2, "no second copy")
+    }
+
+    func testAMemberIsLetInLaterWhenSharingFailedAtTheMove() throws {
+        try driveCasa(world: MoveICloudWorld())
+        drive.makesSlots = true
+        drive.sharingFails = true
+        try ana.service.moveToSlotFiles(groupId: Self.groupId, account: ana.account)
+        XCTAssertNil(drive.role("g-bruno", newFolderId()))
+        drive.sharingFails = false
+        ana.syncAll()
+        XCTAssertEqual(drive.role("g-bruno", newFolderId()), "writer")
+    }
+
+    func testOnlyTheOwnerMovesAnOlderFolder() throws {
+        try driveCasa(world: MoveICloudWorld())
+        drive.makesSlots = true
+        XCTAssertThrowsError(try bruno.service.moveToSlotFiles(groupId: Self.groupId, account: bruno.account))
+        XCTAssertEqual(drive.folders.count, 1)
+    }
+
+    func testARemovedMemberLosesTheOlderFolderTooAndTheOthersStillReadIt() throws {
+        try driveCasa(world: MoveICloudWorld())
+        drive.makesSlots = true
+        try ana.service.moveToSlotFiles(groupId: Self.groupId, account: ana.account)
+        let older = olderFolderId()
+        try ana.icloudService.removeMember(groupId: Self.groupId, memberUid: bruno.account, account: ana.account)
+        XCTAssertNil(drive.role("g-bruno", newFolderId()))
+        XCTAssertNil(drive.role("g-bruno", older))
+        // Carla did not move yet. Rows closed with the new key still reach her.
+        let rent = try ana.add("Rent")
+        ana.syncAll(); ana.syncAll()
+        carla.syncAll()
+        XCTAssertEqual(carla.title(rent), "Rent")
+    }
+
+    func testANewPhoneOfTheOwnerFindsTheMovedGroupThroughTheOlderFolder() throws {
+        let groceries = try driveCasa(world: MoveICloudWorld())
+        drive.makesSlots = true
+        try ana.service.moveToSlotFiles(groupId: Self.groupId, account: ana.account)
+        let second = Phone(device: "0000000d", account: ana.account, iCloudId: "_ana", google: ana.google, iCloud: iCloud)
+        defer { second.remove() }
+        second.keys.save(ana.keys.load(groupId: Self.groupId)!, groupId: Self.groupId)
+        second.controller.runAll(account: second.account, refreshList: true)
+        XCTAssertEqual(second.zone?.isSlots, true)
+        XCTAssertEqual(second.zone?.driveFolderId, ana.zone?.driveFolderId)
+        XCTAssertEqual(second.title(groceries), "Groceries")
     }
 
     func testOwnerMovesADriveGroupToICloudAndMembersFollow() throws {

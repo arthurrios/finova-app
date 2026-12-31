@@ -33,6 +33,8 @@ struct DriveFolderPermission: Equatable {
     /// Google's permission id of the person (the same as their `about.user.permissionId`).
     let id: String
     let role: String
+    /// Their Google email, when Google tells it (to the folder's owner).
+    var email: String?
 }
 
 enum DriveShareRole: String {
@@ -195,13 +197,19 @@ final class DriveGroupCloud: GroupZoneCloud {
         }
         let epoch = chain.current + 1
         chain.add(GroupDriveCrypto.newKey(), epoch: epoch)
-        let body = try GroupDriveCrypto.keyFile(chain: chain, epoch: epoch, groupId: target.groupId)
-        let space = space(groupId: target.groupId)
+        try writeKeyFile(chain, groupId: target.groupId, folder: folder, backend: backend)
+        keys.save(chain, groupId: target.groupId)
+        return chain
+    }
+
+    /// The key file of the newest key, for the phones that sync with `folder`.
+    static func writeKeyFile(_ chain: GroupKeyChain, groupId: String, folder: String, backend: DriveGroupBackend) throws {
+        let epoch = chain.current
+        let body = try GroupDriveCrypto.keyFile(chain: chain, epoch: epoch, groupId: groupId)
+        let space = space(groupId: groupId)
         _ = try backend.files(in: folder).create(
             name: "\(space).key.\(String(format: "%06d", epoch)).json",
             properties: ["space": space, "kind": keyKind, "epoch": String(epoch)], data: body)
-        keys.save(chain, groupId: target.groupId)
-        return chain
     }
 }
 
@@ -438,10 +446,10 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
 
     func permissions(folderId: String) throws -> [DriveFolderPermission] {
         let answer = object(try call("GET", "files/\(DriveSlotPlace.folderId(folderId))/permissions",
-                                     query: [URLQueryItem(name: "fields", value: "permissions(id,role)")]))
+                                     query: [URLQueryItem(name: "fields", value: "permissions(id,role,emailAddress)")]))
         return (answer["permissions"] as? [[String: Any]] ?? []).compactMap { item in
             guard let id = item["id"] as? String, let role = item["role"] as? String else { return nil }
-            return DriveFolderPermission(id: id, role: role)
+            return DriveFolderPermission(id: id, role: role, email: item["emailAddress"] as? String)
         }
     }
 

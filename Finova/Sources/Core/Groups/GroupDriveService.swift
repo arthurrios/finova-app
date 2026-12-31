@@ -22,12 +22,15 @@ enum DriveGroupError: Error, Equatable, CustomStringConvertible {
     /// The folder's owner is not the one the invite names: a forged or wrong link.
     case wrongOwner
     case noKey
+    /// Members are still on their way from the last move.
+    case stillMoving
 
     var description: String {
         switch self {
         case .folderNotReachable: return "This Google account can not open the group's folder yet"
         case .wrongOwner: return "The invite does not match the group's folder"
         case .noKey: return "The group key is missing on this phone. Open the invite link again."
+        case .stillMoving: return "The group is still moving. Wait until every member moved."
         }
     }
 }
@@ -233,7 +236,12 @@ final class GroupDriveService {
         let me = try backend.myPermissionId()
         let known = Set(GroupLocalStore.registeredZones(account: account, db: db).map(\.groupId))
         var added: [GroupZoneTarget] = []
-        for folder in try backend.groupFolders() where !known.contains(folder.groupId) {
+        let listed = try backend.groupFolders()
+        let older = Set(listed.filter { DriveSlotPlace(text: $0.folderId) == nil }.map(\.groupId))
+        for folder in listed where !known.contains(folder.groupId) {
+            // A group that moved has two places. The older one first: its note leads to the new files,
+            // and new files without that note may be half made.
+            if older.contains(folder.groupId), DriveSlotPlace(text: folder.folderId) != nil { continue }
             guard keys.load(groupId: folder.groupId) != nil, let owner = folder.ownerId else { continue }
             let target = GroupZoneTarget.drive(groupId: folder.groupId, folderId: folder.folderId,
                                                ownerCloudId: owner == me ? nil : owner)
@@ -270,7 +278,21 @@ final class GroupDriveService {
             }
         }
         guard !removed.isEmpty else { return }
+        let older = olderFolders(groupId)
+        for folder in older {
+            for id in removed.compactMap(\.cloudId) {
+                do { try backend.removePermission(folderId: folder, permissionId: id) } catch {
+                    logWarning("[Groups] Older folder still open to a removed member: \(error)")
+                }
+            }
+        }
         let chain = try DriveGroupCloud.rotateKey(target: target, backend: backend, keys: keys)
+        for folder in older {
+            // Members who did not move yet read the new key there.
+            do { try DriveGroupCloud.writeKeyFile(chain, groupId: groupId, folder: folder, backend: backend) } catch {
+                logWarning("[Groups] New key not in the older folder: \(error)")
+            }
+        }
         for member in removed { relay.removeMember(groupId, uid: member.uid) }
         if let key = chain.currentKey {
             relay.rotateJoinSecret(groupId, joinHash: GroupDriveCrypto.joinHash(secret: GroupDriveCrypto.joinSecret(groupKey: key)))
@@ -293,7 +315,9 @@ final class GroupDriveService {
         }
         if let folder = target.driveFolderId, !target.ownedHere {
             let backend = try backend()
-            try backend.removePermission(folderId: folder, permissionId: try backend.myPermissionId())
+            let me = try backend.myPermissionId()
+            try backend.removePermission(folderId: folder, permissionId: me)
+            for older in olderFolders(groupId) { try? backend.removePermission(folderId: older, permissionId: me) }
         }
         relay.leaveGroup(groupId)
         try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db, backup: { _ in true }, reason: "leave")
@@ -309,7 +333,10 @@ final class GroupDriveService {
         try decide(.deleteGroup, account: account, group: group)
         guard target.ownedHere, let folder = target.driveFolderId else { throw GroupServiceError.notAllowed(.onlyOwner) }
         guard backup("pre-group-delete") else { throw GroupServiceError.backupFailed }
-        try backend().trashFolder(folder)
+        let backend = try backend()
+        let older = olderFolders(groupId)
+        try backend.trashFolder(folder)
+        for folder in older { try? backend.trashFolder(folder) }
         relay.deleteGroup(groupId)
         notices.deleteOwner(groupId: groupId)
         try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db, backup: { _ in true }, reason: "delete")
@@ -333,7 +360,9 @@ final class GroupDriveService {
         let target = exit.target
         let held = GroupLocalStore.zone(groupId: exit.groupId, account: account, db: db) != nil
         if exit.deletes {
+            let older = olderFolders(exit.groupId)
             if let folder = target.driveFolderId { try backend.trashFolder(folder) }
+            for folder in older { try? backend.trashFolder(folder) }
             relay.deleteGroup(exit.groupId)
         } else {
             if held, GroupSpaceStore.load(groupId: exit.groupId, db: db) != nil {

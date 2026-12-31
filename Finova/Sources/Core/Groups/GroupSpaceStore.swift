@@ -16,8 +16,8 @@ enum GroupSpaceStore {
 
     /// The sync store of a group's space on one cloud. Reads and sends only this group's rows.
     static func syncStore(db: DBHelper, account: String, groupId: String, place: SyncPlace = .icloud,
-                          backup: ((String) -> Bool)? = nil) -> DatabaseSyncStore {
-        DatabaseSyncStore(db: db, account: account, place: place, space: .group(groupId), backup: backup)
+                          variant: String = "", backup: ((String) -> Bool)? = nil) -> DatabaseSyncStore {
+        DatabaseSyncStore(db: db, account: account, place: place, variant: variant, space: .group(groupId), backup: backup)
     }
 
     // MARK: - Read

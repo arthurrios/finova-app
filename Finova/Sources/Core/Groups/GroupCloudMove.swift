@@ -28,6 +28,13 @@
 //  `move_account` and `moved_for` name the move they belong to (`moveTag`, from `moved_to`), so a
 //  group that moves back later never counts an old answer.
 //
+//  Google Drive → Google Drive (2026-12-31): a group made before slot files lives in an older folder,
+//  which members can open only with whole-Drive access. The owner taps "Update sharing": the same
+//  move, from the older folder to new slot files. It is shorter: Google knows every member of the
+//  older folder already, so the owner's phone shares the new files at once and a member only has to
+//  choose them once in Google's list. An older app does not know the new files: it keeps the older
+//  folder, and the owner's phone carries its changes across.
+//
 //  iCloud is Apple only: a member on Android can not follow a move to iCloud (Android has no family
 //  groups yet, 2026-12-14).
 //
@@ -107,6 +114,14 @@ enum GroupMoveDestination: Equatable {
         case .drive: return .drive
         case .icloud: return .icloud
         }
+    }
+
+    /// A phone that syncs the group at `zone` has to go to this place.
+    func isNew(for zone: GroupZoneTarget) -> Bool {
+        if case .drive(let invite) = self, zone.isDrive {
+            return zone.isOlderDrive && DriveSlotPlace(text: invite.folderId) != nil
+        }
+        return zone.place != place
     }
 }
 
@@ -233,8 +248,9 @@ enum GroupMoveStore {
     static func memberStep(groupId: String, account: String, db: DBHelper) -> MemberStep {
         guard let destination = destination(groupId: groupId, db: db),
               let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db),
-              zone.place != destination.place, !zone.ownedHere,
+              destination.isNew(for: zone), !zone.ownedHere,
               let me = member(account, groupId: groupId, db: db), !me.isRemoved else { return .none }
+        if zone.isDrive, destination.place == .drive { return .waitingForOwner(.drive) }  // shared already
         return me.moveAccount == nil ? .connect(destination.place) : .waitingForOwner(destination.place)
     }
 }
@@ -358,6 +374,108 @@ extension GroupDriveService {
     }
 }
 
+// MARK: - Older Drive folder → slot files
+
+extension GroupDriveService {
+    /// The owner: copy a group of an older Drive folder to new slot files and open them to the members.
+    /// Nothing is deleted. Safe to tap again.
+    func moveToSlotFiles(groupId: String, account: String) throws {
+        guard let older = GroupLocalStore.zone(groupId: groupId, account: account, db: db), older.isDrive else {
+            throw GroupServiceError.unknownGroup
+        }
+        guard older.isOlderDrive else { return }  // already moved on this phone
+        guard older.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
+        let group = try group(groupId)
+        try decide(.moveCloud, account: account, group: group)
+        // One move at a time: members may still be on their way here from iCloud.
+        guard !GroupLocalStore.moveBridges(account: account, db: db).contains(where: { $0.groupId == groupId }) else {
+            throw DriveGroupError.stillMoving
+        }
+        guard let chain = keys.load(groupId: groupId), let key = chain.currentKey else { throw DriveGroupError.noKey }
+        let backend = try backend()
+        guard backup("pre-group-move") else { throw GroupServiceError.backupFailed }
+
+        _ = try runGroup(older, account)  // the newest copy, before anything changes
+        if case .drive(let started)? = GroupMoveStore.destination(groupId: groupId, db: db),
+           DriveSlotPlace(text: started.folderId) != nil {
+            return try finishOwnerMove(older, to: started, account: account)
+        }
+        let cloudId = try backend.myPermissionId()
+        let place = try backend.createFolder(name: "Nituva – \(group.name)", groupId: groupId)
+        do {
+            // Before the note goes out: a member who reads it can choose the files at once.
+            try openSlotFiles(place, older: older, account: account)
+            let invite = DriveGroupInvite(groupId: groupId, folderId: try backend.currentPlace(place), ownerCloudId: cloudId,
+                                          epoch: chain.current, key: key, groupName: group.name,
+                                          ownerName: group.activeMember(account)?.name ?? "")
+            guard GroupMoveStore.setMovedTo(invite, groupId: groupId, db: db) else {
+                throw SyncStoreError.writeFailed("moved_to \(groupId)")
+            }
+            try finishOwnerMove(older, to: invite, account: account)
+        } catch {
+            // No phone knows the new files yet: they go. Else the next sync goes on from here.
+            if GroupMoveStore.destination(groupId: groupId, db: db)?.isNew(for: older) != true {
+                try? backend.trashFolder(place)
+            }
+            throw error
+        }
+    }
+
+    /// The owner's phones, once the group row names the new files: tell the members through the older
+    /// folder, then sync with the new files and keep the older folder in step. Also how a stopped move
+    /// goes on, and how the owner's other phones follow.
+    func finishOwnerMove(_ older: GroupZoneTarget, to invite: DriveGroupInvite, account: String) throws {
+        let groupId = older.groupId
+        GroupMoveStore.setMoved(uid: account, groupId: groupId, db: db)
+        _ = try runGroup(older, account)
+        let slots = GroupZoneTarget.drive(groupId: groupId, folderId: invite.folderId, ownerCloudId: nil)
+        GroupLocalStore.registerMoveBridge(older, account: account, db: db)
+        GroupLocalStore.registerZone(slots, account: account, db: db)
+        do {
+            _ = try runGroup(slots, account)  // the copy; a failure only waits for the next sync
+        } catch {
+            logWarning("[Groups] First copy of \(groupId.prefix(8)) to its new files waits: \(error)")
+        }
+        logInfo("[Groups] \(groupId.prefix(8)) moved to its new Drive files; the older folder is kept in step")
+        changed()
+    }
+
+    /// The owner's phone, at the move and on each sync until all moved: everyone who can open the older
+    /// folder gets the new files; a removed member loses the older folder too. One member's failure
+    /// does not stop the others.
+    func openSlotFiles(_ place: String, older: GroupZoneTarget, account: String) throws {
+        guard let olderFolder = older.driveFolderId else { return }
+        let groupId = older.groupId
+        let group = try group(groupId)
+        guard group.isOwner(account), older.ownedHere else { return }
+        let backend = try backend()
+        let people = Dictionary(try backend.permissions(folderId: olderFolder).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for member in group.members where member.uid != group.ownerUid {
+            guard let id = member.cloudId, let person = people[id], person.role != "owner" else { continue }
+            do {
+                if member.isRemoved {
+                    try backend.removePermission(folderId: olderFolder, permissionId: id)
+                    continue
+                }
+                guard GroupLocalStore.sharedForMove(groupId: groupId, uid: member.uid, account: account, db: db) != id,
+                      let email = person.email else { continue }
+                try backend.share(folderId: place, email: email,
+                                  role: GroupCloudKitService.isViewOnly(member) ? .reader : .writer)
+                GroupLocalStore.noteSharedForMove(groupId: groupId, uid: member.uid, email: id, account: account, db: db)
+            } catch {
+                logWarning("[Groups] New files of \(groupId.prefix(8)) not open to a member yet: \(error)")
+            }
+        }
+    }
+
+    /// The older folders of a group that moved to slot files (they stay in the owner's Drive).
+    func olderFolders(_ groupId: String) -> [String] {
+        guard (try? group(groupId))?.hasMoved == true, let backend = try? backend() else { return [] }
+        return ((try? backend.groupFolders()) ?? [])
+            .filter { $0.groupId == groupId && DriveSlotPlace(text: $0.folderId) == nil }.map(\.folderId)
+    }
+}
+
 // MARK: - Google Drive → iCloud
 
 extension GroupCloudKitService {
@@ -472,13 +590,20 @@ enum GroupMoveNotice {
 
     /// Once per move: "<group> moved to Google Drive (iCloud). Open the group to keep syncing."
     static func showIfNeeded(groupId: String, account: String, db: DBHelper, defaults: UserDefaults = .standard) {
-        guard case .connect(let place) = GroupMoveStore.memberStep(groupId: groupId, account: account, db: db),
-              let tag = GroupMoveStore.moveTag(groupId: groupId, db: db),
+        let body: String
+        switch GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) {
+        case .connect(let place): body = place == .icloud ? "groups.moveICloud.notice" : "groups.move.notice"
+        case .waitingForOwner(.drive)
+            where GroupLocalStore.zone(groupId: groupId, account: account, db: db)?.isOlderDrive == true:
+            body = "groups.files.notice"
+        default: return
+        }
+        guard let tag = GroupMoveStore.moveTag(groupId: groupId, db: db),
               !defaults.bool(forKey: shownKey(groupId, tag: tag)),
               let group = GroupSpaceStore.load(groupId: groupId, db: db) else { return }
         defaults.set(true, forKey: shownKey(groupId, tag: tag))
         let content = UNMutableNotificationContent()
-        content.body = (place == .icloud ? "groups.moveICloud.notice" : "groups.move.notice").localized(group.name)
+        content.body = body.localized(group.name)
         content.sound = .default
         content.categoryIdentifier = GroupActivityNotifier.categoryIdentifier
         content.threadIdentifier = groupId

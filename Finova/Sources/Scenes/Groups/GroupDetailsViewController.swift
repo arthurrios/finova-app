@@ -183,6 +183,7 @@ final class GroupDetailsViewController: UITableViewController {
             switch viewModel.cloudRow {
             case .moveToDrive?: return "groups.move.footer".localized
             case .moveToICloud?: return "groups.moveICloud.footer".localized
+            case .updateDrive?: return "groups.update.footer".localized
             default: return nil
             }
         case .danger:
@@ -255,6 +256,9 @@ final class GroupDetailsViewController: UITableViewController {
                                   locked: !viewModel.moveDecision.isAllowed)
             case .moveToICloud?:
                 return actionCell(indexPath, title: "groups.moveICloud.row".localized, image: "icloud",
+                                  locked: !viewModel.moveDecision.isAllowed)
+            case .updateDrive?:
+                return actionCell(indexPath, title: "groups.update.row".localized, image: "arrow.triangle.2.circlepath",
                                   locked: !viewModel.moveDecision.isAllowed)
             case .chooseFiles?:
                 return actionCell(indexPath, title: "groups.files.row".localized, image: "checklist", locked: false)
@@ -354,6 +358,7 @@ final class GroupDetailsViewController: UITableViewController {
             switch viewModel.cloudRow {
             case .moveToDrive?: confirmMoveToDrive()
             case .moveToICloud?: confirmMoveToICloud()
+            case .updateDrive?: confirmUpdateDrive()
             case .connect(.icloud)?: run { try await $0.requestICloudAccess() }
             case .chooseFiles?: withGoogle { [weak self] _ in self?.run { try await $0.chooseFiles() } }
             case .connect?: connectGoogleForMove()
@@ -382,6 +387,20 @@ final class GroupDetailsViewController: UITableViewController {
         alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
         alert.addAction(UIAlertAction(title: "groups.move.confirmButton".localized, style: .default) { [weak self] _ in
             self?.withGoogle { _ in self?.run { try await $0.moveToDrive() } }
+        })
+        present(alert, animated: true)
+    }
+
+    private func confirmUpdateDrive() {
+        if case .denied(let denial) = viewModel.moveDecision {
+            GroupsUI.showDenied(denial, action: .moveCloud, group: viewModel.group, from: self)
+            return
+        }
+        let alert = UIAlertController(title: "groups.update.confirmTitle".localized,
+                                      message: "groups.update.confirmMessage".localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.update.confirmButton".localized, style: .default) { [weak self] _ in
+            self?.withGoogle { _ in self?.run { try await $0.updateDrive() } }
         })
         present(alert, animated: true)
     }

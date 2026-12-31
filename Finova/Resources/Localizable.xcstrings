@@ -35341,8 +35341,18 @@
       "comment": "Generic text of an encrypted group alert; the notice extension replaces it with the details.",
       "extractionState": "manual",
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Someone updated your family group." } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Alguém atualizou seu grupo familiar." } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Someone updated your family group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguém atualizou seu grupo familiar."
+          }
+        }
       }
     },
     "groups.role.owner": {
@@ -39095,6 +39105,114 @@
           "stringUnit": {
             "state": "translated",
             "value": "Avançar"
+          }
+        }
+      }
+    },
+    "groups.update.row": {
+      "comment": "Group details row: owner moves an iCloud group to Google Drive",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update the group's sharing"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar o compartilhamento do grupo"
+          }
+        }
+      }
+    },
+    "groups.update.footer": {
+      "comment": "Group details row: owner moves an iCloud group to Google Drive",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group moves to new files in your Google Drive. The older folder stays. Each member chooses the new files once."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O grupo passa para novos arquivos no seu Google Drive. A pasta antiga continua. Cada membro escolhe os novos arquivos uma vez."
+          }
+        }
+      }
+    },
+    "groups.update.confirmTitle": {
+      "comment": "Group details row: owner moves an iCloud group to Google Drive",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update this group's sharing?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar o compartilhamento deste grupo?"
+          }
+        }
+      }
+    },
+    "groups.update.confirmMessage": {
+      "comment": "Group details row: owner moves an iCloud group to Google Drive",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva makes a backup and copies the group to new files in your Google Drive. Nothing is deleted. Until every member changes, your phone keeps both in step."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva faz um backup e copia o grupo para novos arquivos no seu Google Drive. Nada é apagado. Até todos os membros mudarem, seu celular mantém os dois iguais."
+          }
+        }
+      }
+    },
+    "groups.update.confirmButton": {
+      "comment": "Group details row: owner moves an iCloud group to Google Drive",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar"
+          }
+        }
+      }
+    },
+    "groups.files.notice": {
+      "comment": "Group details row: owner moves an iCloud group to Google Drive",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ has new files in Google Drive. Open the group and choose them to keep syncing."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ tem novos arquivos no Google Drive. Abra o grupo e escolha os arquivos para continuar sincronizando."
           }
         }
       }

@@ -295,6 +295,8 @@ final class GroupDetailsViewModel {
         case moveToDrive
         /// The owner of a Google Drive group may move it to iCloud (every member on iPhone or iPad).
         case moveToICloud
+        /// The owner of a group in an older Drive folder: copy it to files members can choose.
+        case updateDrive
         /// The owner's phone is carrying changes across until every member moved to `place`.
         case moving(place: SyncPlace, moved: Int, total: Int)
         /// A member must answer to keep syncing: connect Google (Drive) or join on iCloud.
@@ -317,6 +319,7 @@ final class GroupDetailsViewModel {
                 return .moving(place: destination.place, moved: active.filter(\.isMoved).count, total: active.count)
             }
             guard zone.ownedHere else { return nil }
+            if zone.isOlderDrive { return .updateDrive }
             if zone.isDrive { return .moveToICloud }
             return SyncPlace.driveGroupsAvailable ? .moveToDrive : nil
         }
@@ -338,6 +341,11 @@ final class GroupDetailsViewModel {
     func moveToDrive() async throws {
         let (groupId, account) = (groupId, account)
         try await offMain { try GroupDriveService.shared.moveToDrive(groupId: groupId, account: account) }
+    }
+
+    func updateDrive() async throws {
+        let (groupId, account) = (groupId, account)
+        try await offMain { try GroupDriveService.shared.moveToSlotFiles(groupId: groupId, account: account) }
     }
 
     func moveToICloud() async throws {
