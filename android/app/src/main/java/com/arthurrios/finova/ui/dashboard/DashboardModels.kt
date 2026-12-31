@@ -59,6 +59,8 @@ data class MonthPageUi(
     val deferredCardSpending: Long = 0,
     /** The plan left from the current month through this one. Null on a closed month. */
     val reservedPlan: Long? = null,
+    /** Repeating and installment expenses of this month that no allocation covers. Empty on a closed month. */
+    val unplanned: List<com.arthurrios.finova.domain.allocation.AllocationDraft> = emptyList(),
     /** The parts behind the two figures above, for "How this is worked out". Null on a closed month. */
     val commitment: com.arthurrios.finova.domain.allocation.BalanceCommitment? = null,
     /** The balance the budget side starts from when it is not this card's own: a wallet's budget is its whole currency's. */

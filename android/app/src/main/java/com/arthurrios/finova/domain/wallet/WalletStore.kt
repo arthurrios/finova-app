@@ -25,6 +25,8 @@ data class CurrencyAllocationRow(
     val amount: Long,
     val isRecurring: Boolean = true,
     val isDeleted: Boolean = false,
+    /** How it repeats (`RepeatRule` text), on a row for its own month only. See `AllocationRepeats`. */
+    val repeatRule: String? = null,
 )
 
 /** "Budget follows income" for one wallet currency (keyed per currency and account). */
@@ -68,7 +70,7 @@ interface WalletStore {
 
     suspend fun currencyAllocations(): List<CurrencyAllocationRow>
     suspend fun insertCurrencyAllocation(row: CurrencyAllocationRow)
-    /** Writes the amount and the deleted mark of a stored row, by its id. */
+    /** Writes the amount, the rule and the deleted mark of a stored row, by its id. */
     suspend fun updateCurrencyAllocation(row: CurrencyAllocationRow)
     /** Throws when this login may not edit or delete [row] (family groups). */
     suspend fun requireAllocationRight(row: CurrencyAllocationRow, delete: Boolean) {}

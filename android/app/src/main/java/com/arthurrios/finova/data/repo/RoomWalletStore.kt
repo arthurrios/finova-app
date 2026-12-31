@@ -87,21 +87,27 @@ class RoomWalletStore(
     }
 
     override suspend fun currencyAllocations() = database().wallets().allocations(g).map {
-        CurrencyAllocationRow(it.id, it.uuid, it.currency, it.month, it.categoryKey, it.amount, it.isRecurring, it.isDeleted)
+        CurrencyAllocationRow(it.id, it.uuid, it.currency, it.month, it.categoryKey, it.amount, it.isRecurring, it.isDeleted, it.repeatRule)
     }
 
     override suspend fun insertCurrencyAllocation(row: CurrencyAllocationRow) {
         val s = space()
         s.requireCreate(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS)
-        database().wallets().insertAllocation(
-            CurrencyBudgetAllocationEntity(0, row.uuid, row.currency, row.month, row.categoryKey, row.amount, row.isRecurring, row.isDeleted)
+        val db = database()
+        // A month of a repeat has a fixed uuid: a deleted row that holds it gives it up (`SyncIdentity`).
+        if (row.repeatRule != null) com.arthurrios.finova.data.db.SyncFieldClocks.dropTombstone(
+            db.openHelper.writableDatabase, "currency_budget_allocations", row.uuid, 0,
+        )
+        val uuid = if (db.wallets().allocationsWithUuid(row.uuid) == 0) row.uuid else java.util.UUID.randomUUID().toString().uppercase()
+        db.wallets().insertAllocation(
+            CurrencyBudgetAllocationEntity(0, uuid, row.currency, row.month, row.categoryKey, row.amount, row.isRecurring, row.isDeleted, row.repeatRule)
                 .copy(sharedGroupId = s.groupId, createdByUid = s.creator(null)),
         )
     }
 
     override suspend fun updateCurrencyAllocation(row: CurrencyAllocationRow) {
         requireAllocationRight(row, delete = row.isDeleted)
-        database().wallets().setAllocation(row.id, row.amount, row.isDeleted)
+        database().wallets().setAllocation(row.id, row.amount, row.isDeleted, row.repeatRule)
     }
 
     override suspend fun requireAllocationRight(row: CurrencyAllocationRow, delete: Boolean) =

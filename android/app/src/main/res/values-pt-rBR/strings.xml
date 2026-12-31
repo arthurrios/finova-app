@@ -432,7 +432,6 @@
     <string name="alloc_edit_title">Editar Alocação</string>
     <string name="alloc_category_placeholder">Selecionar Categoria</string>
     <string name="alloc_options">Opções</string>
-    <string name="alloc_repeat">Repetir Mensalmente</string>
     <string name="alloc_repeat_for">Repetir por</string>
     <string name="alloc_always">Sempre</string>
     <string name="alloc_months">%1$d meses</string>
@@ -446,9 +445,6 @@
     <string name="alloc_error_amount_message">Insira um valor válido maior que zero.</string>
     <string name="alloc_exists_title">Alocação Já Existe</string>
     <string name="alloc_exists_message">Uma alocação para %1$s já existe para este mês.</string>
-    <string name="alloc_conflict_title">Alocação Futura Existente</string>
-    <string name="alloc_conflict_message">Uma alocação recorrente para %1$s entraria em conflito com alocações existentes em: %2$s.</string>
-    <string name="alloc_conflict_overwrite">Sobrescrever Alocações Futuras</string>
     <string name="alloc_conflict_keep">Manter Existentes, Preencher Lacunas</string>
     <string name="alloc_conflict_this_month">Criar Apenas para Este Mês</string>
     <string name="alloc_edit_scope_title">Editar Alocação Recorrente</string>
@@ -1814,4 +1810,17 @@
     <string name="repeat_done">OK</string>
     <string name="repeat_every_less">Menos um</string>
     <string name="repeat_every_more">Mais um</string>
+    <string name="alloc_repeat_total">%1$s em %2$s (%3$d vezes)</string>
+    <string name="alloc_repeat_start">Primeira data</string>
+    <string name="alloc_override_title">Alterar os próximos meses?</string>
+    <string name="alloc_override_replaced">Novo valor: %1$s</string>
+    <string name="alloc_override_erased">Apagados: %1$s</string>
+    <string name="alloc_override_transactions">Com o valor das transações do mês: %1$s</string>
+    <string name="alloc_override_replace">Substituir</string>
+    <string name="alloc_also_create">Criar também uma alocação</string>
+    <string name="alloc_also_create_note">Mesmo valor e mesma repetição</string>
+    <string name="alloc_unplanned_row">Sem alocação · %1$s</string>
+    <string name="alloc_repeat_last_month">Último mês</string>
+    <string name="alloc_repeat_next_months">Próximos meses</string>
+    <string name="alloc_repeat_none">Nenhuma data se encaixa nesta repetição. Escolha um fim mais tarde.</string>
 </resources>

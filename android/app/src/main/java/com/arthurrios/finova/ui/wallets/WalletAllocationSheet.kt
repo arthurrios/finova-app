@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import com.arthurrios.finova.domain.allocation.AllocationEditScope
+import com.arthurrios.finova.domain.allocation.AllocationRepeatRequest
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.wallet.WalletAllocationPlan
 import com.arthurrios.finova.domain.wallet.WalletService
@@ -44,6 +45,9 @@ private class WalletSheetActions(private val viewModel: WalletsViewModel, privat
         category: TransactionCategory, amount: Long, month: YearMonth, repeating: Boolean, endMonth: YearMonth?,
         overwrite: Boolean, conflicting: List<Long>,
     ) = viewModel.write({ createAllocation(currency, month, category.key, amount, repeating, endMonth, overwrite) })
+
+    override suspend fun previewRepeat(request: AllocationRepeatRequest) = viewModel.service.previewRepeat(currency, request)
+    override fun saveRepeat(request: AllocationRepeatRequest) = viewModel.write({ saveRepeat(currency, request) })
 
     /** This sheet only adds; Allocation Details edits. */
     override fun editAllocation(id: Long, amount: Long, scope: AllocationEditScope, through: YearMonth?) = Unit

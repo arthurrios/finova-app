@@ -29,9 +29,10 @@ class SyncFieldParityTest {
             assertEquals(wire, ios.getValue(wire), androidFields(wire))
         }
         // Android has no created_at on the currency budgets: iOS sends it, Android keeps it as an extra field.
-        for (wire in listOf("currency_budgets", "currency_budget_allocations")) {
-            assertEquals(wire, ios.getValue(wire) - "created_at", androidFields(wire))
-        }
+        assertEquals(ios.getValue("currency_budgets") - "created_at", androidFields("currency_budgets"))
+        // `repeat_rule` of the allocations is agreed with iOS, whose code for it comes with its own change.
+        val allocations = "currency_budget_allocations"
+        assertEquals(ios.getValue(allocations) + "repeat_rule" - "created_at", androidFields(allocations))
     }
 
     @Test fun aWalletTransferTravelsOnTheTransaction() {

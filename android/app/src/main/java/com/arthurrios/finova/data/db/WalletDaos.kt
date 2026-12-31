@@ -53,8 +53,11 @@ interface WalletDao {
     @Query("SELECT shared_group_id AS groupId, created_by_uid AS createdBy FROM currency_budget_allocations WHERE id = :id")
     suspend fun allocationOwner(id: Long): RowOwner?
 
-    @Query("UPDATE currency_budget_allocations SET amount = :amount, is_deleted = :deleted WHERE id = :id")
-    suspend fun setAllocation(id: Long, amount: Long, deleted: Boolean)
+    @Query("UPDATE currency_budget_allocations SET amount = :amount, is_deleted = :deleted, repeat_rule = :rule WHERE id = :id")
+    suspend fun setAllocation(id: Long, amount: Long, deleted: Boolean, rule: String?)
+
+    @Query("SELECT COUNT(*) FROM currency_budget_allocations WHERE uuid = :uuid")
+    suspend fun allocationsWithUuid(uuid: String): Int
 
     @Insert
     suspend fun insertAllocation(entity: CurrencyBudgetAllocationEntity): Long

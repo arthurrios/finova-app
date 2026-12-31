@@ -1,6 +1,7 @@
 package com.arthurrios.finova.ui.allocation
 
 import com.arthurrios.finova.domain.allocation.AllocationEditScope
+import com.arthurrios.finova.domain.allocation.AllocationRepeatRequest
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.wallet.WalletEntry
@@ -49,7 +50,7 @@ class WalletAllocationSource(
         val face = WalletBudgetFace.of(month, lines, null)
         val plans = WalletPlans.read(service, currency, month)
         val allocation = face.allocations.firstOrNull { it.category == category }
-            ?.copy(isRecurring = plans.of(category).series(month) != null)
+            ?.copy(isRecurring = plans.of(category).repeats(month))
         val members = service.currencyEntries(currency).filter {
             !it.isDeleted && it.kind == WalletEntryKind.Expense && it.monthAnchor == month &&
                 WalletText.category(it.category, false) == category
@@ -73,6 +74,9 @@ class WalletAllocationSource(
 
     suspend fun create(amount: Long, repeating: Boolean, through: YearMonth?, overwrite: Boolean) =
         service.createAllocation(currency, month, category.key, amount, repeating, through, overwrite)
+
+    suspend fun previewRepeat(request: AllocationRepeatRequest) = service.previewRepeat(currency, request)
+    suspend fun saveRepeat(request: AllocationRepeatRequest) = service.saveRepeat(currency, request)
 
     suspend fun edit(amount: Long, scope: AllocationEditScope, through: YearMonth?) =
         service.editAllocation(currency, month, category.key, amount, scope, through)
