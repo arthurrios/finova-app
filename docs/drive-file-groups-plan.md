@@ -112,7 +112,9 @@ Not checked again on real Google after these two changes (the tool is updated fo
   login (Arthur's OK, never committed).
 - Changes went BOTH ways on real Google (2026-12-31): the iPhone (owner) got the member and the member's row
   about 12 s after a cold start; its own new row was sent in about 5 s and Android showed it on its next open.
-  Same total on both. A member without the right to delete was refused.
+  Same total on both. A member without the right to delete was refused by
+  the APP. Google does not check this: every phone checks each change it gets (`GroupChangeGuard`), and that
+  check was not tried on real Google with a cheating phone.
 - Time to make a group with the parallel calls: about 12 s until everything was sent (was about 50 s).
 - For this test the iPhone's debug switch `debug.cloudSync.realAccountUid` was on for the test login only
   (Arthur's OK), and it is off again.
@@ -121,6 +123,7 @@ Not checked again on real Google after these two changes (the tool is updated fo
 ## Risks to settle while building
 
 - A slot grows with every change and is sent again as a whole. Needs a size limit and a cleanup.
+  Measured on 2026-12-31: the owner's file grew from 6.8 KB to 18.6 KB with one new row and one new member.
 - A member who picks only some files: check the picked ids, ask again.
 - `groupFolders()` finds a person's groups on a second phone by a Drive search. Check it with
   `drive.file`; the invite link is the fallback.
