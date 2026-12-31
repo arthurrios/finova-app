@@ -93,7 +93,11 @@ Not checked again on real Google after these two changes (the tool is updated fo
   (130 calls one after the other); the calls for the 6 files now go at the same time.
 - The website's join page (branch `claude/nituva-website-8e3c75`) refuses `d2.` links ("not complete").
   It must learn them, and be deployed, BEFORE an app with slot groups goes out.
-- NOT yet on real Google: the join and the pick from the apps, changes both ways, the search for a
+- The apps in this test were built with the search for OLDER groups turned off (one line per app, never
+  committed), so real groups stay out of the test. That search is therefore not tested on real Google.
+- No TestFlight or Play build with this code before the move of older Drive groups is ready and tested.
+- The live nituva.com/join page was checked on 2026-12-31: its code accepts only `d1.`.
+- NOT yet on real Google: the time of the faster calls, the join and the pick from the apps, changes both ways, the search for a
   second phone.
 
 ## Risks to settle while building
