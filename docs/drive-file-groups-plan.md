@@ -12,7 +12,8 @@ token refresh, and after a new sign-in. A file made after the pick answers 404. 
 does not open the files in it (2026-12-14). Google names the last writer of a file.
 
 iPhone Simulator test (iOS 27.2, 2026-12-31): Google's page shows only the files we ask for. The member
-picked 8 of 8 and read all 8, and the folder was shared as View only (role reader). There is no "select
+picked 8 of 8 and read all 8, and our tool had shared the folder with role reader
+(View only). A write by that member, which must fail with 403, is not tried yet. There is no "select
 all". A normal tap REPLACES the selected file: the person must HOLD the first file, then tap the others.
 Very fast taps get lost. So: few files, a clear hint before the page opens, and always check the picked ids.
 
