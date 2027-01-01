@@ -947,6 +947,87 @@ final class GroupCloudSyncTests: XCTestCase {
         XCTAssertEqual(delete, "groups.activity.transaction.deleted".localized("Bruno", "Pharmacy", money, group.name))
     }
 
+    /// Arthur 2027-01-01: "Julia made 6 changes, 6 added", for budget months the app itself added when
+    /// the new month came. A month of a repeating budget line is not news, and it stays a month of its
+    /// series on the other phone (it used to arrive as a new series there, and grew months of its own).
+    func testAMonthTheAppAddsToARepeatingAllocationIsNoAlertAndStaysInItsSeries() throws {
+        a.pushToken = "token-of-ana-phone-000000"
+        b.pushToken = "token-of-bruno-phone-0000"
+        _ = try sharedGroup()
+        let previous = ActiveSpace.shared
+        defer { ActiveSpace.shared = previous }
+        let thisMonth = Date().monthAnchor
+        let last = Date.fromMonthAnchor(thisMonth).monthAnchor(offsetByMonths: SeriesMonths.horizonMonths)
+        let food = TransactionCategory.allCases[0].key
+
+        // Ana's repeating line, one month short of today's last month.
+        let parent: Int = try inGroup(a) { repo in
+            let id = try repo.insertAllocation(BudgetAllocationModel(monthDate: thisMonth, categoryKey: food,
+                                                                     allocatedAmount: 50_000, isRecurring: true))
+            XCTAssertGreaterThan(repo.materializeSeries(
+                parentId: id, endMonth: Date.fromMonthAnchor(last).monthAnchor(offsetByMonths: -1)), 1)
+            return id
+        }
+        let parentUuid = try XCTUnwrap(a.scalar("SELECT uuid FROM BudgetAllocations WHERE id = ?;", [parent]) as? String)
+        try a.sync(g1)
+        try b.sync(g1)
+        try a.sync(g1)
+        b.noticeSpy.sent.removeAll()
+
+        // A new month: Bruno's phone opens first and adds the last one.
+        XCTAssertEqual(try inGroup(b) { $0.materializeAllSeries() }, 1)
+        let added = "SELECT COUNT(*) AS n FROM BudgetAllocations WHERE month_date = ? AND parent_allocation_uuid = ?;"
+        XCTAssertEqual((b.scalar(added, [last, parentUuid]) as? NSNumber)?.intValue, 1)
+        try b.sync(g1)
+        XCTAssertEqual(b.noticeSpy.sent.flatMap(\.notices).map(\.body), [], "nobody did anything")
+
+        try a.sync(g1)
+        XCTAssertEqual((a.scalar(added, [last, parentUuid]) as? NSNumber)?.intValue, 1)
+        XCTAssertEqual(try inGroup(a) { $0.materializeAllSeries() }, 0, "no months after the last one")
+    }
+
+    /// What an older build already sent: a generated month with no link. It is put back in its series.
+    func testAGeneratedAllocationMonthThatCameWithoutItsSeriesIsLinkedAgain() throws {
+        _ = try sharedGroup()
+        let previous = ActiveSpace.shared
+        defer { ActiveSpace.shared = previous }
+        let thisMonth = Date().monthAnchor
+        let food = TransactionCategory.allCases[0].key
+        try inGroup(a) { repo in
+            let id = try repo.insertAllocation(BudgetAllocationModel(monthDate: thisMonth, categoryKey: food,
+                                                                     allocatedAmount: 50_000, isRecurring: true))
+            repo.materializeSeries(parentId: id)
+        }
+        try a.sync(g1)
+        XCTAssertTrue(a.db.runStatement("""
+            UPDATE BudgetAllocations SET parent_allocation_uuid = NULL, parent_allocation_id = NULL
+             WHERE month_date > ?;
+            """, [Date.fromMonthAnchor(thisMonth).monthAnchor(offsetByMonths: 30)]))
+        let loose = "SELECT COUNT(*) AS n FROM BudgetAllocations WHERE parent_allocation_uuid IS NULL;"
+        XCTAssertEqual((a.scalar(loose) as? NSNumber)?.intValue, 7)
+        // And a month that such a lost month grew (its uuid comes from the lost one, not from the series).
+        let last = try XCTUnwrap((a.scalar("SELECT MAX(month_date) FROM BudgetAllocations;") as? NSNumber)?.intValue)
+        let lost = try XCTUnwrap(a.scalar("SELECT uuid FROM BudgetAllocations WHERE month_date = ?;", [last]) as? String)
+        let grown = Date.fromMonthAnchor(last).monthAnchor(offsetByMonths: 1)
+        XCTAssertTrue(a.db.runStatement("""
+            INSERT INTO BudgetAllocations (uuid, month_date, category_key, allocated_amount, is_recurring, user_id, shared_group_id)
+            VALUES (?, ?, ?, 50000, 1, ?, ?);
+            """, [DeterministicIdentity.allocationInstance(parentUuid: lost, monthDate: grown), grown, food, a.account, g1]))
+        XCTAssertEqual(try inGroup(a) { $0.materializeAllSeries() }, 0, "the series does not grow")
+        XCTAssertEqual((a.scalar(loose) as? NSNumber)?.intValue, 1, "only the first month has no parent")
+    }
+
+    /// Runs `body` with this phone's login and the group on screen.
+    private func inGroup<T>(_ phone: Device, _ body: (BudgetAllocationRepository) throws -> T) throws -> T {
+        UIDUserDefaultsManager.shared.currentUserUID = phone.account
+        let suite = "in-group-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        ActiveSpace.shared = ActiveSpace(db: phone.db, defaults: UserDefaults(suiteName: suite)!,
+                                         account: { [account = phone.account] in account }, isHydrated: { _, _ in true })
+        XCTAssertTrue(ActiveSpace.shared.switchTo(.group(g1)))
+        return try body(BudgetAllocationRepository(db: phone.db))
+    }
+
     // MARK: - View only members (read-only in iCloud) keep their alerts through the owner
 
     private func makeBrunoViewOnly() throws {

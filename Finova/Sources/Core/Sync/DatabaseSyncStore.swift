@@ -667,6 +667,8 @@ final class DatabaseSyncStore: SyncLocalStore {
             // device gets series months with no series, rebuilds every month and sends the copies back.
             db.deriveUuidForeignKeys()
         }
+        // Before the alerts read the rows of this run, too: a generated month is no news.
+        if firstPullDone, let groupId = space.groupId { db.relinkAllocationMonths(groupId: groupId) }
         pruneOrphanClocks()
         let unsent = unsentSQL
         var keys = db.queryRows("SELECT DISTINCT s.tbl AS tbl, s.uuid AS uuid \(unsent.sql);", unsent.args)

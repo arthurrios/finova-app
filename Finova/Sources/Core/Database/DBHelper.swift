@@ -3556,6 +3556,68 @@ class DBHelper {
         return (heads.count, adopted, rest.count)
     }
 
+    /// Puts months of a repeating group allocation that have no link back in their series.
+    ///
+    /// Until 2027-01-01 a group's generated months were sent with no `parent_allocation_uuid` (only the
+    /// personal space filled it). On the other phones each of them was the first month of a series of its
+    /// own: it was told as "added" by the person whose phone made it, and it grew 36 more months.
+    ///
+    /// A generated month's uuid is made from its series and month (`allocationInstance`), so the series is
+    /// found again with no guess. Every phone finds the same link, so nothing is sent (`applying`).
+    @discardableResult
+    func relinkAllocationMonths(groupId: String) -> Int {
+        // The phone that made the month knows its series already.
+        var links = queryRows("""
+            SELECT c.id AS id, p.id AS parent, p.uuid AS parent_uuid
+              FROM BudgetAllocations c JOIN BudgetAllocations p ON p.id = c.parent_allocation_id
+             WHERE c.shared_group_id = ? AND p.shared_group_id = c.shared_group_id AND p.category_key = c.category_key
+               AND c.parent_allocation_uuid IS NULL AND p.uuid IS NOT NULL AND p.id <> c.id;
+            """, [groupId]).compactMap { row -> (id: Int, parent: Int, uuid: String)? in
+            guard let id = row["id"] as? Int, let parent = row["parent"] as? Int,
+                  let uuid = row["parent_uuid"] as? String else { return nil }
+            return (id, parent, uuid)
+        }
+        let loose = queryRows("""
+            SELECT id, uuid, category_key, month_date, is_recurring FROM BudgetAllocations
+             WHERE shared_group_id = ? AND parent_allocation_uuid IS NULL AND parent_allocation_id IS NULL
+               AND uuid IS NOT NULL AND COALESCE(is_deleted, 0) = 0 ORDER BY month_date;
+            """, [groupId])
+        for rows in Dictionary(grouping: loose, by: { $0["category_key"] as? String ?? "" }).values where rows.count > 1 {
+            // Earliest month first, so a month made from a wrongly started series goes to the first one.
+            var root: [String: (id: Int, uuid: String)] = [:]
+            var heads: [String] = []
+            for row in rows {
+                guard let id = row["id"] as? Int, let uuid = row["uuid"] as? String,
+                      let month = row["month_date"] as? Int else { continue }
+                let made = (row["is_recurring"] as? Int ?? 0) == 1
+                    ? heads.first { DeterministicIdentity.allocationInstance(parentUuid: $0, monthDate: month) == uuid } : nil
+                if let made, let first = root[made] {
+                    links.append((id, first.id, first.uuid))
+                    root[uuid] = first
+                } else {
+                    root[uuid] = (id, uuid)
+                }
+                heads.append(uuid)
+            }
+        }
+        guard !links.isEmpty else { return 0 }
+        do {
+            try inTransaction {
+                runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
+                defer { runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
+                for link in links {
+                    runStatement("UPDATE BudgetAllocations SET parent_allocation_id = ?, parent_allocation_uuid = ? WHERE id = ?;",
+                                 [link.parent, link.uuid, link.id])
+                }
+            }
+        } catch {
+            logError("[Series] Group allocation months not linked: \(error)")
+            return 0
+        }
+        logWarning("[Series] Linked \(links.count) group allocation month(s) back to their series")
+        return links.count
+    }
+
     @discardableResult
     func deriveUuidForeignKeys() -> Int {
         guard isInitialized else { return 0 }
@@ -7284,6 +7346,15 @@ class DBHelper {
         BEGIN
             UPDATE Transactions SET parent_transaction_uuid =
                 (SELECT p.uuid FROM Transactions p WHERE p.id = NEW.parent_transaction_id)
+             WHERE id = NEW.id;
+        END;
+        DROP TRIGGER IF EXISTS trg_alloc_parent_uuid_ins;
+        CREATE TRIGGER trg_alloc_parent_uuid_ins AFTER INSERT ON BudgetAllocations
+        WHEN NEW.parent_allocation_id IS NOT NULL AND NEW.parent_allocation_uuid IS NULL
+             AND IFNULL((SELECT applying FROM SyncClock WHERE id = 1), 0) = 0
+        BEGIN
+            UPDATE BudgetAllocations SET parent_allocation_uuid =
+                (SELECT p.uuid FROM BudgetAllocations p WHERE p.id = NEW.parent_allocation_id)
              WHERE id = NEW.id;
         END;
         """

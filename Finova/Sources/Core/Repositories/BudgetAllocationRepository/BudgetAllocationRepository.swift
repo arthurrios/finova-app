@@ -548,6 +548,8 @@ final class BudgetAllocationRepository: BudgetAllocationRepositoryProtocol {
     /// top-up; also covers series that arrived from another device.
     @discardableResult
     func materializeAllSeries() -> Int {
+        // A month that lost its series would be read as a series of its own below, and grow more months.
+        if let groupId = LedgerScope.active.groupId { db.relinkAllocationMonths(groupId: groupId) }
         let all = scopedAllocations()
 
         // Ongoing series (still recurring) AND bounded ones (stopped recurring but still owning
