@@ -29,6 +29,7 @@ object CoachMarkLedger {
         allocations: AllocationRepository,
         group: CoachMarkGroupFact = CoachMarkGroupFact.None,
         canCreateGroup: Boolean = false,
+        canAddInGroup: Boolean = false,
         thisMonth: YearMonth = YearMonth.now(),
     ): CoachMarkFacts {
         val budgets = finance.budgets.first()
@@ -45,6 +46,7 @@ object CoachMarkLedger {
             hasIncomeThisMonth = BudgetSuggestion.monthlyIncome(transactions, thisMonth) > 0,
             group = group,
             canCreateGroup = canCreateGroup,
+            canAddInGroup = canAddInGroup,
         )
     }
 }

@@ -348,6 +348,8 @@ fun WalletTransferSheet(
     initialFrom: WalletTransferSide,
     initialTo: WalletTransferSide,
     editing: WalletEntry? = null,
+    /** "Personal and family group" in the main account's menu: the other transfer form takes its place. */
+    onFamily: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val service = viewModel.service
@@ -381,12 +383,12 @@ fun WalletTransferSheet(
 
     WalletSheet(stringResource(if (editing == null) R.string.wallet_transfer_title else R.string.wallet_transfer_edit_title), onDismiss) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            SideBox(stringResource(R.string.wallet_transfer_from), from, wallets, main, canPick = editing == null && from != WalletTransferSide.Main, Modifier.weight(1f)) { from = it }
+            SideBox(stringResource(R.string.wallet_transfer_from), from, wallets, main, canPick = editing == null && from != WalletTransferSide.Main, Modifier.weight(1f), onFamily) { from = it }
             if (editing == null) IconButton(onClick = {
                 val f = from; from = to; to = f
                 val s = sent; sent = received; received = s
             }) { Icon(Icons.Filled.SwapHoriz, contentDescription = stringResource(R.string.wallet_transfer_swap), tint = FinovaColors.Gray700) }
-            SideBox(stringResource(R.string.wallet_transfer_to), to, wallets, main, canPick = editing == null && to != WalletTransferSide.Main, Modifier.weight(1f)) { to = it }
+            SideBox(stringResource(R.string.wallet_transfer_to), to, wallets, main, canPick = editing == null && to != WalletTransferSide.Main, Modifier.weight(1f), onFamily) { to = it }
         }
         FieldLabel(stringResource(R.string.wallet_transfer_you_send)) { CurrencyTextField(sent, { sent = it }, currencyOf(from)) }
         FieldLabel(stringResource(R.string.wallet_transfer_you_get)) { CurrencyTextField(received, { received = it; receivedEdited = true }, currencyOf(to)) }
@@ -442,17 +444,21 @@ fun WalletTransferSheet(
 }
 
 @Composable
-private fun SideBox(caption: String, side: WalletTransferSide, wallets: List<Wallet>, main: String, canPick: Boolean, modifier: Modifier, onPick: (WalletTransferSide) -> Unit) {
+private fun SideBox(caption: String, side: WalletTransferSide, wallets: List<Wallet>, main: String, canPick: Boolean, modifier: Modifier, onFamily: (() -> Unit)?, onPick: (WalletTransferSide) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val wallet = (side as? WalletTransferSide.Of)?.let { s -> wallets.firstOrNull { it.uuid == s.walletUuid } }
     val name = wallet?.name ?: stringResource(R.string.wallet_balances_main)
     val code = wallet?.currency ?: main
     Box(modifier) {
-        WalletCard(Modifier.clickable(enabled = canPick && wallets.size > 1) { open = true }, spacing = Spacing.S1) {
+        WalletCard(Modifier.clickable(enabled = if (side == WalletTransferSide.Main) onFamily != null else canPick && wallets.size > 1) { open = true }, spacing = Spacing.S1) {
             Text(caption, style = FinovaType.TextXS, color = FinovaColors.Gray500)
             Text("$name · ${FxFormat.symbol(code)}", style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 2)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
+            if (side == WalletTransferSide.Main) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.family_transfer_family)) }, onClick = { open = false; onFamily?.invoke() })
+                return@DropdownMenu
+            }
             Text(stringResource(R.string.wallet_transfer_pick_wallet), style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.padding(horizontal = Spacing.S4))
             wallets.forEach { w ->
                 DropdownMenuItem(text = { Text("${w.name} · ${w.currency}") }, onClick = { open = false; onPick(WalletTransferSide.Of(w.uuid)) })

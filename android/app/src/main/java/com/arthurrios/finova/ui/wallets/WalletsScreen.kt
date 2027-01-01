@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
+import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.domain.wallet.WalletTransferSide
 import com.arthurrios.finova.ui.components.RoundIconButton
 import com.arthurrios.finova.ui.components.ScreenHeader
@@ -47,7 +48,12 @@ fun WalletsScreen(
     onOpenMain: () -> Unit,
     onOpenWallet: (String) -> Unit,
     onNewWallet: () -> Unit,
+    /** Family groups: an adult who shares their own money with the owner. */
+    onOpenLinked: (groupId: String, uid: String) -> Unit = { _, _ -> },
+    onTogether: (groupId: String) -> Unit = {},
 ) {
+    var movesFamilyMoney by remember { mutableStateOf(false) }
+    val canMove = com.arthurrios.finova.ui.family.rememberCanMoveMoney()
     // Family groups (layer 1, iOS newWallet): only the owner makes the group's wallets. A lock on
     // the button, and the reason on a tap, before any form opens.
     val manageLock = com.arthurrios.finova.ui.groups.rememberGroupLock(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets)
@@ -119,12 +125,22 @@ fun WalletsScreen(
                     Text(stringResource(R.string.wallet_intro_body2), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                     Text(stringResource(R.string.wallet_intro_body3), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                 }
-                WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, Modifier.coachMarkTarget(CoachMarkTarget.WalletsNew), locked = manageLock != null)
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
+                    // No wallets yet: Transfer still moves money between Personal and the family group.
+                    if (canMove) WalletGhostButton(stringResource(R.string.wallet_screen_transfer), { movesFamilyMoney = true }, Modifier.weight(1f).coachMarkTarget(CoachMarkTarget.WalletsTransfer))
+                    WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, Modifier.weight(1f).coachMarkTarget(CoachMarkTarget.WalletsNew), locked = manageLock != null)
+                }
             }
+            com.arthurrios.finova.ui.family.FamilyLinkedCard(hidden, onOpenLinked, onTogether)
         }
     }
+    if (movesFamilyMoney) com.arthurrios.finova.ui.family.FamilyTransferSheet(
+        androidx.compose.ui.platform.LocalContext.current.appContainer.spaceNow().groupId,
+        onWallets = state.groups.firstOrNull()?.let { first -> { movesFamilyMoney = false; transferFrom = first.wallets.first().first.uuid } },
+    ) { movesFamilyMoney = false }
     transferFrom?.let { uuid ->
         WalletTransferSheet(
+            onFamily = if (canMove) { { transferFrom = null; movesFamilyMoney = true } } else null,
             viewModel = viewModel,
             initialFrom = WalletTransferSide.Main,
             initialTo = WalletTransferSide.Of(uuid),

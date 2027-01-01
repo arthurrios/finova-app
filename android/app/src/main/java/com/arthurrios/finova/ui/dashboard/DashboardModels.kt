@@ -96,6 +96,8 @@ data class TransactionRowUi(
     val isSettledEarly: Boolean = false,
     /** Decides which delete question the row gets. */
     val seriesKind: SeriesKind = SeriesKind.Simple,
+    /** One side of money between Personal and a family group. */
+    val familyTransfer: String? = null,
     /** The statement a statement row stands for (it opens the statement). */
     val statementId: Long? = null,
     /** What the filter's category chips match against. */
@@ -132,6 +134,7 @@ fun Transaction.toRowUi() = TransactionRowUi(
     statementId = statementId,
     isSettledEarly = isSettledEarly,
     seriesKind = SeriesRules.kindOf(this),
+    familyTransfer = familyTransfer,
     foreign = foreign.takeUnless { isCreditCardStatement },
     oneDay = com.arthurrios.finova.domain.series.RepeatSeries.oneDay(this),
 )

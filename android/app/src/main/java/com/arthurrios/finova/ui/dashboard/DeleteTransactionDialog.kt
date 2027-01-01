@@ -27,12 +27,14 @@ fun DeleteTransactionDialog(
     onDismiss: () -> Unit,
     /** A repeat with several days a month: adds "Delete Day 15, From This One On". */
     oneDay: RepeatDay? = null,
+    /** In place of the usual question, such as for money between Personal and a family group. */
+    message: String? = null,
 ) {
     if (kind == SeriesKind.Simple) {
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(R.string.transaction_delete_title)) },
-            text = { Text(stringResource(R.string.delete_confirmation)) },
+            text = { Text(message ?: stringResource(R.string.delete_confirmation)) },
             confirmButton = {
                 TextButton(onClick = { onDelete(SeriesDeleteOption.ThisOnly) }) {
                     Text(stringResource(R.string.alert_delete), color = FinovaColors.MainRed)

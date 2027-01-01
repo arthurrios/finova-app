@@ -110,6 +110,9 @@ fun TransactionDetailsScreen(
     var pendingEdit by remember { mutableStateOf<AddTransactionRequest?>(null) }
 
     LaunchedEffect(state.gone) { if (state.gone) onBack() }
+    // One side of money between Personal and a family group: both sides change and go together.
+    val family = if (viewModel.isWallet) null else com.arthurrios.finova.ui.family.rememberFamilyTransfer(state.row?.familyTransfer)
+    var editsFamily by rememberSaveable { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
@@ -136,6 +139,7 @@ fun TransactionDetailsScreen(
         ) {
             InfoCard(row, state)
             DetailsCard(row, state)
+            family?.let { com.arthurrios.finova.ui.family.FamilyTransferCard(it) }
             row.foreign?.let { fx ->
                 ExchangeRateCard(row, fx, state, viewModel.fx)
             }
@@ -203,7 +207,7 @@ fun TransactionDetailsScreen(
             val editLock = com.arthurrios.finova.ui.groups.rememberRowLock(kind, false, id, owner = owner)
             val deleteLock = com.arthurrios.finova.ui.groups.rememberRowLock(kind, true, id, owner = owner)
             FinovaButton(text = stringResource(R.string.details_edit), locked = editLock != null, onClick = {
-                if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(editLock)) showEdit = true
+                if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(editLock)) { if (state.row?.familyTransfer != null) editsFamily = true else showEdit = true }
             })
             FinovaAccentOutlinedButton(text = stringResource(R.string.details_delete), locked = deleteLock != null, onClick = {
                 if (!com.arthurrios.finova.ui.groups.GroupLocks.ensure(deleteLock)) return@FinovaAccentOutlinedButton
@@ -241,6 +245,15 @@ fun TransactionDetailsScreen(
         )
     }
 
+    if (editsFamily && family != null) {
+        if (family.mayChange) com.arthurrios.finova.ui.family.FamilyTransferSheet(family.link.groupId, editing = family.link) { editsFamily = false }
+        else AlertDialog(
+            onDismissRequest = { editsFamily = false },
+            title = { Text(stringResource(R.string.groups_denied_title)) },
+            text = { Text(stringResource(R.string.family_transfer_error_change, family.groupName)) },
+            confirmButton = { TextButton(onClick = { editsFamily = false }) { Text(stringResource(R.string.alert_ok)) } },
+        )
+    }
     if (showEdit && state.editRequest != null) {
         AddTransactionSheet(
             currencyCode = state.currencyCode,
@@ -344,6 +357,7 @@ fun TransactionDetailsScreen(
     }
     if (showDelete) {
         DeleteTransactionDialog(
+            message = family?.let { stringResource(R.string.family_transfer_delete, it.groupName) },
             kind = state.kind,
             oneDay = RepeatSeries.oneDay(state.row),
             onDelete = { option ->

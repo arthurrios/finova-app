@@ -402,3 +402,44 @@ private val FamilyShared.Level.detail: Int
         FamilyShared.Level.TOTALS -> R.string.family_sharing_totals_detail
         FamilyShared.Level.EVERYTHING -> R.string.family_sharing_everything_detail
     }
+
+/** True when this login is in a group it can move money with: the "Transfer" choices show. */
+@Composable
+fun rememberCanMoveMoney(): Boolean {
+    val container = LocalContext.current.appContainer
+    val version by container.groups.changes.collectAsStateWithLifecycle()
+    val can by produceState(false, version) {
+        value = withContext(Dispatchers.IO) { runCatching { container.groups.account()?.let { container.groups.money(it).groups.isNotEmpty() } ?: false }.getOrDefault(false) }
+    }
+    return can
+}
+
+/** What the details of one side of a transfer say: the note, whether the person took the money, and the other side. */
+data class FamilyTransferInfo(val link: FamilyTransferLink, val groupName: String, val personName: String, val isWaiting: Boolean, val mayChange: Boolean)
+
+@Composable
+fun rememberFamilyTransfer(text: String?): FamilyTransferInfo? {
+    val container = LocalContext.current.appContainer
+    val version by container.groups.changes.collectAsStateWithLifecycle()
+    val info by produceState<FamilyTransferInfo?>(null, text, version) {
+        value = withContext(Dispatchers.IO) {
+            val link = FamilyTransferLink.read(text) ?: return@withContext null
+            val account = container.groups.account() ?: return@withContext null
+            val group = container.groups.local(account).load(link.groupId) ?: return@withContext null
+            val money = container.groups.money(account)
+            FamilyTransferInfo(link, group.name, link.person?.let(group::nameOf).orEmpty(), money.isWaiting(link), money.mayChange(link))
+        }
+    }
+    return info
+}
+
+@Composable
+fun FamilyTransferCard(info: FamilyTransferInfo) {
+    WalletCard(spacing = Spacing.S2) {
+        com.arthurrios.finova.ui.wallets.WalletCaption(stringResource(R.string.family_transfer_type))
+        listOfNotNull(
+            info.link.note, if (info.isWaiting) stringResource(R.string.family_transfer_waiting, info.personName) else null,
+            stringResource(R.string.family_transfer_linked, info.groupName),
+        ).forEach { Text(it, style = FinovaType.TextSM, color = FinovaColors.Gray700) }
+    }
+}
