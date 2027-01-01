@@ -79,7 +79,7 @@ struct AllCurrenciesBudgetContentView: View {
                     .font(.system(size: 12, weight: .semibold))
                 Text(String(
                     format: "budgetsTab.all.noRate".localized,
-                    viewModel.missingRates.map(AllCurrenciesBudgetViewModel.symbol).joined(separator: ", ")))
+                    viewModel.missingRates.map(AllCurrenciesBudgetViewModel.label).joined(separator: ", ")))
                     .font(Font(Fonts.textXS.font))
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -222,7 +222,8 @@ struct AllCurrenciesBudgetContentView: View {
             ForEach(currencies, id: \.self) { code in
                 HStack(spacing: Metrics.spacing1 + 2) {
                     RoundedRectangle(cornerRadius: 2).fill(Color(viewModel.color(for: code))).frame(width: 10, height: 10)
-                    Text(code == main || BudgetKey.isMainWallets(code)
+                    Text(code == main || BudgetKey.isMainWallets(code) || code == BudgetKey.total
+                        || BudgetKey.walletUuid(code) != nil
                         ? AllCurrenciesBudgetViewModel.label(code)
                         : String(format: "budgetsTab.all.legend.converted".localized,
                                  AllCurrenciesBudgetViewModel.symbol(code), AllCurrenciesBudgetViewModel.symbol(main)))

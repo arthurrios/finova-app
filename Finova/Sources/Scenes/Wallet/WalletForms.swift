@@ -338,7 +338,9 @@ final class WalletEditFormViewController: WalletFormViewController {
       }, for: .touchUpInside)
       stack.addArrangedSubview(archive)
       stack.addArrangedSubview(WalletViews.label(
-        "wallet.form.archiveHint".localized, Fonts.textXS, Colors.gray500, lines: 0))
+        "wallet.form.archiveHint".localized
+          + (wallet.isArchived || service.cards(ofWallet: wallet.uuid).isEmpty
+            ? "" : " " + "wallet.form.archiveCards".localized(service.mainAccountName)), Fonts.textXS, Colors.gray500, lines: 0))
       let delete = textButton("wallet.form.delete".localized, color: Colors.mainRed)
       delete.addTarget(self, action: #selector(didTapDelete), for: .touchUpInside)
       stack.addArrangedSubview(delete)
@@ -390,7 +392,9 @@ final class WalletEditFormViewController: WalletFormViewController {
     let impact = service.deleteImpact(walletUuid: wallet.uuid)
     let alert = UIAlertController(
       title: "wallet.form.deleteTitle".localized(wallet.name),
-      message: "wallet.form.deleteBody".localized(impact.entries, impact.transfers),
+      message: "wallet.form.deleteBody".localized(impact.entries, impact.transfers)
+        + (service.cards(ofWallet: wallet.uuid).isEmpty
+          ? "" : "\n\n" + "wallet.form.deleteCards".localized(service.mainAccountName)),
       preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel))
     alert.addAction(UIAlertAction(title: "wallet.delete".localized, style: .destructive) { [weak self] _ in

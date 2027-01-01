@@ -111,7 +111,7 @@ final class PlanSplitTests: XCTestCase {
     XCTAssertEqual(SplitPreset.percent(["n": 40, "main": 60]).text, "percent:main=60,n=40")
     XCTAssertEqual(SplitPreset(text: "percent:main=80,n=40"), .none)
     XCTAssertEqual(SplitPreset(text: "later"), .none)
-    XCTAssertEqual(three(300_000, 100_000, 100_000, 100_000).percents.values.reduce(0, +), 99)
+    XCTAssertEqual(three(300_000, 100_000, 100_000, 100_000).percents.values.reduce(0, +), 100)
     XCTAssertEqual(three(100_000, 60_000, 40_000).percents, ["main": 60, "n": 40])
   }
 
@@ -220,6 +220,10 @@ final class PlanSplitTests: XCTestCase {
     }
     XCTAssertEqual(following(.none), [.category(groceries)])
     XCTAssertEqual(following(.equal), [])
+    // Another amount later: a change from January on would write over it.
+    try service.createAllocation(
+      currency: BudgetKey.total, month: anchor(3), categoryKey: "groceries", amount: 70_000, isRecurring: false, overwrite: true)
+    XCTAssertEqual(following(.none), [])
     try service.deleteWallet(uuid: ids[0])
     XCTAssertEqual(service.splitPreset, .none)
   }

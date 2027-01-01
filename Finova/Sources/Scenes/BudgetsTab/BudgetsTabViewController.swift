@@ -39,7 +39,10 @@ final class BudgetsTabViewController: UIViewController {
 
     private lazy var allViewModel: AllCurrenciesBudgetViewModel = {
         let viewModel = AllCurrenciesBudgetViewModel(loader: loader)
-        viewModel.onOpenCurrency = { [weak self] code, month in self?.show(.currency(code), month: month) }
+        viewModel.onOpenCurrency = { [weak self] code, month in
+            guard code != BudgetKey.total else { self?.splitTotal(month: month); return }
+            self?.show(.currency(code), month: month)
+        }
         return viewModel
     }()
     private lazy var allController = UIHostingController(rootView: AllCurrenciesBudgetContentView(viewModel: allViewModel))
@@ -304,6 +307,7 @@ final class BudgetsTabViewController: UIViewController {
         case .currency(let code) where code == mainCurrency: return WalletService.shared.mainAccountName
         case .currency(let code) where BudgetKey.isMainWallets(code):
             return "wallet.balances.currencyGroup".localized(ForeignCurrencyService.symbol(for: BudgetKey.currency(code)))
+        case .currency(let code) where BudgetKey.walletUuid(code) != nil: return WalletService.shared.planName(code)
         case .currency(let code): return currencyName(code)
         }
     }
@@ -315,7 +319,8 @@ final class BudgetsTabViewController: UIViewController {
         case .currency(let code) where BudgetKey.isMainWallets(code):
             return title(for: item, mainCurrency: mainCurrency)
         case .currency(let code):
-            return title(for: item, mainCurrency: mainCurrency) + " · " + ForeignCurrencyService.symbol(for: code)
+            return title(for: item, mainCurrency: mainCurrency) + " · "
+                + ForeignCurrencyService.symbol(for: WalletService.shared.planCurrency(code))
         }
     }
 
@@ -333,6 +338,10 @@ final class BudgetsTabViewController: UIViewController {
         case .all:
             let sheet = UIAlertController(
                 title: "budgetsTab.settings.pick".localized, message: nil, preferredStyle: .actionSheet)
+            // The total for every wallet first, with its split.
+            sheet.addAction(UIAlertAction(title: Self.title(for: .all, mainCurrency: mainCurrency), style: .default) {
+                [weak self] _ in self?.splitTotal(month: Date().monthAnchor)
+            })
             for case .currency(let code) in items {
                 sheet.addAction(UIAlertAction(
                     title: Self.subtitle(for: .currency(code), mainCurrency: mainCurrency), style: .default
@@ -343,6 +352,16 @@ final class BudgetsTabViewController: UIViewController {
             sheet.popoverPresentationController?.sourceRect = gearButton.bounds
             present(sheet, animated: true)
         }
+    }
+
+    /// The month limit for every wallet, and the part of each.
+    private func splitTotal(month: Int) {
+        guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
+        let limit = BudgetRepository().fetchBudgets().first { $0.monthDate == month }?.amount
+        var own = AllWallets.MainMonth()
+        own.limit = limit.flatMap { $0 > 0 ? $0 : nil }
+        own.used = allViewModel.summary.month(month)?.ownFigures(mainCurrency)?.used ?? 0
+        WalletNavigator.present(PlanSplitFormViewController(subject: .limit, month: month, main: own), from: self)
     }
 
     func openSettings(for code: String) {

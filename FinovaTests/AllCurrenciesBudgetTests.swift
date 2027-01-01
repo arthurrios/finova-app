@@ -70,6 +70,23 @@ final class AllCurrenciesBudgetTests: XCTestCase {
         XCTAssertEqual(summary.month(current)?.segments.map(\.currency), ["BRL", "EUR", "USD"])
     }
 
+    func testWhatNoWalletHasOfTheTotalIsItsOwnSegment() {
+        let histories = [item("BRL", history([0: (100_000, 20_000)])), item("USD", history([0: (10_000, 1_000)]))]
+        let summary = AllCurrenciesBudgetSummary(
+            histories: histories, rates: rates, mainCurrency: "BRL", totals: [current: 200_000, anchor(-1): 30_000])
+        let month = summary.month(current)
+        XCTAssertEqual(month?.segment(BudgetKey.total)?.budgetMain, 50_000)
+        XCTAssertEqual(month?.totalBudget, 200_000)
+        XCTAssertEqual(month?.totalUsed, 25_000)
+        XCTAssertEqual(summary.month(anchor(-1))?.totalBudget, 30_000)
+        XCTAssertEqual(summary.currencies.last, BudgetKey.total)
+        // Parts above the total: nothing is left.
+        let over = AllCurrenciesBudgetSummary(
+            histories: histories, rates: rates, mainCurrency: "BRL", totals: [current: 120_000])
+        XCTAssertNil(over.month(current)?.segment(BudgetKey.total))
+        XCTAssertEqual(over.month(current)?.totalBudget, 150_000)
+    }
+
     func testMainCurrencyWalletsAreTheirOwnSegmentAtOneToOne() {
         let key = BudgetKey.mainWallets("BRL")
         var wallets = item("BRL", history([0: (200_000, 50_000)]))

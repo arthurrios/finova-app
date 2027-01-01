@@ -292,6 +292,18 @@ final class AllCurrenciesBudgetLoader {
         }
     }
 
+    /// What was set for every account together, in the months the chart can show.
+    func totals() -> [Int: Int] {
+        let now = reference()
+        return (-(BudgetHistory.maximumWindowMonths - 1)...BudgetForecast.monthsAhead)
+            .reduce(into: [:]) { totals, offset in
+                let month = now.monthAnchor(offsetByMonths: offset)
+                if let total = wallets.budgetAmount(currency: BudgetKey.total, month: month), total > 0 {
+                    totals[month] = total
+                }
+            }
+    }
+
     /// The rates already saved on the phone. Never the network.
     func cachedRates(for histories: [CurrencyBudgetHistory]) -> RateBook {
         var book = RateBook(mainCurrency: mainCurrency, currentAnchor: reference().monthAnchor)

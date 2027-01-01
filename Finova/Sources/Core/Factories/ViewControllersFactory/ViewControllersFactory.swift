@@ -283,16 +283,20 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
             return BudgetHistoryViewController(viewModel: viewModel, subtitle: "", embedded: true)
         }
         // `currency` may be a `BudgetKey` (the wallets in the main currency): read its plain code.
-        let walletCurrency = BudgetKey.currency(currency)
-        let service = WalletBudgetHistoryService(currency: walletCurrency)
+        let service = WalletBudgetHistoryService(currency: BudgetKey.currency(currency))
         let viewModel = BudgetHistoryViewModel(
             ledgerScope: .active, filter: .wholeMonth, monthAnchor: monthAnchor, service: service,
-            currencyCode: walletCurrency)
+            currencyCode: WalletService.shared.planCurrency(currency))
         return BudgetHistoryViewController(
             viewModel: viewModel, subtitle: "", embedded: true,
             openTransaction: { transaction, from in
                 guard let uuid = service.entryUuid(for: transaction) else { return }
-                WalletNavigator.showEntry(uuid, from: from)
+                // A purchase on the wallet's card is a row of the main ledger.
+                if let row = WalletService.shared.cards.row(entryUuid: uuid)?.transaction {
+                    (from.parent as? BudgetsTabViewController)?.navigateToTransactionDetails(transaction: row)
+                } else {
+                    WalletNavigator.showEntry(uuid, from: from)
+                }
             })
     }
 

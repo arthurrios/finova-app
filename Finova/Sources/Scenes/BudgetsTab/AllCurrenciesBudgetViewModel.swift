@@ -27,6 +27,7 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
     private let loader: AllCurrenciesBudgetLoader
     private let reference: () -> Date
     private var histories: [CurrencyBudgetHistory] = []
+    private var totals: [Int: Int] = [:]
     private var visibilityObservation: ValueVisibilityObservation?
     private var refreshTask: Task<Void, Never>?
 
@@ -47,6 +48,7 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
     /// rates and the missing month closes and builds it again.
     func load() {
         histories = loader.histories()
+        totals = loader.totals()
         let cached = loader.cachedRates(for: histories)
         apply(rates: cached)
         refreshTask?.cancel()
@@ -61,7 +63,7 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
     /// Builds the summary from fixed inputs. A seam for tests and snapshots.
     func apply(histories: [CurrencyBudgetHistory], rates: RateBook, quotes: [String: FxQuote] = [:]) {
         self.histories = histories
-        summary = AllCurrenciesBudgetSummary(histories: histories, rates: rates, mainCurrency: rates.mainCurrency)
+        summary = AllCurrenciesBudgetSummary(histories: histories, rates: rates, mainCurrency: rates.mainCurrency, totals: totals)
         self.quotes = quotes
         keepSelectionVisible()
     }
@@ -112,6 +114,7 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
     /// The colour of a segment (by `BudgetKey`): the main currency magenta, the others from a fixed list.
     func color(for currency: String) -> UIColor {
         guard currency != summary.mainCurrency else { return Colors.mainMagenta }
+        guard currency != BudgetKey.total else { return Colors.gray400 }
         let others = summary.currencies.filter { $0 != summary.mainCurrency }
         let index = others.firstIndex(of: currency) ?? 0
         return Self.palette[index % Self.palette.count]
@@ -164,7 +167,7 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
 
     /// "US$ 1 = R$ 5,4200 · Market rate · today 14:02", one per currency.
     var rateLines: [String] {
-        summary.currencies.compactMap { code in
+        quotes.keys.sorted().compactMap { code in
             guard let quote = quotes[code] else { return nil }
             return ForeignCurrencyService.rateText(
                 rateMicros: quote.rateMicros, currency: code, appCurrency: summary.mainCurrency)
@@ -174,9 +177,12 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
 
     static func symbol(_ currency: String) -> String { ForeignCurrencyService.symbol(for: currency) }
 
-    /// A row's name: the currency's symbol, or "Carteiras em R$" for the main-currency wallets.
+    /// A row's name: the currency's symbol, "Carteiras em R$" for the main-currency wallets, a wallet's
+    /// own name, or what is not in a wallet yet.
     static func label(_ id: String) -> String {
-        BudgetKey.isMainWallets(id)
+        if id == BudgetKey.total { return "allWallets.split.notInAWallet".localized }
+        if BudgetKey.walletUuid(id) != nil { return WalletService.shared.planName(id) }
+        return BudgetKey.isMainWallets(id)
             ? "wallet.balances.currencyGroup".localized(symbol(BudgetKey.currency(id))) : symbol(id)
     }
 

@@ -192,7 +192,11 @@ struct AllCurrenciesBudgetSummary: Equatable {
     /// - Parameters:
     ///   - histories: one per currency, as each currency's own screen reads it.
     ///   - rates: filled before, so this stays pure.
-    init(histories: [CurrencyBudgetHistory], rates: RateBook, mainCurrency: String) {
+    ///   - totals: what the person set for every account together, by month. What no account has of it
+    ///     yet is a segment of its own (`BudgetKey.total`), with nothing spent.
+    init(
+        histories: [CurrencyBudgetHistory], rates: RateBook, mainCurrency: String, totals: [Int: Int] = [:]
+    ) {
         let ordered = histories.sorted { lhs, rhs in
             if (lhs.id == mainCurrency) != (rhs.id == mainCurrency) { return lhs.id == mainCurrency }
             return lhs.id < rhs.id
@@ -228,13 +232,21 @@ struct AllCurrenciesBudgetSummary: Equatable {
                     budgetMain: Self.convert(figures.budget, item.currency, rate, mainCurrency),
                     rate: rate, key: item.key))
             }
+            let left = (totals[anchor] ?? 0) - segments.reduce(0) { $0 + $1.budgetMain }
+            if left > 0 {
+                segments.append(AllCurrenciesMonth.Segment(
+                    currency: mainCurrency, usedOriginal: 0, budgetOriginal: left, usedMain: 0, budgetMain: left,
+                    rate: RateBook.Rate(rateMicros: FxMath.microsPerUnit, source: .sameCurrency),
+                    key: BudgetKey.total))
+            }
             return AllCurrenciesMonth(
                 monthAnchor: anchor, isForecast: isForecast, isCurrent: anchor == current,
                 segments: segments, missing: missing, unconverted: unconverted)
         }
 
         self.init(
-            mainCurrency: mainCurrency, currentAnchor: current, currencies: ordered.map(\.id),
+            mainCurrency: mainCurrency, currentAnchor: current,
+            currencies: ordered.map(\.id) + (totals.isEmpty ? [] : [BudgetKey.total]),
             months: pastAnchors.map { month($0, isForecast: false) } + aheadAnchors.map { month($0, isForecast: true) })
     }
 

@@ -1910,7 +1910,6 @@ protocol AllWalletsHost: AnyObject {
   func allWalletsDeleteMain(_ transaction: Transaction, completion: @escaping (Bool) -> Void)
   func allWalletsOpenMain(_ allocation: BudgetAllocation)
   func allWalletsOpenMain(_ spending: UnallocatedCategorySpending)
-  func allWalletsOpenMainBudgets(month: Int)
   func allWalletsAdjustMainBalance()
 }
 
@@ -1969,7 +1968,11 @@ extension WalletAccountView {
     let all = AllWallets()
     let mainCard = allHost.allWalletsMainCard(month: month)
     let source = AllWalletsBalanceSource(balances: all.balances(), card: mainCard)
-    let figures = all.month(month, main: allMainMonth(card: mainCard), includesPlan: showingBudget)
+    let figures = all.month(
+      month, main: allMainMonth(month, card: mainCard, includesPlan: showingBudget), includesPlan: showingBudget,
+      mainMonth: { [weak self] month in
+        self?.allMainMonth(month, card: self?.allHost?.allWalletsMainCard(month: month), includesPlan: true) ?? .init()
+      })
     allMonth = figures
 
     let calendar = Calendar.current
@@ -1991,12 +1994,14 @@ extension WalletAccountView {
     askForRates(missing: missing)
   }
 
-  /// The main account's month. Its allocations only for the budget side, which shows them.
-  private func allMainMonth(card: MonthBudgetCardType?) -> AllWallets.MainMonth {
+  /// The main account's month. Its allocations only for what shows or splits them.
+  private func allMainMonth(
+    _ month: Int, card: MonthBudgetCardType?, includesPlan: Bool
+  ) -> AllWallets.MainMonth {
     var own = AllWallets.MainMonth()
     own.used = card?.usedValue ?? 0
     own.limit = card?.budgetLimit.flatMap { $0 > 0 ? $0 : nil }
-    guard showingBudget else { return own }
+    guard includesPlan else { return own }
     let budgets = BudgetAllocationService()
     let scope = LedgerScope.active
     own.allocations = budgets.getAllocationsWithUsage(forMonth: month, in: scope)
@@ -2112,18 +2117,21 @@ extension WalletAccountView {
 
   // MARK: Which account
 
-  private func budgetName(_ key: String) -> String {
-    BudgetsTabViewController.title(for: .currency(key), mainCurrency: service.mainCurrency)
-  }
-
-  /// A category opens the budget it is in, or asks which when it is in several.
+  /// A category opens its sheet: what is left of the total, and each wallet's part.
   fileprivate func openAll(_ category: TransactionCategory) {
     guard let host, let line = allMonth?.lines.first(where: { $0.category == category }) else { return }
-    var options: [AccountChoice.Option] = []
-    for part in line.parts {
-      options.append((name: budgetName(part.key), run: { [weak self] in self?.open(part, of: category) }))
-    }
-    AccountChoice.show("allWallets.choose.budget".localized, options, from: host)
+    let sheet = PlanCategoryViewController(line: line, month: month, note: card.captionNote)
+    sheet.onPart = { [weak self] part in self?.open(part, of: category) }
+    sheet.onChange = { [weak self] in self?.splitPlan(.category(category), opensSplit: line.hasTotal) }
+    WalletNavigator.present(sheet, from: host)
+  }
+
+  /// The form for a total and its parts. `subject` nil: a category with no total yet.
+  func splitPlan(_ subject: PlanSplit.Subject?, opensSplit: Bool = false) {
+    guard let host, GroupLockedAction.ensure(.create(.budgets), from: host) else { return }
+    let own = allMainMonth(month, card: allHost?.allWalletsMainCard(month: month), includesPlan: true)
+    WalletNavigator.present(
+      PlanSplitFormViewController(subject: subject, month: month, main: own, opensSplit: opensSplit), from: host)
   }
 
   private func open(_ part: AllWallets.Part, of category: TransactionCategory) {
@@ -2139,19 +2147,8 @@ extension WalletAccountView {
     }
   }
 
-  fileprivate func chooseBudget() {
-    guard let host else { return }
-    let month = month
-    var options: [AccountChoice.Option] = [
-      (name: budgetName(service.mainCurrency), run: { [weak self] in self?.allHost?.allWalletsOpenMainBudgets(month: month) })
-    ]
-    for key in service.budgetCurrencies(since: month) {
-      options.append((name: budgetName(key), run: { [weak host] in
-        if let host { WalletNavigator.showBudget(plan: BudgetKey.currency(key), from: host) }
-      }))
-    }
-    AccountChoice.show("allWallets.choose.budget".localized, options, from: host)
-  }
+  /// The gear: the month's total for every wallet, and its split.
+  fileprivate func chooseBudget() { splitPlan(.limit) }
 
   fileprivate func chooseBalance() {
     guard let host else { return }

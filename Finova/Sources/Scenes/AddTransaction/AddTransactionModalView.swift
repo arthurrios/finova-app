@@ -1426,7 +1426,9 @@ final class AddTransactionModalView: UIView {
     }
 
     // The + on a wallet account: an income or expense in that wallet, in its own currency.
-    if let currency = lockedWalletCurrency {
+    // Paid with one of the wallet's cards it is a card purchase, saved below like any other: the card
+    // says which account it belongs to.
+    if let currency = lockedWalletCurrency, getSelectedCreditCardId() == nil {
       guard amount > 0, let wallet = lockedWalletUuid.flatMap({ WalletService.shared.wallet(uuid: $0) }) else {
         return
       }
@@ -1779,7 +1781,7 @@ final class AddTransactionModalView: UIView {
       headerTitleLabel.text = "wallet.add.title".localized(ForeignCurrencyService.symbol(for: currency))
       headerTitleLabel.applyStyle()
     } else {
-      // A wallet has no credit cards (v1): the edit layout shows no payment method.
+      // A wallet entry was not paid with a card (those are card purchases): no payment method.
       paymentMethodSection.isHidden = true
       paymentMethodSection.removeFromSuperview()
     }
@@ -2015,9 +2017,22 @@ final class AddTransactionModalView: UIView {
     }
   }
 
-  func loadAvailableCards(_ cards: [CreditCard]) {
+  /// The cards of the wallet the form adds to.
+  private var walletCards: [CreditCard] {
+    lockedWalletUuid.map { WalletService.shared.cards(ofWallet: $0) } ?? []
+  }
+
+  func loadAvailableCards(_ all: [CreditCard]) {
+    let cards = lockedWalletUuid == nil ? all : walletCards
     availableCards = cards
-    let names = cards.map { "\($0.name) ****\($0.lastFourDigits)" }
+    let service = WalletService.shared
+    // In the main form a wallet's card says whose it is: the purchase goes there.
+    let names = cards.map { card -> String in
+      let name = "\(card.name) ****\(card.lastFourDigits)"
+      guard lockedWalletUuid == nil, let id = card.id,
+            let wallet = service.wallet(uuid: service.account(ofCard: id)) else { return name }
+      return name + " · " + wallet.name
+    }
 
     cardPickerInput.updatePickerValues(names)
 
@@ -2099,8 +2114,8 @@ final class AddTransactionModalView: UIView {
   }
 
   func showPaymentMethodSection(_ show: Bool) {
-    // A wallet has no credit cards (v1): no payment method.
-    let show = show && lockedWalletCurrency == nil
+    // In a wallet only when a card belongs to it, and never on an entry that exists.
+    let show = show && (lockedWalletUuid == nil || (editingWalletEntryUuid == nil && !walletCards.isEmpty))
     if show && isEditMode && paymentMethodSection.superview == nil {
       // Insert after editModeInputStackView in the edit mode stack
       if let inputIndex = editModeContentStackView.arrangedSubviews.firstIndex(of: editModeInputStackView) {

@@ -95,6 +95,10 @@ final class AddTransactionModalViewController: UIViewController {
     guard let uid = AuthenticationManager.shared.currentUser?.uid else { return }
     let cards = cardRepo.fetchAllCards(userId: uid)
     contentView.loadAvailableCards(cards)
+    // A wallet's form offers its cards only when it has some.
+    if contentView.lockedWalletUuid != nil, !isEditMode {
+      contentView.showPaymentMethodSection(contentView.expenseSelectorButton.variant == .selected)
+    }
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -741,6 +745,7 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
     let known = Set(currentCardIds())
     let flow = InlineAddCardFlow()
     let addCard = ViewControllersFactory().makeAddCreditCardViewController(flowDelegate: flow, cardToEdit: nil)
+    addCard.openingAccount = contentView.lockedWalletUuid
     let nav = UINavigationController(rootViewController: addCard)
     nav.modalPresentationStyle = .fullScreen
     flow.host = nav

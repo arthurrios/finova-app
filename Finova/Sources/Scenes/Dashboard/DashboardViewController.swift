@@ -1659,7 +1659,7 @@ extension DashboardViewController: DashboardViewDelegate {
     func didTapAddTransaction() {
         if activeAccount == AllWallets.accountId, let walletView = walletAccountView {
             // "All wallets" holds nothing of its own: pick where it goes first.
-            if walletView.isShowingBudget { addAllocationInChosenBudget(month: walletView.month) }
+            if walletView.isShowingBudget { walletView.splitPlan(nil) }
             else {
                 guard GroupLockedAction.ensure(.create(.transactions), from: self) else { return }
                 AccountChoice.showAccounts("allWallets.choose.add".localized, from: self) { [weak self] id in
@@ -1695,23 +1695,6 @@ extension DashboardViewController: DashboardViewDelegate {
         }
     }
     
-    private func addAllocationInChosenBudget(month: Int) {
-        guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
-        let service = WalletService.shared
-        func name(_ key: String) -> String {
-            BudgetsTabViewController.title(for: .currency(key), mainCurrency: service.mainCurrency)
-        }
-        var options: [AccountChoice.Option] = [(name: name(service.mainCurrency), run: { [weak self] in
-            self?.flowDelegate?.openAddAllocationModal(forMonth: month, preselectedCategory: nil)
-        })]
-        for key in service.budgetCurrencies(since: month) {
-            options.append((name: name(key), run: { [weak self] in
-                self?.flowDelegate?.openAddWalletAllocationModal(forMonth: month, currency: BudgetKey.currency(key))
-            }))
-        }
-        AccountChoice.show("allWallets.choose.budget".localized, options, from: self)
-    }
-
     func didTapNotifications() {
         self.flowDelegate?.navigateToNotificationHistory()
     }
@@ -2511,10 +2494,6 @@ extension DashboardViewController: AllWalletsHost {
 
     func allWalletsOpenMain(_ spending: UnallocatedCategorySpending) {
         flowDelegate?.navigateToUnallocatedDetails(unallocatedSpending: spending)
-    }
-
-    func allWalletsOpenMainBudgets(month: Int) {
-        flowDelegate?.navigateToBudgets(date: Date.fromMonthAnchor(month))
     }
 
     func allWalletsAdjustMainBalance() { didRequestBalanceAdjustment() }

@@ -100,6 +100,34 @@ final class AddCreditCardView: UIView {
     let dueDayInput = Input(type: .picker(values: (1...28).map { String($0) }), placeholder: "22")
     let creditLimitInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
 
+    // MARK: - Account
+    private let accountInput = Input(type: .picker(values: []), placeholder: "")
+    private let accountHint = UILabel()
+    private lazy var accountField: UIStackView = {
+        let field = createLabeledField(label: "addCreditCard.input.account".localized, field: accountInput)
+        accountHint.font = Fonts.textXS.font
+        accountHint.textColor = Colors.gray500
+        accountHint.numberOfLines = 0
+        field.addArrangedSubview(accountHint)
+        return field
+    }()
+    /// The account picked. Nil when the form does not ask.
+    private(set) var accountIndex: Int?
+
+    /// `note`: what a change to that account means, under the field.
+    func showAccounts(_ names: [String], selected: Int, note: @escaping (Int) -> String?) {
+        let about = "addCreditCard.input.account.hint".localized
+        accountInput.updatePickerValues(names)
+        accountInput.selectPickerValue(at: selected)
+        accountIndex = selected
+        accountHint.text = note(selected) ?? about
+        accountInput.onPickerSelectionChanged = { [weak self] index in
+            self?.accountIndex = index
+            self?.accountHint.text = note(index) ?? about
+        }
+        if accountField.superview == nil { formStackView.insertArrangedSubview(accountField, at: 1) }
+    }
+
     // MARK: - Brand Selector
     let brandSelector: Input = {
         let input = Input(

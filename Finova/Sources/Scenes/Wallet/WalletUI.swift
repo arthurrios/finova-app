@@ -376,14 +376,14 @@ enum WalletViews {
     return swap
   }
 
-  static func progress(used: Int, total: Int) -> UIView {
+  static func progress(used: Int, total: Int, color: UIColor = Colors.mainMagenta) -> UIView {
     let track = UIView()
     track.backgroundColor = Colors.gray300
     track.layer.cornerRadius = CornerRadius.small
     track.clipsToBounds = true
     track.heightAnchor.constraint(equalToConstant: Metrics.spacing2).isActive = true
     let fill = UIView()
-    fill.backgroundColor = used > total && total > 0 ? Colors.mainRed : Colors.mainMagenta
+    fill.backgroundColor = used > total && total > 0 ? Colors.mainRed : color
     fill.layer.cornerRadius = CornerRadius.small
     fill.translatesAutoresizingMaskIntoConstraints = false
     track.addSubview(fill)
@@ -494,7 +494,10 @@ final class AccountSwitcher: UIView {
   /// The chip label: the currency symbol, plus the wallet's short name when another wallet has the
   /// same currency ("US$ Wise").
   static func chipTitle(id: String?, in items: [(id: String?, currency: String, name: String, balance: Int)]) -> String {
-    if id == AllWallets.accountId { return "budgetsTab.all.short".localized }
+    if id == AllWallets.accountId {
+      let out = WalletService.shared.accountsLeftOut.count
+      return out == 0 ? "budgetsTab.all.short".localized : "allWallets.view.count".localized(items.count - out, items.count)
+    }
     guard let item = items.first(where: { $0.id == id }) ?? items.first else { return "" }
     let symbol = ForeignCurrencyService.symbol(for: item.currency)
     let shared = items.filter { $0.currency == item.currency }.count > 1
@@ -524,7 +527,13 @@ final class AccountSwitcher: UIView {
     let manage = UIAction(
       title: "wallet.switcher.manage".localized, image: UIImage(systemName: "wallet.bifold")
     ) { [weak self] _ in self?.onManage?() }
-    chip.menu = UIMenu(children: actions + [UIMenu(options: .displayInline, children: [manage])])
+    let choose = UIAction(
+      title: "allWallets.view.title".localized, image: UIImage(systemName: "checklist")
+    ) { [weak self] _ in
+      if let top = self?.topPresenter { WalletNavigator.present(WalletsInViewViewController(), from: top) }
+    }
+    let more = selected == AllWallets.accountId ? [choose, manage] : [manage]
+    chip.menu = UIMenu(children: actions + [UIMenu(options: .displayInline, children: more)])
   }
 
   /// "All wallets", first in the menu, with what every account adds up to.
@@ -579,7 +588,10 @@ final class AccountSwitcher: UIView {
   static func budgetChipTitle(_ item: BudgetItem) -> String {
     switch item {
     case .all: return "budgetsTab.all.short".localized
-    case .currency(let code): return ForeignCurrencyService.symbol(for: BudgetKey.currency(code))
+    case .currency(let code): 
+      return BudgetKey.walletUuid(code) != nil
+        ? WalletService.shared.planName(code)
+        : ForeignCurrencyService.symbol(for: BudgetKey.currency(code))
     }
   }
 
@@ -597,7 +609,7 @@ final class AccountSwitcher: UIView {
       let image: UIImage?
       switch row.item {
       case .all: image = UIImage(systemName: "square.stack")
-      case .currency(let code): image = Self.glyph(BudgetKey.currency(code))
+      case .currency(let code): image = Self.glyph(WalletService.shared.planCurrency(code))
       }
       return UIAction(
         title: row.title, subtitle: row.subtitle, image: image, state: row.item == selected ? .on : .off

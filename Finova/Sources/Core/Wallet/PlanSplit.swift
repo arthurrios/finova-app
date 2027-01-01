@@ -113,6 +113,13 @@ struct PlanSplit {
   /// A total can't be under what the parts already have. 0 takes the total away.
   mutating func setTotal(_ amount: Int) { typedTotal = amount > 0 ? max(amount, sum) : nil }
 
+  /// Another total for an amount that follows a preset: it is split that way again.
+  mutating func setTotal(_ amount: Int, following preset: SplitPreset) {
+    for i in parts.indices { parts[i].amount = 0 }
+    setTotal(amount)
+    if typedTotal != nil { apply(preset) }
+  }
+
   /// The slider: `value` in the main currency, in round steps, and exactly on the maximum at its end.
   mutating func slide(_ index: Int, to value: Int) {
     let most = maximum(index)
@@ -210,6 +217,11 @@ struct PlanSplit {
     }
     while shares.values.reduce(0, +) > 100, let most = shares.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }) {
       shares[most.key] = most.value - 1
+    }
+    // All of it is in wallets: a percent lost by rounding goes to the first account.
+    let left = 100 - shares.values.reduce(0, +)
+    if notInAWallet == 0, left > 0, let first = parts.first(where: { $0.amount > 0 })?.accounts.first {
+      shares[first, default: 0] += left
     }
     return shares.filter { $0.value > 0 }
   }
@@ -500,7 +512,8 @@ extension WalletService {
     }
   }
 
-  /// The totals nobody split by hand, as `old` left them, for a new preset.
+  /// The totals nobody split by hand, as `old` left them, for a new preset. One with another amount in
+  /// a later month is not among them: a change from here on would write over that month.
   func totalsFollowing(
     _ old: SplitPreset, month: Int, main own: AllWallets.MainMonth,
     rate: (String) -> Int? = { ForeignCurrencyService.shared.cachedLatest(for: $0)?.rateMicros }
@@ -508,6 +521,31 @@ extension WalletService {
     let limit: [PlanSplit.Subject] = (budgetAmount(currency: BudgetKey.total, month: month) ?? 0) > 0 ? [.limit] : []
     let categories = categoryLines(currency: BudgetKey.total, month: month).filter { $0.allocated > 0 }
       .compactMap { TransactionCategory.stored($0.categoryKey) }.map(PlanSplit.Subject.category)
-    return (limit + categories).filter { planSplit($0, month: month, main: own, rate: rate).follows(old) }
+    return (limit + categories).filter {
+      let split = planSplit($0, month: month, main: own, rate: rate)
+      return split.follows(old) && !changesLater(split, $0, after: month)
+    }
+  }
+
+  private func changesLater(_ split: PlanSplit, _ subject: PlanSplit.Subject, after month: Int) -> Bool {
+    func later(_ key: String) -> [Int] {
+      switch subject {
+      case .limit:
+        let rows = key == mainCurrency
+          ? BudgetRepository(db: db).fetchBudgets().map { (month: $0.monthDate, amount: $0.amount) }
+          : budgetRows(currency: BudgetKey.currency(key))
+        return rows.filter { $0.month > month }.map(\.amount)
+      case .category(let category):
+        if key == mainCurrency {
+          return BudgetAllocationRepository(db: db).fetchAllAllocations()
+            .filter { $0.category == category && $0.monthDate > month && $0.allocatedAmount > 0 }.map(\.allocatedAmount)
+        }
+        let plan = allocationPlan(currency: BudgetKey.currency(key), categoryKey: category.key)
+        return (1...SeriesMonths.horizonMonths).map { plan.amount(in: BudgetsViewModel.monthAnchor(month, plusMonths: $0)) }
+          .filter { $0 > 0 }
+      }
+    }
+    let now = [(key: BudgetKey.total, amount: split.storedTotal)] + split.parts.map { (key: $0.key, amount: $0.stored) }
+    return now.contains { plan in later(plan.key).contains { $0 != plan.amount } }
   }
 }

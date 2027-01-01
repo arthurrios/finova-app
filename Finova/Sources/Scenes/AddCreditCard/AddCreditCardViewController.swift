@@ -27,6 +27,21 @@ final class AddCreditCardViewController: UIViewController {
         if let card = viewModel.cardToEdit {
             contentView.configureForEdit(card)
         }
+        setupAccounts()
+    }
+
+    /// The account this card's purchases go to. Opened from a wallet's form: that wallet.
+    var openingAccount: String?
+
+    private func setupAccounts() {
+        let accounts = viewModel.accounts
+        guard !accounts.isEmpty else { return }
+        let id = openingAccount ?? viewModel.savedAccount
+        contentView.showAccounts(
+            accounts.map(\.name), selected: accounts.firstIndex { $0.id == id } ?? 0
+        ) { [weak self] index in
+            accounts.indices.contains(index) ? self?.viewModel.moveNote(to: accounts[index].id) : nil
+        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -90,7 +105,10 @@ extension AddCreditCardViewController: AddCreditCardViewDelegate {
             name: name, lastFour: lastFour, brandIndex: brandIndex,
             closingDay: closingDay, dueDay: dueDay,
             creditLimit: creditLimit, cardColor: contentView.selectedColor,
-            isDefault: contentView.isDefaultCard
+            isDefault: contentView.isDefaultCard,
+            account: contentView.accountIndex.flatMap {
+                viewModel.accounts.indices.contains($0) ? viewModel.accounts[$0].id : nil
+            }
         )
 
         if success {
