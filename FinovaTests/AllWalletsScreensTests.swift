@@ -28,7 +28,15 @@ final class AllWalletsScreensTests: XCTestCase {
         uid = "test_all_\(UUID().uuidString)"
         UIDUserDefaultsManager.shared.currentUserUID = uid
         TransactionRepository.invalidateCache()
-        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        UserDefaults.standard.set(true, forKey: "plus.founderWelcomeShown.\(uid)")
+        // A window with no scene draws white pictures.
+        let frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            window = UIWindow(windowScene: scene)
+            window.frame = frame
+        } else {
+            window = UIWindow(frame: frame)
+        }
         let main = service.mainCurrency
         nubank = try service.createWallet(name: "Nubank", currency: main, openingBalanceMinor: 250_000)
         bradesco = try service.createWallet(name: "Bradesco", currency: main, openingBalanceMinor: 120_000)
@@ -55,6 +63,7 @@ final class AllWalletsScreensTests: XCTestCase {
         window.isHidden = true
         window.rootViewController = nil
         TransactionRepository().clearAllTransactionsForTesting()
+        UserDefaults.standard.removeObject(forKey: "plus.founderWelcomeShown.\(uid)")
         UIDUserDefaultsManager.shared.signOut()
         try await super.tearDown()
     }
@@ -87,6 +96,20 @@ final class AllWalletsScreensTests: XCTestCase {
         return [(view as? UILabel)?.text, view.accessibilityLabel].compactMap { $0 } + view.subviews.flatMap { texts($0) }
     }
 
+    /// True for a picture with nothing drawn on it.
+    private func isOneColor(_ image: UIImage) -> Bool {
+        let side = 64
+        var pixels = [UInt32](repeating: 0, count: side * side)
+        pixels.withUnsafeMutableBytes { bytes in
+            guard let source = image.cgImage, let context = CGContext(
+                data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
+        }
+        return Set(pixels).count < 2
+    }
+
     private func picture(_ name: String) throws {
         let raw = texts().filter {
             $0.hasPrefix("allWallets.") || $0.hasPrefix("addCreditCard.") || $0.hasPrefix("wallet.") || $0.hasPrefix("budgetsTab.")
@@ -95,6 +118,7 @@ final class AllWalletsScreensTests: XCTestCase {
         let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+        XCTAssertFalse(isOneColor(image), "\(name) is an empty picture")
         let data = try XCTUnwrap(image.pngData())
         let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
         attachment.name = name
@@ -229,6 +253,7 @@ final class AllWalletsScreensTests: XCTestCase {
         try service.planRows(BudgetKey.total).save(500_000, for: .limit, month: month, reach: .repeating(.everyMonth))
         try service.planRows(BudgetKey.wallet(nubank.uuid)).save(150_000, for: .limit, month: month, reach: .repeating(.everyMonth))
         show(BudgetsTabViewController(allCurrenciesAllowed: { true }), height: 1_400)
+        XCTAssertTrue(texts().contains { $0.contains("5,000") || $0.contains("5.000") }, "the total is on the screen: \(texts())")
         try picture("budgets-tab")
     }
 }

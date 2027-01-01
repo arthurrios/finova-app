@@ -1778,7 +1778,7 @@ final class AddTransactionModalView: UIView {
     let currency = wallet.currency
     lockedWalletCurrency = currency
     if editingEntryUuid == nil {
-      headerTitleLabel.text = "wallet.add.title".localized(ForeignCurrencyService.symbol(for: currency))
+      headerTitleLabel.text = "wallet.add.title".localized(wallet.name)
       headerTitleLabel.applyStyle()
     } else {
       // A wallet entry was not paid with a card (those are card purchases): no payment method.

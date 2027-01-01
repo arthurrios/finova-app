@@ -31597,13 +31597,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ by currency"
+            "value": "%@ by wallet"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ por moeda"
+            "value": "%@ por carteira"
           }
         }
       }
@@ -31669,13 +31669,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap a currency to see its history."
+            "value": "Tap a row to see its history."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque numa moeda para ver o histórico dela."
+            "value": "Toque numa linha para ver o histórico."
           }
         }
       }
@@ -31741,13 +31741,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set a budget in any currency with the gear."
+            "value": "Set a budget for any wallet with the gear."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Defina um orçamento em qualquer moeda pela engrenagem."
+            "value": "Defina um orçamento para qualquer carteira pela engrenagem."
           }
         }
       }
@@ -41833,6 +41833,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fora desta visão"
+          }
+        }
+      }
+    },
+    "budgetsTab.all.noLimit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "spent, no budget set"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gastos, sem orçamento"
           }
         }
       }

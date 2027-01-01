@@ -292,6 +292,9 @@ final class BudgetsTabViewController: UIViewController {
         case .currency(let code):
             // Its own money, so a currency with no rate (left out of All) still has its line.
             guard let own = month.ownFigures(code) else { return nil }
+            guard own.budget > 0 else {
+                return AccountSwitcher.whole(own.used, own.currency) + " " + "budgetsTab.all.noLimit".localized
+            }
             return String(
                 format: "budgetsTab.all.ofPlain".localized,
                 AccountSwitcher.whole(own.used, own.currency), AccountSwitcher.whole(own.budget, own.currency))

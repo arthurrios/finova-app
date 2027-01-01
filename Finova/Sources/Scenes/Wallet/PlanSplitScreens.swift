@@ -17,7 +17,7 @@ enum PlanColors {
   }
 
   /// Main first, then the plans in the wallets' order, as the form lists them.
-  static func colors(month: Int) -> [String: UIColor] {
+  static func keys(month: Int) -> [String] {
     let service = WalletService.shared
     var keys = [service.mainCurrency]
     for wallet in service.wallets() {
@@ -25,7 +25,11 @@ enum PlanColors {
       let key = plan == service.mainCurrency ? BudgetKey.mainWallets(plan) : plan
       if !keys.contains(key) { keys.append(key) }
     }
-    return Dictionary(keys.enumerated().map { ($1, color(at: $0)) }, uniquingKeysWith: { a, _ in a })
+    return keys
+  }
+
+  static func colors(month: Int) -> [String: UIColor] {
+    Dictionary(keys(month: month).enumerated().map { ($1, color(at: $0)) }, uniquingKeysWith: { a, _ in a })
   }
 }
 
@@ -436,6 +440,9 @@ final class PlanSplitFormViewController: WalletFormViewController {
     let texts = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [everyTitle, everyHint])
     let every = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [texts, everySwitch])
     every.alignment = .center
+    // A switch draws a little past its own frame.
+    every.isLayoutMarginsRelativeArrangement = true
+    every.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: Metrics.spacing1)
     splitStack.addArrangedSubview(every)
     splitStack.addArrangedSubview(bar)
     let left = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [

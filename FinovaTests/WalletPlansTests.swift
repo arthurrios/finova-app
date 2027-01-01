@@ -120,6 +120,19 @@ final class WalletPlansTests: XCTestCase {
 
   // MARK: - The total
 
+  func testTwoPeopleOnOnePhoneKeepTheirOwnTotals() throws {
+    try wallets.setBudget(currency: total, month: january, amount: 300_000)
+    let first = uid!
+    UIDUserDefaultsManager.shared.currentUserUID = "other_\(first)"
+    XCTAssertNil(wallets.budgetAmount(currency: total, month: january))
+    try wallets.setBudget(currency: total, month: january, amount: 500_000)
+    try wallets.setBudget(currency: total, month: january, amount: 450_000)
+    XCTAssertEqual(wallets.budgetAmount(currency: total, month: january), 450_000)
+    XCTAssertEqual(wallets.budgetRows(currency: total).count, 1)
+    UIDUserDefaultsManager.shared.currentUserUID = first
+    XCTAssertEqual(wallets.budgetAmount(currency: total, month: january), 300_000)
+  }
+
   func testATotalAboveThePartsLeavesARest() throws {
     try sharedBRL()
     try plan(total, limit: 700_000, ["groceries": 200_000])

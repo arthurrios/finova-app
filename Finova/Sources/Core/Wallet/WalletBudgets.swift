@@ -115,7 +115,7 @@ extension WalletService {
         INSERT INTO CurrencyBudgets (uuid, currency, month_date, amount, user_id, created_at, updated_at,
           shared_group_id, created_by_uid)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(currency, month_date, IFNULL(shared_group_id, '')) WHERE is_deleted = 0
+        ON CONFLICT(\(DBHelper.currencyBudgetOwner)) WHERE is_deleted = 0
         DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at, sync_status = 'pending';
         """, [uuid, currency, month, amount, user, nowEpochValue, nowEpochValue, groupId, user])
       guard ok else { throw WalletError.writeFailed }

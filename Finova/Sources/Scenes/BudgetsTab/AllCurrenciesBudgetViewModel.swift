@@ -28,6 +28,7 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
     private let reference: () -> Date
     private var histories: [CurrencyBudgetHistory] = []
     private var totals: [Int: Int] = [:]
+    private var colorOrder: [String] = []
     private var visibilityObservation: ValueVisibilityObservation?
     private var refreshTask: Task<Void, Never>?
 
@@ -65,6 +66,9 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
         self.histories = histories
         summary = AllCurrenciesBudgetSummary(histories: histories, rates: rates, mainCurrency: rates.mainCurrency, totals: totals)
         self.quotes = quotes
+        // The same colours as in the split form: the plans in the wallets' order, then the rest.
+        let plans = PlanColors.keys(month: reference().monthAnchor).filter { $0 != summary.mainCurrency }
+        colorOrder = plans + summary.currencies.filter { $0 != summary.mainCurrency && !plans.contains($0) }
         keepSelectionVisible()
     }
 
@@ -115,7 +119,7 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
     func color(for currency: String) -> UIColor {
         guard currency != summary.mainCurrency else { return Colors.mainMagenta }
         guard currency != BudgetKey.total else { return Colors.gray400 }
-        let others = summary.currencies.filter { $0 != summary.mainCurrency }
+        let others = colorOrder
         let index = others.firstIndex(of: currency) ?? 0
         return Self.palette[index % Self.palette.count]
     }
@@ -177,10 +181,11 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
 
     static func symbol(_ currency: String) -> String { ForeignCurrencyService.symbol(for: currency) }
 
-    /// A row's name: the currency's symbol, "Carteiras em R$" for the main-currency wallets, a wallet's
+    /// A row's name: the main account's, a currency's symbol, "Carteiras em R$" for the main-currency wallets, a wallet's
     /// own name, or what is not in a wallet yet.
     static func label(_ id: String) -> String {
         if id == BudgetKey.total { return "allWallets.split.notInAWallet".localized }
+        if id == WalletService.shared.mainCurrency { return WalletService.shared.mainAccountName }
         if BudgetKey.walletUuid(id) != nil { return WalletService.shared.planName(id) }
         return BudgetKey.isMainWallets(id)
             ? "wallet.balances.currencyGroup".localized(symbol(BudgetKey.currency(id))) : symbol(id)

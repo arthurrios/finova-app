@@ -321,17 +321,21 @@ struct AllCurrenciesBudgetContentView: View {
                 }
                 (Text(viewModel.plainMoney(segment.usedOriginal, segment.currency)).font(Font(Fonts.textSMBold.font))
                     + Text(" ")
-                    + Text(String(format: "budgetsTab.all.of".localized,
-                                  viewModel.plainMoney(segment.budgetOriginal, segment.currency))))
+                    + Text(segment.budgetOriginal > 0
+                        ? String(format: "budgetsTab.all.of".localized,
+                                 viewModel.plainMoney(segment.budgetOriginal, segment.currency))
+                        : "budgetsTab.all.noLimit".localized))
                     .font(Font(Fonts.textSM.font))
                     .foregroundStyle(Color(Colors.gray700))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 if segment.isConverted {
-                    Text(String(
-                        format: "budgetsTab.all.ofPlain".localized,
-                        viewModel.money(segment.usedMain, approximate: true),
-                        viewModel.money(segment.budgetMain, approximate: true)))
+                    Text(segment.budgetMain > 0
+                        ? String(
+                            format: "budgetsTab.all.ofPlain".localized,
+                            viewModel.money(segment.usedMain, approximate: true),
+                            viewModel.money(segment.budgetMain, approximate: true))
+                        : viewModel.money(segment.usedMain, approximate: true))
                         .font(Font(Fonts.textXS.font))
                         .foregroundStyle(Color(Colors.gray500))
                 }
@@ -349,7 +353,7 @@ struct AllCurrenciesBudgetContentView: View {
 
     private func progress(_ segment: AllCurrenciesMonth.Segment) -> some View {
         let ratio = segment.budgetOriginal > 0
-            ? min(1, Double(segment.usedOriginal) / Double(segment.budgetOriginal)) : (segment.usedOriginal > 0 ? 1 : 0)
+            ? min(1, Double(segment.usedOriginal) / Double(segment.budgetOriginal)) : 0
         let over = segment.budgetOriginal > 0 && segment.usedOriginal > segment.budgetOriginal
         return GeometryReader { geometry in
             ZStack(alignment: .leading) {

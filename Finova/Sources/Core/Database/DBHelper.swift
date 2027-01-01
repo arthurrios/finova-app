@@ -7059,12 +7059,14 @@ class DBHelper {
             try addColumnIfNotExists(table: table, column: "shared_group_id", definition: "TEXT")
             try addColumnIfNotExists(table: table, column: "created_by_uid", definition: "TEXT")
         }
-        // One budget per currency and month in each space. Looser than the old index (it adds the
-        // space), so rows the old one accepted always fit.
+        // One budget per plan and month in each space: a group, or one account's own. Without the
+        // account, a second person on this phone wrote over the first one's amount. Looser than the
+        // old indexes, so rows they accepted always fit.
         let spaceIndex = """
             DROP INDEX IF EXISTS idx_currency_budgets_month;
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_currency_budgets_space_month
-                ON CurrencyBudgets(currency, month_date, IFNULL(shared_group_id, '')) WHERE is_deleted = 0;
+            DROP INDEX IF EXISTS idx_currency_budgets_space_month;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_currency_budgets_owner_month
+                ON CurrencyBudgets(\(Self.currencyBudgetOwner)) WHERE is_deleted = 0;
             """
         if sqlite3_exec(db, spaceIndex, nil, nil, nil) != SQLITE_OK {
             throw DBError.prepareFailed(message: String(cString: sqlite3_errmsg(db)))
@@ -7085,6 +7087,12 @@ class DBHelper {
                 ON Transactions(shared_group_id) WHERE family_transfer IS NOT NULL;
             """, nil, nil, nil)
     }
+
+    /// What makes a live CurrencyBudgets row unique. An upsert names it word for word.
+    static let currencyBudgetOwner = """
+        currency, month_date, IFNULL(shared_group_id, ''), \
+        CASE WHEN shared_group_id IS NULL THEN IFNULL(user_id, '') ELSE '' END
+        """
 
     /// How a repeating allocation repeats (`RepeatRule`, see `AllocationRepeat`). NULL: a one-month
     /// allocation or a plain monthly series, as before. No backfill, so nothing is marked for sync.

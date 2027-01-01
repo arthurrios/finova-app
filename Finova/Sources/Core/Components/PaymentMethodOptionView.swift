@@ -32,6 +32,8 @@ final class PaymentMethodOptionView: UIView {
         let label = UILabel()
         label.font = Fonts.textSMBold.font
         label.textColor = Colors.gray700
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.75
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }()
@@ -40,6 +42,7 @@ final class PaymentMethodOptionView: UIView {
         let label = UILabel()
         label.font = Fonts.textXS.font
         label.textColor = Colors.gray500
+        label.numberOfLines = 2
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.75
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -69,14 +72,14 @@ final class PaymentMethodOptionView: UIView {
 
         let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
         textStack.axis = .vertical
-        textStack.spacing = 2
+        textStack.spacing = 0
         textStack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(textStack)
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
 
-            radioView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing4),
+            radioView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing3),
             radioView.centerYAnchor.constraint(equalTo: centerYAnchor),
             radioView.widthAnchor.constraint(equalToConstant: 20),
             radioView.heightAnchor.constraint(equalToConstant: 20),
@@ -86,9 +89,9 @@ final class PaymentMethodOptionView: UIView {
             radioFill.widthAnchor.constraint(equalToConstant: 10),
             radioFill.heightAnchor.constraint(equalToConstant: 10),
 
-            textStack.leadingAnchor.constraint(equalTo: radioView.trailingAnchor, constant: Metrics.spacing3),
+            textStack.leadingAnchor.constraint(equalTo: radioView.trailingAnchor, constant: Metrics.spacing2),
             textStack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            textStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing4),
+            textStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Metrics.spacing2),
         ])
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
