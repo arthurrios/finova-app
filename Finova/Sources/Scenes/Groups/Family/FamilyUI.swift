@@ -192,7 +192,7 @@ final class FamilyChips: UIStackView {
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             button.addAction(UIAction { [weak self] _ in
                 UISelectionFeedbackGenerator().selectionChanged()
-                self?.select(index)
+                self?.choose(index)
                 self?.onSelect?(index)
             }, for: .touchUpInside)
             buttons.append(button)
@@ -202,12 +202,13 @@ final class FamilyChips: UIStackView {
             }
             line.addArrangedSubview(button)
         }
-        select(nil)
+        choose(nil)
     }
 
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func select(_ selected: Int?) {
+    /// Not `select`: UIKit has one that takes anything, and the compiler can pick it.
+    func choose(_ selected: Int?) {
         for (index, button) in buttons.enumerated() {
             let on = index == selected
             button.configuration?.baseForegroundColor = on ? Colors.textOnColor : Colors.accentText

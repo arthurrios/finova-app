@@ -73,11 +73,11 @@ final class FamilyShareRow: UIStackView {
         }
         let chips = FamilyChips(titles: keys.map { "family.share.\($0)".localized })
         switch share {
-        case .ownLimit: chips.select(keys.firstIndex(of: "limit"))
-        case .progress: chips.select(keys.firstIndex(of: "progress"))
-        case .addOnly: chips.select(keys.firstIndex(of: "addOnly"))
-        case .hidden: chips.select(keys.firstIndex(of: "hidden"))
-        case .full: chips.select(keys.firstIndex(of: "full"))
+        case .ownLimit: chips.choose(keys.firstIndex(of: "limit"))
+        case .progress: chips.choose(keys.firstIndex(of: "progress"))
+        case .addOnly: chips.choose(keys.firstIndex(of: "addOnly"))
+        case .hidden: chips.choose(keys.firstIndex(of: "hidden"))
+        case .full: chips.choose(keys.firstIndex(of: "full"))
         }
         chips.onSelect = { [weak self] index in
             let key = keys[index]
@@ -149,7 +149,7 @@ final class FamilyAccessViewController: FamilyStackViewController {
         refreshCarousel()
         guard let person = store.plan.person(selected) else { return }
         let chips = FamilyChips(titles: FamilyPreset.allCases.map(\.title), perRow: 3)
-        chips.select(person.access.flatMap { FamilyPreset.allCases.firstIndex(of: $0.preset) })
+        chips.choose(person.access.flatMap { FamilyPreset.allCases.firstIndex(of: $0.preset) })
         chips.onSelect = { [weak self] index in
             self?.store.update { $0.setPreset(FamilyPreset.allCases[index], for: person.id) }
             self?.refresh()
@@ -193,7 +193,7 @@ final class FamilyAccessViewController: FamilyStackViewController {
                                           color: Colors.warningAmber, background: Colors.lowAmber))
         }
         let scopes = FamilyChips(titles: FamilyEditScope.allCases.map { "family.access.edits.\($0.rawValue)".localized })
-        scopes.select(FamilyEditScope.allCases.firstIndex(of: access.edits))
+        scopes.choose(FamilyEditScope.allCases.firstIndex(of: access.edits))
         scopes.onSelect = { [weak self] index in self?.change { $0.edits = FamilyEditScope.allCases[index] } }
         var does = [
             toggle("family.access.add", access.canAdd) { $0.canAdd = $1 },
@@ -430,7 +430,7 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
         let same = entry.categoryKey.map { "family.who.same".localized(TransactionCategory(key: $0).displayName) }
             ?? "family.who.default".localized
         let chips = FamilyChips(titles: [same, "family.who.show".localized, "family.who.hide".localized])
-        chips.select(entry.visibility[person.id].map { $0 ? 1 : 2 } ?? 0)
+        chips.choose(entry.visibility[person.id].map { $0 ? 1 : 2 } ?? 0)
         chips.onSelect = { [weak self] index in
             self?.store.setVisibility(index == 0 ? nil : index == 1, of: id, for: person.id)
             self?.refresh()
