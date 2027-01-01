@@ -1091,6 +1091,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       // A new month's list starts at its top. The old month's scroll offset was kept, so a short
       // month opened with its first rows scrolled out of sight above the header.
       if month != oldValue {
+        // A search is of every month. The next month's page starts without one.
+        if searchParts != nil { closeSearch(animated: false) }
         table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
       }
       reload()
@@ -1114,7 +1116,14 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   var ownView: WalletView? { BudgetKey.viewUuid(walletUuid) == nil ? nil : service.view(id: walletUuid) }
   private var allHost: AllWalletsHost? { host as? AllWalletsHost }
   private var allRows: [AllWallets.Row] = []
+  private var allSearchIndex: SearchIndex<AllWallets.Row>?
+  private var searchIndex: SearchIndex<WalletEntry>?
+  /// While there is text in the search: its parts, every month together. The rows are in `rows` or
+  /// `allRows`, one part after the other.
+  private var searchParts: [(heading: String, count: Int)]?
   private var allMonth: AllWallets.Month?
+  /// The month's own figures have money from another currency in them.
+  private var isMonthApproximate = false
   /// Rates asked for since this view opened, so a rate nobody has is not asked for on every reload.
   private var askedRates = Set<String>()
   private var rowCount: Int { isAll ? allRows.count : rows.count }
@@ -1162,6 +1171,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private let countPill = UIStackView()
   private let table = UITableView()
   private let emptyState = UIView()
+  private let emptyStateText = UILabel()
   private var rows: [WalletEntry] = []
   private var kindFilter: TransactionType?
   private var observers: [NSObjectProtocol] = []
@@ -1207,9 +1217,12 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
   func setWallet(_ uuid: String) {
-    if uuid != walletUuid { askedRates = [] }
+    let isSame = uuid == walletUuid
     walletUuid = uuid
     currency = service.wallet(uuid: uuid)?.currency ?? service.mainCurrency
+    // Shown again, as on the way back from a row's details: a search stays.
+    if isSame, searchParts != nil { return reload() }
+    if !isSame { askedRates = [] }
     kindFilter = nil
     searchInput.textField.text = nil
     if isSearchOpen { closeSearch(animated: false) }
@@ -1343,6 +1356,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     table.dataSource = self
     table.delegate = self
     table.rowHeight = Self.rowHeight
+    table.sectionHeaderTopPadding = 0
     table.backgroundColor = Colors.gray100
     table.layer.borderWidth = 1
     table.dynamicBorderColor = Colors.gray300
@@ -1369,7 +1383,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     icon.tintColor = Colors.gray400
     icon.contentMode = .scaleAspectFit
     icon.translatesAutoresizingMaskIntoConstraints = false
-    let text = UILabel()
+    let text = emptyStateText
     text.font = Fonts.textXS.font
     text.textColor = Colors.gray500
     text.numberOfLines = 0
@@ -1701,6 +1715,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private var wallets: [Wallet] { service.wallets().filter { $0.uuid == walletUuid } }
 
   func reload() {
+    searchIndex = nil
+    allSearchIndex = nil
     updateCard()
     reloadList()
   }
@@ -1708,14 +1724,29 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   /// The list, its count and the card's filtered sum. A search or filter change needs only this.
   private func reloadList() {
     if isAll { return reloadAllList() }
-    let query = (searchInput.textField.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+    let query = (searchInput.textField.text ?? "").searchText
+    let isKept: (WalletEntry) -> Bool = { [kindFilter] in
+      kindFilter == nil || (kindFilter == .income) == ($0.signedAmount >= 0)
+    }
+    guard query.isEmpty else {
+      let index = searchIndex ?? SearchIndex(
+        service.listEntries(walletUuid: walletUuid).sorted { $0.uuid > $1.uuid },
+        title: title(of:), date: { $0.date }, series: { $0.searchSeries })
+      searchIndex = index
+      let found = index.search(query, where: isKept)
+      rows = found.rows
+      searchParts = found.parts.map { (heading: $0.heading, count: $0.rows.count) }
+      card.updateFilteredState(isActive: true, sum: found.done.reduce(0) { $0 + $1.signedAmount }, isSearch: true)
+      return showList()
+    }
+    searchIndex = nil
+    searchParts = nil
     rows = service.listEntries(walletUuid: walletUuid)
       .filter { $0.monthAnchor == month }
-      .filter { kindFilter == nil || (kindFilter == .income) == ($0.signedAmount >= 0) }
-      .filter { query.isEmpty || title(of: $0).lowercased().contains(query) }
+      .filter(isKept)
       .sorted { ($0.date, $0.uuid) > ($1.date, $1.uuid) }
-    // Like the main card: while a search or filter is on, the card shows the listed rows' sum.
-    if query.isEmpty && kindFilter == nil {
+    // Like the main card: while a filter is on, the card shows the listed rows' sum.
+    if kindFilter == nil {
       card.clearFilteredState()
     } else {
       card.updateFilteredState(isActive: true, sum: rows.reduce(0) { $0 + $1.signedAmount })
@@ -1723,12 +1754,24 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     showList()
   }
 
+  /// All the rows, and the headings of a search.
+  private var listHeight: CGFloat {
+    CGFloat(rowCount) * Self.rowHeight + CGFloat(searchParts?.count ?? 0) * SearchHeading.height
+  }
+
+  /// Where a table row is in `rows` or `allRows`.
+  private func rowIndex(_ indexPath: IndexPath) -> Int {
+    (searchParts ?? []).prefix(indexPath.section).reduce(indexPath.row) { $0 + $1.count }
+  }
+
   private func showList() {
     refreshFoldBar()
     countLabel.text = String(rowCount)
     emptyState.isHidden = showingBudget || rowCount > 0
     table.isHidden = showingBudget || rowCount == 0
-    tableHeight.constant = CGFloat(rowCount) * Self.rowHeight
+    tableHeight.constant = listHeight
+    emptyStateText.text =
+      (searchParts == nil ? "transactions.emptyState.description" : "search.nothingFound").localized
     table.reloadData()
     updateShortList()
   }
@@ -1782,12 +1825,29 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     }
   }
 
-  func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rowCount }
+  func numberOfSections(in tableView: UITableView) -> Int { searchParts?.count ?? 1 }
+
+  func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+    searchParts?[section].count ?? rowCount
+  }
+
+  func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+    searchParts == nil ? 0 : SearchHeading.height
+  }
+
+  func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+    (searchParts?[section].heading).map(SearchHeading.view)
+  }
+
+  /// A row's cell. In a search its date has the month and the year.
+  private func show(_ configuration: TransactionCellConfiguration, in cell: TransactionCell) {
+    cell.configure(with: searchParts == nil ? configuration : configuration.inSearch)
+  }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
     let cell = tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath) as! TransactionCell
-    if isAll { return configureAll(cell, row: allRows[indexPath.row]) }
-    return configure(cell, entry: rows[indexPath.row])
+    if isAll { return configureAll(cell, row: allRows[rowIndex(indexPath)]) }
+    return configure(cell, entry: rows[rowIndex(indexPath)])
   }
 
   private func configure(_ cell: TransactionCell, entry e: WalletEntry, wallet: Wallet? = nil) -> TransactionCell {
@@ -1798,12 +1858,12 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     let category: TransactionCategory = e.transferUuid != nil && splitRow == nil
       ? .transfer
       : (TransactionCategory.stored(categoryKey) ?? (incoming ? .salary : .miscellaneous))
-    cell.configure(with: TransactionCellConfiguration(
+    show(TransactionCellConfiguration(
       category: category, title: title(of: e), date: Date(timeIntervalSince1970: TimeInterval(e.date)),
       value: abs(e.signedAmount), transactionType: incoming ? .income : .expense, transactionMode: .normal,
       installmentNumber: nil, totalInstallments: nil, isCreditCardStatement: false,
       statementTransactionCount: nil, creditCardId: nil, showsFullDate: false, currencyCode: wallet?.currency ?? currency,
-      isSplit: splitRow != nil, addedByUid: GroupFaces.shared.maker(ofEntry: e.uuid), accountName: wallet?.name))
+      isSplit: splitRow != nil, addedByUid: GroupFaces.shared.maker(ofEntry: e.uuid), accountName: wallet?.name), in: cell)
     cell.selectionStyle = .default
     cell.onDelete = { [weak self] completion in self?.confirmDelete(e, completion: completion) }
     return cell
@@ -1813,7 +1873,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private func configure(_ cell: TransactionCell, card row: CardEntry, name: String?, host: AllWalletsHost) -> TransactionCell {
     var configuration = host.allWalletsMainCell(row.transaction)
     configuration.accountName = name
-    cell.configure(with: configuration)
+    show(configuration, in: cell)
     cell.selectionStyle = .default
     cell.onDelete = row.kind == .statement ? nil : { [weak host] completion in
       guard let host else { return completion(false) }
@@ -1824,8 +1884,8 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
     tableView.deselectRow(at: indexPath, animated: true)
-    if isAll { return openAll(allRows[indexPath.row]) }
-    if let host { WalletNavigator.showEntry(rows[indexPath.row].uuid, from: host) }
+    if isAll { return openAll(allRows[rowIndex(indexPath)]) }
+    if let host { WalletNavigator.showEntry(rows[rowIndex(indexPath)].uuid, from: host) }
   }
 
   private func confirmDelete(_ e: WalletEntry, completion: @escaping (Bool) -> Void) {
@@ -1874,7 +1934,11 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     host?.present(alert, animated: true)
   }
 
-  @objc private func searchChanged() { reloadList() }
+  @objc private func searchChanged() {
+    reloadList()
+    // Each letter makes a new list, and it starts at its top.
+    table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
+  }
 
   /// The card amounts and the list cross-fade when the account changes.
   func crossFade() {
@@ -1918,8 +1982,8 @@ extension WalletAccountView {
 
 /// The main account's side of "All wallets", which the dashboard has: its rows, figures and screens.
 protocol AllWalletsHost: AnyObject {
-  /// The main account's list of a month, a split income with its whole amount.
-  func allWalletsMainRows(month: Int) -> [Transaction]
+  /// The main account's list of a month, or of every month (nil), a split income with its whole amount.
+  func allWalletsMainRows(month: Int?) -> [Transaction]
   /// The main account's card data of a month.
   func allWalletsMainCard(month: Int) -> MonthBudgetCardType?
   func allWalletsMainCell(_ transaction: Transaction) -> TransactionCellConfiguration
@@ -2001,7 +2065,8 @@ extension WalletAccountView {
     let missing = Array(Set(closing.missing + figures.missing)).sorted()
     card.currencyCode = currency
     card.balanceSource = source
-    card.isApproximate = closing.isConverted || figures.isConverted
+    isMonthApproximate = closing.isConverted || figures.isConverted
+    card.isApproximate = isMonthApproximate
     card.captionNote = AllWallets.note(missing: missing)
     let model = MonthBudgetCardType(
       date: start, month: "month.\(DateFormatter.monthFormatter.string(from: start).lowercased())".localized,
@@ -2081,10 +2146,24 @@ extension WalletAccountView {
   fileprivate func reloadAllList() {
     guard let allHost else { return }
     let all = AllWallets(view: ownView)
-    let query = searchInput.textField.text ?? ""
+    let query = (searchInput.textField.text ?? "").searchText
+    guard query.isEmpty else {
+      let index = allSearchIndex ?? all.searchIndex(mainRows: allHost.allWalletsMainRows(month: nil))
+      allSearchIndex = index
+      let found = index.search(query) { [kindFilter] in AllWallets.isKept($0, type: kindFilter) }
+      allRows = found.rows
+      searchParts = found.parts.map { (heading: $0.heading, count: $0.rows.count) }
+      let total = all.total(of: found.done)
+      card.isApproximate = total.isConverted
+      card.updateFilteredState(isActive: true, sum: total.minor, isSearch: true)
+      return showList()
+    }
+    allSearchIndex = nil
+    searchParts = nil
     allRows = all.filter(
-      all.rows(month: month, mainRows: allHost.allWalletsMainRows(month: month)), query: query, type: kindFilter)
-    if query.trimmingCharacters(in: .whitespaces).isEmpty && kindFilter == nil {
+      all.rows(month: month, mainRows: allHost.allWalletsMainRows(month: month)), type: kindFilter)
+    card.isApproximate = isMonthApproximate
+    if kindFilter == nil {
       card.clearFilteredState()
     } else {
       card.updateFilteredState(isActive: true, sum: all.total(of: allRows).minor)
@@ -2099,13 +2178,13 @@ extension WalletAccountView {
     case .entry(let entry, let wallet):
       return configure(cell, entry: entry, wallet: wallet)
     case .transfer(let transfer):
-      cell.configure(with: TransactionCellConfiguration(
+      show(TransactionCellConfiguration(
         category: .transfer, title: AllWallets().title(of: transfer),
         date: Date(timeIntervalSince1970: TimeInterval(transfer.date)), value: transfer.sentMinor,
         transactionType: .expense, transactionMode: .normal, installmentNumber: nil, totalInstallments: nil,
         isCreditCardStatement: false, statementTransactionCount: nil, creditCardId: nil, showsFullDate: false,
         currencyCode: transfer.sentCurrency, addedByUid: GroupFaces.shared.maker(ofEntry: transfer.entryUuid),
-        accountName: "wallet.details.transferTitle".localized, isOwnTransfer: true))
+        accountName: "wallet.details.transferTitle".localized, isOwnTransfer: true), in: cell)
       cell.onDelete = { [weak self] completion in
         guard let self, let entry = self.service.entry(uuid: transfer.entryUuid) else { return completion(false) }
         self.confirmDelete(entry, completion: completion)
@@ -2115,7 +2194,7 @@ extension WalletAccountView {
       guard let allHost else { return cell }
       var configuration = allHost.allWalletsMainCell(transaction)
       configuration.accountName = service.mainAccountName
-      cell.configure(with: configuration)
+      show(configuration, in: cell)
       cell.selectionStyle = .none
       cell.onDelete = transaction.isCreditCardStatement == true ? nil : { [weak self] completion in
         guard let allHost = self?.allHost else { return completion(false) }
@@ -2396,6 +2475,8 @@ extension WalletAccountView {
     guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.view === self, pan !== foldPan else {
       return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
+    // The results are of every month, so a swipe does not change the month under them.
+    guard searchParts == nil else { return false }
     let v = pan.velocity(in: self)
     return abs(v.x) > abs(v.y)
   }
@@ -2424,7 +2505,7 @@ extension WalletAccountView: UITextFieldDelegate {
     // A folded card moves the list up by the card's height less the bar's.
     let shift = isFolded ? max(0, card.frame.maxY - foldBar.frame.maxY) : 0
     let room = bounds.height - (table.frame.minY + shift)
-    let content = CGFloat(rowCount) * Self.rowHeight + FinovaTabBar.height + Metrics.spacing4
+    let content = listHeight + FinovaTabBar.height + Metrics.spacing4
     return content <= room
   }
 

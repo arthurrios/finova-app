@@ -127,6 +127,11 @@ class MonthCarouselCell: UICollectionViewCell {
     /// read this list (the ledger has its own fetch), so the list changes no figure.
     var transactions: [Transaction] = []
     var filteredTransactions: [Transaction] = []
+    /// Every month's rows, for a search (`AllMonthsSearch.swift`). Without it a search stays in this month.
+    var allMonthsSource: (() -> [Transaction])?
+    private var searchIndex: SearchIndex<Transaction>?
+    /// Set while there is text in the search field.
+    private(set) var searchResult: SearchResult<Transaction>?
     private var tableHeightConstraint: NSLayoutConstraint?
     private var allocationsTableHeightConstraint: NSLayoutConstraint?
     private var monthCardHeightConstraint: NSLayoutConstraint?
@@ -501,6 +506,7 @@ class MonthCarouselCell: UICollectionViewCell {
         tableView.separatorInset = UIEdgeInsets.zero
         tableView.clipsToBounds = true
         tableView.separatorColor = Colors.gray300
+        tableView.sectionHeaderTopPadding = 0
         tableView.isHidden = true  // Start hidden, show only after data is configured
         tableView.translatesAutoresizingMaskIntoConstraints = false
         
@@ -1116,9 +1122,8 @@ class MonthCarouselCell: UICollectionViewCell {
         // Ensure scroll state is recalculated after table view has fully laid out
         // This fixes timing issues where scroll gets locked after adding transactions
         DispatchQueue.main.async { [weak self] in
-            guard let self = self, !self.transactions.isEmpty else { return }
-            let txCount = self.isSearchActive ? self.filteredTransactions.count : self.transactions.count
-            self.updateTableHeight(txsCount: txCount)
+            guard let self = self, !self.getDisplayedTransactions().isEmpty else { return }
+            self.updateTableHeight(txsCount: self.getDisplayedTransactions().count)
         }
     }
     
@@ -1161,9 +1166,7 @@ class MonthCarouselCell: UICollectionViewCell {
     }
     
     func updateTableHeight(txsCount: Int) {
-        let rowHeight: CGFloat = 67
-        let separatorHeight = CGFloat(max(0, txsCount - 1)) * 1.0
-        let contentHeight = CGFloat(txsCount) * rowHeight + separatorHeight
+        let contentHeight = transactionsContentHeight(txsCount)
         
         // Calculate available space dynamically based on the cell's height
         let availableHeight = isWideLayout
@@ -1317,6 +1320,7 @@ class MonthCarouselCell: UICollectionViewCell {
     /// Updates the transactions array and reloads the table view
     func updateTransactions(_ newTransactions: [Transaction]) {
         transactions = newTransactions
+        searchIndex = nil
         applyFilters()
 
         // Force recalculate scroll state after layout completes
@@ -1329,16 +1333,13 @@ class MonthCarouselCell: UICollectionViewCell {
     /// Forces recalculation of scroll state for the transaction table
     /// Call this after batch updates to ensure scroll is properly enabled/disabled
     func recalculateScrollState() {
-        guard !isShowingBudgetView, !transactions.isEmpty else { return }
+        guard !isShowingBudgetView, !getDisplayedTransactions().isEmpty else { return }
 
         // Force layout to get accurate measurements
         setNeedsLayout()
         layoutIfNeeded()
 
-        let txCount = isSearchActive ? filteredTransactions.count : transactions.count
-        let rowHeight: CGFloat = 67
-        let separatorHeight = CGFloat(max(0, txCount - 1)) * 1.0
-        let contentHeight = CGFloat(txCount) * rowHeight + separatorHeight
+        let contentHeight = transactionsContentHeight(getDisplayedTransactions().count)
 
         let availableHeight = isWideLayout
             ? calculateAvailableHeightForTable()
@@ -1370,14 +1371,27 @@ class MonthCarouselCell: UICollectionViewCell {
     func getDisplayedTransactions() -> [Transaction] {
         return isSearchActive ? filteredTransactions : transactions
     }
+
+    /// The list's sections: a search has up to two, each with its heading; a month has one without.
+    var listParts: [(heading: String?, rows: [Transaction])] {
+        guard let searchResult else { return [(heading: nil, rows: getDisplayedTransactions())] }
+        return searchResult.parts.map { (heading: $0.heading, rows: $0.rows) }
+    }
+
+    private func transactionsContentHeight(_ count: Int) -> CGFloat {
+        CGFloat(count) * 67 + CGFloat(max(0, count - 1))
+            + CGFloat(searchResult?.parts.count ?? 0) * SearchHeading.height
+    }
     
     // MARK: - Search Handling
     
     @objc private func searchTextChanged() {
-        let searchText = (searchInput.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        isSearchActive = !searchText.isEmpty || !currentFilters.isEmpty
+        let searchText = (searchInput.text ?? "").searchText
         updateClearButtonVisibility()
         applyFilters()
+        // Each letter makes a new list, and it starts at its top.
+        transactionTableView.setContentOffset(
+            CGPoint(x: 0, y: -transactionTableView.adjustedContentInset.top), animated: false)
         searchDelegate?.monthCarouselCell(self, didChangeSearchText: searchText)
     }
     
@@ -1403,78 +1417,88 @@ class MonthCarouselCell: UICollectionViewCell {
             currentFilters = filters
         }
         
-        let searchText = (searchInput.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let searchText = (searchInput.text ?? "").searchText
         isSearchActive = !searchText.isEmpty || !currentFilters.isEmpty
-        
-        filteredTransactions = transactions.filter { transaction in
-            // Search text filter (case-insensitive and accent-insensitive)
-            let normalizedSearchText = searchText.normalizedForSearch()
-            let normalizedTitle = transaction.title.normalizedForSearch()
-            let matchesSearch =
-            normalizedSearchText.isEmpty || normalizedTitle.contains(normalizedSearchText)
-            
-            // Category filter
-            let matchesCategory: Bool
-            if currentFilters.categories.isEmpty {
-                matchesCategory = true
-            } else if currentFilters.categories.contains(.creditCard) {
-                // Credit Card filter: show individual CC transactions, not statement synthetics
-                let matchesCreditCard = transaction.creditCardId != nil && transaction.isCreditCardStatement != true
-                let otherCategories = currentFilters.categories.subtracting([.creditCard])
-                matchesCategory = matchesCreditCard || (!otherCategories.isEmpty && otherCategories.contains(transaction.category))
-            } else {
-                matchesCategory = currentFilters.categories.contains(transaction.category)
-            }
-            
-            // Type filter
-            let matchesType =
-            currentFilters.types.isEmpty || currentFilters.types.contains(transaction.type)
-            
-            // Mode filter
-            let matchesMode =
-            currentFilters.modes.isEmpty || currentFilters.modes.contains(transaction.mode)
-            
-            // Day range filter (supports inverted ranges)
-            let matchesDayRange: Bool
-            if let startDay = currentFilters.startDay, let endDay = currentFilters.endDay {
-                var calendar = Calendar(identifier: .gregorian)
-                calendar.timeZone = TimeZone.current
-                let transactionDay = calendar.component(.day, from: transaction.date)
-                
-                if startDay > endDay {
-                    // Inverted range: match days from startDay to end of month OR from start of month to endDay
-                    // Example: startDay=20, endDay=13 matches days 1-13 and 20-31
-                    matchesDayRange = (transactionDay >= startDay) || (transactionDay <= endDay)
-                } else {
-                    // Normal range: match days from startDay to endDay
-                    matchesDayRange = transactionDay >= startDay && transactionDay <= endDay
-                }
-            } else {
-                matchesDayRange = true  // No day filter applied
-            }
-            
-            return matchesSearch && matchesCategory && matchesType && matchesMode && matchesDayRange
+
+        if searchText.isEmpty {
+            searchIndex = nil
+            searchResult = nil
+            filteredTransactions = transactions.filter { passesFilters($0, days: true) }
+        } else {
+            let index = searchIndex ?? SearchIndex(allMonthsSource?() ?? transactions)
+            searchIndex = index
+            // The day range belongs to the month on screen, so a search in every month leaves it out.
+            let result = index.search(searchText) { passesFilters($0, days: false) }
+            searchResult = result
+            filteredTransactions = result.rows
         }
-        
+        emptyStateDescriptionLabel.text =
+            (searchText.isEmpty ? "transactions.emptyState.description" : "search.nothingFound").localized
+
         updateFilterButtonAppearance()
         updateMonthCardFilterState()
         transactionTableView.reloadData()
         updateTransactionCount(filteredTransactions.count)
         updateTableHeight(txsCount: filteredTransactions.count)
     }
+
+    private func passesFilters(_ transaction: Transaction, days: Bool) -> Bool {
+        // Category filter
+        let matchesCategory: Bool
+        if currentFilters.categories.isEmpty {
+            matchesCategory = true
+        } else if currentFilters.categories.contains(.creditCard) {
+            // Credit Card filter: show individual CC transactions, not statement synthetics
+            let matchesCreditCard = transaction.creditCardId != nil && transaction.isCreditCardStatement != true
+            let otherCategories = currentFilters.categories.subtracting([.creditCard])
+            matchesCategory = matchesCreditCard || (!otherCategories.isEmpty && otherCategories.contains(transaction.category))
+        } else {
+            matchesCategory = currentFilters.categories.contains(transaction.category)
+        }
+        
+        // Type filter
+        let matchesType =
+        currentFilters.types.isEmpty || currentFilters.types.contains(transaction.type)
+        
+        // Mode filter
+        let matchesMode =
+        currentFilters.modes.isEmpty || currentFilters.modes.contains(transaction.mode)
+        
+        // Day range filter (supports inverted ranges)
+        let matchesDayRange: Bool
+        if days, let startDay = currentFilters.startDay, let endDay = currentFilters.endDay {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone.current
+            let transactionDay = calendar.component(.day, from: transaction.date)
+            
+            if startDay > endDay {
+                // Inverted range: match days from startDay to end of month OR from start of month to endDay
+                // Example: startDay=20, endDay=13 matches days 1-13 and 20-31
+                matchesDayRange = (transactionDay >= startDay) || (transactionDay <= endDay)
+            } else {
+                // Normal range: match days from startDay to endDay
+                matchesDayRange = transactionDay >= startDay && transactionDay <= endDay
+            }
+        } else {
+            matchesDayRange = true  // No day filter applied
+        }
+        
+        return matchesCategory && matchesType && matchesMode && matchesDayRange
+    }
     
     private func updateMonthCardFilterState() {
         if isSearchActive {
             // Calculate sum of filtered transactions
             // Expenses are negative, income is positive
-            let sum = filteredTransactions.reduce(0) { result, transaction in
+            // A search adds up only what is done: the next one of a repeat is not spent yet.
+            let sum = (searchResult?.done ?? filteredTransactions).reduce(0) { result, transaction in
                 if transaction.type == .expense {
                     return result - transaction.amount
                 } else {
                     return result + transaction.amount
                 }
             }
-            monthCard.updateFilteredState(isActive: true, sum: sum)
+            monthCard.updateFilteredState(isActive: true, sum: sum, isSearch: searchResult != nil)
         } else {
             monthCard.clearFilteredState()
         }
@@ -1604,7 +1628,7 @@ class MonthCarouselCell: UICollectionViewCell {
         monthCard.setShowingBudgetView(false)
         onBudgetViewStateChanged?(currentMonthAnchor, false)
 
-        let hasTransactions = !transactions.isEmpty
+        let hasTransactions = !getDisplayedTransactions().isEmpty
 
         // Disable allocation table interaction BEFORE animation to prevent stale taps
         allocationsTableView.isUserInteractionEnabled = false
@@ -1951,8 +1975,8 @@ class MonthCarouselCell: UICollectionViewCell {
             onBudgetViewStateChanged?(currentMonthAnchor, false)
             searchContainerView.isHidden = false
             tableHeaderView.isHidden = false
-            transactionTableView.isHidden = transactions.isEmpty
-            emptyStateView.isHidden = !transactions.isEmpty
+            transactionTableView.isHidden = getDisplayedTransactions().isEmpty
+            emptyStateView.isHidden = !getDisplayedTransactions().isEmpty
             transactionTableView.isUserInteractionEnabled = true
         }
         monthCard.isHidden = false
@@ -1977,8 +2001,8 @@ class MonthCarouselCell: UICollectionViewCell {
         budgetCard.isHidden = !budgetFace
         searchContainerView.isHidden = budgetFace
         tableHeaderView.isHidden = budgetFace
-        transactionTableView.isHidden = budgetFace || transactions.isEmpty
-        emptyStateView.isHidden = budgetFace || !transactions.isEmpty
+        transactionTableView.isHidden = budgetFace || getDisplayedTransactions().isEmpty
+        emptyStateView.isHidden = budgetFace || !getDisplayedTransactions().isEmpty
         transactionTableView.isUserInteractionEnabled = !budgetFace
         allocationsTableView.isUserInteractionEnabled = budgetFace
         if budgetFace {
@@ -2200,6 +2224,10 @@ class MonthCarouselCell: UICollectionViewCell {
         currentFilters.clear()
         filteredTransactions = []
         isSearchActive = false
+        searchIndex = nil
+        searchResult = nil
+        allMonthsSource = nil
+        transactionTableView.reloadData()
         searchInput.text = ""
         if isSearchOpen { closeSearch(animated: false) }
         updateFilterButtonAppearance()
@@ -2443,8 +2471,7 @@ extension MonthCarouselCell {
         if budget {
             content = active.contentSize.height
         } else {
-            let count = isSearchActive ? filteredTransactions.count : transactions.count
-            content = CGFloat(count) * 67 + CGFloat(max(0, count - 1))
+            content = transactionsContentHeight(getDisplayedTransactions().count)
         }
         guard let room = roomAboveTabBar(for: active) else { return false }
         // A folded card moves the list up by the card's height less the bar's.
@@ -2611,7 +2638,7 @@ extension MonthCarouselCell {
             collapseBackdrop.alpha = collapsed ? 1 : 0
             monthCard.accessibilityElementsHidden = collapsed
             budgetCard.accessibilityElementsHidden = collapsed
-            let txCount = isSearchActive ? filteredTransactions.count : transactions.count
+            let txCount = getDisplayedTransactions().count
             updateTableHeight(txsCount: txCount)
             if visibleRowCount > 0 { updateAllocationsTableHeight(count: visibleRowCount) }
             contentView.layoutIfNeeded()
@@ -2730,23 +2757,54 @@ extension MonthCarouselCell {
 
     /// Opens the field above the list header with the keyboard. On a phone the card folds, so the
     /// field and the results sit near the top, above the keyboard.
-    func openSearch() {
+    func openSearch(animated: Bool = true, focuses: Bool = true) {
         guard !isSearchOpen else { return }
         isSearchOpen = true
         searchButton.tintColor = Colors.mainMagenta
         searchContainerView.isHidden = false
         searchContainerHeight?.constant = Metrics.inputHeight
         tableHeaderTopToSearch?.constant = Metrics.spacing3
-        setCardCollapsed(true, animated: true)
+        setCardCollapsed(true, animated: animated)
         // Guide section 6: on the closed Duo the header folds up too (greeting and month row), so
         // the field and the results sit at the top and stay visible above the keyboard.
-        if foldsCardOnScroll { dashboardView?.setPageHeaderHiddenForSearch(true, animated: true) }
-        let txCount = isSearchActive ? filteredTransactions.count : transactions.count
+        if foldsCardOnScroll { dashboardView?.setPageHeaderHiddenForSearch(true, animated: animated) }
+        let txCount = getDisplayedTransactions().count
         updateTableHeight(txsCount: txCount)
-        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
-            self.contentView.layoutIfNeeded()
+        if animated {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+                self.contentView.layoutIfNeeded()
+            }
+        } else {
+            contentView.layoutIfNeeded()
         }
-        searchInput.textField.becomeFirstResponder()
+        if focuses { searchInput.textField.becomeFirstResponder() }
+    }
+
+    /// A search as it is on screen, to show it again after the pages are read anew.
+    struct KeptSearch {
+        let month: Int
+        let text: String
+        let offset: CGPoint
+        let hasKeyboard: Bool
+    }
+
+    var keptSearch: KeptSearch? {
+        guard isSearchOpen, let text = searchInput.text, !text.searchText.isEmpty else { return nil }
+        return KeptSearch(
+            month: currentMonthAnchor, text: text, offset: transactionTableView.contentOffset,
+            hasKeyboard: searchInput.textField.isFirstResponder)
+    }
+
+    func restore(_ search: KeptSearch) {
+        openSearch(animated: false, focuses: search.hasKeyboard)
+        searchInput.text = search.text
+        searchTextChanged()
+        transactionTableView.layoutIfNeeded()
+        let end = transactionTableView.contentSize.height + transactionTableView.adjustedContentInset.bottom
+            - transactionTableView.bounds.height
+        transactionTableView.setContentOffset(
+            CGPoint(x: 0, y: max(-transactionTableView.adjustedContentInset.top, min(search.offset.y, end))),
+            animated: false)
     }
 
     /// Closes the field and clears its text. Filters stay on.
@@ -2764,7 +2822,7 @@ extension MonthCarouselCell {
         dashboardView?.setPageHeaderHiddenForSearch(false, animated: animated && window != nil)
         let atTop = transactionTableView.contentOffset.y + transactionTableView.adjustedContentInset.top <= 0
         if atTop { setCardCollapsed(false, animated: animated) }
-        let txCount = isSearchActive ? filteredTransactions.count : transactions.count
+        let txCount = getDisplayedTransactions().count
         updateTableHeight(txsCount: txCount)
         let done: (Bool) -> Void = { _ in if !self.isSearchOpen { self.searchContainerView.isHidden = true } }
         if animated, window != nil {
@@ -2774,5 +2832,67 @@ extension MonthCarouselCell {
             contentView.layoutIfNeeded()
             done(true)
         }
+    }
+}
+
+// MARK: - Search in every month
+
+/// The heading of one part of a search: "Coming up" or "Until today".
+enum SearchHeading {
+    static let height: CGFloat = 32
+
+    static func view(_ text: String) -> UIView {
+        let view = UIView()
+        view.backgroundColor = Colors.gray100
+        let label = UILabel()
+        label.font = Fonts.titleXS.font
+        label.textColor = Colors.gray600
+        label.text = text
+        label.accessibilityTraits = .header
+        label.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Metrics.spacing5),
+            label.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing5),
+            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+        return view
+    }
+}
+
+/// Keeps a search on screen when the month pages are read anew: after a change, and on the way back
+/// from a transaction's details.
+final class CarouselSearchKeeper {
+    private var kept: MonthCarouselCell.KeptSearch?
+
+    /// `reloadData()` that puts the search of the month on screen back.
+    func reload(_ carousel: UICollectionView, selected: Int) {
+        if let cell = cell(carousel, selected) { kept = cell.keptSearch ?? kept }
+        // A search holds the pages still; they start anew without one.
+        carousel.isScrollEnabled = true
+        carousel.reloadData()
+        guard kept != nil, carousel.window != nil else { return }
+        carousel.layoutIfNeeded()
+        restore(carousel, selected: selected)
+    }
+
+    /// Puts a kept search back, once its page is on screen.
+    func restore(_ carousel: UICollectionView, selected: Int) {
+        guard let search = kept, carousel.window != nil, let cell = cell(carousel, selected) else { return }
+        kept = nil
+        if cell.currentMonthAnchor == search.month { cell.restore(search) }
+    }
+
+    /// Another month was chosen: its page starts without a search.
+    func monthChanged(_ carousel: UICollectionView, selected: Int, month: Int?) {
+        if kept?.month != month { kept = nil }
+        for case let cell as MonthCarouselCell in carousel.visibleCells
+        where cell.tag != selected && cell.keptSearch != nil {
+            cell.closeSearch(animated: false)
+        }
+    }
+
+    private func cell(_ carousel: UICollectionView, _ selected: Int) -> MonthCarouselCell? {
+        carousel.visibleCells.lazy.compactMap { $0 as? MonthCarouselCell }.first { $0.tag == selected }
     }
 }

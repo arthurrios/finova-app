@@ -27,6 +27,7 @@ final class DashboardViewController: UIViewController {
     private var updateToastTimer: Timer?
     
     private var currentCell: MonthCarouselCell?
+    private let searchKeeper = CarouselSearchKeeper()
     /// The wallet account's card and list, shown in place of the month card (see `selectAccount`).
     private var walletAccountView: WalletAccountView?
     /// nil = the main balance; otherwise the wallet currency shown in place of the month card.
@@ -668,6 +669,7 @@ final class DashboardViewController: UIViewController {
         // Use slight delay to ensure collection view layout is complete
         DispatchQueue.main.async { [weak self] in
             self?.restoreBudgetViewStateForCurrentCell()
+            self?.restoreKeptSearch()
         }
 
         // Check if we should show notification success alert
@@ -863,7 +865,7 @@ final class DashboardViewController: UIViewController {
         logDebug("DashboardViewController received currencyDidChange notification")
         logDebug("Current AppConfig.currencyCode: \(AppConfig.currencyCode)")
         DispatchQueue.main.async { [weak self] in
-            self?.contentView.monthCarousel.reloadData()
+            self?.reloadCarousel()
         }
     }
 
@@ -1865,6 +1867,7 @@ extension DashboardViewController: UICollectionViewDataSource {
             
             cell.tag = indexPath.item
             cell.transactions = txs
+            cell.allMonthsSource = { [weak self] in self?.syncedViewModel.allTransactions ?? [] }
 
             // Set the month anchor for budget view operations
             let monthAnchor = model.date.monthAnchor
@@ -1946,6 +1949,9 @@ extension DashboardViewController: UICollectionViewDelegate {
             // Global filters are empty but cell has filters - clear them
             monthCell.clearFilters()
         }
+
+        // A search kept from before a reload that ran while this screen was away.
+        DispatchQueue.main.async { [weak self] in self?.restoreKeptSearch() }
 
         // Recalculate scroll state after cell is displayed to fix any stale scroll locks
         if !isGlobalBudgetViewActive {
@@ -2118,7 +2124,17 @@ extension DashboardViewController: UIScrollViewDelegate {
 }
 
 extension DashboardViewController: SyncedCollectionsViewModelDelegate {
+    /// Reads the month pages anew. A search on screen stays there, with its text and its place.
+    private func reloadCarousel() {
+        searchKeeper.reload(contentView.monthCarousel, selected: syncedViewModel.selectedIndex)
+    }
+
+    private func restoreKeptSearch() {
+        searchKeeper.restore(contentView.monthCarousel, selected: syncedViewModel.selectedIndex)
+    }
+
     func didUpdateSelectedIndex(_ index: Int, animated: Bool) {
+        searchKeeper.monthChanged(contentView.monthCarousel, selected: index, month: selectedMonthAnchor)
         walletAccountView?.month = selectedMonthAnchor
         let ip = IndexPath(item: index, section: 0)
         // The scroll below is by code: no finger lock may hold it on the old month.
@@ -2175,7 +2191,7 @@ extension DashboardViewController: SyncedCollectionsViewModelDelegate {
         }
 
         DispatchQueue.main.async {
-            self.contentView.monthCarousel.reloadData()
+            self.reloadCarousel()
 
             // Read the month again: one picked in the bar since this reload began (a pull-to-refresh
             // runs while the bar is still usable) must not be put back to the old one.
@@ -2212,7 +2228,7 @@ extension DashboardViewController: SyncedCollectionsViewModelDelegate {
         DispatchQueue.main.async {
             // "All wallets" lists the main account's rows too.
             self.walletAccountView?.mainAccountChanged()
-            self.contentView.monthCarousel.reloadData()
+            self.reloadCarousel()
         }
         if currentCell != nil {
             let index = syncedViewModel.selectedIndex
@@ -2263,22 +2279,48 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             parentCell.tag < syncedViewModel.monthData.count
         else { return 0 }
         
-        let count = parentCell.getDisplayedTransactions().count
-        return count + (dashboardAdRow(transactionCount: count) == nil ? 0 : 1)
+        let parts = parentCell.listParts
+        guard parts.indices.contains(section) else { return 0 }
+        return parts[section].rows.count + (dashboardAdRow(in: parts, section: section) == nil ? 0 : 1)
+    }
+
+    /// One section for a month, one for each part of a search.
+    func numberOfSections(in tableView: UITableView) -> Int {
+        tableView.superview(of: MonthCarouselCell.self)?.listParts.count ?? 1
+    }
+
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        heading(tableView, section) == nil ? 0 : SearchHeading.height
+    }
+
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        heading(tableView, section).map(SearchHeading.view)
+    }
+
+    private func heading(_ tableView: UITableView, _ section: Int) -> String? {
+        guard let parts = tableView.superview(of: MonthCarouselCell.self)?.listParts,
+              parts.indices.contains(section) else { return nil }
+        return parts[section].heading
     }
 
     /// Ads (1.7.0): the row the dashboard ad takes in this table, or nil (ads off, none loaded, or
     /// fewer than three transactions). Every row-to-transaction lookup goes through this.
-    private func dashboardAdRow(transactionCount: Int) -> Int? {
-        AdsPolicy.dashboardAdRow(
-            transactionCount: transactionCount,
+    /// A search shows it in its first part only.
+    private func dashboardAdRow(in parts: [(heading: String?, rows: [Transaction])], section: Int) -> Int? {
+        guard section == 0, let first = parts.first else { return nil }
+        return AdsPolicy.dashboardAdRow(
+            transactionCount: first.rows.count,
             adLoaded: AdsManager.shared.ad(for: .dashboard) != nil)
     }
 
     /// The transaction a table row shows, or nil for the ad row.
-    private func transaction(at indexPath: IndexPath, in txs: [Transaction]) -> Transaction? {
+    private func transaction(
+        at indexPath: IndexPath, in parts: [(heading: String?, rows: [Transaction])]
+    ) -> Transaction? {
+        guard parts.indices.contains(indexPath.section) else { return nil }
+        let txs = parts[indexPath.section].rows
         guard let index = AdsPolicy.transactionIndex(
-            forRow: indexPath.row, adRow: dashboardAdRow(transactionCount: txs.count)),
+            forRow: indexPath.row, adRow: dashboardAdRow(in: parts, section: indexPath.section)),
               index < txs.count
         else { return nil }
         return txs[index]
@@ -2305,8 +2347,8 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             return tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
         }
         
-        let txs = parentCell.getDisplayedTransactions()
-        if indexPath.row == dashboardAdRow(transactionCount: txs.count),
+        let parts = parentCell.listParts
+        if indexPath.row == dashboardAdRow(in: parts, section: indexPath.section),
            let ad = AdsManager.shared.ad(for: .dashboard) {
             let adCell = tableView.dequeueReusableCell(
                 withIdentifier: NativeAdTableCell.reuseID, for: indexPath) as! NativeAdTableCell
@@ -2317,9 +2359,10 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
         let cell =
         tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
         as! TransactionCell
-        guard let tx = transaction(at: indexPath, in: txs) else { return cell }
+        guard let tx = transaction(at: indexPath, in: parts) else { return cell }
         
-        cell.configure(with: cellConfiguration(tx))
+        let configuration = cellConfiguration(tx)
+        cell.configure(with: parts[indexPath.section].heading == nil ? configuration : configuration.inSearch)
 
         // Credit card statement rows are not directly deletable
         guard tx.isCreditCardStatement != true else {
@@ -2436,7 +2479,7 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
         // The ad handles its own taps.
         if let parentCell = tableView.superview(of: MonthCarouselCell.self),
-           indexPath.row == dashboardAdRow(transactionCount: parentCell.getDisplayedTransactions().count) {
+           indexPath.row == dashboardAdRow(in: parentCell.listParts, section: indexPath.section) {
             return nil
         }
         return indexPath
@@ -2449,8 +2492,7 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
               parentCell.tag < syncedViewModel.monthData.count
         else { return }
         
-        let txs = parentCell.getDisplayedTransactions()
-        guard let selectedTransaction = transaction(at: indexPath, in: txs) else { return }
+        guard let selectedTransaction = transaction(at: indexPath, in: parentCell.listParts) else { return }
 
         openRow(selectedTransaction)
     }
@@ -2481,10 +2523,10 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
 extension DashboardViewController: AllWalletsHost {
     func allWalletsViewIsGone() { didSelectAccount(AllWallets.accountId, animated: false) }
 
-    func allWalletsMainRows(month: Int) -> [Transaction] {
-        let key = DateFormatter.keyFormatter.string(from: Date.fromMonthAnchor(month))
+    func allWalletsMainRows(month: Int?) -> [Transaction] {
+        let key = month.map { DateFormatter.keyFormatter.string(from: Date.fromMonthAnchor($0)) }
         return syncedViewModel.allTransactions
-            .filter { DateFormatter.keyFormatter.string(from: $0.date) == key }
+            .filter { key == nil || DateFormatter.keyFormatter.string(from: $0.date) == key }
             .sorted { $0.date != $1.date ? $0.date > $1.date : ($0.id ?? 0) > ($1.id ?? 0) }
             // A split income counts whole here: its parts are in the other accounts.
             .map { tx in tx.id.flatMap { splitOriginals[$0] } ?? tx }
@@ -3075,7 +3117,10 @@ extension DashboardViewController: UpdateToastViewDelegate {
 // MARK: - MonthCarouselCellDelegate
 extension DashboardViewController: MonthCarouselCellDelegate {
     func monthCarouselCell(_ cell: MonthCarouselCell, didChangeSearchText text: String) {
-        // The cell handles filtering internally, we can add analytics or other logic here if needed
+        // The results are of every month, so a swipe may not change the month under them. On a phone
+        // the open search holds the pages already.
+        let holdsPages = !text.isEmpty || (cell.foldsCardOnScroll && cell.isSearchOpen)
+        contentView.monthCarousel.isScrollEnabled = !holdsPages
     }
     
     func monthCarouselCellDidTapFilter(_ cell: MonthCarouselCell) {

@@ -46,6 +46,16 @@ struct TransactionCellConfiguration {
   var accountName: String? = nil
   /// Money moved between the person's own accounts: no up or down arrow.
   var isOwnTransfer = false
+  /// A search lists every month: a statement says the day it is due before its count.
+  var showsStatementDue = false
+
+  /// The same row in a search, with its whole date.
+  var inSearch: TransactionCellConfiguration {
+    var copy = self
+    copy.showsFullDate = true
+    copy.showsStatementDue = true
+    return copy
+  }
 }
 
 public final class TransactionCell: UITableViewCell {
@@ -518,7 +528,10 @@ public final class TransactionCell: UITableViewCell {
         let key = count == 1
           ? "creditCard.statement.subtitle.singular"
           : "creditCard.statement.subtitle"
-        self.dateLabel.text = String(format: key.localized, count)
+        let counted = String(format: key.localized, count)
+        self.dateLabel.text = configuration.showsStatementDue
+          ? "search.statement.due".localized(DateFormatter.displayDate.string(from: configuration.date)) + " · " + counted
+          : counted
       }
     } else {
       let iconName = configuration.category.iconName(for: configuration.transactionType)

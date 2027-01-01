@@ -22,6 +22,7 @@ final class FamilyDashboardViewController: UIViewController {
     private let dashboard = DashboardView()
     private var waitingNote: UIView?
     private weak var filteredCell: MonthCarouselCell?
+    private let searchKeeper = CarouselSearchKeeper()
 
     init(store: FamilyStore, personId: String) {
         self.store = store
@@ -87,7 +88,7 @@ final class FamilyDashboardViewController: UIViewController {
         dashboard.monthSelectorView.isHidden = isWaiting
         dashboard.monthCarousel.isHidden = isWaiting
         showWaiting(isWaiting)
-        dashboard.monthCarousel.reloadData()
+        searchKeeper.reload(dashboard.monthCarousel, selected: selected)
     }
 
     private var canAdd: Bool { person.map { $0.isOwner || $0.access?.canAdd == true } ?? false }
@@ -148,6 +149,10 @@ final class FamilyDashboardViewController: UIViewController {
         card.balanceSource = FamilyDayBalances(days: numbers.dayBalances)
         card.memberKind = person.seesEverything ? nil : numbers.kind
         card.refresh(with: model)
+        cell.allMonthsSource = { [weak self] in
+            guard let self else { return [] }
+            return self.store.view(for: self.personId).entries.map { Self.transaction($0, in: self.store) }
+        }
         cell.updateTransactions(view.entries.map { Self.transaction($0, in: store) })
         if showsAllocations, !face.isEmpty {
             cell.restoreBudgetViewState(allocations: face.allocations, summary: face.summary)
@@ -241,6 +246,7 @@ final class FamilyDashboardViewController: UIViewController {
     private func select(_ index: Int) {
         guard months.indices.contains(index) else { return }
         selected = index
+        searchKeeper.monthChanged(dashboard.monthCarousel, selected: index, month: months[index].monthAnchor)
         dashboard.monthCarousel.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: true)
         dashboard.monthSelectorView.scrollToMonth(at: index, animated: true)
     }
@@ -289,20 +295,39 @@ extension FamilyDashboardViewController: UICollectionViewDataSource, UICollectio
 // MARK: - Transactions
 
 extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDelegate {
-    private func rows(_ tableView: UITableView) -> [Transaction] {
-        tableView.superview(of: MonthCarouselCell.self)?.getDisplayedTransactions() ?? []
+    private func part(_ tableView: UITableView, _ section: Int) -> (heading: String?, rows: [Transaction]) {
+        let parts = tableView.superview(of: MonthCarouselCell.self)?.listParts ?? []
+        return parts.indices.contains(section) ? parts[section] : (nil, [])
     }
 
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows(tableView).count }
+    func numberOfSections(in tableView: UITableView) -> Int {
+        tableView.superview(of: MonthCarouselCell.self)?.listParts.count ?? 1
+    }
+
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        part(tableView, section).heading == nil ? 0 : SearchHeading.height
+    }
+
+    func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        part(tableView, section).heading.map(SearchHeading.view)
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        part(tableView, section).rows.count
+    }
+
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 67 }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
         cell.selectionStyle = .none
-        guard let cell = cell as? TransactionCell, let person,
-              let entry = Self.entry(rows(tableView)[indexPath.row], in: store) else { return cell }
+        let part = part(tableView, indexPath.section)
+        guard let cell = cell as? TransactionCell, let person, part.rows.indices.contains(indexPath.row),
+              let entry = Self.entry(part.rows[indexPath.row], in: store) else { return cell }
         let canDelete = !store.isReal && FamilyAccessRules.canEdit(entry, person: person)
-        cell.configure(with: Self.configuration(entry, author: store.plan.person(entry.authorId), store: store, canDelete: canDelete))
+        let configuration = Self.configuration(
+            entry, author: store.plan.person(entry.authorId), store: store, canDelete: canDelete)
+        cell.configure(with: part.heading == nil ? configuration : configuration.inSearch)
         cell.onDelete = !canDelete ? nil : { [weak self] completion in
             self?.showConfirmation(
                 title: "transaction.delete.title".localized, message: "delete.confirmation".localized,
@@ -336,12 +361,15 @@ extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDeleg
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        if let entry = Self.entry(rows(tableView)[indexPath.row], in: store) { openWhoSees(.transaction(entry.id)) }
+        if let entry = Self.entry(part(tableView, indexPath.section).rows[indexPath.row], in: store) { openWhoSees(.transaction(entry.id)) }
     }
 }
 
 extension FamilyDashboardViewController: MonthCarouselCellDelegate, TransactionFilterModalDelegate {
-    func monthCarouselCell(_ cell: MonthCarouselCell, didChangeSearchText text: String) {}
+    func monthCarouselCell(_ cell: MonthCarouselCell, didChangeSearchText text: String) {
+        let holdsPages = !text.isEmpty || (cell.foldsCardOnScroll && cell.isSearchOpen)
+        dashboard.monthCarousel.isScrollEnabled = !holdsPages
+    }
 
     func monthCarouselCellDidTapFilter(_ cell: MonthCarouselCell) {
         filteredCell = cell

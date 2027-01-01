@@ -73,9 +73,12 @@ final class AllWalletsTests: XCTestCase {
     TransactionRepository.invalidateCache()
   }
 
-  private func spend(_ wallet: Wallet, _ title: String, _ amount: Int, _ d: Int, _ category: String) throws {
+  private func spend(
+    _ wallet: Wallet, _ title: String, _ amount: Int, _ d: Int, _ category: String,
+    month: Int = 1, year: Int = 2027
+  ) throws {
     try wallets.addEntry(
-      walletUuid: wallet.uuid, kind: .expense, amountMinor: amount, date: day(d), title: title, category: category)
+      walletUuid: wallet.uuid, kind: .expense, amountMinor: amount, date: day(d, month: month, year: year), title: title, category: category)
   }
 
   private func all(usd: Int? = 5_400_000) -> AllWallets {
@@ -182,10 +185,49 @@ final class AllWalletsTests: XCTestCase {
     let transfers = rows.compactMap { row -> String? in if case .transfer(let t) = row { return view.title(of: t) } else { return nil } }
     XCTAssertEqual(transfers.count, 2)
     XCTAssertEqual(rows.map(\.date), rows.map(\.date).sorted(by: >))
-    XCTAssertEqual(view.total(of: view.filter(rows, query: "", type: .income)).minor, 800_000)
-    XCTAssertEqual(view.total(of: view.filter(rows, query: "", type: .expense)).minor, -315_800)
-    XCTAssertEqual(view.total(of: view.filter(rows, query: "MARKET", type: nil)).minor, -115_800)
+    XCTAssertEqual(view.total(of: view.filter(rows, type: .income)).minor, 800_000)
+    XCTAssertEqual(view.total(of: view.filter(rows, type: .expense)).minor, -315_800)
     XCTAssertEqual(view.total(of: rows).minor, 800_000 - 315_800)
+  }
+
+  /// A search in "All wallets": every month and every account that counts.
+  func testASearchFindsEveryMonthAndAccount() throws {
+    try spend(nubank, "Market", 1_000, 3, "groceries", month: 3, year: 2025)
+    try spend(wise, "Market", 1_000, 4, "groceries", month: 6)
+    wallets.setMainAccountName("Itaú")
+    let view = all()
+    let index = view.searchIndex(mainRows: mainRows)
+    let found = index.search("MARKET", now: day(15))
+    XCTAssertEqual(found.next.map(\.date), [Int(day(4, month: 6).timeIntervalSince1970)])
+    XCTAssertEqual(found.done.count, 4)
+    XCTAssertEqual(view.total(of: found.done).minor, -115_800 - 1_000)
+    XCTAssertTrue(view.total(of: found.done).isConverted)
+    // A transfer between two accounts is one row, found by the title it shows, and adds nothing.
+    let titles = view.rows(month: nil, mainRows: mainRows).compactMap { row -> String? in
+      if case .transfer(let t) = row { return view.title(of: t) } else { return nil }
+    }
+    XCTAssertEqual(titles.count, 2)
+    let transfers = index.search(titles[0].uppercased(), now: day(15))
+    XCTAssertFalse(transfers.rows.isEmpty)
+    XCTAssertEqual(view.total(of: transfers.rows).minor, 0)
+    XCTAssertEqual(index.search("market", now: day(15)) { AllWallets.isKept($0, type: .income) }.rows.count, 0)
+  }
+
+  /// In one of the person's own views, a search looks only in its accounts, in every month.
+  func testASearchInAViewFindsOnlyItsAccounts() throws {
+    try spend(nubank, "Old rent", 1_000, 3, "groceries", month: 3, year: 2025)
+    try spend(wise, "Old rent", 1_000, 4, "groceries", month: 3, year: 2025)
+    try spend(wise, "Old rent", 1_000, 4, "groceries", month: 6)
+    func found(_ accounts: Set<String>, _ text: String) -> SearchResult<AllWallets.Row> {
+      let view = AllWallets(
+        service: wallets, todayRate: { _ in 5_400_000 }, closeRate: { _, _ in nil }, now: day(15),
+        view: WalletView(uuid: "v", name: "Banks", accounts: accounts))
+      return view.searchIndex(mainRows: mainRows).search(text, now: day(15))
+    }
+    XCTAssertEqual(found([nubank.uuid, bradesco.uuid], "old rent").rows.count, 1)
+    XCTAssertEqual(found([WalletService.mainAccountId, wise.uuid], "old rent").rows.count, 2)
+    XCTAssertEqual(found([nubank.uuid], "salary").rows.count, 0)
+    XCTAssertEqual(found([WalletService.mainAccountId], "salary").rows.count, 1)
   }
 
   func testArchivedWalletsLeaveTheListAndTheBalanceButTransfersWithThemStay() throws {

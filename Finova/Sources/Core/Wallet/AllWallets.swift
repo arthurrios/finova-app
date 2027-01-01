@@ -396,6 +396,8 @@ struct AllWallets {
     let sentMinor: Int
     let sentCurrency: String
     let date: Int
+    /// The repeat this transfer is one of.
+    var series: String? = nil
   }
 
   enum Row {
@@ -412,12 +414,13 @@ struct AllWallets {
     }
   }
 
-  /// The month's list. `mainRows`: the main account's own list of the month, a split income with its
-  /// whole amount (its parts are left out here).
-  func rows(month: Int, mainRows: [Transaction]) -> [Row] {
+  /// The month's list, or every month's for a search (nil). `mainRows`: the main account's own list
+  /// of the same time, a split income with its whole amount (its parts are left out here).
+  func rows(month: Int?, mainRows: [Transaction]) -> [Row] {
     let wallets = service.wallets(includeArchived: true)
     let byUuid = Dictionary(wallets.map { ($0.uuid, $0) }, uniquingKeysWith: { a, _ in a })
-    let entries = wallets.flatMap { service.entries(walletUuid: $0.uuid) }.filter { $0.monthAnchor == month }
+    let entries = wallets.flatMap { service.entries(walletUuid: $0.uuid) }
+      .filter { month == nil || $0.monthAnchor == month }
     let legs = service.mainLegTransfers()
     var transfers: [String: [WalletEntry]] = [:]
     for entry in entries { if let uuid = entry.transferUuid { transfers[uuid, default: []].append(entry) } }
@@ -452,7 +455,7 @@ struct AllWallets {
     }
     for item in service.cards.listed where !leftOut.contains(item.walletUuid) {
       let entry = item.entry
-      guard entry.monthAnchor == month, let wallet = byUuid[entry.walletUuid], !wallet.isArchived else { continue }
+      guard month == nil || entry.monthAnchor == month, let wallet = byUuid[entry.walletUuid], !wallet.isArchived else { continue }
       rows.append(.entry(entry, wallet))
     }
     // A stable order inside one moment: as read (the main account first).
@@ -493,7 +496,7 @@ struct AllWallets {
     return Transfer(
       uuid: uuid, entryUuid: any.uuid, from: sender.map { .wallet($0.walletUuid) } ?? .main,
       to: receiver.map { .wallet($0.walletUuid) } ?? .main, sentMinor: sent.minor, sentCurrency: sent.currency,
-      date: any.date)
+      date: any.date, series: any.series?.uuid)
   }
 
   /// "Itaú → Nubank".
@@ -501,17 +504,36 @@ struct AllWallets {
     "allWallets.transfer.title".localized(service.name(of: transfer.from), service.name(of: transfer.to))
   }
 
-  /// The rows a search and the income/expense filter keep. A transfer is neither.
-  func filter(_ rows: [Row], query: String, type: TransactionType?) -> [Row] {
-    let query = query.trimmingCharacters(in: .whitespacesAndNewlines).normalizedForSearch()
-    return rows.filter { row in
-      let title: String, kind: TransactionType?
-      switch row {
-      case .main(let t): (title, kind) = (t.title, t.type)
-      case .entry(let e, _): (title, kind) = (Self.title(of: e), e.signedAmount >= 0 ? .income : .expense)
-      case .transfer(let t): (title, kind) = (self.title(of: t), nil)
-      }
-      return (type == nil || kind == type) && (query.isEmpty || title.normalizedForSearch().contains(query))
+  /// The rows the income/expense filter keeps. A transfer is neither.
+  func filter(_ rows: [Row], type: TransactionType?) -> [Row] { rows.filter { Self.isKept($0, type: type) } }
+
+  static func isKept(_ row: Row, type: TransactionType?) -> Bool {
+    guard let type else { return true }
+    switch row {
+    case .main(let t): return t.type == type
+    case .entry(let e, _): return type == (e.signedAmount >= 0 ? TransactionType.income : .expense)
+    case .transfer: return false
+    }
+  }
+
+  /// Every month's rows, for a search. `mainRows`: every month's too.
+  func searchIndex(mainRows: [Transaction]) -> SearchIndex<Row> {
+    SearchIndex(
+      rows(month: nil, mainRows: mainRows), title: title(of:), date: { $0.date },
+      series: { row in
+        switch row {
+        case .main(let t): return t.searchSeries
+        case .entry(let e, _): return e.searchSeries
+        case .transfer(let t): return "transfer:" + (t.series ?? t.uuid)
+        }
+      })
+  }
+
+  private func title(of row: Row) -> String {
+    switch row {
+    case .main(let t): return t.title
+    case .entry(let e, _): return Self.title(of: e)
+    case .transfer(let t): return title(of: t)
     }
   }
 

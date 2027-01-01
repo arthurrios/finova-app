@@ -1136,7 +1136,9 @@ class MonthBudgetCard: UIView {
     /// - Parameters:
     ///   - isActive: Whether filters are currently active
     ///   - sum: The sum of filtered transactions (in cents)
-    func updateFilteredState(isActive: Bool, sum: Int) {
+    ///   - isSearch: The sum is of a search in every month, which adds up only the rows until today
+    func updateFilteredState(isActive: Bool, sum: Int, isSearch: Bool = false) {
+        filteredTextLabel.text = (isSearch ? "search.total" : "filter.result.label").localized
         isFilterActive = isActive
         filteredSum = sum
 
