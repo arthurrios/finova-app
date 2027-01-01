@@ -10,6 +10,9 @@ import com.arthurrios.finova.domain.sync.SyncRowKey
  * [afterRun] once at the end of the run.
  */
 interface GroupNoticeSteps {
+    /** Before the run pulls and sends: this login's photo goes out with it, also in a limited person's part. */
+    fun beforeRun(target: GroupZoneTarget, account: String) {}
+
     /** Writes this phone's notice data in the group. True when it wrote rows the run must send. */
     fun prepare(target: GroupZoneTarget, account: String): Boolean = false
 
@@ -54,6 +57,13 @@ class GroupNoticeRun(
     private val shrinkForRelay: (ByteArray, Int, Int) -> ByteArray? = { _, _, _ -> null },
     private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
 ) : GroupNoticeSteps {
+    override fun beforeRun(target: GroupZoneTarget, account: String) {
+        if (!data.isViewOnly(target.groupId, account)) publishPhoto(target.groupId, account)
+    }
+
+    private fun publishPhoto(groupId: String, account: String): Boolean =
+        profilePhoto(account)?.let { GroupMemberPhotos(local).publish(it, groupId, account, nowSeconds(), shrinkPhoto) } == true
+
     override fun prepare(target: GroupZoneTarget, account: String): Boolean {
         val groupId = target.groupId
         var wrote = false
@@ -69,8 +79,7 @@ class GroupNoticeRun(
         if (!viewOnly) {
             val signer = deviceKeys?.signer(groupId, account)
             if (signer != null && data.setMyDeviceKey(signer.publicKeyText, groupId, account, local.deviceId)) wrote = true
-            val photo = profilePhoto(account)
-            if (photo != null && GroupMemberPhotos(local).publish(photo, groupId, account, nowSeconds(), shrinkPhoto)) wrote = true
+            if (publishPhoto(groupId, account)) wrote = true
         } else {
             sendPhotoToOwner(groupId, account)
         }

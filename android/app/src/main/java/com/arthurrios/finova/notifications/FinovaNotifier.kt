@@ -143,7 +143,7 @@ class FinovaNotifier(base: Context) {
         return when (item) {
             is PlannedNotification.TransactionDue -> Triple(
                 s(if (item.type == TransactionType.Income) R.string.notif_transaction_title_income else R.string.notif_transaction_title_expense),
-                s(R.string.notif_transaction_body, money(item.amount), item.title),
+                s(R.string.notif_transaction_body, Money.format(item.amount, item.currency ?: code), item.title),
                 "transaction",
             )
             is PlannedNotification.SeriesMonth -> if (item.kind == SeriesKind.Installments) Triple(

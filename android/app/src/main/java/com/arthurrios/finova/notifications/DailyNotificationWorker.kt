@@ -41,6 +41,7 @@ class DailyNotificationWorker(context: Context, params: WorkerParameters) : Coro
             balanceOffset = repo.balanceOffset.first(),
             prefs = container.notificationSettings.preferences.value,
             personalRemindersOff = ReminderSweep.personalRemindersOff(container),
+            groups = ReminderSweep.groupReminders(container),
         )
         FinovaNotifier(applicationContext).send(planned, container.settings.currencyCode, container.notificationHistory(), today)
         return Result.success()

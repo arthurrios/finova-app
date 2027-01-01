@@ -349,6 +349,9 @@ class SyncController(private val context: Context, private val container: AppCon
         },
     )
 
+    /** This login's own hidden app folder, when Personal is kept in Google Drive. */
+    fun personalFiles(): com.arthurrios.finova.domain.sync.DriveApi? = if (auth.isConnected) driveApi() else null
+
     private fun driveApi(shouldStop: () -> Boolean = { false }) =
         DriveRestClient(token = auth::accessToken, shouldKeepWaiting = { !shouldStop() }, onRejected = auth::rejected)
 

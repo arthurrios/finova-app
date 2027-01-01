@@ -106,4 +106,18 @@ class NotificationPlannerTest {
         )
         assertTrue(plan(rows).none { it is PlannedNotification.TransactionDue || it is PlannedNotification.SeriesMonth })
     }
+
+    @Test fun aFamilyGroupsBillsAreRemindedAndOpenInTheGroup() {
+        fun series(id: Long) = tx(id, today, 2_000) { it.copy(hasInstallments = true, parentTransactionId = 9, installmentNumber = 2, totalInstallments = 4) }
+        val groups = listOf(NotificationPlanner.GroupReminders("g", null, listOf(series(2))), NotificationPlanner.GroupReminders("usd", "USD", listOf(series(3))))
+        val planned = NotificationPlanner.plan(today, listOf(series(1)), emptyList(), emptyList(), 0, NotificationPreferences(negativeBalance = false), groups = groups)
+        val due = planned.filterIsInstance<PlannedNotification.TransactionDue>()
+        assertEquals(listOf(null to null, "g" to null, "usd" to "USD"), due.map { it.groupId to it.currency })
+        // Dollars are not added to reais.
+        assertEquals(4_000L, planned.filterIsInstance<PlannedNotification.SeriesMonth>().single().total)
+        // Personal off: the groups keep theirs.
+        assertEquals(listOf(2L, 3L), NotificationPlanner.plan(today, listOf(series(1)), emptyList(), emptyList(), 0, NotificationPreferences(negativeBalance = false), personalRemindersOff = true, groups = groups)
+            .filterIsInstance<PlannedNotification.TransactionDue>().map { it.transactionId })
+        for (target in listOf(NotificationTarget.Transaction(2, "g"), NotificationTarget.Transaction(2), NotificationTarget.Statement(3))) assertEquals(target, NotificationTarget.decode(target.encode()))
+    }
 }

@@ -209,6 +209,8 @@ class GroupDriveRunner(
     private val onChanged: (GroupRunChanges) -> Unit = {},
     /** Private family sharing and money between Personal and the group. */
     private val family: FamilyRunSteps = FamilyRunSteps.NONE,
+    /** The small file the website reads the group with. */
+    private val webAccess: GroupWebAccess? = null,
 ) {
     companion object {
         /** One group run or move at a time: the screens and the background work have their own runner. */
@@ -231,6 +233,9 @@ class GroupDriveRunner(
             onApplied(changes.changed)
             runCatching { onChanged(changes) }.onFailure { log("Changes not logged: $it") }
         }
+        // This login's photo goes before the first pull and send: after them it waited for a whole slow run.
+        // Not on a phone that reads the group from the start: a photo from another phone may be on its way.
+        if (wasReady && store.pullToken != null) runCatching { notices.beforeRun(target, account) }.onFailure { log("Photo not written: $it") }
         val zone = DriveGroupCloud(target, google, keys, local.deviceId, seqStore(target, account), log)
         zone.beginRun()
         val clock = HybridLogicalClockGenerator(local.deviceId)
@@ -251,6 +256,7 @@ class GroupDriveRunner(
             }
             // The owner gave this login another place: the group waits here until the person opened its files.
             if (family.hasNextPlace(target, account)) return report
+            webAccess?.remove(groupId, account)
             // This device only, backup first. Like iOS `removeGone`: a failure is logged, the rows stay.
             runCatching { local.removeGroupLocally(groupId, account, backup, "gone") }
                 .onSuccess { onRemoved(groupId, it) }
@@ -291,6 +297,7 @@ class GroupDriveRunner(
             restamped = step?.wrote == true || restamped
             if (step != null && step.hidden.isNotEmpty()) { onApplied(step.hidden); report.changed += step.hidden }
         }
+        if (store.firstPullDone && !bridge) webAccess?.publish(target, account, google.myPermissionId())
         if (guarded.needsRepull) local.forgetPullPosition(groupId, account, bridge)
         if (restamped || guarded.needsRepull) {
             val second = SyncSession(store, guarded, clock, onApplied = onApplied).run()
@@ -355,6 +362,7 @@ class GroupDriveService(
     private val runBridge: (GroupZoneTarget, String) -> SyncRunReport = { _, _ -> SyncRunReport() },
     /** Limited people's own parts. Null: this phone has none (tests without them). */
     private val parts: FamilyDriveParts? = null,
+    private val webAccess: GroupWebAccess? = null,
 ) {
     private val moves = GroupMoveRows(local)
 
@@ -840,6 +848,7 @@ class GroupDriveService(
             for (place in older) runCatching { backend.removePermission(place, me) }
         }
         relay.leaveGroup(groupId)
+        webAccess?.remove(groupId, account)
         local.removeGroupLocally(groupId, account, { true }, "leave")
         keys.remove(groupId)
         changed()
@@ -860,6 +869,7 @@ class GroupDriveService(
         for (place in older) runCatching { backend().trashFolder(place) }
         relay.deleteGroup(groupId)
         notices.deleteOwner(groupId)
+        webAccess?.remove(groupId, account)
         local.removeGroupLocally(groupId, account, { true }, "delete")
         parts?.forgetParts(groupId)
         keys.remove(groupId)

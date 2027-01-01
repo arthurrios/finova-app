@@ -163,6 +163,8 @@ fun FinovaNavHost(
     LaunchedEffect(notificationTarget, currentEntry) {
         val target = com.arthurrios.finova.domain.notifications.NotificationTarget.decode(notificationTarget) ?: return@LaunchedEffect
         if (runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.isFailure) return@LaunchedEffect
+        // The row is in one space only: a group's bill opens in the group, everything else in Personal.
+        appContext.appContainer.activeSpace().switchTo((target as? com.arthurrios.finova.domain.notifications.NotificationTarget.Transaction)?.groupId)
         navController.navigate(target.route())
         onNotificationTargetOpened()
     }
@@ -439,7 +441,7 @@ fun FinovaNavHost(
                 onOpenAllocation = { month, category -> navController.navigate(Routes.allocation(month, category)) },
                 onOpenTags = { if (ensureWholeGroup()) navController.navigate(Routes.TAGS) },
                 onEditTag = { navController.navigate(Routes.tagEdit(it)) },
-                onOpenHistory = { navController.navigate(Routes.history(it)) },
+                onOpenHistory = { if (ensureWholeGroup()) navController.navigate(Routes.history(it)) },
                 addRequests = addRequests,
                 showAddButton = false,
                 accountChip = {
@@ -546,7 +548,7 @@ fun FinovaNavHost(
                 viewModel,
                 onBack = { navController.popBackStack() },
                 onOpenTransaction = { navController.navigate(Routes.details(it)) },
-                onOpenHistory = { navController.navigate(Routes.history(month, category)) },
+                onOpenHistory = { if (ensureWholeGroup()) navController.navigate(Routes.history(month, category)) },
                 onWhoSees = { whoSees = true },
             )
             if (whoSees) com.arthurrios.finova.ui.family.FamilyWhoSeesSheet(appContext.appContainer.spaceNow().groupId, allocation = key) { whoSees = false }
@@ -839,7 +841,10 @@ fun FinovaNavHost(
             com.arthurrios.finova.ui.notifications.NotificationHistoryScreen(
                 appContext.appContainer.notificationHistory(),
                 onBack = { navController.popBackStack() },
-                onOpen = { navController.navigate(it.route()) },
+                onOpen = {
+                    appContext.appContainer.activeSpace().switchTo((it as? com.arthurrios.finova.domain.notifications.NotificationTarget.Transaction)?.groupId)
+                    navController.navigate(it.route())
+                },
             )
         }
         composable(Routes.CARDS) {

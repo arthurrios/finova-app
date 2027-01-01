@@ -339,6 +339,9 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<DetailsDialog?>(null) }
     var moneyDialog by remember { mutableStateOf<GroupMoneyDialog?>(null) }
+    val reminders = remember { com.arthurrios.finova.notifications.PersonalRemindersSwitch(context.appContainer) }
+    var remindersOn by remember(groupId) { mutableStateOf(true) }
+    LaunchedEffect(groupId) { remindersOn = reminders.groups().none { it.first == groupId && it.third } }
     var alertsOn by remember(groupId) { mutableStateOf(groups.alertsOn(groupId, account)) }
     val (model, requests) = loaded ?: run {
         GroupPage(stringResource(R.string.groupDetails_header_title), onBack = onBack) {}
@@ -364,6 +367,8 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
             else if (!locked(GroupAction.EditPermissions(uid))) { if (family.mayLimit) onOpenAccess(uid) else onOpenMember(uid) }
         },
         family = family,
+        remindersOn = remindersOn,
+        onReminders = { on -> remindersOn = on; scope.launch { reminders.setOff(!on, groupId) } },
         onMoney = { moneyDialog = it },
         onInvite = { if (!locked(GroupAction.Invite)) dialog = DetailsDialog.Invite },
         onRename = { if (!locked(GroupAction.Rename)) dialog = DetailsDialog.Rename },
@@ -440,6 +445,7 @@ fun GroupDetailsContent(
     drive: GroupDriveRow = GroupDriveRow.None, onUpdateDrive: () -> Unit = {},
     faces: GroupFaces = GroupFaces.NONE,
     family: GroupFamilyRows = GroupFamilyRows(), onMoney: (GroupMoneyDialog) -> Unit = {},
+    remindersOn: Boolean = true, onReminders: (Boolean) -> Unit = {},
 ) {
     val owner = GroupText.ownerName(model.group)
     val subtitle = stringResource(
@@ -508,6 +514,12 @@ fun GroupDetailsContent(
                         colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta),
                     )
                 },
+                colors = rowColors,
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.groups_reminders_title), style = FinovaType.TextSMBold, color = FinovaColors.Gray700) },
+                supportingContent = { Text(stringResource(R.string.groups_reminders_detail), style = FinovaType.TextXS, color = FinovaColors.Gray500) },
+                trailingContent = { Switch(checked = remindersOn, onCheckedChange = onReminders, colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta)) },
                 colors = rowColors,
             )
             family.sharing?.let { level ->

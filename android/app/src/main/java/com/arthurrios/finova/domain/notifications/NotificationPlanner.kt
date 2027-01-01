@@ -23,21 +23,23 @@ data class NotificationPreferences(
 
 /** Where tapping a notification (or its history row) goes. */
 sealed interface NotificationTarget {
-    data class Transaction(val id: Long) : NotificationTarget
+    /** [groupId]: the family group the row is in, null for Personal. */
+    data class Transaction(val id: Long, val groupId: String? = null) : NotificationTarget
     data class Statement(val id: Long) : NotificationTarget
 
-    /** "transaction:12" / "statement:3", for intents and the stored history. */
+    /** "transaction:12" / "transaction:12:<group>" / "statement:3", for intents and the stored history. */
     fun encode(): String = when (this) {
-        is Transaction -> "transaction:$id"
+        is Transaction -> "transaction:$id" + groupId?.let { ":$it" }.orEmpty()
         is Statement -> "statement:$id"
     }
 
     companion object {
         fun decode(value: String?): NotificationTarget? {
-            val (kind, id) = value?.split(":")?.takeIf { it.size == 2 } ?: return null
+            val parts = value?.split(":")?.takeIf { it.size in 2..3 } ?: return null
+            val (kind, id) = parts
             val number = id.toLongOrNull() ?: return null
             return when (kind) {
-                "transaction" -> Transaction(number)
+                "transaction" -> Transaction(number, parts.getOrNull(2))
                 "statement" -> Statement(number)
                 else -> null
             }
@@ -52,11 +54,11 @@ sealed interface PlannedNotification {
     /** What tapping it opens, as iOS does; null opens the dashboard. */
     val target: NotificationTarget? get() = null
 
-    data class TransactionDue(override val id: String, val title: String, val amount: Long, val type: TransactionType, val transactionId: Long) : PlannedNotification {
-        override val target get() = NotificationTarget.Transaction(transactionId)
+    data class TransactionDue(override val id: String, val title: String, val amount: Long, val type: TransactionType, val transactionId: Long, val groupId: String? = null, /** The group's, when it is not the app's. */ val currency: String? = null) : PlannedNotification {
+        override val target get() = NotificationTarget.Transaction(transactionId, groupId)
     }
-    data class SeriesMonth(override val id: String, val kind: SeriesKind, val count: Int, val total: Long, val firstTransactionId: Long) : PlannedNotification {
-        override val target get() = NotificationTarget.Transaction(firstTransactionId)
+    data class SeriesMonth(override val id: String, val kind: SeriesKind, val count: Int, val total: Long, val firstTransactionId: Long, val groupId: String? = null) : PlannedNotification {
+        override val target get() = NotificationTarget.Transaction(firstTransactionId, groupId)
     }
     data class StatementClosed(override val id: String, val cardName: String, val amount: Long, val statementId: Long) : PlannedNotification {
         override val target get() = NotificationTarget.Statement(statementId)
@@ -79,6 +81,10 @@ sealed interface PlannedNotification {
  * shade sweep (`ReminderSweep` + [ReminderReconciler]) whenever the data changes.
  */
 object NotificationPlanner {
+    /** One space's rows. [currency]: null when it is the app's. */
+    data class GroupReminders(val groupId: String?, val currency: String?, val rows: List<Transaction>)
+
+    private fun listed(rows: List<Transaction>) = rows.filter { !it.isCreditCardStatement && FinanceRepository.isListed(it) }
 
     fun plan(
         today: LocalDate,
@@ -100,27 +106,33 @@ object NotificationPlanner {
          * the two never disagree.
          */
         personalRemindersOff: Boolean = false,
+        /** The family groups of this login with their own "Reminders" switch on. Only their rows: cards and balance stay Personal. */
+        groups: List<GroupReminders> = emptyList(),
     ): List<PlannedNotification> {
         if (prefs.allDisabled) return emptyList()
-        val stored = rows.filter { !it.isCreditCardStatement && FinanceRepository.isListed(it) }
+        val stored = listed(rows)
+        val spaces = (if (personalRemindersOff) emptyList() else listOf(GroupReminders(null, null, stored))) + groups.map { it.copy(rows = listed(it.rows)) }
         val planned = mutableListOf<PlannedNotification>()
 
-        if (prefs.transactions && !personalRemindersOff) {
+        if (prefs.transactions) for (space in spaces) {
             // One per transaction on its day (iOS "Upcoming debit/credit" at 8 AM).
-            stored.filter { it.date == today && !it.isSettledEarly }.sortedBy { it.id }.forEach {
-                planned += PlannedNotification.TransactionDue("transaction_${it.id}_$today", it.title, it.amount, it.type, it.id)
+            space.rows.filter { it.date == today && !it.isSettledEarly }.sortedBy { it.id }.forEach {
+                planned += PlannedNotification.TransactionDue("transaction_${it.id}_$today", it.title, it.amount, it.type, it.id, space.groupId, space.currency)
             }
         }
 
         // One reminder per month per series kind, on the day of that month's first row, with the
         // month's count and total. iOS sends these whatever the transaction switch says.
-        for (kind in if (personalRemindersOff) emptyList() else listOf(SeriesKind.Installments, SeriesKind.Recurring)) {
+        // Every space together, as on iOS; a group in another currency can not be in the same total.
+        val together = spaces.filter { it.currency == null }.flatMap { space -> space.rows.map { it to space.groupId } }
+        for (kind in listOf(SeriesKind.Installments, SeriesKind.Recurring)) {
             val month = YearMonth.from(today)
-            val inMonth = stored.filter { SeriesRules.kindOf(it) == kind && YearMonth.from(it.date) == month && !it.isSettledEarly }
+            val groupOf = together.associate { (row, group) -> row.id to group }
+            val inMonth = together.map { it.first }.filter { SeriesRules.kindOf(it) == kind && YearMonth.from(it.date) == month && !it.isSettledEarly }
             val first = inMonth.minWithOrNull(compareBy<Transaction> { it.date }.thenBy { it.id })
             if (first != null && (forSweep || first.date == today)) {
                 val prefix = if (kind == SeriesKind.Installments) "installment_month_" else "recurring_month_"
-                planned += PlannedNotification.SeriesMonth("$prefix$month", kind, inMonth.size, inMonth.sumOf { it.amount }, first.id)
+                planned += PlannedNotification.SeriesMonth("$prefix$month", kind, inMonth.size, inMonth.sumOf { it.amount }, first.id, groupOf[first.id])
             }
         }
 
