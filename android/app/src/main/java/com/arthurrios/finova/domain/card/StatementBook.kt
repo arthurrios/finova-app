@@ -119,7 +119,7 @@ object StatementBook {
             val total = charges[statement.id]?.charged ?: 0
             if (members.isEmpty() || total <= 0) return@mapNotNull null
             Transaction(
-                id = -(statement.id * 1000 + card.id),
+                id = rowId(statement.id, card.id),
                 // The screen formats "<card> Statement"; the row carries the card name.
                 title = card.name,
                 category = TransactionCategory.CreditCard,
@@ -135,4 +135,9 @@ object StatementBook {
             )
         }
     }
+
+    private fun rowId(statement: Long, card: Long) = -(statement * 1000 + card)
+
+    /** The statement behind a statement row's id. */
+    fun statementOf(rowId: Long): Long = -rowId / 1000
 }

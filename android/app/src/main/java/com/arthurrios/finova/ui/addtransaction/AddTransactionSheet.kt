@@ -238,7 +238,12 @@ fun AddTransactionSheet(
     // Split across wallets (2.0): an income's parts, in the income's currency. Port of the iOS split row.
     val walletService = remember { context.appContainer.wallets }
     var hasWallets by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { hasWallets = walletService.wallets().isNotEmpty() }
+    // A wallet's card says whose it is: the purchase goes there.
+    var cardOwners by remember { mutableStateOf(emptyMap<Long, String>()) }
+    LaunchedEffect(Unit) {
+        hasWallets = walletService.wallets().isNotEmpty()
+        if (hasWallets) cardOwners = walletService.cardOwners()
+    }
     var splitParts by remember { mutableStateOf(editing?.split ?: emptyList()) }
     var splitTouched by remember { mutableStateOf(!editing?.split.isNullOrEmpty()) }
     var splitEdited by remember { mutableStateOf(false) }
@@ -523,6 +528,7 @@ fun AddTransactionSheet(
                     },
                     onSelectCard = { cardId = it.id },
                     onCreateCard = onCreateCard,
+                    owners = cardOwners,
                 )
             }
 
@@ -799,7 +805,7 @@ internal val BusinessDayRule.label: Int
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PaymentMethodSection(
+internal fun PaymentMethodSection(
     payWithCard: Boolean,
     cards: List<CreditCard>,
     selected: CreditCard?,
@@ -808,7 +814,10 @@ private fun PaymentMethodSection(
     onPayWithCard: (Boolean) -> Unit,
     onSelectCard: (CreditCard) -> Unit,
     onCreateCard: () -> Unit,
+    /** The wallet each card belongs to, for cards that are not the main account's. */
+    owners: Map<Long, String> = emptyMap(),
 ) {
+    fun label(card: CreditCard) = "${card.name} ****${card.lastFourDigits}" + owners[card.id]?.let { " · $it" }.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3), modifier = Modifier.padding(top = Spacing.S2)) {
         Text(stringResource(R.string.payment_method_title), style = FinovaType.TextSMBold, color = FinovaColors.Gray600)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S3)) {
@@ -845,7 +854,7 @@ private fun PaymentMethodSection(
                     var expanded by rememberSaveable { mutableStateOf(false) }
                     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                         FinovaTextField(
-                            value = selected?.let { "${it.name} ****${it.lastFourDigits}" }.orEmpty(),
+                            value = selected?.let(::label).orEmpty(),
                             onValueChange = {},
                             placeholder = stringResource(R.string.payment_method_select_card),
                             leadingIcon = R.drawable.ic_lucide_icon_credit_card,
@@ -859,7 +868,7 @@ private fun PaymentMethodSection(
                         ) {
                             cards.forEach { option ->
                                 DropdownMenuItem(
-                                    text = { Text("${option.name} ****${option.lastFourDigits}", style = FinovaType.Input) },
+                                    text = { Text(label(option), style = FinovaType.Input) },
                                     onClick = {
                                         expanded = false
                                         onSelectCard(option)

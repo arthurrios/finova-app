@@ -131,7 +131,11 @@ object Routes {
     const val WALLET = "wallet/{uuid}"
     fun wallet(uuid: String) = "wallet/$uuid"
     const val WALLET_ENTRY = "wallet/entry/{uuid}"
-    fun walletEntry(uuid: String) = "wallet/entry/$uuid"
+    /** A row of a wallet's card is a row of the main ledger: it opens there, as the main list opens it. */
+    fun walletEntry(uuid: String): String {
+        val card = com.arthurrios.finova.domain.wallet.WalletCards.rowId(uuid) ?: return "wallet/entry/$uuid"
+        return if (card < 0) statement(com.arthurrios.finova.domain.card.StatementBook.statementOf(card)) else details(card)
+    }
     const val WALLET_BUDGET = "wallet/budget/{currency}"
     /** A wallet currency's budgets on the main Budgets screen (iOS WalletNavigator.showBudget). */
     const val WALLET_BUDGETS = "wallet/budgets/{currency}"
@@ -504,6 +508,7 @@ fun FinovaNavHost(
                             onToggleChart = viewModel::onToggleDailyChart,
                             onToggleValues = viewModel::onToggleValues,
                             onOpenEntry = { navController.navigate(Routes.walletEntry(it)) },
+                            onDeleteCardRow = main.onDeleteMain,
                             onOpenBudget = { navController.navigate(Routes.walletBudget(it)) },
                             onOpenBudgets = { navController.navigate(Routes.walletBudgets(it)) },
                             onDefineBudget = { homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Target(uuid, month, isLimit = true) },
@@ -939,7 +944,7 @@ fun FinovaNavHost(
                 factory = viewModelFactory {
                     initializer {
                         val container = appContext.appContainer
-                        AddCreditCardViewModel(container.cardRepository(), container.financeRepository(), container.settings, id)
+                        AddCreditCardViewModel(container.cardRepository(), container.financeRepository(), container.settings, id, container.wallets)
                     }
                 }
             )

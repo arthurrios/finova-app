@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -308,10 +309,15 @@ private fun RowContent(
                 row.account?.let { account ->
                     Text(
                         "$account · ", style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        overflow = TextOverflow.Ellipsis,
+                        // A statement's own words are long: there they give way, not the account's name.
+                        modifier = if (isStatement) Modifier.widthIn(max = 120.dp) else Modifier.weight(1f, fill = false),
                     )
                 }
-                Text(subtitle, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1)
+                Text(
+                    subtitle, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = if (isStatement) Modifier.weight(1f, fill = false) else Modifier,
+                )
                 row.foreign?.let { fx ->
                     // `· US$ 5,000.00`: the first thing to cut on a narrow row. Hidden values hide
                     // it too; the badge is a percent, so it stays.

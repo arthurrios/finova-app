@@ -207,6 +207,18 @@ class WalletService(
         return store.creditCards().associate { card -> card.id to CardAccountHistory.parse(card.accounts).current.let { if (it in open) it else AllWallets.MAIN } }
     }
 
+    /** The cards that pay for a wallet's expenses. */
+    suspend fun walletCards(walletUuid: String): List<com.arthurrios.finova.domain.model.CreditCard> {
+        val owners = cardAccounts()
+        return store.creditCards().filter { !it.isDeleted && owners[it.id] == walletUuid }
+    }
+
+    /** The name of the wallet each card belongs to. The main account's cards are left out. */
+    suspend fun cardOwners(): Map<Long, String> {
+        val names = cardWallets().associate { it.uuid to it.name }
+        return cardAccounts().mapNotNull { (card, account) -> names[account]?.let { card to it } }.toMap()
+    }
+
     /** From which statement a card would move, and the day it is due (null: no such statement yet). */
     suspend fun firstOpenStatement(cardId: Long): Pair<YearMonth, LocalDate?>? =
         store.creditCards().firstOrNull { it.id == cardId }?.let { CardAccounts.firstOpenStatement(it, store.cardStatements(), store.cardRows(), today()) }

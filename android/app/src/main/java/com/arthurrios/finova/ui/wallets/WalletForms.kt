@@ -66,6 +66,7 @@ import com.arthurrios.finova.ui.addtransaction.BusinessDayRuleButton
 import com.arthurrios.finova.ui.addtransaction.ModeSelector
 import com.arthurrios.finova.ui.categories.CategoryPickerField
 import com.arthurrios.finova.ui.components.CurrencyTextField
+import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.format.LocaleDates
@@ -251,6 +252,9 @@ fun WalletFormSheet(viewModel: WalletsViewModel, wallet: Wallet?, onDismiss: () 
     var costs by remember(currency) { mutableStateOf<WalletCosts?>(defaults) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // The cards that go back to the main account when this wallet closes.
+    val hasCards by androidx.compose.runtime.produceState(false, wallet?.uuid) { value = wallet != null && !wallet.isArchived && service.walletCards(wallet.uuid).isNotEmpty() }
+    val mainName = mainAccountName()
     val scope = rememberCoroutineScope()
     val nameMissing = stringResource(R.string.wallet_form_name_missing)
     val failed = stringResource(R.string.wallet_form_failed)
@@ -284,7 +288,9 @@ fun WalletFormSheet(viewModel: WalletsViewModel, wallet: Wallet?, onDismiss: () 
             }
         })
         if (wallet != null) {
-            Text(stringResource(R.string.wallet_form_archive_hint), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+            Text(
+                stringResource(R.string.wallet_form_archive_hint) + if (hasCards) " " + stringResource(R.string.wallet_form_archive_cards, mainName) else "",
+                style = FinovaType.TextXS, color = FinovaColors.Gray500)
             com.arthurrios.finova.ui.components.FinovaOutlinedButton(
                 stringResource(if (wallet.isArchived) R.string.wallet_form_unarchive else R.string.wallet_form_archive),
                 onClick = { viewModel.write({ setArchived(wallet.uuid, !wallet.isArchived) }) { if (it == null) onDismiss() } },
@@ -298,7 +304,12 @@ fun WalletFormSheet(viewModel: WalletsViewModel, wallet: Wallet?, onDismiss: () 
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text(stringResource(R.string.wallet_form_delete_title, wallet?.name.orEmpty())) },
-            text = { Text(stringResource(R.string.wallet_form_delete_body, entries, transfers)) },
+            text = {
+                Text(
+                    stringResource(R.string.wallet_form_delete_body, entries, transfers) +
+                        if (hasCards) "\n\n" + stringResource(R.string.wallet_form_delete_cards, mainName) else "",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = null
@@ -510,12 +521,27 @@ fun WalletEntrySheet(
     val amountsMissing = stringResource(R.string.wallet_transfer_amounts_missing)
     val failed = stringResource(R.string.wallet_form_failed)
     val count = installments.toIntOrNull() ?: 0
+    // The wallet's own cards, on a new expense only: an entry that exists was not paid with one.
+    val cards by androidx.compose.runtime.produceState(emptyList<com.arthurrios.finova.domain.model.CreditCard>(), walletUuid) {
+        if (editing == null) value = service.walletCards(walletUuid)
+    }
+    var payWithCard by remember { mutableStateOf(false) }
+    var cardId by remember { mutableStateOf<Long?>(null) }
+    val card = cards.firstOrNull { it.id == cardId }?.takeIf { payWithCard && !isIncome }
+
+    // A purchase needs a title: an untitled one takes its category's name, as the list shows it.
+    val cardTitle = (category ?: TransactionCategory.Miscellaneous).displayName()
 
     fun save(scope: WalletEditScope?) {
         val key = category?.key ?: if (isIncome) TransactionCategory.Salary.key else TransactionCategory.Miscellaneous.key
         val t = title.trim().ifEmpty { null }
         viewModel.write({
             when {
+                card != null -> viewModel.addCardPurchase(
+                    com.arthurrios.finova.domain.series.TransactionDraft(
+                        t ?: cardTitle, TransactionCategory.fromKey(key), TransactionType.Expense, amount, date, rule, creditCardId = card.id,
+                    ), mode, count,
+                )
                 editing != null && editing.series != null -> editSeries(
                     editing.uuid, scope ?: WalletEditScope.All, amount, date, rule, t, key, type,
                     installmentCount = if (editing.series.kind == WalletSeriesKind.Installments) count else null,
@@ -570,7 +596,16 @@ fun WalletEntrySheet(
                 BusinessDayRuleButton(rule, { rule = it })
             }
         }
-        Text(
+        if (cards.isNotEmpty() && !isIncome) com.arthurrios.finova.ui.addtransaction.PaymentMethodSection(
+            payWithCard = payWithCard, cards = cards, selected = card, purchaseDate = date, defaultRule = defaultRule,
+            onPayWithCard = { on ->
+                payWithCard = on
+                if (on && card == null) cardId = (cards.firstOrNull { it.isDefault } ?: cards.first()).id
+            },
+            onSelectCard = { cardId = it.id },
+            onCreateCard = {},
+        )
+        if (card == null) Text(
             stringResource(if (isIncome) R.string.wallet_entry_income_note else R.string.wallet_entry_expense_note, currency),
             style = FinovaType.TextXS, color = FinovaColors.Gray500,
         )

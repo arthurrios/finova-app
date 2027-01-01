@@ -8,6 +8,7 @@ import com.arthurrios.finova.domain.wallet.WalletEntry
 import com.arthurrios.finova.domain.wallet.WalletEntryKind
 import com.arthurrios.finova.domain.wallet.WalletService
 import com.arthurrios.finova.ui.dashboard.TransactionRowUi
+import com.arthurrios.finova.ui.dashboard.toRowUi
 import com.arthurrios.finova.ui.dashboard.icon
 import com.arthurrios.finova.ui.wallets.WalletBudgetFace
 import com.arthurrios.finova.ui.wallets.WalletPlans
@@ -60,7 +61,7 @@ class WalletAllocationSource(
         val rows = members.map { e ->
             val rowId = id(e.uuid)
             entries[rowId] = e
-            TransactionRowUi(
+            e.card?.transaction?.toRowUi()?.copy(id = rowId) ?: TransactionRowUi(
                 id = rowId,
                 title = e.title?.takeIf { it.isNotBlank() } ?: categoryName(category),
                 date = e.date,

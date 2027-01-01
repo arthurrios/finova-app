@@ -149,7 +149,10 @@ class AllocationDetailsViewModel(
     fun walletEntryUuid(id: Long): String? = wallet?.entry(id)?.uuid
 
     fun deleteTransaction(row: TransactionRowUi, option: SeriesDeleteOption) {
-        wallet?.let { w -> viewModelScope.launch { runCatching { w.delete(row, option) } }; return }
+        wallet?.let { w -> viewModelScope.launch { 
+            // A purchase on the wallet's card is a row of the main ledger.
+            runCatching { w.entry(row.id)?.card?.let { repository.delete(it.transaction.id, option) } ?: w.delete(row, option) }
+        }; return }
         viewModelScope.launch { repository.delete(row.id, option) }
     }
 

@@ -134,6 +134,7 @@ fun walletEntryTitle(entry: WalletEntry, other: Wallet? = null): String = when (
     WalletEntryKind.TransferIn, WalletEntryKind.TransferOut -> transferTitle(entry.kind == WalletEntryKind.TransferIn, other)
     WalletEntryKind.Adjustment -> stringResource(R.string.wallet_entry_adjustment)
     else -> entry.title?.takeIf { it.isNotBlank() }
+        ?.let { if (entry.card?.kind == com.arthurrios.finova.domain.wallet.CardEntry.Kind.Statement) stringResource(R.string.credit_card_statement_title, it) else it }
         ?: WalletText.category(entry.category, entry.kind == WalletEntryKind.Income).displayName()
 }
 

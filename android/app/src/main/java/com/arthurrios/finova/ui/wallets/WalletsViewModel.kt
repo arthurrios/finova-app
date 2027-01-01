@@ -256,7 +256,7 @@ class WalletsViewModel(
             wallet = wallet,
             balance = balance,
             approxInMain = fx.cachedLatest(wallet.currency)?.takeIf { wallet.currency != service.mainCurrency }?.let { FxConversion.convert(balance, wallet.currency, it.rateMicros, service.mainCurrency) },
-            entries = service.entries(uuid),
+            entries = service.listEntries(uuid),
             month = month,
             planKey = key,
             used = service.usedTotal(key, month),
@@ -316,8 +316,9 @@ class WalletsViewModel(
         val wallet = service.wallet(walletUuid) ?: return null
         val day = today()
         val current = YearMonth.from(day)
-        val monthEntries = service.entries(walletUuid).filter { it.monthAnchor == month }
-        val ids = monthEntries.mapIndexed { i, e -> (WALLET_ROW_ID_BASE - i) to e }.toMap()
+        val monthEntries = service.listEntries(walletUuid).filter { it.monthAnchor == month }
+        // A card's row keeps the ledger's id: it opens and is deleted there.
+        val ids = monthEntries.mapIndexed { i, e -> (e.card?.transaction?.id ?: (WALLET_ROW_ID_BASE - i)) to e }.toMap()
         val rows = ids.map { (id, e) -> rowOf(id, e) }
         val daily = (1..month.lengthOfMonth()).map { service.balance(walletUuid, month.atDay(it)) }
         val key = service.plans().viewKey(wallet, month)
@@ -340,12 +341,14 @@ class WalletsViewModel(
             reservedPlan = commitment?.reservedPlan,
             commitment = commitment,
             budgetBalance = history.closingBalance(month),
+            deferredCardSpending = service.cards().deferred(listOf(walletUuid), month),
         )
         return WalletDashboardPage(wallet, key, page, daily, ids, service.otherWallets(), history.spendHistories(month, day))
     }
 
     /** A wallet entry as a list row. */
     private suspend fun rowOf(id: Long, e: WalletEntry): com.arthurrios.finova.ui.dashboard.TransactionRowUi {
+        e.card?.let { return it.transaction.toRowUi() }
         val isIncome = e.signedAmount >= 0
         // A part of a split income shows as that income: its title and category (iOS title(of:)).
         val splitRow = e.splitOfTransactionId?.let { service.splitIncome(it)?.second }
@@ -432,7 +435,7 @@ class WalletsViewModel(
                     row.transaction.toRowUi().copy(account = "", isSplit = row.transaction.id in split)
                 }
                 is AllWallets.Row.Entry -> {
-                    val id = WALLET_ROW_ID_BASE - i
+                    val id = row.entry.card?.transaction?.id ?: (WALLET_ROW_ID_BASE - i)
                     rows[id] = row
                     rowOf(id, row.entry).copy(account = row.wallet.name, currencyCode = row.wallet.currency)
                 }
@@ -616,6 +619,23 @@ class WalletsViewModel(
                 else -> deleteEntry(entry.uuid)
             }
         })
+    }
+
+    /** An expense paid with a wallet's card: a purchase like any other. The card says whose it is. */
+    suspend fun addCardPurchase(draft: com.arthurrios.finova.domain.series.TransactionDraft, mode: com.arthurrios.finova.ui.addtransaction.AddMode, installments: Int) {
+        when (mode) {
+            com.arthurrios.finova.ui.addtransaction.AddMode.Normal -> {
+                val date = com.arthurrios.finova.domain.time.BusinessDayAdjuster.adjust(draft.date, draft.rule)
+                repository.add(
+                    com.arthurrios.finova.domain.model.Transaction(
+                        title = draft.title, category = draft.category, type = draft.type, amount = draft.amount, date = date,
+                        budgetMonth = YearMonth.from(date), businessDayRule = draft.rule, unadjustedDate = draft.date, creditCardId = draft.creditCardId,
+                    ),
+                )
+            }
+            com.arthurrios.finova.ui.addtransaction.AddMode.Recurring -> repository.addRecurring(draft, today())
+            com.arthurrios.finova.ui.addtransaction.AddMode.Installments -> repository.addInstallments(draft, installments)
+        }
     }
 
     /** The accounts the dashboard switcher lists: the main balance, then each wallet by currency. Balances today. */

@@ -34,12 +34,29 @@ data class CardForm(
     val isValid: Boolean get() = !nameError && !lastFourError && !closingDayError && !dueDayError
 }
 
+/** An account a card can belong to. [name] null: the main account. */
+data class CardAccountChoice(val id: String, val name: String?)
+
+/** "Account" on the card form. [choices]: the main account first. */
+data class CardAccountField(
+    val choices: List<CardAccountChoice>,
+    val selected: String,
+    /** The account the saved card belongs to. */
+    val saved: String,
+    /** Set for a card in use: when the next open statement is due ([nextDue] null: there is none yet). */
+    val isInUse: Boolean,
+    val nextDue: java.time.LocalDate? = null,
+) {
+    val moves: Boolean get() = isInUse && selected != saved
+}
+
 /** Port of AddCreditCardViewModel plus the validation in AddCreditCardView. */
 class AddCreditCardViewModel(
     private val cards: CardRepository,
     private val finance: FinanceRepository,
     private val settings: UserSettingsStore,
     private val editingId: Long?,
+    private val wallets: com.arthurrios.finova.domain.wallet.WalletService? = null,
 ) : ViewModel() {
     private var editing: CreditCard? = null
     val isEditMode: Boolean get() = editingId != null
@@ -52,7 +69,23 @@ class AddCreditCardViewModel(
     private val _cardUuid = MutableStateFlow<String?>(null)
     val cardUuid: StateFlow<String?> = _cardUuid.asStateFlow()
 
+    /** Null while it is read, and when no wallet can hold a card. */
+    private val _account = MutableStateFlow<CardAccountField?>(null)
+    val account: StateFlow<CardAccountField?> = _account.asStateFlow()
+    fun selectAccount(id: String) = _account.update { it?.copy(selected = id) }
+
     init {
+        if (wallets != null) viewModelScope.launch {
+            val open = wallets.cardWallets()
+            if (open.isEmpty()) return@launch
+            val main = com.arthurrios.finova.domain.wallet.AllWallets.MAIN
+            val saved = editingId?.let { wallets.cardAccounts()[it] } ?: main
+            _account.value = CardAccountField(
+                listOf(CardAccountChoice(main, null)) + open.map { CardAccountChoice(it.uuid, it.name) },
+                selected = saved, saved = saved, isInUse = editingId != null,
+                nextDue = editingId?.let { wallets.firstOpenStatement(it)?.second },
+            )
+        }
         if (editingId != null) viewModelScope.launch {
             cards.card(editingId)?.let { card ->
                 editing = card
@@ -96,6 +129,7 @@ class AddCreditCardViewModel(
             val id = cards.save(card)
             // New days reshape the cycles still ahead, as AddCreditCardViewModel does on iOS.
             if (daysChanged) finance.applyCardCycleChange(id)
+            _account.value?.takeIf { it.selected != it.saved }?.let { wallets?.setCardAccount(id, it.selected, isNew = !it.isInUse) }
             onSaved()
         }
     }

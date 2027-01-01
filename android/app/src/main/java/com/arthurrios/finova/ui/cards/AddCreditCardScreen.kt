@@ -105,6 +105,8 @@ fun AddCreditCardScreen(viewModel: AddCreditCardViewModel, onBack: () -> Unit, o
                             .coachMarkFill(CoachMarkTarget.AddCardName) { form.name.isNotEmpty() },
                     )
                 }
+                val account by viewModel.account.collectAsState()
+                account?.let { a -> AccountField(a, viewModel::selectAccount) }
                 Field(stringResource(R.string.add_card_last_four), stringResource(R.string.add_card_last_four_hint)) {
                     FinovaTextField(
                         value = form.lastFour,
@@ -210,6 +212,27 @@ private fun Field(label: String, hint: String? = null, content: @Composable () -
         Text(label, style = FinovaType.TextSM, color = FinovaColors.Gray600)
         content()
         if (hint != null) Text(hint, style = FinovaType.TextXS, color = FinovaColors.Gray500)
+    }
+}
+
+/** Whose purchases this card's are. Under it: what a change means for a card in use. */
+@Composable
+private fun AccountField(account: CardAccountField, onSelect: (String) -> Unit) {
+    val main = com.arthurrios.finova.ui.wallets.mainAccountName()
+    fun name(id: String) = account.choices.firstOrNull { it.id == id }?.name ?: main
+    val hint = when {
+        !account.moves -> stringResource(R.string.add_card_account_hint)
+        account.nextDue == null -> stringResource(R.string.add_card_account_next)
+        else -> stringResource(R.string.add_card_account_from, com.arthurrios.finova.ui.wallets.WalletText.shortDate(account.nextDue), name(account.saved))
+    }
+    Field(stringResource(R.string.add_card_account), hint) {
+        DropdownField(
+            text = name(account.selected),
+            placeholder = "",
+            options = account.choices,
+            optionLabel = { it.name ?: main },
+            onSelect = { onSelect(it.id) },
+        )
     }
 }
 

@@ -1888,6 +1888,12 @@
     <string name="old_copies_delete">Excluir cópias</string>
     <string name="old_copies_error">Não foi possível excluir as cópias. Tente de novo.</string>
     <!-- All wallets -->
+    <string name="add_card_account">Conta</string>
+    <string name="add_card_account_hint">As compras neste cartão contam nesta conta.</string>
+    <string name="add_card_account_from">A partir da fatura que vence em %1$s. As anteriores ficam em %2$s.</string>
+    <string name="add_card_account_next">A partir da próxima fatura. As anteriores ficam onde estão.</string>
+    <string name="wallet_form_delete_cards">Os cartões dela passam para %1$s a partir da próxima fatura em aberto. As compras antigas neles saem dos totais.</string>
+    <string name="wallet_form_archive_cards">Os cartões dela passam para %1$s a partir da próxima fatura em aberto.</string>
     <string name="all_wallets_title">Todas as carteiras</string>
     <string name="all_wallets_short">Todas</string>
     <string name="all_wallets_some_short">%1$d de %2$d</string>

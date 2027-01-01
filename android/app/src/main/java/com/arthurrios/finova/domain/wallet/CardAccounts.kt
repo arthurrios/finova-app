@@ -203,6 +203,8 @@ class WalletCards private constructor(
     companion object {
         /** How a card row's entry is named: "card:" and the row's id. */
         const val UUID_PREFIX = "card:"
+        /** The ledger row an entry's name stands for. Null: a row of `wallet_entries`. */
+        fun rowId(entryUuid: String): Long? = if (entryUuid.startsWith(UUID_PREFIX)) entryUuid.removePrefix(UUID_PREFIX).toLongOrNull() else null
         val Empty = WalletCards(CardAccounts.None, emptyMap(), emptyMap(), emptyMap(), emptyMap(), emptyList())
 
         fun of(

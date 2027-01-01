@@ -197,7 +197,10 @@ internal fun AllWalletsMonth(
                                     else -> actions.onOpenMain(row)
                                 }
                             },
-                            onDelete = { if (d.rows[row.id] is AllWallets.Row.Main) actions.onDeleteMain(row) else deleting = row },
+                            onDelete = {
+                                val it = d.rows[row.id]
+                                // A wallet's card row is the main ledger's, like the main account's own.
+                                if (it is AllWallets.Row.Main || (it as? AllWallets.Row.Entry)?.entry?.card != null) actions.onDeleteMain(row) else deleting = row },
                         )
                     }
                 }

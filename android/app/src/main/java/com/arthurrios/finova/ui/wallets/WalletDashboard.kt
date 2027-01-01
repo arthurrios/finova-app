@@ -154,6 +154,8 @@ fun WalletMonthPage(
     onToggleChart: () -> Unit,
     onToggleValues: () -> Unit,
     onOpenEntry: (String) -> Unit,
+    /** Deletes a row of the wallet's card, with the questions the main list asks. */
+    onDeleteCardRow: (TransactionRowUi) -> Unit = {},
     /** With the plan's key. The plan by category (the card's budget side and history). */
     onOpenBudget: (String) -> Unit,
     /** The currency's budgets on the main Budgets screen (the gear and "Set budget"). */
@@ -205,7 +207,7 @@ fun WalletMonthPage(
     // Transfer and adjustment rows take the same names as on the wallet's own screen.
     val titled = page.transactions.map { row ->
         val e = d.entries[row.id]
-        if (e == null || e.splitOfTransactionId != null || row.title.isNotBlank() && e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferIn &&
+        if (e == null || e.card != null || e.splitOfTransactionId != null || row.title.isNotBlank() && e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferIn &&
             e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferOut
         ) row else row.copy(title = walletEntryTitle(e, d.others[e.uuid]))
     }
@@ -259,7 +261,7 @@ fun WalletMonthPage(
                             valuesHidden = hidden,
                             showsFullDate = false,
                             onClick = { d.entries[row.id]?.let { onOpenEntry(it.uuid) } },
-                            onDelete = { pendingDelete = row },
+                            onDelete = { if (d.entries[row.id]?.card != null) onDeleteCardRow(row) else pendingDelete = row },
                         )
                     }
                 }

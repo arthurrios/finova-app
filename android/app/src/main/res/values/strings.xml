@@ -1885,6 +1885,12 @@
     <string name="old_copies_delete">Delete copies</string>
     <string name="old_copies_error">The copies could not be deleted. Please try again.</string>
     <!-- All wallets -->
+    <string name="add_card_account">Account</string>
+    <string name="add_card_account_hint">Purchases on this card count in this account.</string>
+    <string name="add_card_account_from">From the statement due %1$s. Earlier ones stay in %2$s.</string>
+    <string name="add_card_account_next">From the next statement. Earlier ones stay where they are.</string>
+    <string name="wallet_form_delete_cards">Its cards move to %1$s from the next open statement. Older purchases on them leave the totals.</string>
+    <string name="wallet_form_archive_cards">Its cards move to %1$s from the next open statement.</string>
     <string name="all_wallets_title">All wallets</string>
     <string name="all_wallets_short">All</string>
     <string name="all_wallets_some_short">%1$d of %2$d</string>
