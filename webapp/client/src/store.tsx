@@ -48,8 +48,10 @@ function useStoreValue(me: Me, source: Source) {
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   // Which wallets are on the screen is remembered on this computer only, for Personal and each group.
   const viewKey = `view-${!real ? 'sample' : real.place.kind === 'group' ? real.place.record.group : real.place.space.id}`;
-  const [view, chooseView] = useState(() => localStorage.getItem(viewKey) ?? 'main');
-  const setView = useCallback((v: string) => { localStorage.setItem(viewKey, v); chooseView(v); }, [viewKey]);
+  const [chosen, chooseView] = useState(() => localStorage.getItem(viewKey) ?? 'main');
+  const setView = useCallback((v: string) => { localStorage.setItem(viewKey, v); chooseView(v); hold(null); }, [viewKey]);
+  // While a guide runs: what it is about. Never saved, and the person's own choice is back at the end.
+  const [held, hold] = useState<'main' | 'all' | null>(null), view = held ?? chosen;
   // The choice for Personal is saved with the data. In a group it stays on this computer: a group's data is for everyone in it.
   const shared = can && real?.place.kind !== 'group';
   const [local, chooseSkip] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-skip`) ?? '[]') as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } });
@@ -193,7 +195,7 @@ function useStoreValue(me: Me, source: Source) {
   });
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
-  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

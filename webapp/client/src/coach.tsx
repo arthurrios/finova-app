@@ -1,14 +1,16 @@
 // Guides that point at the real buttons while the person uses them. The list and the texts belong to the phone apps
 // (coachMarks.<guide>.<step>); the ones in `webStart` are only here. A guide never saves anything by itself.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { canHaveCards } from './accounts';
+import { seesAll } from './family';
 import { monthOf } from './model';
 import { go, usePath } from './router';
 import { useStore, type Layer, type Store } from './store';
 import { Button, Icon, Panel } from './ui';
 
 type Find = () => Element | null | undefined;
-interface Step { id: string; text: string; /** What it points at. Missing: a card in the middle. */ at?: Find; /** The window it belongs to. */ layer?: Layer['kind']; /** Their turn: no Next, it goes on when this is true. */ done?: (s: Store, path: string) => boolean }
-interface Guide { id: string; title: string; sub: string; steps: (s: Store) => Step[]; /** Did the window save something? */ saved?: (s: Store) => number }
+interface Step { id: string; text: string; /** What it points at. Missing: a card in the middle. */ at?: Find; /** The window it belongs to. */ layer?: Layer['kind']; /** The page it is on. Somebody who went elsewhere is taken back. */ page?: string; /** Left out when the thing is not on the screen. */ maybe?: boolean; /** Their turn: no Next, it goes on when this is true. */ done?: (s: Store, path: string) => boolean }
+interface Guide { id: string; title: string; sub: string; /** What the screens add up while it runs. Missing: only the main wallet, where every button does what the guide says. */ view?: 'all'; /** Missing: for everyone. */ show?: (s: Store) => boolean; steps: (s: Store) => Step[]; /** Did the window save something? */ saved?: (s: Store) => number }
 
 const q = (css: string): Find => () => [...document.querySelectorAll(css)].find((e) => e.getClientRects().length > 0);
 const field = (label: RegExp): Find => () => [...document.querySelectorAll('.modal .fld')].find((f) => label.test(f.firstElementChild?.textContent ?? ''));
@@ -22,6 +24,11 @@ const opens = (text: string, name: string, kind: Layer['kind']): Step[] => [
   { id: 'webStart.choose', text: `Tap ${name} to continue.`, at: choice(name), done: (s) => s.layer?.kind === kind },
 ];
 const inLayer = (layer: Layer['kind'], steps: Step[]): Step[] => steps.map((x) => ({ ...x, layer }));
+/** The steps of one page. */
+const onPage = (page: string, steps: Step[]): Step[] => steps.map((x) => (x.done ? x : { ...x, page }));
+const text = (css: string, t: string): Find => () => [...document.querySelectorAll(css)].find((e) => e.getClientRects().length > 0 && e.textContent?.trim().startsWith(t));
+const part = (k: number): Find => () => [...document.querySelectorAll('.main .dk')][k], wallets = q('[data-view]'), space = q('[data-coach="place"]');
+const to = (id: string, text: string, page: string): Step => ({ id, text, at: nav(page), done: (_, path) => path === page });
 const sure = (word = 'Save'): Step => ({ id: 'save', text: `Check the details. Tap ${word} to continue.`, at: save, done: () => false });
 
 export const GUIDES: Guide[] = [
@@ -61,7 +68,7 @@ export const GUIDES: Guide[] = [
       sure('Create Allocation'),
     ]),
     { id: 'note', text: 'Your limits appear here. Add one for each big spending area.', at: panel('Allocations') },
-    { id: 'allSet', text: 'You are all set. To see a guide again, go to Settings, App guides.' },
+    { id: 'allSet', text: 'You are all set. Wallets and your data have guides too. Go to Settings, App guides.' },
   ]) },
   { id: 'firstTransaction', title: 'Add a transaction', sub: 'Record money in or out.', saved: (s) => s.data.txs.length, steps: () => [
     ...opens('You record money in or out with +. Tap + to continue.', 'Transaction', 'tx'),
@@ -71,22 +78,81 @@ export const GUIDES: Guide[] = [
     ]),
     { id: 'note', text: 'Your transactions for the month appear here.', at: panel('Transactions') },
   ] },
-  { id: 'creditCard', title: 'Credit cards and statements', sub: 'Add a card and follow its statements.', saved: (s) => s.data.cards.length, steps: () => [
+  { id: 'creditCard', title: 'Credit cards and statements', sub: 'Add a card and follow its statements.', saved: (s) => s.data.cards.length, steps: (s) => [
     ...opens('Add your card with +. Tap + to continue.', 'Credit card', 'card'),
     ...inLayer('card', [
       { id: 'name', text: 'Name the card, for example: Main card.', at: field(/name/i) }, { id: 'lastFour', text: 'Type its last 4 digits, to tell your cards apart.', at: field(/digits/i) }, { id: 'brand', text: 'Check the card brand.', at: field(/brand/i) },
-      { id: 'closingDay', text: 'Pick the day your statement closes.', at: field(/closing/i) }, { id: 'dueDay', text: 'Pick the day your statement is due.', at: field(/due/i) }, { id: 'limit', text: 'Type your credit limit. This one is optional.', at: field(/limit/i) }, sure(),
+      { id: 'closingDay', text: 'Pick the day your statement closes.', at: field(/closing/i) }, { id: 'dueDay', text: 'Pick the day your statement is due.', at: field(/due/i) }, ...(canHaveCards(s.data).length > 1 ? [{ id: 'account', text: 'Choose the account this card belongs to. Its purchases count there.', at: field(/^account/i) }] : []), { id: 'limit', text: 'Type your credit limit. This one is optional.', at: field(/limit/i) }, sure(),
     ]),
     { id: 'webStart.cards', text: 'Your cards and their statements are here. Tap Cards to continue.', at: nav('/cards'), done: (_, path) => path === '/cards' },
     { id: 'noteNeutral', text: 'Your cards appear here, with the statements below them.', at: q('.main .body') },
   ] },
-  { id: 'dashboardTour', title: 'Home tour', sub: 'See what each part of the home screen does.', steps: () => [
+  { id: 'dashboardTour', title: 'Home tour', sub: 'See what each part of the home screen does.', steps: (s) => onPage('/', [
     { id: 'months', text: 'Go to another month with the arrows. A tap on the name comes back to this month.', at: q('.top .month') },
     { id: 'card', text: 'This card is your month. Drag the dot to see your balance on any day.', at: q('.dk') },
+    { id: 'hide', text: 'Tap the eye to hide your amounts when someone is near.', at: q('.top button[aria-label="Hide values"], .top button[aria-label="Show values"]') },
     { id: 'transactions', text: 'The transactions of the month are listed here.', at: panel('Transactions') },
+    { id: 'search', text: 'Find a transaction in any month, or filter the list.', at: () => q('.searchbox')() ?? panel('Transactions')()?.querySelector('.ch a') },
     { id: 'add', text: '+ adds a transaction, an allocation or a card.', at: add },
+    ...(s.data.wallets.length > 1 ? [{ id: 'switcher', text: 'Switch wallets here, or see all of them together.', at: wallets }] : []),
+    ...(s.real && s.places.length > 1 ? [{ id: 'space', text: 'This is the space you are in: Personal or a family group. Tap it to switch.', at: space, maybe: true }] : []),
     { id: 'budgets', text: 'Your budgets and their history are here.', at: nav('/budgets') },
-    { id: 'wallets', text: 'Your balances in each currency are here.', at: nav('/wallets') },
+    { id: 'wallets', text: 'Your wallets and their total are here.', at: nav('/wallets') },
+  ]) },
+  { id: 'budgetHistory', title: 'Budget history', sub: 'Compare your months with your plan.', steps: (s) => [
+    { ...to('open', 'Here you compare your months with your plan. Tap here to continue.', '/budgets'), done: (_, path) => path.startsWith('/budgets') },
+    { id: 'webHistory.tab', text: 'Tap History to continue.', at: q('.tabs a[href="/budgets/history"]'), done: (_, path) => path === '/budgets/history' },
+    ...onPage('/budgets/history', [
+      { id: 'chart', text: Object.values(s.data.budgets).some((c) => c > 0) ? 'Each bar is a month against its plan. Tap a bar to open that month.' : 'Each month with a budget gets a bar here, next to its plan.', at: q('section[aria-label="Spent and planned for each month"]') },
+      { id: 'range', text: 'Switch between 6 and 12 months.', at: q('.seg[aria-label="How many months"]') },
+      { id: 'webHistory.done', text: 'This is how often you stayed on plan. Only finished months count.', at: q('.main .cols.c3'), maybe: true },
+      { id: 'note', text: 'That is your history. You can replay this guide in Settings.' },
+    ]),
+  ] },
+  { id: 'wallets', title: 'Wallets', sub: 'Keep each bank or currency apart and see the total.', steps: (s) => [
+    to('open', 'Wallets show all your balances in one place. Tap here to continue.', '/wallets'),
+    ...onPage('/wallets', [
+      { id: 'list', text: 'Each wallet has its own balance. Later, tap one to see its transactions.', at: panel('Your wallets') },
+      ...(s.manages && s.real?.place.kind !== 'group' ? [{ id: 'rename', text: 'Is your main wallet at a bank? Later, open it and tap Rename to give it that bank’s name.', at: () => panel('Your wallets')()?.querySelector('.li') }] : []),
+      ...(s.data.wallets.length > 1 ? [{ id: 'total', text: 'This is everything added up in your main currency.', at: part(0) }] : []),
+      { id: 'income', text: 'This is what came in this month, from every wallet.', at: () => [...document.querySelectorAll('.card')].find((c) => c.querySelector('h2')?.textContent?.startsWith('Income in')), maybe: true },
+      { id: 'transfer', text: 'Transfer moves money between your wallets.', at: text('.top .btn', 'Transfer'), maybe: true },
+      ...(s.manages ? [{ id: 'new', text: 'Do you use another bank or currency? Create a wallet for it here.', at: text('.top .btn', 'New wallet') }] : []),
+    ]),
+  ] },
+  { id: 'allWallets', title: 'All wallets together', sub: 'See every wallet added up and choose what counts.', view: 'all', steps: (s) => (s.data.wallets.length > 1 ? onPage('/', [
+    { id: 'switcher', text: 'This button switches wallets. All wallets is at the top of its list, with each wallet below.', at: wallets },
+    { id: 'card', text: 'This is All wallets: every wallet that counts, added up in your main currency.', at: part(0) },
+    { id: 'transactions', text: 'The transactions of these wallets are together here. Each one shows its wallet.', at: panel('Transactions') },
+    { id: 'budget', text: 'The gear sets one total for all these wallets. If you want, split it between them with the sliders.', at: q('.dk button[aria-label="Edit budget"]') },
+    // On the phones + asks for the wallet first.
+    { id: 'add', text: 'A new transaction goes to the wallet that you choose in its form.', at: add },
+    { id: 'count', text: 'You choose which wallets count. Later, tap here and open Wallets in this view.', at: wallets },
+    { id: 'views', text: 'You can also make your own views with just some wallets. Later, tap here and choose New view.', at: wallets },
+  ]) : [
+    to('open', 'All wallets appears once you have a second wallet. Tap here to continue.', '/wallets'),
+    ...onPage('/wallets', [s.manages ? { id: 'new', text: 'Create a wallet here for each bank or currency. Then look for the wallet button at the top of Home.', at: text('.top .btn', 'New wallet') } : { id: 'webWallets.owner', text: 'Here the owner of the group creates the wallets.', at: panel('Your wallets') }]),
+  ]) },
+  // A group starts on a phone. Here a person opens it, sees its people and invites them.
+  { id: 'familyGroup', title: 'Family group', sub: 'Share a budget and choose what each person sees.', show: (s) => s.real?.place.kind === 'group' || !!s.real && (!!s.join || s.places.some((p) => p.kind === 'group')), steps: (s) => {
+    const me = s.real?.people.find((p) => p.id === s.me.id), group = s.real?.place.kind === 'group', many: Step[] = s.places.length < 2 ? [] : [{ id: 'spaces', text: 'Personal and each group keep separate data. This button switches everything you see here.', at: space, maybe: true, page: '/' }];
+    if (group) return [...many, ...(s.real!.people.length ? [
+      { id: 'webGroup.people', text: 'The people of this group are here. Tap here to continue.', at: q('a.linkrow[href="/people"]'), done: (_: Store, path: string) => path === '/people' },
+      ...onPage('/people', [
+        { id: 'people', text: !me || seesAll(me) ? 'Choose a person to see what is open to them, their limits and their alerts. The owner changes these on the phone.' : 'Choose yourself to see what is open to you and your limits. The owner of the group chose them.', at: q('.faces') },
+        { id: 'webGroup.invite', text: 'Invite someone who uses the website or Android here.', at: text('.top .btn', 'Invite'), maybe: true },
+      ]),
+    ] : [])];
+    return [...many, { ...to('webGroup.settings', 'A group is a shared space, apart from Personal. Tap here to continue.', '/settings') }, ...onPage('/settings', [{ id: 'webGroup.panel', text: s.places.some((p) => p.kind === 'group') ? 'To invite someone or see the people, open your group first.' : 'A group starts on a phone. If someone invited you, paste the link here to join.', at: panel('Family group'), maybe: true }])];
+  } },
+  { id: 'yourData', title: 'Sync, backups and import', sub: 'Keep your data safe and bring in bank statements.', show: (s) => !!s.real, steps: (s) => [
+    to('webData.settings', 'Your data options are in Settings. Tap here to continue.', '/settings'),
+    ...onPage('/settings', [
+      { id: 'sync', text: 'Your data is kept in your own Google Drive. A phone that syncs with this same Google account gets what you change here.', at: () => panel('Your data in Google Drive')() ?? panel('Your data from Google Drive')() },
+      { id: 'webData.read', text: 'To bring in newer changes from a phone, read your data again.', at: text('.main .btn', 'Read again') },
+      ...(s.own ? [{ id: 'webData.back', text: 'This takes back what was changed on the web. What the phones saved stays.', at: () => text('.main .btn', 'Take back')()?.closest('.bn'), maybe: true }] : []),
+      { id: 'backups', text: 'Backups and bank statement import are in the phone app: My Account, then Settings.' },
+    ]),
   ] },
 ];
 const SETUP = ['salaryAndExpenses', 'firstBudget', 'allocations'];
@@ -121,9 +187,12 @@ export function Coach() {
   const [rect, setRect] = useState<DOMRect | null>(null);
   const card = useRef<HTMLDivElement>(null), [size, setSize] = useState({ w: 340, h: 150 });
   const state = useRef({ s, path }); state.current = { s, path };
-  const begin = (id: string) => { const guide = GUIDES.find((g) => g.id === id)!; go('/'); s.close(); s.setMonth(monthOf(s.today)); setNow({ guide, steps: guide.steps(s), at: 0, had: guide.saved?.(s) ?? 0 }); };
-  const end = () => { if (now) note(me, now.guide.id); setNow(null); };
-  const next = setup && !now ? SETUP.find((id) => !seen(me).includes(id)) : undefined, ask = next && !s.layer ? GUIDES.find((g) => g.id === next) : undefined;
+  /** A guide that waits for its view and month to be on the screen: what it says depends on them. */
+  const [coming, setComing] = useState<Guide | null>(null);
+  const begin = (id: string) => { const guide = GUIDES.find((g) => g.id === id)!; go('/'); s.close(); s.setMonth(monthOf(s.today)); s.hold(guide.view ?? 'main'); setNow(null); setComing(guide); };
+  useEffect(() => { if (!coming || s.held !== (coming.view ?? 'main') || s.month !== monthOf(s.today)) return; setComing(null); setNow({ guide: coming, steps: coming.steps(s), at: 0, had: coming.saved?.(s) ?? 0 }); });
+  const end = () => { if (now) note(me, now.guide.id); setNow(null); s.hold(null); };
+  const next = setup && !now && !coming ? SETUP.find((id) => !seen(me).includes(id)) : undefined, ask = next && !s.layer ? GUIDES.find((g) => g.id === next) : undefined;
 
   useEffect(() => { const on = (e: Event) => { setWelcome(false); begin((e as CustomEvent<string>).detail); }; addEventListener('guide', on); return () => removeEventListener('guide', on); });
   const step = now?.steps[now.at];
@@ -131,6 +200,7 @@ export function Coach() {
     if (!now || !step) return;
     let old = '', last: Element | null = null, tries = 0;
     const to = (at: number) => (at >= now.steps.length ? end() : setNow({ ...now, at, had: now.had }));
+    if (step.page && state.current.path !== step.page) go(step.page);
     const look = () => {
       const { s, path } = state.current;
       if (step.layer && s.layer?.kind !== step.layer) {
@@ -144,6 +214,7 @@ export function Coach() {
       // What it points at is not on this screen. It waits a little, then the card stands alone.
       if (el && el !== last) { last = el; el.scrollIntoView({ block: 'nearest' }); }
       if (!el && step.at && ++tries < 8) return;
+      if (!el && step.maybe) return to(now.at + 1);
       const r = el?.getBoundingClientRect() ?? null, key = r ? [r.left, r.top, r.width, r.height].map(Math.round).join() : 'none';
       if (key !== old) { old = key; setRect(r); }
     };
@@ -161,7 +232,7 @@ export function Coach() {
     {spot && <div className="coach-spot" aria-hidden style={{ left: spot.left - 6, top: spot.top - 6, width: spot.width + 12, height: spot.height + 12 }} />}
     <div ref={card} className="coach at" role="status" style={place(spot, size.w, size.h, step.id === 'add' || step.id === 'webStart.choose')}>
       <p>{words(step.text)}</p>
-      <div className="row"><button type="button" className="lk" onClick={() => { end(); setSetup(false); }}>{ends ? '' : 'Stop the guide'}</button><span className="sp" /><span className="xs mut">{now.at + 1} of {now.steps.length}</span>{!turn && <Button look="sm" onClick={() => (ends ? end() : setNow({ ...now, at: now.at + 1 }))}>{ends ? 'Done' : 'Next'}</Button>}</div>
+      <div className="row"><button type="button" className="lk" onClick={() => { end(); setSetup(false); }}>{ends ? '' : 'Stop the guide'}</button><span className="sp" /><span className="xs mut">{now.at + 1} of {now.steps.length}</span>{!turn && <Button look="sm" onClick={() => { if (ends) return end(); if (s.layer && !now.steps[now.at + 1].layer) s.close(); setNow({ ...now, at: now.at + 1 }); }}>{ends ? 'Done' : 'Next'}</Button>}</div>
     </div>
   </>;
 }
@@ -170,5 +241,5 @@ export function Coach() {
 export function GuideList() {
   const s = useStore();
   if (!s.can) return null;
-  return <Panel title="App guides">{GUIDES.map((g) => <button key={g.id} type="button" className="li" style={{ width: '100%' }} onClick={() => start(g.id)}><span className="tx"><b>{g.title}</b><span className="xs mut">{g.sub}</span></span><span className="mut"><Icon n="chevron-right" s={18} /></span></button>)}</Panel>;
+  return <Panel title="App guides">{GUIDES.filter((g) => !g.show || g.show(s)).map((g) => <button key={g.id} type="button" className="li" style={{ width: '100%' }} onClick={() => start(g.id)}><span className="tx"><b>{g.title}</b><span className="xs mut">{g.sub}</span></span><span className="mut"><Icon n="chevron-right" s={18} /></span></button>)}</Panel>;
 }
