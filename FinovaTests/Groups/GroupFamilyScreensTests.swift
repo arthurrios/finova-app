@@ -111,6 +111,35 @@ final class GroupFamilyScreensTests: XCTestCase {
         XCTAssertTrue(window.rootViewController?.presentedViewController is UIAlertController)
     }
 
+    /// No keyboard appears in a test, so its news is posted, with the page as small as it gets.
+    func testTheFieldBeingTypedInIsInView() throws {
+        let store = try store()
+        let keys = [TransactionCategory.utilities, .salary, .groceries].map(\.key)
+        for key in keys {
+            XCTAssertTrue(db.runStatement("""
+                INSERT OR IGNORE INTO BudgetAllocations (month_date, category_key, allocated_amount, is_recurring, shared_group_id)
+                VALUES (?, ?, 90000, 0, ?);
+                """, [Date().monthAnchor, key, group]))
+        }
+        store.reload()
+        store.update { $0.setPreset(.teen, for: self.ana) }
+        store.update { $0.updateAccess(of: self.ana) { access in keys.forEach { access.setShare(.ownLimit(10_000), for: $0) } } }
+        window.frame.size.height = 480
+        let screen = FamilyAccessViewController(store: store, personId: ana)
+        show(GroupsUI.sheet(screen))
+        for field in all(UITextField.self, in: screen.stack) {
+            XCTAssertTrue(field.becomeFirstResponder())
+            NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil)
+            settle()
+            XCTAssertTrue(screen.carousel.isHidden, "room for the field")
+            let place = field.convert(field.bounds, to: screen.scroll)
+            XCTAssertTrue(screen.scroll.bounds.contains(CGPoint(x: place.midX, y: place.minY + 1)), "\(place) in \(screen.scroll.bounds)")
+            XCTAssertTrue(screen.scroll.bounds.contains(CGPoint(x: place.midX, y: place.maxY - 1)), "\(place) in \(screen.scroll.bounds)")
+        }
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        XCTAssertFalse(screen.carousel.isHidden)
+    }
+
     func testAlertSwitchesFitWhatThePersonSees() throws {
         let store = try store()
         store.update { $0.setPreset(.teen, for: self.ana) }

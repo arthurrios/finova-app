@@ -338,11 +338,20 @@ class FamilyStackViewController: UIViewController {
     let carousel = FamilyPeopleCarousel()
     let stack = UIStackView(axis: .vertical, spacing: Metrics.spacing3)
     let bottom = UIStackView(axis: .vertical, spacing: Metrics.spacing2)
-    private let scroll = UIScrollView()
+    let scroll = UIScrollView()
+    /// A screen with nobody to pick.
+    var hidesCarousel = false { didSet { updateCarousel() } }
+    private var isTyping = false { didSet { updateCarousel() } }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Colors.sheetSurface
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(keyboardWillShow), name: UIResponder.keyboardWillShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(showActiveField), name: UIResponder.keyboardDidShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardWillHide), name: UIResponder.keyboardWillHideNotification, object: nil)
+        // From one amount to the next, with the keyboard already up.
+        center.addObserver(self, selector: #selector(fieldBegan), name: UITextField.textDidBeginEditingNotification, object: nil)
         scroll.keyboardDismissMode = .interactive
         scroll.alwaysBounceVertical = true
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -366,6 +375,40 @@ class FamilyStackViewController: UIViewController {
             stack.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: Metrics.spacing5),
             stack.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -Metrics.spacing5),
         ])
+    }
+
+    // MARK: - The keyboard
+
+    private func updateCarousel() { carousel.isHidden = hidesCarousel || isTyping }
+
+    @objc private func keyboardWillShow() {
+        // The keyboard of another screen (a sheet over this one, an alert).
+        guard activeField(in: stack) != nil else { return }
+        isTyping = true
+        fieldBegan()
+    }
+
+    @objc private func keyboardWillHide() { isTyping = false }
+
+    /// After this turn: a field that was just added has no place yet.
+    @objc private func fieldBegan() {
+        DispatchQueue.main.async { [weak self] in self?.showActiveField() }
+    }
+
+    /// The field being typed in, with its title when both fit between the top and the button.
+    @objc func showActiveField() {
+        guard viewIfLoaded?.window != nil, let field = activeField(in: stack) else { return }
+        view.layoutIfNeeded()
+        var target: UIView = field
+        while let parent = target.superview, parent !== stack, parent.bounds.height + 2 * Metrics.spacing3 <= scroll.bounds.height {
+            target = parent
+        }
+        let space = max(0, min(Metrics.spacing3, (scroll.bounds.height - target.bounds.height) / 2))
+        scroll.scrollRectToVisible(target.convert(target.bounds, to: scroll).insetBy(dx: 0, dy: -space), animated: true)
+    }
+
+    private func activeField(in view: UIView) -> UIView? {
+        view.isFirstResponder ? view : view.subviews.lazy.compactMap { self.activeField(in: $0) }.first
     }
 
     func show(_ sections: [UIView], scrollToTop: Bool = false) {

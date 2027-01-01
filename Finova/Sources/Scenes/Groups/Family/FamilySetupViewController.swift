@@ -117,7 +117,7 @@ final class FamilySetupViewController: FamilyStackViewController {
         progress.setProgress(Float(step.rawValue + 1) / Float(steps), animated: view.window != nil)
         progress.accessibilityLabel = "family.setup.progress".localized(step.rawValue + 1, steps)
 
-        carousel.isHidden = step == .name
+        hidesCarousel = step == .name
         carousel.configure(FamilyUI.items(people, store: store, caption: caption, done: isDone),
                            selected: step == .ready || step == .people ? nil : selected)
         show([progress, FamilyUI.label("family.setup.\(step).message".localized, Fonts.textSM, Colors.gray500)] + content(),
@@ -295,7 +295,7 @@ final class FamilyAddPersonViewController: FamilyStackViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "family.add.title".localized
-        carousel.isHidden = true
+        hidesCarousel = true
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         nameField.textField.autocapitalizationType = .words
