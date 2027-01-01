@@ -31,6 +31,9 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.CornerRadius
 import androidx.compose.foundation.layout.size
@@ -159,6 +162,10 @@ fun DashboardScreen(
     val addBudgetLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
         com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
     )
+    // A group that just became a part (or whole again) starts on the month side.
+    val isPart = state.family != null
+    var wasPart by rememberSaveable { mutableStateOf(isPart) }
+    LaunchedEffect(isPart) { if (wasPart != isPart) { wasPart = isPart; showingBudget = false } }
     val container = androidx.compose.ui.platform.LocalContext.current.appContainer
     val coachSession = coachMarks?.session?.collectAsStateWithLifecycle()
     val reminder = coachMarks?.reminder?.collectAsStateWithLifecycle()
@@ -210,6 +217,18 @@ fun DashboardScreen(
                 spaceTitle = spaceTitle,
                 onSpaceTitle = onSpaceTitle,
             )
+            if (state.family?.hasArrived == false) HomePullToRefresh(Modifier.weight(1f)) {
+                // Pulled down, it asks for the part again.
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.S4)) {
+                    com.arthurrios.finova.ui.family.FamilyNote(
+                        stringResource(
+                            R.string.family_space_waiting,
+                            state.family.ownerName.ifEmpty { stringResource(R.string.groups_denied_theOwner) },
+                        ),
+                        androidx.compose.material.icons.Icons.Outlined.HourglassEmpty, warning = true,
+                    )
+                }
+            }
             if (state.months.isNotEmpty()) HomePullToRefresh(Modifier.weight(1f)) {
                 Spacer(Modifier.height(Spacing.S3))
                 MonthTabs(
@@ -262,7 +281,7 @@ fun DashboardScreen(
         // On the budget face the add button adds an allocation, as on iOS.
         val onAdd = {
             if (onAddToWallet != null) onAddToWallet(showingBudget, state.months.getOrNull(pagerState.currentPage)?.month)
-            else if (showingBudget) {
+            else if (showingBudget && state.family == null) {
                 if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addBudgetLock)) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
             } else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true
         }
@@ -287,7 +306,7 @@ fun DashboardScreen(
                 .padding(bottom = Spacing.S2)
                 .coachMarkTarget(CoachMarkTarget.DashboardAdd),
         ) {
-            com.arthurrios.finova.ui.groups.LockBadged(locked = addLock != null && onAddToWallet == null && !showingBudget) {
+            com.arthurrios.finova.ui.groups.LockBadged(locked = addLock != null && onAddToWallet == null && (!showingBudget || state.family != null)) {
                 Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.dashboard_add_transaction))
             }
         }
@@ -470,7 +489,7 @@ private fun MonthPage(
     showsUnplanned: Boolean,
     showsAd: Boolean = false,
 ) {
-    if (showingBudget) {
+    if (showingBudget && page.family?.isEmpty != true) {
         BudgetFace(
             if (showsUnplanned) page else page.copy(unplanned = emptyList()), state.currencyCode, state.valuesHidden, state.tagBook, onFlip, onOpenBudgets, onOpenAllocation, onOpenTags, onEditTag,
             onOpenHistory = onOpenHistory, spendHistories = actions::spendHistories, createTag = actions::createTag, onPlan = onPlan,
@@ -582,7 +601,8 @@ internal fun BudgetFace(
     var creatingTag by remember { mutableStateOf(false) }
     val breakdown = remember(page, state.tagBook) {
         com.arthurrios.finova.domain.tags.AllocationTagBreakdown.of(
-            page.allocations, page.offPlan, page.unallocated.unallocated, page.unallocated.totalBudget, state.tagBook,
+            page.allocations, page.offPlan, page.unallocated.unallocated, page.unallocated.totalBudget,
+            if (page.family == null) state.tagBook else com.arthurrios.finova.domain.tags.AllocationTagBook(),
         )
     }
     var chosenTag by rememberSaveable(page.month) { mutableStateOf<String?>(null) }
@@ -605,7 +625,7 @@ internal fun BudgetFace(
             currencyCode = state.currencyCode,
             valuesHidden = state.valuesHidden,
             onFlipBack = onFlip,
-            onHistory = onOpenHistory?.let { open -> { open(page.month) } },
+            onHistory = onOpenHistory?.takeIf { page.family == null }?.let { open -> { open(page.month) } },
             onSettings = { onOpenBudgets(page.month) },
             onDefineBudget = { onOpenBudgets(page.month) },
             onOpenCategory = { onOpenAllocation(page.month, it) },
@@ -616,8 +636,10 @@ internal fun BudgetFace(
         )
         Spacer(Modifier.height(Spacing.S4))
         // The count beside a filtered list is the filtered count, as on iOS.
-        val count = allocations.size + unplanned.size + offPlan.size
-        val projection = page.projection()
+        val family = page.family
+        val familyRows = family?.rows.orEmpty()
+        val count = allocations.size + unplanned.size + offPlan.size + familyRows.size
+        val projection = if (family == null) page.projection() else null
         CardHeader(stringResource(R.string.budget_allocations_title), count) {
             // Silent without a projection: the card hides the block it would explain.
             if (projection != null) {
@@ -630,7 +652,7 @@ internal fun BudgetFace(
                     )
                 }
             }
-            Text(
+            if (family == null) Text(
                 stringResource(R.string.budget_tags_manage),
                 style = FinovaType.TitleXS,
                 color = FinovaColors.MainMagenta,
@@ -649,7 +671,7 @@ internal fun BudgetFace(
                 onDismiss = { explaining = false },
             )
         }
-        if (breakdown.hasTags) {
+        if (breakdown.hasTags && family == null) {
             com.arthurrios.finova.ui.tags.TagStrip(
                 breakdown = breakdown,
                 selectedTagId = selectedTag,
@@ -694,6 +716,12 @@ internal fun BudgetFace(
                         if (index > 0 || allocations.isNotEmpty() || unplanned.isNotEmpty()) HorizontalDivider(color = FinovaColors.Gray300)
                         com.arthurrios.finova.ui.budget.OffPlanRowView(spending, state.currencyCode, state.valuesHidden) {
                             onOpenAllocation(page.month, spending.category)
+                        }
+                    }
+                    itemsIndexed(familyRows, key = { _, r -> "f${r.key}" }) { index, row ->
+                        if (index > 0 || allocations.isNotEmpty()) HorizontalDivider(color = FinovaColors.Gray300)
+                        com.arthurrios.finova.ui.budget.FamilyRowView(row) {
+                            onOpenAllocation(page.month, com.arthurrios.finova.domain.model.TransactionCategory.fromKey(row.key))
                         }
                     }
                 }

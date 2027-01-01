@@ -34,6 +34,8 @@ data class DashboardUiState(
     val allocationRows: List<AllocationRow> = emptyList(),
     /** The account's allocation tags (a lens over categories; see AllocationTagBook). */
     val tagBook: com.arthurrios.finova.domain.tags.AllocationTagBook = com.arthurrios.finova.domain.tags.AllocationTagBook(),
+    /** Set in a group this person sees only a part of: every number in [months] then comes from it. */
+    val family: com.arthurrios.finova.domain.groups.FamilySpace? = null,
 )
 
 /** One page of the month carousel: the month card plus that month's transactions. */
@@ -65,6 +67,8 @@ data class MonthPageUi(
     val commitment: com.arthurrios.finova.domain.allocation.BalanceCommitment? = null,
     /** The balance the budget side starts from when it is not this card's own: a wallet's budget is its whole currency's. */
     val budgetBalance: Long? = null,
+    /** What a family member may see of this month, in place of the group's own numbers. */
+    val family: com.arthurrios.finova.ui.family.FamilyMonth? = null,
 ) {
     val hasBudget: Boolean get() = (budgetLimit ?: 0) > 0
 

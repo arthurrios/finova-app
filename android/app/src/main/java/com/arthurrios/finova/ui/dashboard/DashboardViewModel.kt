@@ -16,6 +16,7 @@ import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.series.SeriesRules
 import com.arthurrios.finova.domain.time.BusinessDayAdjuster
 import com.arthurrios.finova.domain.time.SeriesMonths
+import com.arthurrios.finova.ui.family.limited
 import com.arthurrios.finova.ui.addtransaction.AddMode
 import com.arthurrios.finova.ui.addtransaction.AddTransactionRequest
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +45,8 @@ class DashboardViewModel(
     private val followIncome: com.arthurrios.finova.data.BudgetFollowsIncomeService? = null,
     /** Saves an income's parts in wallets ("Split across wallets"). */
     private val wallets: com.arthurrios.finova.domain.wallet.WalletService? = null,
+    /** The group's part on a limited person's phone; null for everyone who sees it all. */
+    family: kotlinx.coroutines.flow.Flow<com.arthurrios.finova.domain.groups.FamilySpace?> = kotlinx.coroutines.flow.flowOf(null),
 ) : ViewModel(), DashboardActions {
 
     /** "Rate updated: US$ 1 = R$ 5,7651", at most once an hour. */
@@ -71,14 +74,21 @@ class DashboardViewModel(
         repository.ledgerRows,
         combine(repository.budgets, repository.balanceOffset, cardRepository.activeCards, allocationRepository.all, repository.statements, ::Inputs),
         selectedMonth,
-        combine(valuesHidden, showsDailyChart, ::Pair),
+        combine(valuesHidden, showsDailyChart, family, ::Triple),
         tagRepository?.book ?: kotlinx.coroutines.flow.flowOf(com.arthurrios.finova.domain.tags.AllocationTagBook()),
-    ) { rows, (budgets, offset, cards, allocations, statements), selected, (hidden, chart), tagBook ->
+    ) { rows, (budgets, offset, cards, allocations, statements), selected, (hidden, chart, part), tagBook ->
         // Allocation spending counts stored rows only, never the synthetic statement rows.
         val stored = rows.filterNot { it.isCreditCardStatement }
         latestRows = rows
         latestOffset = offset
         latestAllocations = allocations
+        // The whole group may still be on this phone: nothing of it shows until this person's part is here.
+        if (part?.hasArrived == false) {
+            return@combine DashboardUiState(
+                userName = settings.currentUserName()?.takeIf { it.isNotBlank() } ?: "User", currencyCode = settings.currencyCode,
+                valuesHidden = hidden, selectedMonth = selected, isLoading = false, family = part,
+            )
+        }
         val day = today()
         val thisMonth = YearMonth.from(day)
         val months = SeriesMonths.carouselMonths(thisMonth)
@@ -119,13 +129,14 @@ class DashboardViewModel(
                     transactions = listed[summary.month].orEmpty()
                         .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
                         .map { tx -> tx.toRowUi().let { if (tx.id in splitSent) it.copy(isSplit = true) else it } },
-                )
+                ).let { page -> if (part == null) page else page.limited(part.view(page.month), part.card(page.month)) }
             },
             selectedMonth = selected,
             isLoading = false,
             cards = cards,
             allocationRows = allocations,
             tagBook = tagBook,
+            family = part,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState(selectedMonth = SeriesMonths.todayIndex()))
 
@@ -157,10 +168,10 @@ class DashboardViewModel(
         selectedMonth.value = index
     }
 
-    override fun balanceForDay(page: MonthPageUi, day: Int): Long =
+    override fun balanceForDay(page: MonthPageUi, day: Int): Long = page.family?.balance(day) ?:
         LedgerCalculator.balanceOn(latestRows, latestOffset, page.month.atDay(day.coerceIn(1, page.month.lengthOfMonth())))
 
-    override fun dailyBalances(page: MonthPageUi): List<Long> =
+    override fun dailyBalances(page: MonthPageUi): List<Long> = page.family?.card?.dayBalances ?:
         LedgerCalculator.dailyBalances(latestRows, latestOffset, page.month)
 
     override fun onToggleDailyChart() {

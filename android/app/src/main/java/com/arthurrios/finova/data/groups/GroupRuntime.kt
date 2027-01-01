@@ -38,6 +38,7 @@ import com.arthurrios.finova.domain.ledger.LedgerCalculator
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 /**
@@ -128,6 +129,16 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         return com.arthurrios.finova.domain.groups.FamilySpace.load(groupId, account, local) {
             com.arthurrios.finova.domain.groups.FamilyLedgerReader.entries(rows)
         }
+    }
+
+    /** [familySpace], again after every change of the group or its rows. Null at once in Personal. */
+    fun familyFlow(groupId: String?, account: String?): kotlinx.coroutines.flow.Flow<com.arthurrios.finova.domain.groups.FamilySpace?> {
+        if (groupId == null || account == null) return kotlinx.coroutines.flow.flowOf(null)
+        return kotlinx.coroutines.flow.combine(changes, container.financeRepository(DataSpace(groupId, account)).ledgerRows) { _, rows ->
+            com.arthurrios.finova.domain.groups.FamilySpace.load(groupId, account, local(account)) {
+                com.arthurrios.finova.domain.groups.FamilyLedgerReader.entries(rows)
+            }
+        }.flowOn(kotlinx.coroutines.Dispatchers.IO)
     }
 
     fun isLimited(groupId: String?, account: String?): Boolean = groupId != null && account != null &&
