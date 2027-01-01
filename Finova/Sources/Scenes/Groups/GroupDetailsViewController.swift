@@ -3,7 +3,7 @@
 //  Finova
 //
 //  The group screen (family groups step 6b), from the space switcher and from Settings: name,
-//  members (owner, members, "Former member" greyed), Invite, per-member permissions (owner only),
+//  the people as photos (tap one: what they see, owner only; + invites), "Former member" greyed,
 //  "Notify me about changes", Transparent Mode (the member's own switch), Leave or Delete group.
 //  Actions the user may not do keep their row with a lock; a tap says who did not give access.
 //
@@ -28,6 +28,7 @@ final class GroupDetailsViewController: UITableViewController {
     private let headerSubtitle = UILabel()
     private let renameButton = UIButton(type: .system)
     private var busy = false
+    private let people = FamilyPeopleCarousel()
 
     init(viewModel: GroupDetailsViewModel, makePermissions: @escaping (String) -> UIViewController) {
         self.viewModel = viewModel
@@ -54,6 +55,9 @@ final class GroupDetailsViewController: UITableViewController {
         tableView.register(GroupMemberCell.self, forCellReuseIdentifier: GroupMemberCell.reuseId)
         tableView.register(GroupSwitchCell.self, forCellReuseIdentifier: "switch")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "people")
+        people.onSelect = { [weak self] uid in self?.open(uid) }
+        people.onAdd = { [weak self] in self?.invite() }
         if navigationController?.viewControllers.first === self {
             navigationItem.leftBarButtonItem = UIBarButtonItem(
                 systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
@@ -157,7 +161,8 @@ final class GroupDetailsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section)! {
         case .backgroundRefresh: return showsBackgroundRefreshWarning ? 1 : 0
-        case .members: return viewModel.memberRows.count + 1
+        // The people as photos, then who left.
+        case .members: return 1 + formerRows.count
         case .settings: return settingsRows.count
         case .cloud: return viewModel.cloudRow == nil ? 0 : 1
         case .demo: return showsDemo ? demoRows.count : 0
@@ -190,7 +195,8 @@ final class GroupDetailsViewController: UITableViewController {
             return viewModel.isOwner ? "groups.delete.footer".localized : "groups.leave.footer".localized
         case .demo: return showsDemo ? "groups.demo.footer".localized : nil
         case .members:
-            return ["groups.members.photoNote".localized, myAlertsCode.map { "groups.alerts.code.member".localized($0) }]
+            return [viewModel.isOwner && viewModel.memberRows.contains(where: \.opensPermissions) ? "family.details.footer".localized : nil,
+                    "groups.members.photoNote".localized, myAlertsCode.map { "groups.alerts.code.member".localized($0) }]
                 .compactMap { $0 }.joined(separator: "\n\n")
         default: return nil
         }
@@ -213,16 +219,10 @@ final class GroupDetailsViewController: UITableViewController {
             BackgroundRefreshWarning.configure(cell)
             return cell
         case .members:
-            let rows = viewModel.memberRows
-            if indexPath.row < rows.count {
-                let row = rows[indexPath.row]
-                let cell = tableView.dequeueReusableCell(withIdentifier: GroupMemberCell.reuseId, for: indexPath) as! GroupMemberCell
-                let locked = !row.isMe && !row.isFormer && !row.isOwner && !viewModel.memberTapDecision(row.uid).isAllowed
-                cell.configure(row, photo: GroupFaces.shared.photo(of: row.uid, groupId: viewModel.groupId), locked: locked)
-                return cell
-            }
-            return actionCell(indexPath, title: "groups.details.invite".localized, image: "person.badge.plus",
-                              locked: !viewModel.inviteDecision.isAllowed)
+            guard indexPath.row > 0 else { return peopleCell(indexPath) }
+            let cell = tableView.dequeueReusableCell(withIdentifier: GroupMemberCell.reuseId, for: indexPath) as! GroupMemberCell
+            cell.configure(formerRows[indexPath.row - 1], photo: nil, locked: false)
+            return cell
         case .settings:
             let settingsRow = settingsRows[indexPath.row]
             if settingsRow == .copyPersonal {
@@ -295,6 +295,42 @@ final class GroupDetailsViewController: UITableViewController {
         }
     }
 
+    private var formerRows: [GroupDetailsViewModel.MemberRow] { viewModel.memberRows.filter(\.isFormer) }
+
+    private func peopleCell(_ indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "people", for: indexPath)
+        cell.backgroundColor = GroupsUI.cardRow
+        cell.selectionStyle = .none
+        if people.superview !== cell.contentView {
+            people.removeFromSuperview()
+            cell.contentView.addSubview(people)
+            let height = people.heightAnchor.constraint(equalToConstant: 122)
+            height.priority = UILayoutPriority(999)
+            NSLayoutConstraint.activate([
+                height,
+                people.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: Metrics.spacing3),
+                people.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -Metrics.spacing2),
+                people.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+                people.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+            ])
+        }
+        people.configure(viewModel.memberRows.filter { !$0.isFormer }.map { row in
+            FamilyPeopleCarousel.Item(id: row.uid, name: row.isMe ? "family.people.you".localized : row.firstName,
+                                      caption: row.subtitle, photo: GroupFaces.shared.photo(of: row.uid, groupId: viewModel.groupId))
+        }, selected: nil)
+        return cell
+    }
+
+    /// The owner opens what this person sees; anyone else is told who may.
+    private func open(_ uid: String) {
+        guard !busy, let row = viewModel.memberRows.first(where: { $0.uid == uid }), !row.isMe, !row.isOwner else { return }
+        if case .denied(let denial) = viewModel.memberTapDecision(uid) {
+            GroupsUI.showDenied(denial, action: .editPermissions(memberUid: uid), group: viewModel.group, from: self)
+            return
+        }
+        navigationController?.pushViewController(makePermissions(uid), animated: true)
+    }
+
     private func infoCell(_ indexPath: IndexPath, text: String, image: String) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
         cell.backgroundColor = GroupsUI.cardRow
@@ -332,18 +368,7 @@ final class GroupDetailsViewController: UITableViewController {
         case .backgroundRefresh:
             BackgroundRefreshWarning.openSettings()
         case .members:
-            let rows = viewModel.memberRows
-            if indexPath.row < rows.count {
-                let row = rows[indexPath.row]
-                guard !row.isMe, !row.isFormer, !row.isOwner else { return }
-                if case .denied(let denial) = viewModel.memberTapDecision(row.uid) {
-                    GroupsUI.showDenied(denial, action: .editPermissions(memberUid: row.uid), group: viewModel.group, from: self)
-                    return
-                }
-                navigationController?.pushViewController(makePermissions(row.uid), animated: true)
-            } else {
-                invite()
-            }
+            break  // the photos take their own taps
         case .settings:
             let settingsRow = settingsRows[indexPath.row]
             if settingsRow == .copyPersonal {
@@ -515,6 +540,7 @@ final class GroupDetailsViewController: UITableViewController {
     // MARK: - Invite
 
     private func invite() {
+        guard !busy else { return }
         if case .denied(let denial) = viewModel.inviteDecision {
             GroupsUI.showDenied(denial, action: .invite, group: viewModel.group, from: self)
             return

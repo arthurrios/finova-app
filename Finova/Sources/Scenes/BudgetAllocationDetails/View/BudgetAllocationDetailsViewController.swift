@@ -22,6 +22,7 @@ final class BudgetAllocationDetailsViewController: UIViewController {
     init(allocation: BudgetAllocation) {
         self.viewModel = BudgetAllocationDetailsViewModel(allocation: allocation)
         super.init(nibName: nil, bundle: nil)
+        viewModel.faceSource = AllocationDetailsFace.source(category: allocation.category, monthAnchor: allocation.monthDate)
     }
 
     /// Initialize with unallocated spending (unallocated mode)
@@ -54,6 +55,12 @@ final class BudgetAllocationDetailsViewController: UIViewController {
         navigationController?.setNavigationBarHidden(true, animated: false)
         mainView.delegate = self
         mainView.configure(with: viewModel)
+        // Family groups: who sees what was changed here, or came with a sync.
+        NotificationCenter.default.addObserver(self, selector: #selector(familyGroupsChanged), name: .familyGroupsChanged, object: nil)
+    }
+
+    @objc private func familyGroupsChanged() {
+        if viewModel.faceSource != nil { refreshAfterEdit() }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -90,6 +97,12 @@ extension BudgetAllocationDetailsViewController: BudgetAllocationDetailsViewDele
         } else {
             showDeleteConfirmation()
         }
+    }
+
+    func didTapWhoSees() {
+        guard let groupId = ActiveSpace.shared.groupId, let account = ActiveSpace.shared.currentAccount,
+              let store = GroupFamilyStore(groupId: groupId, account: account), store.mayLimit else { return }
+        present(GroupsUI.sheet(FamilyWhoSeesViewController(store: store, item: .allocation(viewModel.category.key))), animated: true)
     }
 
     func didTapCreateAllocation() {

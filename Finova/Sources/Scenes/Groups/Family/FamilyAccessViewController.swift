@@ -3,7 +3,8 @@
 //  Finova
 //
 //  Changing what people see after the group is set up: on the person (`FamilyAccessViewController`), or
-//  on one allocation or transaction (`FamilyWhoSeesViewController`). Both edit the same setting.
+//  on one allocation or transaction (`FamilyWhoSeesViewController`). Both edit the same setting. In a real
+//  group (`GroupFamilyStore`) the change waits for Save.
 //
 
 import UIKit
@@ -118,6 +119,8 @@ extension FamilyUI {
 final class FamilyAccessViewController: FamilyStackViewController {
     private let store: FamilyStore
     private var selected: String
+    /// Real group: today's switches, for a person with no choice yet.
+    var makeRole: ((String) -> UIViewController)?
 
     init(store: FamilyStore, personId: String) {
         self.store = store
@@ -130,7 +133,7 @@ final class FamilyAccessViewController: FamilyStackViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "family.access.title".localized
-        bottom.isHidden = true
+        setupSave(store) { [weak self] in self?.navigationController?.popViewController(animated: true) }
         carousel.onSelect = { [weak self] id in
             self?.selected = id
             self?.refresh(scrollToTop: true)
@@ -139,7 +142,7 @@ final class FamilyAccessViewController: FamilyStackViewController {
     }
 
     private func refreshCarousel() {
-        carousel.configure(FamilyUI.items(store.plan.invited, caption: { FamilyUI.presetName($0.access) }), selected: selected)
+        carousel.configure(FamilyUI.items(store.plan.invited, store: store, caption: store.caption), selected: selected)
     }
 
     private func refresh(scrollToTop: Bool = false) {
@@ -152,12 +155,26 @@ final class FamilyAccessViewController: FamilyStackViewController {
             self?.refresh()
         }
         var sections: [UIView] = [GroupsUI.headerLabel("family.access.preset".localized), chips]
-        guard let access = person.access else { return show(sections, scrollToTop: scrollToTop) }
+        guard let access = person.access else {
+            if store.isReal {
+                sections += [FamilyUI.note("family.access.today".localized(person.firstName), symbol: "eye.fill",
+                                           color: Colors.accentText, background: Colors.lowMagenta),
+                             FamilyUI.card([actionRow("family.access.role".localized, symbol: "slider.horizontal.3") { [weak self] in
+                                 guard let self, let role = self.makeRole?(person.id) else { return }
+                                 self.navigationController?.pushViewController(role, animated: true)
+                             }, removeRow(person)])]
+            }
+            return show(sections, scrollToTop: scrollToTop)
+        }
         sections.append(FamilyUI.label(access.preset.detail, Fonts.textXS, Colors.gray500))
 
         if !access.seesEverything {
-            sections += [GroupsUI.headerLabel("family.access.allocations".localized),
-                         FamilySharesEditor(store: store, personId: person.id) { [weak self] in self?.refreshCarousel() }]
+            sections.append(GroupsUI.headerLabel("family.access.allocations".localized))
+            if store.plan.allocations.isEmpty, access.preset != .child {
+                sections.append(FamilyUI.note("family.access.noAllocations".localized, symbol: "chart.pie.fill",
+                                              color: Colors.accentText, background: Colors.lowMagenta))
+            }
+            sections += [FamilySharesEditor(store: store, personId: person.id) { [weak self] in self?.refreshCarousel() }]
         }
         sections += [GroupsUI.headerLabel("family.access.sees".localized), FamilyUI.card([
             toggle("family.access.balance", access.seesBalance) { $0.seesBalance = $1 },
@@ -171,14 +188,64 @@ final class FamilyAccessViewController: FamilyStackViewController {
         let scopes = FamilyChips(titles: FamilyEditScope.allCases.map { "family.access.edits.\($0.rawValue)".localized })
         scopes.select(FamilyEditScope.allCases.firstIndex(of: access.edits))
         scopes.onSelect = { [weak self] index in self?.change { $0.edits = FamilyEditScope.allCases[index] } }
-        sections += [GroupsUI.headerLabel("family.access.does".localized), FamilyUI.card([
+        var does = [
             toggle("family.access.add", access.canAdd) { $0.canAdd = $1 },
             FamilyUI.padded([FamilyUI.label("family.access.edits".localized, Fonts.textSMBold), scopes]),
-            toggle("family.access.invite", access.canInvite) { $0.canInvite = $1 },
-            toggle("family.access.change", access.mayChangeAccess, detail: "family.access.change.detail",
-                   enabled: FamilyAccessRules.canGrantChangeAccess(actor: store.plan.owner, target: person)) { $0.setChangeAccess($1) },
-        ])]
+        ]
+        // A real group: only someone with the whole group can hand out its link, and only the owner's
+        // phone changes what others see.
+        if !store.isReal || access.seesEverything {
+            does.append(toggle("family.access.invite", access.canInvite) { $0.canInvite = $1 })
+        }
+        if !store.isReal {
+            does.append(toggle("family.access.change", access.mayChangeAccess, detail: "family.access.change.detail",
+                               enabled: FamilyAccessRules.canGrantChangeAccess(actor: store.plan.owner, target: person)) { $0.setChangeAccess($1) })
+        }
+        sections += [GroupsUI.headerLabel("family.access.does".localized), FamilyUI.card(does)]
+        if store.isReal {
+            sections.append(FamilyUI.card([actionRow("family.seeAs.row".localized(person.firstName), symbol: "eye") { [weak self] in
+                guard let self else { return }
+                self.present(FamilyDashboardViewController.screen(store: self.store, personId: person.id), animated: true)
+            }, removeRow(person)]))
+        }
         show(sections, scrollToTop: scrollToTop)
+    }
+
+    private func actionRow(_ title: String, symbol: String, color: UIColor = Colors.accentText, _ run: @escaping () -> Void) -> UIView {
+        var config = UIButton.Configuration.plain()
+        config.title = title
+        config.image = UIImage(systemName: symbol)
+        config.imagePadding = Metrics.spacing3
+        config.baseForegroundColor = color
+        config.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attrs in
+            var attrs = attrs
+            attrs.font = Fonts.textSMBold.font
+            return attrs
+        }
+        let button = UIButton(configuration: config, primaryAction: UIAction { _ in run() })
+        button.contentHorizontalAlignment = .leading
+        return button
+    }
+
+    private func removeRow(_ person: FamilyPerson) -> UIView {
+        actionRow("permissions.removeMember.button".localized, symbol: "person.badge.minus", color: Colors.mainRed) { [weak self] in
+            let alert = UIAlertController(title: "permissions.removeMember.confirm.title".localized,
+                                          message: "groups.permissions.remove.message".localized(person.name), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+            alert.addAction(UIAlertAction(title: "permissions.removeMember.button".localized, style: .destructive) { _ in
+                guard let self, let group = self.store as? GroupFamilyStore else { return }
+                Task { @MainActor in
+                    do {
+                        try await group.removeFromGroup(person)
+                        self.navigationController?.popViewController(animated: true)
+                    } catch {
+                        GroupsUI.showError(error, from: self)
+                    }
+                }
+            })
+            self?.present(alert, animated: true)
+        }
     }
 
     private func toggle(_ key: String, _ isOn: Bool, detail: String? = nil, enabled: Bool = true,
@@ -218,9 +285,7 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "family.who.title".localized
-        bottom.isHidden = true
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        setupSave(store) { [weak self] in self?.dismiss(animated: true) }
         carousel.onSelect = { [weak self] id in
             self?.selected = id
             self?.refresh()
@@ -232,7 +297,9 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
     /// What this person gets of the item, in a word or an amount.
     static func caption(_ person: FamilyPerson, item: Item, store: FamilyStore) -> String {
         if person.seesEverything { return "family.who.everything".localized }
-        guard let access = person.access else { return "family.preset.none".localized }
+        guard let access = person.access else {
+            return (store.isReal ? "family.who.everything" : "family.preset.none").localized
+        }
         switch item {
         case .allocation(let key):
             switch access.share(key) {
@@ -249,7 +316,7 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
     }
 
     private func refreshCarousel() {
-        carousel.configure(FamilyUI.items(store.plan.invited, caption: { Self.caption($0, item: item, store: store) }), selected: selected)
+        carousel.configure(FamilyUI.items(store.plan.invited, store: store, caption: { Self.caption($0, item: item, store: store) }), selected: selected)
     }
 
     private func refresh() {
@@ -260,6 +327,10 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
                                        color: Colors.accentText, background: Colors.lowMagenta)])
         }
         guard let access = person.access else {
+            if store.isReal {
+                return show([FamilyUI.note("family.who.today".localized(person.firstName), symbol: "eye.fill",
+                                           color: Colors.accentText, background: Colors.lowMagenta)])
+            }
             return show([FamilyUI.note("family.ready.notChosen".localized, symbol: "hourglass",
                                        color: Colors.warningAmber, background: Colors.lowAmber)])
         }
@@ -270,7 +341,7 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
     }
 
     private func showAllocation(_ key: String, person: FamilyPerson, access: FamilyAccess) {
-        guard let allocation = store.ledger.allocations.first(where: { $0.key == key }) else { return show([]) }
+        guard let allocation = store.plan.allocations.first(where: { $0.key == key }) else { return show([]) }
         let currency = store.plan.currency
         let given = FamilyUI.label("", Fonts.textXS, Colors.gray500)
         func showGiven() {
@@ -312,5 +383,73 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
             FamilyUI.label(entry.amount.currencyString(in: store.plan.currency), Fonts.textXS, Colors.gray500)])
         show([FamilyUI.card([FamilyUI.padded([title, chips])]),
               FamilyUI.label("family.who.transaction.note".localized(person.firstName), Fonts.textXS, Colors.gray500)])
+    }
+}
+
+// MARK: - Save
+
+extension FamilyStackViewController {
+    /// A real group: a Save button that wakes up with a change, and a question before a change is lost.
+    /// Made-up people: nothing to save. Ends with `close`.
+    func setupSave(_ store: FamilyStore, close: @escaping () -> Void) {
+        bottom.isHidden = !store.isReal
+        let leave = UIAction { [weak self, weak store] _ in
+            guard let self, let store, !store.changed.isEmpty else { return close() }
+            let alert = UIAlertController(title: "family.save.discard.title".localized, message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "family.save.discard.stay".localized, style: .cancel))
+            alert.addAction(UIAlertAction(title: "family.save.discard.leave".localized, style: .destructive) { _ in
+                store.discard()
+                close()
+            })
+            self.present(alert, animated: true)
+        }
+        if navigationController?.viewControllers.first === self {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: leave)
+        } else if store.isReal {
+            navigationItem.leftBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), primaryAction: leave)
+        }
+        guard store.isReal else { return }
+
+        let button = Button(variant: .base, label: "groups.save".localized)
+        button.addAction(UIAction { [weak self, weak store] _ in
+            guard let self, let store else { return }
+            self.confirmSave(store, close: close)
+        }, for: .touchUpInside)
+        bottom.addArrangedSubview(button)
+        let update = { [weak self, weak store, weak button] in
+            let waits = store?.changed.isEmpty == false
+            button?.isEnabled = waits
+            self?.navigationController?.isModalInPresentation = waits
+        }
+        store.observe(self, update)
+        update()
+    }
+
+    private func confirmSave(_ store: FamilyStore, close: @escaping () -> Void) {
+        view.endEditing(true)
+        let save = { [weak self] in
+            guard let self else { return }
+            self.view.isUserInteractionEnabled = false
+            Task { @MainActor in
+                defer { self.view.isUserInteractionEnabled = true }
+                do {
+                    try await store.save()
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    self.navigationController?.isModalInPresentation = false
+                    close()
+                } catch {
+                    GroupsUI.showError(error, from: self)
+                }
+            }
+        }
+        // The first time something is hidden from someone, say when it really happens.
+        let people = (store as? GroupFamilyStore)?.newlyLimited ?? []
+        guard !people.isEmpty else { return save() }
+        let names = ListFormatter.localizedString(byJoining: people.map(\.firstName))
+        let alert = UIAlertController(title: "family.save.title".localized(names), message: "family.save.message".localized,
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "groups.save".localized, style: .default) { _ in save() })
+        present(alert, animated: true)
     }
 }

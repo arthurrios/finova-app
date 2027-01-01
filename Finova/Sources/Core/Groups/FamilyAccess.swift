@@ -6,8 +6,8 @@
 //  per person, and per allocation an own limit, progress only, or hidden. Pure values: no database,
 //  no cloud, no UIKit, so every rule here is tested on its own (`FamilyAccessTests`).
 //
-//  NOT CONNECTED YET: nothing here is saved or synced. `FamilyMemberView` is the exact part of the
-//  group a limited member's phone may receive; the split storage that sends only that part comes later.
+//  `FamilyMemberView` is the exact part of the group a limited member's phone may receive. Saved and
+//  sent by `FamilyGroupStore` and `FamilyPartService`.
 //
 //  Amounts are in minor units (cents).
 //
@@ -416,12 +416,17 @@ struct FamilyAllocationDetail: Equatable {
 
     /// Nil when this person may not see the allocation at all.
     static func make(_ key: String, for person: FamilyPerson, people: [FamilyPerson], ledger: FamilyLedger) -> FamilyAllocationDetail? {
-        let view = FamilyMemberView.make(for: person, in: ledger)
+        make(key, for: person, people: people, view: FamilyMemberView.make(for: person, in: ledger), allocations: ledger.allocations)
+    }
+
+    /// - Parameter view: what this person may see of the month.
+    static func make(_ key: String, for person: FamilyPerson, people: [FamilyPerson], view: FamilyMemberView,
+                     allocations: [FamilyAllocation]) -> FamilyAllocationDetail? {
         let entries = view.entries.filter { $0.categoryKey == key && !$0.isIncome }
         func spent(_ entries: [FamilyEntry]) -> Int { entries.reduce(0) { $0 + $1.amount } }
 
         if person.seesEverything {
-            guard let allocation = ledger.allocations.first(where: { $0.key == key }) else { return nil }
+            guard let allocation = allocations.first(where: { $0.key == key }) else { return nil }
             return FamilyAllocationDetail(
                 amounts: .group(limit: allocation.amount, used: spent(entries)),
                 parts: split(allocation, people: people, entries: entries), entries: entries)
@@ -486,6 +491,14 @@ struct FamilyPlan: Equatable {
     var currency: String
     private(set) var people: [FamilyPerson]
     private(set) var allocations: [FamilyAllocation] = []
+
+    /// A group that exists. The owner comes first.
+    init(name: String, currency: String, people: [FamilyPerson], allocations: [FamilyAllocation]) {
+        self.name = name
+        self.currency = currency
+        self.people = people.filter(\.isOwner) + people.filter { !$0.isOwner }
+        self.allocations = allocations
+    }
 
     init(currency: String, owner: FamilyPerson) {
         self.currency = currency

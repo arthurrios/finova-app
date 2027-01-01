@@ -37245,6 +37245,278 @@
         }
       }
     },
+    "family.space.waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ chose what you see in this group. Your part is on its way: it arrives when their iPhone syncs."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ escolheu o que você vê neste grupo. A sua parte está a caminho: ela chega quando o iPhone dessa pessoa sincronizar."
+          }
+        }
+      }
+    },
+    "family.space.part.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You see a part of this group"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você vê uma parte deste grupo"
+          }
+        }
+      }
+    },
+    "family.space.part.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ chose what you see here. Your limits and expenses are on the home screen. To open your own budgets and balances, tap the group's name at the top and pick your personal account."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ escolheu o que você vê aqui. Seus limites e gastos estão na tela inicial. Para abrir seus próprios orçamentos e saldos, toque no nome do grupo no topo e escolha sua conta pessoal."
+          }
+        }
+      }
+    },
+    "family.seeAs.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As %@ sees it"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como %@ vê"
+          }
+        }
+      }
+    },
+    "family.seeAs.row": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See the group as %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver o grupo como %@"
+          }
+        }
+      }
+    },
+    "family.seeAs.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is only a look at what they see. Nothing changes here."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto só mostra o que a pessoa vê. Nada muda aqui."
+          }
+        }
+      }
+    },
+    "family.access.today": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sees everything in the group today. Pick an option above to choose what they see."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoje %@ vê tudo no grupo. Escolha uma opção acima para definir o que essa pessoa vê."
+          }
+        }
+      }
+    },
+    "family.access.role": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change what they can do"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar o que essa pessoa pode fazer"
+          }
+        }
+      }
+    },
+    "family.access.noAllocations": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group has no allocations this month. Create one on the home screen and it shows here."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo não tem alocações neste mês. Crie uma na tela inicial e ela aparece aqui."
+          }
+        }
+      }
+    },
+    "family.who.today": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sees everything in the group. To change that, open the group and tap their photo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vê tudo no grupo. Para mudar isso, abra o grupo e toque na foto dessa pessoa."
+          }
+        }
+      }
+    },
+    "family.save.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change what %@ sees?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudar o que %@ vê?"
+          }
+        }
+      }
+    },
+    "family.save.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It needs the newest Nituva on their iPhone. Until they open it, they still see the whole group. After that they see only their part. What they already saw or saved in a backup can't be taken back."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É preciso ter a versão mais nova do Nituva no iPhone da pessoa. Até ela abrir essa versão, continua vendo o grupo inteiro. Depois disso, vê só a parte dela. O que ela já viu ou salvou em um backup não pode ser retirado."
+          }
+        }
+      }
+    },
+    "family.save.discard.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave without saving?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair sem salvar?"
+          }
+        }
+      }
+    },
+    "family.save.discard.stay": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep editing"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar editando"
+          }
+        }
+      }
+    },
+    "family.save.discard.leave": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair"
+          }
+        }
+      }
+    },
+    "family.details.footer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap a person to choose what they see in this group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em uma pessoa para escolher o que ela vê neste grupo."
+          }
+        }
+      }
+    },
     "groups.error.generic": {
       "extractionState": "manual",
       "localizations": {

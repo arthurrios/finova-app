@@ -50,8 +50,11 @@ struct AllocationDetailsFace {
     var managesAccess = false
     /// Edit and Delete at the bottom.
     var showsActions = true
-    var transactions: [Transaction] = []
-    var row: (Transaction) -> TransactionCellConfiguration
+    /// The category's months against their plans: only for someone who sees the plans.
+    var showsHistory = true
+    /// Nil: the ledger's own rows, as usual.
+    var transactions: [Transaction]?
+    var row: ((Transaction) -> TransactionCellConfiguration)?
 }
 
 final class BudgetAllocationDetailsViewModel {
@@ -63,8 +66,12 @@ final class BudgetAllocationDetailsViewModel {
     private let allocationService: BudgetAllocationService
     private(set) var allocation: BudgetAllocation?
     private(set) var unallocatedSpending: UnallocatedCategorySpending?
-    /// Set for a family member's screen: the rows then come from here, never from the repository.
+    /// Set for a family member's screen.
     var face: AllocationDetailsFace?
+    /// Family groups: reads `face` (and the amounts, for a limited person) again at every refresh.
+    var faceSource: (() -> (amounts: BudgetAllocation?, face: AllocationDetailsFace)?)? {
+        didSet { refreshFace() }
+    }
     let mode: AllocationDetailsMode
     /// The ledger this detail screen belongs to. Defaults to the context the user was last in,
     /// which is the one they navigated from; callers that know better should pass it explicitly.
@@ -231,7 +238,7 @@ final class BudgetAllocationDetailsViewModel {
     /// is in the window. Nil when the category had no plan anywhere in the window.
     func historyPreviewSeries(service: BudgetHistoryService = BudgetHistoryService()) -> BudgetHistorySeries? {
         // Budget history reads the main ledger only; a wallet currency has none yet.
-        if walletCurrency != nil { return nil }
+        if walletCurrency != nil || face?.showsHistory == false { return nil }
         let history = service.history(in: ledgerScope, includeWholeMonth: false)
         guard let series = history.series(for: .category(category)) else { return nil }
         // A past month shows the six months up to it, so the month being read is the last bar.
@@ -290,7 +297,7 @@ final class BudgetAllocationDetailsViewModel {
     // MARK: - Transactions
 
     func getFilteredTransactions() -> [Transaction] {
-        if let face { return face.transactions }
+        if let rows = face?.transactions { return rows }
         // Installment/recurring parent templates are zero-amount group rows that
         // should never appear in the per-category list. Exclude them explicitly
         // (fetchTransactions also hides them, but we defend against any path that
@@ -517,7 +524,14 @@ final class BudgetAllocationDetailsViewModel {
         }
     }
 
+    private func refreshFace() {
+        guard let fresh = faceSource?() else { return }
+        face = fresh.face
+        if let amounts = fresh.amounts { allocation = amounts }
+    }
+
     func refreshAllocation() {
+        defer { refreshFace() }
         if let currency = walletCurrency {
             refreshWalletAllocation(currency: currency)
             return

@@ -153,7 +153,12 @@ enum FamilyGroupStore {
 
     /// The amounts the owner's phone worked out, on a limited person's phone.
     static func partView(groupId: String, db: DBHelper) -> FamilyPartView {
-        FamilyPartView(text: db.queryRows("SELECT part_view AS v FROM FamilyGroups WHERE uuid = ?;", [groupId]).first?["v"] as? String)
+        FamilyPartView(text: partViewText(groupId: groupId, db: db))
+    }
+
+    /// Nil until the owner's phone sent it.
+    static func partViewText(groupId: String, db: DBHelper) -> String? {
+        db.queryRows("SELECT part_view AS v FROM FamilyGroups WHERE uuid = ?;", [groupId]).first?["v"] as? String
     }
 
     // MARK: - The owner's notes

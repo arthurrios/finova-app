@@ -72,7 +72,9 @@ final class BalanceMonitorManager {
   func monitorCurrentMonthBalance() {
     // Check if notifications are disabled
     guard !preferencesManager.allNotificationsDisabled,
-          preferencesManager.negativeBalanceNotificationsEnabled else {
+          preferencesManager.negativeBalanceNotificationsEnabled,
+          // Only a part of the group is on this phone: a balance made from it would be wrong.
+          !FamilySpace.isLimited() else {
       removeNegativeBalanceNotifications()
       return
     }

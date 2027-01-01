@@ -1075,8 +1075,8 @@ extension BudgetAllocationDetailsView: UITableViewDataSource, UITableViewDelegat
 
         let transaction = transactions[indexPath.row]
 
-        if let face = currentViewModel?.face {
-            let configuration = face.row(transaction)
+        if let row = currentViewModel?.face?.row {
+            let configuration = row(transaction)
             cell.configure(with: configuration)
             cell.onDelete = !configuration.canDelete ? nil : { [weak self] completion in
                 self?.delegate?.didRequestDeleteTransaction(transaction, completion: completion)

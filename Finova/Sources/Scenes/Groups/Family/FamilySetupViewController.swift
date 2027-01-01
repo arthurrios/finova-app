@@ -118,7 +118,7 @@ final class FamilySetupViewController: FamilyStackViewController {
         progress.accessibilityLabel = "family.setup.progress".localized(step.rawValue + 1, steps)
 
         carousel.isHidden = step == .name
-        carousel.configure(FamilyUI.items(people, caption: caption, done: isDone),
+        carousel.configure(FamilyUI.items(people, store: store, caption: caption, done: isDone),
                            selected: step == .ready || step == .people ? nil : selected)
         show([progress, FamilyUI.label("family.setup.\(step).message".localized, Fonts.textSM, Colors.gray500)] + content(),
              scrollToTop: scrollToTop)
@@ -217,7 +217,7 @@ final class FamilySetupViewController: FamilyStackViewController {
 
     /// Only the photos: the amount being typed keeps its keyboard.
     private func refreshCarousel() {
-        carousel.configure(FamilyUI.items(people, caption: caption, done: isDone), selected: selected)
+        carousel.configure(FamilyUI.items(people, store: store, caption: caption, done: isDone), selected: selected)
     }
 
     // MARK: - Ready

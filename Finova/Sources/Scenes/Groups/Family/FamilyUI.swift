@@ -305,11 +305,11 @@ enum FamilyUI {
         return box
     }
 
-    static func items(_ people: [FamilyPerson], caption: (FamilyPerson) -> String,
+    static func items(_ people: [FamilyPerson], store: FamilyStore, caption: (FamilyPerson) -> String,
                       done: (FamilyPerson) -> Bool = { _ in false }) -> [FamilyPeopleCarousel.Item] {
         people.map {
             FamilyPeopleCarousel.Item(id: $0.id, name: $0.firstName, caption: caption($0),
-                                      photo: FamilyPreview.photo($0.photoName), isDone: done($0))
+                                      photo: store.photo(of: $0), isDone: done($0))
         }
     }
 

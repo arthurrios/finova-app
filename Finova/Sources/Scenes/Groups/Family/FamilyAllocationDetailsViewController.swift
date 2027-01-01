@@ -3,11 +3,11 @@
 //  Finova
 //
 //  The app's allocation details (`BudgetAllocationDetailsView`) as one family member gets them, from
-//  made-up data. Someone who sees everything also gets how the allocation is divided between people; a
+//  made-up data or in "See as". Someone who sees everything also gets how the allocation is divided between people; a
 //  limited member gets only their own part (`FamilyAllocationDetail`).
 //
-//  NOT CONNECTED YET: like `FamilyDashboardViewController`, it never reads or writes the ledger. It does
-//  not use the app's own controller, which deletes real rows.
+//  Like `FamilyDashboardViewController`, it never writes the ledger. On the real dashboard the app's own
+//  controller shows the same (`AllocationDetailsFace.source`).
 //
 
 import UIKit
@@ -47,34 +47,22 @@ final class FamilyAllocationDetailsViewController: UIViewController {
 
     private func reload() {
         guard let person, let detail else { return didTapBack() }
-        let limit: Int, used: Int, summary: AllocationDetailsFace.Summary
-        switch detail.amounts {
-        case .group(let amount, let spent): (limit, used, summary) = (amount, spent, .group)
-        case .own(let amount, let spent): (limit, used, summary) = (amount, spent, .ownLimit)
-        // Only the ring reads these two: no amount reaches the screen.
-        case .percent(let percent): (limit, used, summary) = (100, percent, .percent(percent))
-        case .spent(let spent): (limit, used, summary) = (0, spent, .spent)
-        }
+        let (limit, used, summary) = detail.summary
         let model = BudgetAllocationDetailsViewModel(allocation: BudgetAllocation(
             monthDate: month.monthAnchor, category: TransactionCategory(key: key), allocatedAmount: limit, usedAmount: used))
         model.face = AllocationDetailsFace(
             summary: summary,
-            parts: detail.parts.map { part in
-                let owner = part.personId.flatMap(store.plan.person)
-                return AllocationDetailsFace.Part(
-                    name: owner?.firstName ?? "family.split.rest".localized, face: owner.map(FamilyDashboardViewController.face),
-                    limit: max(0, part.limit), used: part.used)
-            },
+            parts: detail.parts(in: store),
             managesAccess: person.isOwner || person.access?.mayChangeAccess == true,
-            showsActions: person.isOwner || (person.seesEverything && person.access?.edits == .all),
+            showsActions: !store.isReal && (person.isOwner || (person.seesEverything && person.access?.edits == .all)),
             transactions: detail.entries.sorted { $0.date > $1.date }.map { FamilyDashboardViewController.transaction($0, in: store) },
             row: { [store] transaction in
                 let entry = FamilyDashboardViewController.entry(transaction, in: store)
                 var row = FamilyDashboardViewController.configuration(
                     entry ?? FamilyEntry(id: "", title: transaction.title, categoryKey: nil, amount: transaction.amount,
                                          isIncome: false, authorId: "", date: transaction.date),
-                    author: entry.flatMap { store.plan.person($0.authorId) },
-                    canDelete: entry.map { FamilyAccessRules.canEdit($0, person: person) } ?? false)
+                    author: entry.flatMap { store.plan.person($0.authorId) }, store: store,
+                    canDelete: !store.isReal && entry.map { FamilyAccessRules.canEdit($0, person: person) } == true)
                 // The details show the full date, as in the app.
                 row.showsFullDate = true
                 return row
@@ -83,7 +71,7 @@ final class FamilyAllocationDetailsViewController: UIViewController {
     }
 
     private func sayNotConnected() {
-        FamilyDashboardViewController.say("family.preview.title".localized, "family.preview.footer".localized, on: self)
+        FamilyDashboardViewController.sayNotConnected(store, on: self)
     }
 }
 

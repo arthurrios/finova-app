@@ -428,6 +428,8 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
     /// Bottom menu: 0 Início (the dashboard), 1 Orçamentos, 2 Carteiras (Balances), 3 Perfil. A tab
     /// screen sits right above the dashboard, so its back button and swipe go to Início.
     func selectTab(_ index: Int) {
+        // Budgets and balances read the whole group, which is not on this phone.
+        if index == 1 || index == 2, !ensureWholeGroup() { return }
         guard let nav = navigationController as? AppNavigationController else { return }
         nav.dismiss(animated: false)
         guard let dashboardIndex = nav.viewControllers.lastIndex(where: { $0 is DashboardViewController }) else {
@@ -506,7 +508,21 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         navigationController?.present(viewController, animated: true)
     }
 
+    /// Family groups: true unless this person sees only a part of the active group. Then says so.
+    private func ensureWholeGroup() -> Bool {
+        guard FamilySpace.isLimited() else { return true }
+        let owner = FamilySpace.load()?.ownerName ?? ""
+        let alert = UIAlertController(
+            title: "family.space.part.title".localized,
+            message: "family.space.part.message".localized(owner.isEmpty ? "groups.denied.theOwner".localized : owner),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default))
+        (navigationController?.topViewController ?? navigationController)?.present(alert, animated: true)
+        return false
+    }
+
     func navigateToBudgets(date: Date?) {
+        guard ensureWholeGroup() else { return }
         navigationController?.dismiss(animated: false)
         let budgetsViewController = viewControllersFactory.makeBudgetsViewController(
             flowDelegate: self, date: date)
@@ -851,6 +867,7 @@ extension AppFlowController: BudgetHistoryFlowDelegate {
     func navigateToBudgetHistory(
         ledgerScope: LedgerScope, filter: BudgetHistoryFilter, monthAnchor: Int?
     ) {
+        guard ensureWholeGroup() else { return }
         let contextName = "dashboard.context.personal".localized
         let viewController = ViewControllersFactory.makeBudgetHistoryViewController(
             ledgerScope: ledgerScope, filter: filter, monthAnchor: monthAnchor,
@@ -1208,6 +1225,7 @@ extension AppFlowController: BudgetsTabFlowDelegate {
     }
 
     func openBudgetsTab(monthAnchor: Int?) {
+        guard !FamilySpace.isLimited() else { return selectTab(1) }
         selectTab(1)
         guard let tab = navigationController?.topViewController as? BudgetsTabViewController else { return }
         tab.loadViewIfNeeded()

@@ -214,9 +214,7 @@ final class DashboardViewController: UIViewController {
 
         let monthAnchor = syncedViewModel.monthData[syncedViewModel.selectedIndex].date.monthAnchor
         if isGlobalBudgetViewActive {
-            let allocationService = BudgetAllocationService()
-            let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
-            let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
+            let (allocations, summary) = self.budgetFace(monthAnchor)
             cell.restoreBudgetViewState(allocations: allocations, summary: summary)
         }
     }
@@ -245,6 +243,82 @@ final class DashboardViewController: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: workItem)
     }
 
+    // MARK: - Family groups: a person who sees only a part
+
+    /// The active group's part on this phone, read with the months. Nil for everyone who sees it all.
+    private var familySpace: FamilySpace? {
+        didSet { applyFamilySpace(changed: familySpace?.person != oldValue?.person || familySpace?.hasArrived != oldValue?.hasArrived) }
+    }
+    private var familyWaitingNote: UIView?
+
+    /// The months with their numbers. For a limited person only what they may see: the sums of the rows
+    /// on this phone would be wrong.
+    private func loadMonthData() -> [MonthBudgetCardType] {
+        let months = viewModel.loadMonthlyCards()
+        let space = FamilySpace.load()
+        familySpace = space
+        guard let space else { return months }
+        return months.map { $0.limited(to: space.card($0.date)) }
+    }
+
+    /// The allocations side of a month.
+    private func budgetFace(_ monthAnchor: Int) -> (allocations: [BudgetAllocation], summary: UnallocatedBudgetSummary) {
+        if let familySpace {
+            let face = AllocationsFace(familySpace.view(Date.fromMonthAnchor(monthAnchor)), monthAnchor: monthAnchor)
+            return (face.allocations, face.summary)
+        }
+        let service = BudgetAllocationService()
+        return (service.getAllocationsWithUsage(forMonth: monthAnchor, in: .active),
+                service.getUnallocatedSummary(forMonth: monthAnchor, in: .active))
+    }
+
+    /// Tells the page whose numbers it shows, then refreshes its month card.
+    private func refreshCard(of cell: MonthCarouselCell, with month: MonthBudgetCardType) {
+        applyFamilySpace(to: cell, month: month)
+        cell.monthCard.refresh(with: month)
+    }
+
+    private func applyFamilySpace(to cell: MonthCarouselCell, month: MonthBudgetCardType) {
+        let card = cell.monthCard
+        guard let familySpace else {
+            cell.allocationsSource = nil
+            cell.onMemberRowTapped = nil
+            card.memberKind = nil
+            card.balanceSource = nil
+            return
+        }
+        let numbers = familySpace.card(month.date)
+        cell.allocationsSource = { anchor in
+            AllocationsFace(familySpace.view(Date.fromMonthAnchor(anchor)), monthAnchor: anchor)
+        }
+        cell.onMemberRowTapped = { [weak self] key in
+            self?.flowDelegate?.navigateToAllocationDetails(allocation: BudgetAllocation(
+                monthDate: month.date.monthAnchor, category: TransactionCategory(key: key), allocatedAmount: 0))
+        }
+        card.balanceSource = FamilyDayBalances(days: numbers.dayBalances)
+        card.memberKind = numbers.kind
+    }
+
+    /// Header and waiting note. A group that just became a part (or whole again) starts on the month side.
+    private func applyFamilySpace(changed: Bool) {
+        guard changed else { return }
+        contentView.showsWallets = familySpace == nil
+        if familySpace == nil {
+            contentView.refreshAccountSwitcher(selected: activeAccount)
+        } else {
+            if activeAccount != nil { selectAccount(nil, animated: false) }
+            isGlobalBudgetViewActive = false
+        }
+        let waits = familySpace?.hasArrived == false
+        contentView.monthCarousel.isHidden = waits
+        contentView.monthSelectorView.isHidden = waits
+        familyWaitingNote?.removeFromSuperview()
+        familyWaitingNote = nil
+        guard waits, let familySpace else { return }
+        let name = familySpace.ownerName.isEmpty ? "groups.denied.theOwner".localized : familySpace.ownerName
+        familyWaitingNote = FamilyUI.addWaitingNote("family.space.waiting".localized(name), to: contentView)
+    }
+
     private func performDashboardRefresh() {
         // The wide dashboard's history card reads a cached series; a reload reads it fresh.
         WholeMonthHistoryCache.shared.invalidate()
@@ -257,7 +331,7 @@ final class DashboardViewController: UIViewController {
         }
 
         // Load fresh data from repositories
-        let monthData = viewModel.loadMonthlyCards()
+        let monthData = loadMonthData()
         let transactions = viewModel.transactionRepo.fetchTransactions()
 
         // Update the view models with fresh data
@@ -278,9 +352,7 @@ final class DashboardViewController: UIViewController {
                 let shouldShowBudgetView = isGlobalBudgetViewActive
 
                 if shouldShowBudgetView {
-                    let allocationService = BudgetAllocationService()
-                    let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
-                    let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
+                    let (allocations, summary) = self.budgetFace(monthAnchor)
 
                     // Restore budget view if not already showing, then refresh
                     if !currentCell.isShowingBudgetView {
@@ -290,7 +362,7 @@ final class DashboardViewController: UIViewController {
                     }
                 } else {
                     // Refresh the month budget card with fresh data (but preserve day slider state)
-                    currentCell.monthCard.refresh(with: currentMonthData)
+                    self.refreshCard(of: currentCell, with: currentMonthData)
 
                     // Update transactions for the current cell
                     let key = DateFormatter.keyFormatter.string(from: currentMonthData.date)
@@ -365,9 +437,7 @@ final class DashboardViewController: UIViewController {
 
                     if shouldShowBudgetView {
                         // Refresh budget view data
-                        let allocationService = BudgetAllocationService()
-                        let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
-                        let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
+                        let (allocations, summary) = self.budgetFace(monthAnchor)
 
                         if !cell.isShowingBudgetView {
                             cell.restoreBudgetViewState(allocations: allocations, summary: summary)
@@ -376,7 +446,7 @@ final class DashboardViewController: UIViewController {
                         }
                     } else {
                         // Refresh the month budget card (preserving day slider state)
-                        cell.monthCard.refresh(with: monthData)
+                        self.refreshCard(of: cell, with: monthData)
 
                         // Update transactions without reconfiguring the month card
                         let key = DateFormatter.keyFormatter.string(from: monthData.date)
@@ -416,7 +486,7 @@ final class DashboardViewController: UIViewController {
         // a freshly-created series render with months missing. Every CRUD path now completes ALL of
         // its writes (materialization, statement recalculation, notification reconciliation, cache
         // invalidation) before the callback that gets us here, so there is nothing left to wait for.
-        let monthData = self.viewModel.loadMonthlyCards()
+        let monthData = self.loadMonthData()
         let transactions = self.viewModel.transactionRepo.fetchTransactions()
 
         // Update the view models
@@ -454,7 +524,6 @@ final class DashboardViewController: UIViewController {
             isGlobalBudgetViewActive = true
         }
 
-        let allocationService = BudgetAllocationService()
         let visibleIndexPaths = contentView.monthCarousel.indexPathsForVisibleItems
 
         // Refresh all visible cells
@@ -467,8 +536,7 @@ final class DashboardViewController: UIViewController {
                 }
 
                 let monthAnchor = cell.currentMonthAnchor
-                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
-                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
+                let (allocations, summary) = self.budgetFace(monthAnchor)
 
                 if cell.isShowingBudgetView {
                     // Already showing budget view, just refresh data
@@ -486,7 +554,6 @@ final class DashboardViewController: UIViewController {
     /// Flips all visible cells to match the global budget view state
     private func flipAllVisibleCellsToGlobalState() {
         let visibleIndexPaths = contentView.monthCarousel.indexPathsForVisibleItems
-        let allocationService = BudgetAllocationService()
 
         for indexPath in visibleIndexPaths {
             guard let cell = contentView.monthCarousel.cellForItem(at: indexPath) as? MonthCarouselCell else {
@@ -502,8 +569,7 @@ final class DashboardViewController: UIViewController {
 
             if isGlobalBudgetViewActive {
                 // Flip to budget view
-                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
-                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
+                let (allocations, summary) = self.budgetFace(monthAnchor)
                 cell.flipToBudgetView(allocations: allocations, summary: summary)
             } else {
                 // Flip back to transaction view
@@ -523,7 +589,7 @@ final class DashboardViewController: UIViewController {
                     // Animate the refresh
                     UIView.transition(with: cell.monthCard, duration: 0.3, options: .transitionCrossDissolve)
                     {
-                        cell.monthCard.refresh(with: monthData)
+                        self.refreshCard(of: cell, with: monthData)
                     }
                     
                     // Update transactions with animation
@@ -1438,7 +1504,7 @@ final class DashboardViewController: UIViewController {
         transactions = viewModel.transactionRepo.fetchTransactions()
 
         // Safely load monthly cards data
-        let monthData = viewModel.loadMonthlyCards()
+        let monthData = loadMonthData()
         
         syncedViewModel.setMonthData(monthData)
         syncedViewModel.setTransactions(mergeWithStatementTransactions(transactions))
@@ -1502,6 +1568,8 @@ extension DashboardViewController: DashboardViewDelegate {
     @objc private func updateSpaceTitle() {
         contentView.setSpaceTitle(SpaceSwitcherViewController.title(of: ActiveSpace.shared.current))
         contentView.setAddLocked(!GroupWriteGate.allows(.create(.transactions)))
+        // What the owner lets this person see may have changed, or arrived.
+        if isInitialLoadComplete, familySpace != nil || FamilySpace.isLimited() { refreshDashboardData() }
     }
 
     func didSelectTab(_ index: Int) {
@@ -1565,8 +1633,8 @@ extension DashboardViewController: DashboardViewDelegate {
             }
             return
         }
-        // If budget view is showing, open add allocation modal instead
-        if let currentCell = currentCell, currentCell.isShowingBudgetView {
+        // If budget view is showing, open add allocation modal instead. A limited person adds no allocations.
+        if familySpace == nil, let currentCell = currentCell, currentCell.isShowingBudgetView {
             guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
             let monthAnchor = syncedViewModel.monthData[syncedViewModel.selectedIndex].date.monthAnchor
             // Track that budget view is active before opening modal
@@ -1746,18 +1814,19 @@ extension DashboardViewController: UICollectionViewDataSource {
             // snapshot: this array is the only cumulative, scope-aware source of finalBalance,
             // and it is refreshed on paths that deliberately skip monthCard.refresh(with:).
             cell.monthDataProvider = { [weak self] anchor in
-                self?.syncedViewModel.monthData.first { $0.date.monthAnchor == anchor }
+                guard let self, var month = self.syncedViewModel.monthData.first(where: { $0.date.monthAnchor == anchor }) else { return nil }
+                // A limited person's allocations side says limits and use, never a projected balance.
+                if self.familySpace != nil { (month.finalBalance, month.currentBalance) = (nil, nil) }
+                return month
             }
-            cell.monthCard.refresh(with: model)
+            self.refreshCard(of: cell, with: model)
 
             cell.setFiltersWithoutApplying(globalFilters)
             cell.updateTransactions(txs)
 
             // Restore budget view state if global budget view is active
             if isGlobalBudgetViewActive {
-                let allocationService = BudgetAllocationService()
-                let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
-                let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
+                let (allocations, summary) = self.budgetFace(monthAnchor)
                 cell.restoreBudgetViewState(allocations: allocations, summary: summary)
             }
             // A reused page was reset to the phone's transaction face; on a wide screen show both
@@ -1799,9 +1868,7 @@ extension DashboardViewController: UICollectionViewDelegate {
         // Ensure budget view state is synchronized before the cell is displayed
         let monthAnchor = syncedViewModel.monthData[indexPath.item].date.monthAnchor
         if isGlobalBudgetViewActive && !monthCell.isShowingBudgetView {
-            let allocationService = BudgetAllocationService()
-            let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
-            let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
+            let (allocations, summary) = self.budgetFace(monthAnchor)
             monthCell.restoreBudgetViewState(allocations: allocations, summary: summary)
         } else if !isGlobalBudgetViewActive && monthCell.isShowingBudgetView {
             monthCell.flipToTransactionView()
@@ -1953,9 +2020,7 @@ extension DashboardViewController: UIScrollViewDelegate {
                     // Ensure budget view state is synchronized after scroll ends
                     let monthAnchor = model.date.monthAnchor
                     if isGlobalBudgetViewActive && !firstCell.isShowingBudgetView {
-                        let allocationService = BudgetAllocationService()
-                        let allocations = allocationService.getAllocationsWithUsage(forMonth: monthAnchor, in: .active)
-                        let summary = allocationService.getUnallocatedSummary(forMonth: monthAnchor, in: .active)
+                        let (allocations, summary) = self.budgetFace(monthAnchor)
                         firstCell.restoreBudgetViewState(allocations: allocations, summary: summary)
                     } else if !isGlobalBudgetViewActive && firstCell.isShowingBudgetView {
                         firstCell.flipToTransactionView()
@@ -2803,7 +2868,7 @@ extension DashboardViewController {
             guard let self = self else { return }
             
             // Load fresh data
-            let monthData = self.viewModel.loadMonthlyCards()
+            let monthData = self.loadMonthData()
             let transactions = self.viewModel.transactionRepo.fetchTransactions()
             
             // Update the view models
@@ -2825,7 +2890,7 @@ extension DashboardViewController {
                     }.sorted { $0.date != $1.date ? $0.date > $1.date : ($0.id ?? 0) > ($1.id ?? 0) }
                     
                     // Safely update the current cell with new transaction data (preserving day slider)
-                    currentCell.monthCard.refresh(with: monthData)
+                    self.refreshCard(of: currentCell, with: monthData)
                     currentCell.updateTransactions(filteredTransactions)
                 }
             }

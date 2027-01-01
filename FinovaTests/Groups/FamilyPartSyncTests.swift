@@ -437,4 +437,97 @@ final class FamilyPartSyncTests: XCTestCase {
         XCTAssertEqual(view?.balance, 912_345 - 300_000 - 20_000)
         XCTAssertNil(FamilyGroupStore.partView(groupId: group, db: dad.db).months.first, "only the part carries it")
     }
+
+    // MARK: - What the screens read
+
+    private func space(_ phone: Phone) -> ActiveSpace {
+        let space = ActiveSpace(db: phone.db, defaults: UserDefaults(suiteName: "FamilyPartSyncTests-\(UUID().uuidString)")!,
+                                account: { phone.account }, isHydrated: { _, _ in true })
+        XCTAssertTrue(space.switchTo(.group(group)))
+        return space
+    }
+
+    func testTheirScreensReadOnlyTheirPart() throws {
+        let anas = space(ana)
+        XCTAssertNil(FamilySpace.load(anas), "nobody is limited yet")
+        limit()
+        try ana.add("Snack", 1_500, .groceries, group: group)
+        XCTAssertEqual(anas.current, .group(group), "the move never throws them out of the group")
+
+        let part = try XCTUnwrap(FamilySpace.load(anas))
+        XCTAssertTrue(FamilySpace.isLimited(anas))
+        XCTAssertTrue(part.hasArrived)
+        XCTAssertEqual(part.ownerName, "Dad")
+        // The limit needs the allocation in the group, which this month does not have.
+        XCTAssertEqual(part.view(Date()).limits, [])
+        XCTAssertNil(part.card(Date()).balance)
+        XCTAssertNil(part.card(Date()).forecast)
+        XCTAssertNil(part.detail(TransactionCategory.utilities.key, month: Date()), "not even the name")
+
+        let dads = space(dad)
+        XCTAssertFalse(FamilySpace.isLimited(dads))
+        XCTAssertNil(FamilySpace.load(dads))
+    }
+
+    func testTheirLimitCountsTheirOwnExpensesAtOnce() throws {
+        let month = Date().monthAnchor
+        XCTAssertTrue(dad.db.runStatement("""
+            INSERT INTO BudgetAllocations (month_date, category_key, allocated_amount, is_recurring, shared_group_id)
+            VALUES (?, ?, 120000, 0, ?);
+            """, [month, TransactionCategory.groceries.key, group]))
+        limit()
+        try ana.add("Snack", 1_500, .groceries, group: group)
+        let part = try XCTUnwrap(FamilySpace.load(space(ana)))
+        let limit = try XCTUnwrap(part.view(Date()).limits.first)
+        XCTAssertEqual([limit.limit, limit.used], [50_000, 1_500], "Dad's Market is not Ana's")
+        let card = part.card(Date())
+        XCTAssertEqual([card.limit, card.used], [50_000, 1_500])
+        let detail = part.detail(TransactionCategory.groceries.key, month: Date())
+        XCTAssertEqual(detail?.amounts, .own(limit: 50_000, used: 1_500))
+        XCTAssertEqual(detail?.parts, [], "how it is divided is not theirs to see")
+    }
+
+    func testBeforeThePartArrivesTheScreensWait() throws {
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: ana.db))
+        let part = try XCTUnwrap(FamilySpace.load(space(ana)))
+        XCTAssertFalse(part.hasArrived)
+        XCTAssertTrue(part.view(Date()).isSettingUp)
+    }
+
+    func testTheOwnersChoicesWaitForSave() async throws {
+        let store = try XCTUnwrap(GroupFamilyStore(groupId: group, account: dad.account, db: dad.db))
+        XCTAssertTrue(store.mayLimit)
+        XCTAssertEqual(store.plan.owner.id, dad.account)
+        XCTAssertEqual(store.plan.invited.map(\.id), [ana.account])
+        XCTAssertTrue(store.changed.isEmpty)
+        store.update { $0.setPreset(.teen, for: self.ana.account) }
+        store.update { $0.updateAccess(of: self.ana.account) { $0.setShare(.ownLimit(7_000), for: "groceries") } }
+        XCTAssertEqual(store.newlyLimited.map(\.id), [ana.account])
+        XCTAssertNil(FamilyGroupStore.member(ana.account, groupId: group, db: dad.db)?.access, "one tap moves nobody's phone")
+        store.discard()
+        XCTAssertTrue(store.changed.isEmpty)
+
+        store.update { $0.setPreset(.teen, for: self.ana.account) }
+        try await store.save()
+        XCTAssertTrue(store.changed.isEmpty)
+        XCTAssertTrue(FamilyGroupStore.isLimited(uid: ana.account, groupId: group, db: dad.db))
+        store.update { $0.updateAccess(of: self.ana.account) { $0.canAdd = false } }
+        XCTAssertEqual(store.changed.count, 1)
+        XCTAssertTrue(store.newlyLimited.isEmpty, "the warning is only for the first time")
+
+        // Only the owner chooses.
+        XCTAssertFalse(try XCTUnwrap(GroupFamilyStore(groupId: group, account: ana.account, db: ana.db)).mayLimit)
+    }
+
+    func testOneExpenseIsHiddenAtOnceAndNeverDeleted() throws {
+        let store = try XCTUnwrap(GroupFamilyStore(groupId: group, account: dad.account, db: dad.db))
+        let market = try XCTUnwrap(store.ledger.entries.first { $0.title == "Market" })
+        store.setVisibility(false, of: market.id, for: ana.account)
+        XCTAssertEqual(FamilyGroupStore.visibility(groupId: group, db: dad.db), [market.id: [ana.account: false]])
+        XCTAssertEqual(store.ledger(in: Date()).entries.first { $0.id == market.id }?.visibility, [ana.account: false])
+        XCTAssertEqual(try XCTUnwrap(GroupFamilyStore(groupId: group, account: dad.account, db: dad.db))
+            .ledger(in: Date()).entries.first { $0.id == market.id }?.visibility, [ana.account: false])
+        store.remove(market.id)
+        XCTAssertTrue(dad.titles(group).contains("Market"))
+    }
 }

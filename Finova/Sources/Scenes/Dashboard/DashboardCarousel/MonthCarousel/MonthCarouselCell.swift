@@ -265,7 +265,18 @@ class MonthCarouselCell: UICollectionViewCell {
     private var hidesAllocationsFace = false
     var allocationsSource: ((Int) -> AllocationsFace)? {
         didSet {
-            guard let face = allocationsSource?(currentMonthAnchor) else { return }
+            guard let face = allocationsSource?(currentMonthAnchor) else {
+                // The same page goes back to the usual ledger (another space was picked).
+                if oldValue != nil {
+                    hidesAllocationsFace = false
+                    memberRows = []
+                    budgetCard.isMemberCard = false
+                    allocationsTagsButton.isHidden = false
+                    allocationsExplainButton.isHidden = false
+                    monthCard.setFlipControlHidden(isWideLayout && !usesOneCard)
+                }
+                return
+            }
             hidesAllocationsFace = face.isEmpty
             monthCard.setFlipControlHidden(face.isEmpty || (isWideLayout && !usesOneCard))
         }

@@ -14,13 +14,15 @@ import Foundation
 
 enum GroupText {
     /// "Owner", "View only", "Member default", "Full access" or "Custom".
-    static func roleLabel(_ member: GroupMember, in group: FamilyGroup) -> String {
+    static func roleLabel(_ member: GroupMember, in group: FamilyGroup, db: DBHelper = .shared) -> String {
         if group.isOwner(member.uid) { return "groups.role.owner".localized }
         if member.isRemoved {
             // A deleted account already reads "Former member" as its name; say why instead.
             let deleted = member.name == GroupMember.formerMemberKey || member.name.isEmpty
             return (deleted ? "groups.member.accountDeleted" : "groups.member.former").localized
         }
+        // The owner chose what they see: that says more than the switches.
+        if let access = FamilyGroupStore.member(member.uid, groupId: group.id, db: db)?.access { return FamilyUI.presetName(access) }
         switch MemberPermissionsEditorViewModel.Preset.matching(member.permissions) {
         case .viewOnly?: return "groups.preset.viewOnly".localized
         case .memberDefault?: return "groups.preset.memberDefault".localized
@@ -130,6 +132,7 @@ final class CreateGroupViewModel {
 final class GroupDetailsViewModel {
     struct MemberRow: Equatable {
         let uid: String
+        let firstName: String
         let title: String
         let subtitle: String
         let initials: String
@@ -214,10 +217,11 @@ final class GroupDetailsViewModel {
         let former = group.members.filter(\.isRemoved).sorted { $0.joinedAt < $1.joinedAt }
         return (active + former).map { member in
             let isMe = member.uid == account
-            var title = GroupText.displayName(member)
+            let name = GroupText.displayName(member)
+            var title = name
             if isMe { title += " " + "groups.details.youSuffix".localized }
             return MemberRow(
-                uid: member.uid, title: title, subtitle: GroupText.roleLabel(member, in: group),
+                uid: member.uid, firstName: name.split(separator: " ").first.map(String.init) ?? name, title: title, subtitle: GroupText.roleLabel(member, in: group, db: db),
                 initials: member.isRemoved ? "–" : GroupText.initials(GroupText.displayName(member)),
                 isMe: isMe, isOwner: group.isOwner(member.uid), isFormer: member.isRemoved,
                 opensPermissions: isOwner && !isMe && !member.isRemoved && !group.isOwner(member.uid))

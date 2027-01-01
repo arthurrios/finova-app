@@ -336,7 +336,15 @@ final class ViewControllersFactory: ViewControllersFactoryProtocol {
         guard let account = ActiveSpace.shared.currentAccount else { return nil }
         let viewModel = GroupDetailsViewModel(groupId: groupId, account: account)
         return GroupDetailsViewController(viewModel: viewModel) { [unowned self] memberUid in
-            self.makeMemberPermissionsViewController(groupId: groupId, memberUid: memberUid) ?? UIViewController()
+            // What this person sees. Google Drive groups keep the switches only, for now.
+            if let store = GroupFamilyStore(groupId: groupId, account: account), store.mayLimit {
+                let access = FamilyAccessViewController(store: store, personId: memberUid)
+                access.makeRole = { [unowned self] uid in
+                    self.makeMemberPermissionsViewController(groupId: groupId, memberUid: uid) ?? UIViewController()
+                }
+                return access
+            }
+            return self.makeMemberPermissionsViewController(groupId: groupId, memberUid: memberUid) ?? UIViewController()
         }
     }
 

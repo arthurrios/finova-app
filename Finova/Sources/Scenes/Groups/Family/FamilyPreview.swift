@@ -9,7 +9,7 @@
 import UIKit
 
 /// The group the family screens show and change.
-final class FamilyStore {
+class FamilyStore {
     private(set) var plan: FamilyPlan
     private(set) var ledger: FamilyLedger
     private var listeners: [(owner: () -> AnyObject?, call: () -> Void)] = []
@@ -17,6 +17,26 @@ final class FamilyStore {
     init(plan: FamilyPlan, ledger: FamilyLedger) {
         self.plan = plan
         self.ledger = ledger
+    }
+
+    // What the real group answers differently (`GroupFamilyStore`).
+
+    /// The month "See as" opens on.
+    var month: Date { FamilyPreview.storyMonth() }
+    /// A real group: changes wait for Save, and "See as" only looks.
+    var isReal: Bool { false }
+    /// The people whose settings were changed and not saved yet.
+    var changed: [FamilyPerson] { [] }
+    func save() async throws {}
+    func discard() {}
+    func photo(of person: FamilyPerson) -> UIImage? { FamilyPreview.photo(person.photoName) }
+    /// Under a person's photo.
+    func caption(of person: FamilyPerson) -> String { FamilyUI.presetName(person.access) }
+
+    func replace(_ plan: FamilyPlan, ledger: FamilyLedger) {
+        self.plan = plan
+        self.ledger = ledger
+        onChange()
     }
 
     /// `call` runs after every change, for as long as `owner` lives.

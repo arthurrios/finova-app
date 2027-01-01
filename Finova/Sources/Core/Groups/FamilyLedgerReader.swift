@@ -43,9 +43,9 @@ enum FamilyLedgerReader {
     }
 
     static func ledgers(groupId: String, account: String, withBalance: Bool, db: DBHelper = .shared,
-                        today: Date = Date()) -> [String: FamilyLedger] {
+                        today: Date = Date(), visibility: [String: [String: Bool]] = [:]) -> [String: FamilyLedger] {
         let calendar = Calendar.current
-        let entries = entries(groupId: groupId, account: account, db: db)
+        let entries = entries(groupId: groupId, account: account, db: db, visibility: visibility)
         var allocations: [String: [FamilyAllocation]] = [:]
         for item in db.fetchBudgetAllocationsForGroup(groupId: groupId).map(BudgetAllocation.init(from:)) {
             let month = FamilyPartView.monthKey(Date(timeIntervalSince1970: TimeInterval(item.monthDate)))

@@ -7,7 +7,8 @@
 //  allocations card, both tables), given only what `FamilyMemberView` allows. Nothing here reads the
 //  ledger, and a balance the person may not see is never handed to a view (`FamilyCard`).
 //
-//  NOT CONNECTED YET: a preview. The real dashboard changes when the split storage is in place.
+//  Made-up people (`FamilyPreview`), or "See as Ana" on a real group (`GroupFamilyStore`), which only
+//  looks. On a limited person's own phone the real dashboard does this (`FamilySpace`).
 //
 
 import UIKit
@@ -25,7 +26,7 @@ final class FamilyDashboardViewController: UIViewController {
     init(store: FamilyStore, personId: String) {
         self.store = store
         self.personId = personId
-        let middle = FamilyPreview.storyMonth()
+        let middle = store.month
         months = (-2...2).compactMap { Calendar.current.date(byAdding: .month, value: $0, to: middle) }
         selected = 2
         super.init(nibName: nil, bundle: nil)
@@ -79,8 +80,8 @@ final class FamilyDashboardViewController: UIViewController {
     /// Everything on the screen from the person's current settings.
     private func reload() {
         guard let person else { return }
-        dashboard.configure(userName: person.firstName, profileImage: FamilyPreview.photo(person.photoName))
-        dashboard.setSpaceTitle(store.plan.trimmedName)
+        dashboard.configure(userName: person.firstName, profileImage: store.photo(of: person))
+        dashboard.setSpaceTitle(store.isReal ? "family.seeAs.title".localized(person.firstName) : store.plan.trimmedName)
         dashboard.setAddLocked(!canAdd)
         let isWaiting = store.view(for: personId).isSettingUp
         dashboard.monthSelectorView.isHidden = isWaiting
@@ -95,15 +96,7 @@ final class FamilyDashboardViewController: UIViewController {
         waitingNote?.removeFromSuperview()
         waitingNote = nil
         guard waiting else { return }
-        let note = FamilyUI.note("family.dash.waiting".localized(store.plan.owner.firstName), symbol: "hourglass",
-                                 color: Colors.warningAmber, background: Colors.lowAmber)
-        dashboard.addSubview(note)
-        NSLayoutConstraint.activate([
-            note.topAnchor.constraint(equalTo: dashboard.headerContainerView.bottomAnchor, constant: Metrics.spacing4),
-            note.leadingAnchor.constraint(equalTo: dashboard.leadingAnchor, constant: Metrics.spacing4),
-            note.trailingAnchor.constraint(equalTo: dashboard.trailingAnchor, constant: -Metrics.spacing4),
-        ])
-        waitingNote = note
+        waitingNote = FamilyUI.addWaitingNote("family.dash.waiting".localized(store.plan.owner.firstName), to: dashboard)
     }
 
     // MARK: - One month
@@ -121,12 +114,13 @@ final class FamilyDashboardViewController: UIViewController {
     private func configure(_ cell: MonthCarouselCell, month index: Int) {
         guard let person else { return }
         let month = months[index], view = memberView(in: index)
-        let numbers = FamilyCard.make(for: person, view: view, allocations: store.ledger.allocations)
+        let allocations = store.ledger(in: month).allocations
+        let numbers = FamilyCard.make(for: person, view: view, allocations: allocations)
         let isCurrent = Calendar.current.isDate(month, equalTo: Date(), toGranularity: .month)
         let model = MonthBudgetCardType(
             date: month, month: Self.name(month), usedValue: numbers.used, budgetLimit: numbers.limit,
             finalBalance: numbers.forecast, currentBalance: isCurrent ? numbers.balance : nil, previousBalance: nil)
-        let face = allocationsFace(view, month: month)
+        let face = AllocationsFace(view, whole: person.seesEverything ? allocations : nil, monthAnchor: month.monthAnchor)
 
         cell.tag = index
         cell.setMonthAnchor(month.monthAnchor)
@@ -159,30 +153,6 @@ final class FamilyDashboardViewController: UIViewController {
             cell.restoreBudgetViewState(allocations: face.allocations, summary: face.summary)
         }
         cell.showWideFacesIfNeeded()
-    }
-
-    private func allocationsFace(_ view: FamilyMemberView, month: Date) -> AllocationsFace {
-        let anchor = month.monthAnchor
-        func allocation(_ key: String, _ amount: Int, _ used: Int) -> BudgetAllocation {
-            BudgetAllocation(monthDate: anchor, category: TransactionCategory(key: key), allocatedAmount: amount, usedAmount: used)
-        }
-        let shown: [BudgetAllocation]
-        if seesEverything {
-            shown = store.ledger.allocations.map { item in
-                allocation(item.key, item.amount, view.entries.filter { $0.categoryKey == item.key && !$0.isIncome }
-                    .reduce(0) { $0 + $1.amount })
-            }
-        } else {
-            shown = (view.whole + view.limits).compactMap { item in item.key.map { allocation($0, item.limit, item.used) } }
-        }
-        let total = shown.reduce(0) { $0 + $1.allocatedAmount }
-        return AllocationsFace(
-            allocations: shown,
-            summary: UnallocatedBudgetSummary(monthDate: anchor, totalBudget: total, totalAllocated: total,
-                                              totalUsedInUnallocatedCategories: 0),
-            memberRows: view.progress.map { .progress(key: $0.key, name: $0.name, percent: $0.percent) }
-                + view.addOnly.map { .addOnly(key: $0.key, name: $0.name) },
-            showsTools: seesEverything)
     }
 
     /// The list's own row type. Its id is the place of the expense in the made-up ledger.
@@ -233,16 +203,20 @@ final class FamilyDashboardViewController: UIViewController {
         screen.present(alert, animated: true)
     }
 
-    private func sayNotConnected() { say("family.preview.title".localized, "family.preview.footer".localized) }
+    private func sayNotConnected() { Self.sayNotConnected(store, on: self) }
+
+    static func sayNotConnected(_ store: FamilyStore, on screen: UIViewController) {
+        say("family.preview.title".localized, (store.isReal ? "family.seeAs.note" : "family.preview.footer").localized, on: screen)
+    }
 
     /// The group's name: see it as someone else, change what people see, or leave.
     private func openMenu() {
         let menu = UIAlertController(title: "family.preview.seeAs".localized, message: nil, preferredStyle: .actionSheet)
-        for other in store.plan.people where other.id != personId {
+        for other in store.plan.people where other.id != personId && (!store.isReal || other.isOwner || other.access != nil) {
             menu.addAction(UIAlertAction(title: "\(other.firstName) (\(other.isOwner ? "family.people.you".localized : FamilyUI.presetName(other.access)))",
                                          style: .default) { [weak self] _ in self?.show(personId: other.id) })
         }
-        if managesAccess, let first = store.plan.invited.first(where: { $0.id != personId }) {
+        if !store.isReal, managesAccess, let first = store.plan.invited.first(where: { $0.id != personId }) {
             menu.addAction(UIAlertAction(title: "family.access.title".localized, style: .default) { [weak self] _ in
                 guard let self else { return }
                 let access = FamilyAccessViewController(store: self.store, personId: first.id)
@@ -251,7 +225,7 @@ final class FamilyDashboardViewController: UIViewController {
                 self.present(GroupsUI.sheet(access), animated: true)
             })
         }
-        if person?.isOwner == true || person?.access?.canInvite == true {
+        if !store.isReal, person?.isOwner == true || person?.access?.canInvite == true {
             menu.addAction(UIAlertAction(title: "family.access.invite".localized, style: .default) { [weak self] _ in
                 self?.sayNotConnected()
             })
@@ -269,16 +243,6 @@ final class FamilyDashboardViewController: UIViewController {
         selected = index
         dashboard.monthCarousel.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: true)
         dashboard.monthSelectorView.scrollToMonth(at: index, animated: true)
-    }
-}
-
-/// The balances the person was given, or none at all. Never the ledger.
-private struct FamilyDayBalances: MonthBalanceSource {
-    let days: [Int]
-
-    func dailyBalances(monthAnchor: Int, days count: Int) -> [Int] { days }
-    func balance(day: Int, monthAnchor: Int) -> Int {
-        days.isEmpty ? 0 : days[min(max(day, 1), days.count) - 1]
     }
 }
 
@@ -337,8 +301,8 @@ extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDeleg
         cell.selectionStyle = .none
         guard let cell = cell as? TransactionCell, let person,
               let entry = Self.entry(rows(tableView)[indexPath.row], in: store) else { return cell }
-        let canDelete = FamilyAccessRules.canEdit(entry, person: person)
-        cell.configure(with: Self.configuration(entry, author: store.plan.person(entry.authorId), canDelete: canDelete))
+        let canDelete = !store.isReal && FamilyAccessRules.canEdit(entry, person: person)
+        cell.configure(with: Self.configuration(entry, author: store.plan.person(entry.authorId), store: store, canDelete: canDelete))
         cell.onDelete = !canDelete ? nil : { [weak self] completion in
             self?.showConfirmation(
                 title: "transaction.delete.title".localized, message: "delete.confirmation".localized,
@@ -352,7 +316,7 @@ extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDeleg
         return cell
     }
 
-    static func configuration(_ entry: FamilyEntry, author: FamilyPerson?, canDelete: Bool) -> TransactionCellConfiguration {
+    static func configuration(_ entry: FamilyEntry, author: FamilyPerson?, store: FamilyStore, canDelete: Bool) -> TransactionCellConfiguration {
         var configuration = TransactionCellConfiguration(
             category: entry.categoryKey.map(TransactionCategory.init(key:)) ?? (entry.isIncome ? .salary : .miscellaneous),
             title: entry.title, date: entry.date, value: entry.amount,
@@ -361,13 +325,13 @@ extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDeleg
             creditCardId: nil)
         configuration.showsFullDate = false
         configuration.canDelete = canDelete
-        configuration.face = author.map(face)
+        configuration.face = author.map { face($0, store: store) }
         return configuration
     }
 
-    static func face(_ person: FamilyPerson) -> GroupFace {
+    static func face(_ person: FamilyPerson, store: FamilyStore) -> GroupFace {
         GroupFace(name: person.name, initials: GroupText.initials(person.name), isFormer: false,
-                  photo: FamilyPreview.photo(person.photoName))
+                  photo: store.photo(of: person))
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
