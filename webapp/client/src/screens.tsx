@@ -101,16 +101,16 @@ export function Transactions({ text, setText }: { text: string; setText: (t: str
   const [asking, setAsking] = useState(false);
   const [oldest, setOldest] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [later, setLater] = useState(false), [most, setMost] = useState(MOST);
-  useEffect(() => { setPicked(new Set()); setMost(MOST); setLater(false); }, [s.month, text]);
+  const [most, setMost] = useState(MOST);
+  useEffect(() => { setPicked(new Set()); setMost(MOST); }, [s.month, text]);
   const planned = s.seen.allocations[s.month] ?? {};
   const all = s.list.filter((t) => monthOf(t.date) === s.month);
   const full = { ...filter, text };
   const found = useMemo(() => (text.trim() ? search(s.list, { ...filter, text }, s.today, s.seen.allocations) : null), [text, filter, s.list, s.today, s.seen]);
-  // Only later ones: no need to ask for them.
-  const withLater = !!found && found.later.length > 0 && (later || !found.now.length);
-  const hits = found ? [...(oldest ? [...found.now].reverse() : found.now), ...(withLater ? found.later : [])] : [], list = found ? hits.slice(0, most) : all.filter((t) => matches(t, full, planned));
-  if (!found && !oldest) list.reverse();
+  const done = found ? (oldest ? [...found.done].reverse() : found.done) : [], list = found ? [...found.next, ...done.slice(0, most)] : all.filter((t) => matches(t, full, planned));
+  /** What is drawn: one list, or the two parts of a search. */
+  const parts: [string, typeof list][] = found ? ([['Coming up', found.next], ['Until today', done.slice(0, most)]] as [string, typeof list][]).filter(([, x]) => x.length) : [];
+  if (!found) { if (!oldest) list.reverse(); parts.push(['', list]); }
   const off = (t: (typeof list)[number]) => t.cents < 0 && !t.statement && !t.transfer && !(t.cat in ((found ? s.seen.allocations[budgetMonth(t)] : planned) ?? {}));
   const real = s.rows.filter((t) => monthOf(t.date) === s.month && !t.transfer);
   const sum = sumListed;
@@ -140,15 +140,14 @@ export function Transactions({ text, setText }: { text: string; setText: (t: str
         <Select label="Payment Method" value={filter.method} onChange={(m) => set({ method: m as Filter['method'] })} options={[['all', 'All'], ['cash', 'Cash / Debit'], ['card', 'Credit Card']]} />
         <div className="row"><div className="sp"><div className="xs mut">Filtered total</div><Money c={sum(list)} className={sum(list) < 0 ? 'rd' : 'gr'} /></div><Button look="sm" onClick={() => setAsking(false)}>Done</Button></div></Popover>}
     </div>
-    {found && !!hits.length && <p className="row g8 wrap" role="status"><b>{hits.length} {hits.length === 1 ? 'transaction' : 'transactions'} found {!found.later.length || (withLater && found.now.length) ? 'in all months' : withLater ? 'in later months' : `up to ${monthName(monthOf(s.today))} ${s.today.slice(0, 4)}`}</b><span className="mut">Total <Money c={sum(hits)} /></span></p>}
-    {!list.length ? <div className="card"><Empty>{found ? `Nothing found for “${text.trim()}” in any month${active ? ' with these filters' : ''}.` : filtered ? 'Nothing matches these filters.' : `No transactions in ${monthName(s.month)} yet.`}</Empty></div> : <>
+    {found && !!list.length && <p className="row g8 wrap" role="status"><b>{found.next.length + done.length} found in all months</b>{done.length > 0 && <span className="mut">Total until today {s.about && '≈ '}<Money c={sum(done)} /></span>}</p>}
+    {!list.length ? <div className="card"><Empty>{found ? `Nothing found in any month${active ? ' with these filters' : ''}.` : filtered ? 'Nothing matches these filters.' : `No transactions in ${monthName(s.month)} yet.`}</Empty></div> : <>
       <div className="card scr hide-s" style={{ flex: 'none' }}><table className="tb" style={{ minWidth: 720 }}><thead><tr><th style={{ width: s.can ? 40 : 12 }}>{s.can && <Check label="Select all" on={can.length > 0 && can.every((t) => picked.has(t.id))} onChange={(on) => setPicked(new Set(on ? can.map((t) => t.id) : []))} />}</th><th scope="col" style={{ width: (s.real?.people.length ? 120 : 88) + (found ? 32 : 0) }}>Day</th><th scope="col">Transaction</th><th scope="col" className="hide-m">Category</th><th scope="col" className="r">Amount</th>{!filtered && <th scope="col" className="r">Balance after</th>}</tr></thead>
-        <tbody>{list.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{free(t) && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}><span className="row g8">{!!s.real?.people.length && <span style={{ width: 24, display: 'inline-flex' }}><By t={t} s={24} /></span>}<span>{found ? dateLabel(t.date) : `${monthShort(s.month)} ${dayOf(t.date)}`}</span></span></td>
+        {parts.map(([name, rows]) => <tbody key={name}>{name && <tr className="part"><th colSpan={5} scope="rowgroup">{name}</th></tr>}{rows.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{free(t) && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}><span className="row g8">{!!s.real?.people.length && <span style={{ width: 24, display: 'inline-flex' }}><By t={t} s={24} /></span>}<span>{found ? dateLabel(t.date) : `${monthShort(s.month)} ${dayOf(t.date)}`}</span></span></td>
           <td><div className="row"><Box {...look(t.cat, t.transfer)} off={off(t)} /><button type="button" className="b" style={{ textAlign: 'left' }}>{t.title}{t.at && <span className="xs mut" style={{ display: 'block', fontWeight: 400 }}>{t.at}</span>}</button>{t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}</div></td>
-          <td className="mut hide-m">{t.transfer ? 'Transfer' : t.cat}{off(t) && <span className="xs"> (no allocation)</span>}</td><td className="r"><span className="row g8" style={{ justifyContent: 'flex-end' }}>{t.fx && <span className="xs mut v n" title={`Received in ${t.fx.cur}`}>{cash(t.fx.cents, t.fx.cur)}</span>}<Amount t={t} /></span></td>{!filtered && <td className="r mut">{t.card ? <span className="xs">On the card</span> : <Money c={t.after} className="n" sign />}</td>}</tr>)}</tbody></table></div>
-      <div className="card only-s" style={{ flexDirection: 'column', flex: 'none' }}>{list.map((t) => <TxRow key={t.id} t={t} full={!!found} />)}</div></>}
-    {hits.length > most ? <Button look="sm o" onClick={() => setMost(most + MOST)}>Show more</Button>
-      : found && found.later.length > 0 && !withLater && <Button look="sm o" icon="chevron-down" onClick={() => setLater(true)}>Show {found.later.length} in later months</Button>}
+          <td className="mut hide-m">{t.transfer ? 'Transfer' : t.cat}{off(t) && <span className="xs"> (no allocation)</span>}</td><td className="r"><span className="row g8" style={{ justifyContent: 'flex-end' }}>{t.fx && <span className="xs mut v n" title={`Received in ${t.fx.cur}`}>{cash(t.fx.cents, t.fx.cur)}</span>}<Amount t={t} /></span></td>{!filtered && <td className="r mut">{t.card ? <span className="xs">On the card</span> : <Money c={t.after} className="n" sign />}</td>}</tr>)}</tbody>)}</table></div>
+      {parts.map(([name, rows]) => <div key={name} className="card only-s" style={{ flexDirection: 'column', flex: 'none' }}>{name && <b className="xs mut part">{name}</b>}{rows.map((t) => <TxRow key={t.id} t={t} full={!!found} />)}</div>)}</>}
+    {done.length > most && <Button look="sm o" onClick={() => setMost(most + MOST)}>Show more</Button>}
   </>;
 }
 /** Rows of a search that are drawn at once. */

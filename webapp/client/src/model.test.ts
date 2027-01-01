@@ -83,10 +83,10 @@ it('splits without losing a cent', () => expect(split(10000, 3)).toEqual([3334, 
 it('starts the month card on today, and other months on their last day', () => expect(['2026-12', '2026-11', '2027-02'].map((m) => startDay(m, TODAY))).toEqual([9, 30, 28]));
 
 describe('search', () => {
-  const row = (id: string, date: string, title: string, cat = 'Housing', cents = -100): Tx => ({ id, date, title, cat, cents, wallet: 'main' });
-  const rows = [row('a', '2025-03-02', 'Café São João', 'Restaurant'), row('b', '2026-12-05', 'Rent'), row('c', '2027-01-05', 'Rent'), row('d', '2027-01-28', 'Rent'), row('e', '2027-02-05', 'Rent'), row('f', '2027-03-05', 'Rent')];
-  const find = (text: string, more = {}, plans = {}) => { const r = search(rows, { ...NO_FILTER, text, ...more }, '2027-01-10', plans); return [r.now.map((t) => t.id).join(''), r.later.map((t) => t.id).join('')]; };
-  it('looks in every month: up to this one newest first, later ones apart and the next one first', () => expect(find(' rent')).toEqual(['dcb', 'ef']));
-  it('finds words without their accents, and categories', () => { expect(find('cafe sao')).toEqual(['a', '']); expect(find('restaurant')).toEqual(['a', '']); expect(find('nothing')).toEqual(['', '']); });
-  it('"no allocation" follows the plan of each row’s own month', () => expect(find('rent', { unplanned: true }, { '2026-12': { Housing: 1 }, '2027-02': { Housing: 1 } })).toEqual(['dc', 'f']));
+  const row = (id: string, date: string, title: string, more: Partial<Tx> = {}): Tx => ({ id, date, title, cat: 'Housing', cents: -100, wallet: 'main', ...more }), rent = { series: 'r' }, bill = (n: string) => ({ statement: n });
+  const rows = [row('a', '2025-03-02', 'Café São João'), row('b', '2026-12-05', 'Rent', rent), row('c', '2027-01-10', 'Rent', rent), row('1', '2027-01-20', 'Visa Statement', bill('x')), row('d', '2027-02-05', 'Rent', rent), row('g', '2027-02-09', 'Rent a car'), row('2', '2027-02-20', 'Visa Statement', bill('y')), row('e', '2027-03-05', 'Rent', rent), row('h', '2027-04-09', 'Rent a car')];
+  const find = (text: string, more = {}, plans = {}) => { const r = search(rows, { ...NO_FILTER, text, ...more }, '2027-01-10', plans); return [r.next.map((t) => t.id).join(''), r.done.map((t) => t.id).join('')]; };
+  it('looks in every month: what comes next, only once for a repeat, and everything until today', () => { expect(find(' rent')).toEqual(['dgh', 'cb']); expect(find('visa')).toEqual(['1', '']); });
+  it('finds titles without their accents', () => { expect(find('cafe sao')).toEqual(['', 'a']); expect(find('housing')).toEqual(['', '']); });
+  it('"no allocation" follows the plan of each row’s own month', () => expect(find('rent', { unplanned: true }, { '2026-12': { Housing: 1 }, '2027-02': { Housing: 1 } })).toEqual(['eh', 'c']));
 });
