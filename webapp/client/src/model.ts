@@ -60,7 +60,9 @@ export interface Tx {
 export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean; /** Whose it is, from which statement on (accounts.ts). None: the main wallet's. */ accounts?: string; /** Deleted, but its statements still count. */ gone?: boolean }
 export interface Wallet { id: string; name: string; currency: string; opening: number; main?: boolean }
 /** A plan that is not Main's: the one that wallets of a currency share (WalletBudgets.swift), a wallet's own, or the total for every wallet together. */
-export interface Purse { /** Of its money. */ currency: string; /** One wallet's own plan. */ wallet?: string; /** For all wallets together. */ total?: boolean; /** The month an amount was set. It holds until the next one. */ budgets: Record<Month, number>; plans: { month: Month; cat: string; cents: number; /** Holds from its month on. */ on: boolean; /** Another repeat, made on a phone. */ every?: string }[] }
+export interface Purse { /** Of its money. */ currency: string; /** One wallet's own plan. */ wallet?: string; /** For all wallets together. */ total?: boolean; /** The total of one of the person's own views. */ view?: string; /** The month an amount was set. It holds until the next one. */ budgets: Record<Month, number>; plans: { month: Month; cat: string; cents: number; /** Holds from its month on. */ on: boolean; /** Another repeat, made on a phone. */ every?: string }[] }
+/** A name and the accounts added up in it: "main" or a wallet's id. */
+export interface View { id: string; name: string; accounts: string[]; order: number }
 export interface Tag { id: string; name: string; color: string; cats: string[] }
 export interface Data {
   txs: Tx[]; cards: Card[]; wallets: Wallet[]; tags: Tag[];
@@ -69,6 +71,7 @@ export interface Data {
   purses?: Purse[];
   /** Wallets that the person took out of "All wallets". */
   out?: string[];
+  views?: View[];
   /** Closed wallets. A card can still have statements of one. */
   archived?: string[];
   /** The ready-made split for every new total (presets.ts). */

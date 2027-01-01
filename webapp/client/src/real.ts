@@ -1,5 +1,6 @@
 // Turns the synced tables of the phone apps into what the web screens read. Only reading: each rule
 // says which Swift file it follows, so the web and the phone show the same numbers.
+import { readView } from './views';
 import { ownerOf } from './accounts';
 import type { Row, Tables } from './drive';
 import { asksFrom, familyFrom, isWaiting, linkFrom, repeatText, type Ask, type Person } from './family';
@@ -139,8 +140,8 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   const open = new Map(wallets.map((w) => [w.id, w])), closed: Tx[] = [], purses = new Map<string, Purse>();
   // "all" is the total for every wallet, "wallet:<id>" one wallet's own plan, and a currency what its wallets share.
   const purse = (c: unknown) => {
-    const raw = str(c), own = raw.startsWith('wallet:') ? raw.slice(7) : undefined, k = own || raw === 'all' ? raw : raw.toUpperCase();
-    if (!purses.has(k)) purses.set(k, { currency: own ? str(tables.wallets?.get(own)?.currency).toUpperCase() : raw === 'all' ? currency : k, ...(own ? { wallet: own } : raw === 'all' ? { total: true } : {}), budgets: {}, plans: [] });
+    const raw = str(c), own = raw.startsWith('wallet:') ? raw.slice(7) : undefined, view = raw.startsWith('view:') ? raw.slice(5) : undefined, k = own || view || raw === 'all' ? raw : raw.toUpperCase();
+    if (!purses.has(k)) purses.set(k, { currency: own ? str(tables.wallets?.get(own)?.currency).toUpperCase() : raw === 'all' || view ? currency : k, ...(own ? { wallet: own } : view ? { view } : raw === 'all' ? { total: true } : {}), budgets: {}, plans: [] });
     return purses.get(k)!;
   };
   for (const [id, r] of entries) {
@@ -177,7 +178,8 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
 
   const out = group ? '' : str(tables.settings?.get(SETTING.walletsOut)?.value);
   const preset = group ? '' : str(tables.settings?.get(SETTING.walletSplit)?.value);
-  const data: Data = { ...(archived.length ? { archived } : {}), ...(preset ? { preset } : {}), ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
+  const views = group ? [] : rows('settings').flatMap(([id, r]) => readView(id, r.value) ?? []);
+  const data: Data = { ...(views.length ? { views } : {}), ...(archived.length ? { archived } : {}), ...(preset ? { preset } : {}), ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
   // The balance starts from the adjusted amount and, on older accounts, only counts from a fixed month (BalanceHistoryStart).
   const start = group ? 0 : tables.settings?.get(SETTING.start)?.value;
   const from = typeof start === 'number' && start > 0 ? monthFrom(start) : '';

@@ -215,3 +215,4 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 .mi.vw{width:100%;min-height:44px;text-align:left}.vw>.sp{min-width:0}.vw>.sp>span{display:block}.vw>.ok{width:16px;flex:none;display:inline-flex}.vw[aria-pressed=true]{background:var(--lowmag);color:var(--accent);font-weight:700}
 .subs{margin-left:18px;padding-left:8px;border-left:2px solid var(--g300)}.view .out{padding:10px 12px 4px}.view .end{margin-top:6px;padding-top:6px;border-top:1px solid var(--g300)}
 .tb tr.part th{background:var(--g200);text-align:left;padding-top:8px;padding-bottom:8px}.card>.part{display:block;padding:12px 20px 4px}
+.vt{width:calc(100% + 16px);margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:8px;text-align:left}.vt .ck{flex:none}

@@ -12,6 +12,7 @@ import { go } from './router';
 import { CATEGORIES } from './sample';
 import { WalletPlan } from './split-windows';
 import { useStore } from './store';
+import { account, walletsOf } from './views';
 import { Arrow, Bar, Box, Button, Check, Empty, Facts, Icon, Money, Panel, cash, convert, currencyIcon, currencyName, plain, Popover, round, Seg, Select, short, sign } from './ui';
 
 const Link = ({ to, children, className = 'lk' }: { to: string; children: ReactNode; className?: string }) => <a className={className} href={to} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(to); }}>{children}</a>;
@@ -35,17 +36,21 @@ export function ViewButton({ here }: { here?: string }) {
   const s = useStore(), now = useNow(), inMain = useInMain(), [asking, setAsking] = useState(false);
   const wallets = s.data.wallets, count = wallets.length - s.skipped.size;
   if (wallets.length < 2) return null;
-  const open = here ?? (s.all ? 'all' : s.main.id), name = wallets.find((w) => w.id === open)?.name ?? 'All wallets';
-  const to = (id: string) => { setAsking(false); if (id !== 'all' && id !== s.main.id) return go(`/wallets/${id}`); s.setView(id === 'all' ? 'all' : 'main'); if (here) go('/'); };
-  const line = (id: string, icon: string, title: string, note: string, money: ReactNode) => <button key={id} type="button" className="mi vw" aria-pressed={open === id} onClick={() => to(id)}><Icon n={icon} s={18} /><span className="sp"><span className="cut">{title}</span>{note && <span className="xs mut">{note}</span>}</span>{money}<span className="ok">{open === id && <Icon n="check" s={16} />}</span></button>;
-  const one = (w: (typeof wallets)[number]) => line(w.id, currencyIcon(w.currency), w.name, '', <Money c={now(w.id)} cur={w.currency} sign />);
-  const total = wallets.filter((w) => !s.skipped.has(w.id)).reduce((a, w) => a + (inMain(now(w.id), w.currency) ?? 0), 0);
-  return <div className="view"><button type="button" className="chip" data-view aria-label={`Wallet: ${name}. Switch`} aria-haspopup="true" aria-expanded={asking} onClick={() => setAsking(true)}><Icon n={open === 'all' ? 'layers' : 'wallet'} s={16} /><b className="cut">{name}</b>{open === 'all' && !!s.skipped.size && <span>{count} of {wallets.length}</span>}<span className="sp" /><Icon n="chevron-down" s={14} /></button>
+  const open = here ?? s.view?.id ?? (s.all ? 'all' : s.main.id), name = s.views.find((v) => v.id === open)?.name ?? wallets.find((w) => w.id === open)?.name ?? 'All wallets';
+  const to = (id: string) => { setAsking(false); if (id !== s.main.id && wallets.some((w) => w.id === id)) return go(`/wallets/${id}`); s.setView(id === s.main.id ? 'main' : id); if (here) go('/'); };
+  const line = (id: string, icon: string, title: string, note: string, money: ReactNode, key = id) => <button key={key} type="button" className="mi vw" aria-pressed={open === id} onClick={() => to(id)}><Icon n={icon} s={18} /><span className="sp"><span className="cut">{title}</span>{note && <span className="xs mut">{note}</span>}</span>{money}<span className="ok">{open === id && <Icon n="check" s={16} />}</span></button>;
+  const one = (w: (typeof wallets)[number], under = '') => line(w.id, currencyIcon(w.currency), w.name, '', <Money c={now(w.id)} cur={w.currency} sign />, under + w.id);
+  const sum = (list: typeof wallets) => list.reduce((a, w) => a + (inMain(now(w.id), w.currency) ?? 0), 0);
+  // A wallet of a view is under that view. The others are under All wallets, or outside it.
+  const free = wallets.filter((w) => !s.views.some((v) => v.accounts.includes(account(w)))), under = free.filter((w) => !s.skipped.has(w.id)), out = free.filter((w) => s.skipped.has(w.id));
+  return <div className="view"><button type="button" className="chip" data-view aria-label={`Wallet: ${name}. Switch`} aria-haspopup="true" aria-expanded={asking} onClick={() => setAsking(true)}><Icon n={open === 'all' ? 'layers' : s.view && !here ? 'views' : 'wallet'} s={16} /><b className="cut">{name}</b>{open === 'all' && !!s.skipped.size && <span>{count} of {wallets.length}</span>}<span className="sp" /><Icon n="chevron-down" s={14} /></button>
     {asking && <Popover label="Switch wallet" onClose={() => setAsking(false)} style={{ left: 0, top: 46 }}>
-      {line('all', 'layers', 'All wallets', s.skipped.size ? `Adds up ${count} of ${wallets.length}` : 'Adds up every wallet', <Money c={total} sign />)}
-      <div className="subs" role="group" aria-label="In this view">{wallets.filter((w) => !s.skipped.has(w.id)).map(one)}</div>
-      {s.skipped.size > 0 && <div role="group" aria-label="Not in this view"><p className="xs mut out">Not in this view</p>{wallets.filter((w) => s.skipped.has(w.id)).map(one)}</div>}
-      <div className="end">{open === 'all' && <button type="button" className="mi vw" onClick={() => { setAsking(false); s.open({ kind: 'choose' }); }}><Icon n="sliders-horizontal" s={18} /><span className="sp">Wallets in this view</span></button>}
+      {line('all', 'layers', 'All wallets', s.skipped.size ? `Adds up ${count} of ${wallets.length}` : 'Adds up every wallet', <Money c={sum(wallets.filter((w) => !s.skipped.has(w.id)))} sign />)}
+      <div className="subs">{s.views.map((v) => { const list = walletsOf(s.data, v); return <div key={v.id} role="group" aria-label={v.name}>{line(v.id, 'views', v.name, '', <Money c={sum(list)} sign />)}<div className="subs">{list.map((w) => one(w, v.id))}</div></div>; })}
+        {under.length > 0 && <div role="group" aria-label={s.views.length ? 'In no view' : 'In All wallets'}>{under.map((w) => one(w))}</div>}</div>
+      {out.length > 0 && <div role="group" aria-label="Not in All wallets"><p className="xs mut out">Not in All wallets</p>{out.map((w) => one(w))}</div>}
+      <div className="end"><button type="button" className="mi vw" onClick={() => { setAsking(false); s.open({ kind: 'view' }); }}><Icon n="plus" s={18} /><span className="sp">New view</span></button>
+        {s.view && !here && <button type="button" className="mi vw" onClick={() => { setAsking(false); s.open({ kind: 'view', id: s.view!.id }); }}><Icon n="pencil" s={18} /><span className="sp"><span className="cut">Edit “{s.view.name}”</span></span></button>}{open === 'all' && <button type="button" className="mi vw" onClick={() => { setAsking(false); s.open({ kind: 'choose' }); }}><Icon n="sliders-horizontal" s={18} /><span className="sp">Wallets in this view</span></button>}
         <button type="button" className="mi vw" onClick={() => { setAsking(false); go('/wallets'); }}><Icon n="wallet" s={18} /><span className="sp">Manage wallets</span></button></div>
     </Popover>}</div>;
 }
@@ -203,7 +208,7 @@ function Monthly() {
   const can = s.can, far = addMonths(now, 5);
   const months = [...new Set([...Object.keys(s.seen.budgets).filter((m) => !s.all || m <= far), ...(can ? Array.from({ length: 6 }, (_, k) => addMonths(now, k)) : [])])].sort();
   const row = (m: Month) => { const p = planOf(s.seen, m, s.main.id); return <MonthlyRow key={`${m}${p.budget}`} m={m} used={p.spent} budget={p.budget} now={m === now} />; };
-  return <><div className="bn m" hidden={!s.can}><span className="acc"><Icon n="info" /></span><span className="sp">{s.all ? 'Click an amount to change the total for all wallets, or what each wallet gets.' : 'Click an amount to change it. Press Enter to save.'}</span></div>
+  return <><div className="bn m" hidden={!s.can}><span className="acc"><Icon n="info" /></span><span className="sp">{s.view ? `Click an amount to change the plan of “${s.view.name}”.` : s.all ? 'Click an amount to change the total for all wallets, or what each wallet gets.' : 'Click an amount to change it. Press Enter to save.'}</span></div>
     <div className="card scr"><table className="tb" style={{ minWidth: 520 }}><thead><tr><th scope="col">Month</th><th scope="col">Budget</th><th scope="col">Spent</th><th scope="col" className="hide-s">Progress</th></tr></thead><tbody>{months.map(row)}</tbody></table></div></>;
 }
 function MonthlyRow({ m, used, budget, now }: { m: Month; used: number; budget: number; now: boolean }) {
@@ -246,8 +251,8 @@ export function StatementScreen({ id }: { id: string }) {
 }
 
 /** What a wallet has today: rows after today do not count yet. */
-const useNow = () => { const s = useStore(); return (id: string) => ledger(s.data, id, s.today).filter((t) => t.date <= s.today).at(-1)?.after ?? s.data.wallets.find((w) => w.id === id)!.opening; };
-const useInMain = () => { const s = useStore(); return (cents: number, cur: string) => (cur === s.main.currency ? cents : s.data.rates[cur] ? convert(cents, cur, s.data.rates[cur]) : null); };
+export const useNow = () => { const s = useStore(); return (id: string) => ledger(s.data, id, s.today).filter((t) => t.date <= s.today).at(-1)?.after ?? s.data.wallets.find((w) => w.id === id)!.opening; };
+export const useInMain = () => { const s = useStore(); return (cents: number, cur: string) => (cur === s.main.currency ? cents : s.data.rates[cur] ? convert(cents, cur, s.data.rates[cur]) : null); };
 export function Wallets() {
   const s = useStore();
   const now = useNow();

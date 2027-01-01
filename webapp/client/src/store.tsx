@@ -1,7 +1,7 @@
 // What the app knows while it is open: made-up data, kept only in this tab, or the person's real data,
 // kept only in memory. Real data that began on the web can be changed: each change also goes to Google Drive.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx } from './model';
+import { addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx, type View } from './model';
 import type { Opened, Place } from './door';
 import { digits, realData } from './real';
 import { sample, todayIso } from './sample';
@@ -9,13 +9,14 @@ import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import * as write from './write';
 import { firstOpen, moveTo, withOwners, without } from './accounts';
-import { ALL, allWallets } from './all';
+import { allWallets } from './all';
 import { MAIN, putPlan, type PlanSet } from './split';
+import { accountsAfter, shownViews, walletsOf } from './views';
 
 export interface Me { id?: string; name: string; email: string; features: string[]; /** The server can keep this person connected to Google Drive for weeks. */ connect?: boolean }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'card' } | { kind: 'account'; card: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card' } | { kind: 'account'; card: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string }
 
 const KEY = 'nituva-test-data-1';
@@ -55,6 +56,10 @@ function useStoreValue(me: Me, source: Source) {
   const keepSkip = useCallback((v: string[]) => { localStorage.setItem(`${viewKey}-skip`, JSON.stringify(v)); chooseSkip(v); }, [viewKey]);
   const [localPreset, choosePreset] = useState(() => localStorage.getItem(`${viewKey}-split`) ?? '');
   const keepPreset = useCallback((v: string) => { localStorage.setItem(`${viewKey}-split`, v); choosePreset(v); }, [viewKey]);
+  // Own views too: in a group they stay on this computer.
+  const [localViews, chooseViews] = useState<View[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-views`) ?? '[]') as unknown; return Array.isArray(v) ? (v as View[]).filter((x) => typeof x?.id === 'string' && typeof x.name === 'string' && Array.isArray(x.accounts)) : []; } catch { return []; } });
+  const keepViews = useCallback((v: View[]) => { localStorage.setItem(`${viewKey}-views`, JSON.stringify(v)); chooseViews(v); }, [viewKey]);
+  const saved = shared ? data.views : localViews;
   const skip = useMemo(() => (shared ? data.out ?? [] : local), [shared, data.out, local]);
   const [hide, setHide] = useState(() => localStorage.getItem('hide') === '1');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') ?? 'system');
@@ -91,10 +96,11 @@ function useStoreValue(me: Me, source: Source) {
   }, [real, saver, today]);
 
   const derived = useMemo(() => {
-    const main = data.wallets.find((w) => w.main)!, all = view === ALL && data.wallets.length > 1, out = new Set(data.wallets.filter((w) => skip.includes(w.id)).map((w) => w.id)), sum = all ? allWallets(data, today, out.size < data.wallets.length ? out : undefined) : null, seen = sum?.data ?? data;
-    return { main, /** Every wallet together is open. Its plan is a sum, so it is changed in the wallet it came from. */ all, /** What the screens read: the main wallet, or all of them as one. */ seen, /** Wallets that the person took out of "All wallets". */ skipped: out.size < data.wallets.length ? out : new Set<string>(), leftOut: sum?.leftOut ?? [], /** What the total has beyond the parts. */ loose: sum?.loose ?? {}, about: !!sum?.about, start: seen.wallets.find((w) => w.main)!.opening,
+    // A view that is gone opens as "All wallets".
+    const main = data.wallets.find((w) => w.main)!, all = view !== 'main' && data.wallets.length > 1, views = shownViews(data, saved ?? []), mine = (all && views.find((v) => v.id === view)) || null, out = new Set(data.wallets.filter((w) => skip.includes(w.id)).map((w) => w.id)), skipped = out.size < data.wallets.length ? out : new Set<string>(), inside = mine && walletsOf(data, mine), outside = inside ? new Set(data.wallets.filter((w) => !inside.includes(w)).map((w) => w.id)) : skipped, sum = all ? allWallets(data, today, outside, mine?.id) : null, seen = sum?.data ?? data;
+    return { main, /** The person's own views. */ views, /** The one that is open. */ view: mine, /** Wallets that the open view does not add up. */ outside, /** Every wallet together is open. Its plan is a sum, so it is changed in the wallet it came from. */ all, /** What the screens read: the main wallet, or all of them as one. */ seen, /** Wallets that the person took out of "All wallets". */ skipped, leftOut: sum?.leftOut ?? [], /** What the total has beyond the parts. */ loose: sum?.loose ?? {}, about: !!sum?.about, start: seen.wallets.find((w) => w.main)!.opening,
       /** What moves the balance. */ rows: ledger(seen, main.id, today), /** What the lists show. */ list: listed(seen, main.id, today), statements: statements(data, today) };
-  }, [data, today, view, skip]);
+  }, [data, today, view, skip, saved]);
   const monthPlan = useMemo(() => plan(derived.seen, month, derived.main.id), [derived.seen, month, derived.main.id]);
 
   const first = monthOf(today);
@@ -150,6 +156,16 @@ function useStoreValue(me: Me, source: Source) {
       });
     },
     setSkip(ids: string[]) { if (shared) change('Saved', (d) => ({ ...d, out: ids }), () => write.leaveOut(ids)); else keepSkip(ids); },
+    /** Makes a view and opens it, or changes one. */
+    saveView(old: View | null, name: string, ticked: ReadonlySet<string>) {
+      const d = latest.current, all = (shared ? d.views : localViews) ?? [], v: View = { id: old?.id ?? crypto.randomUUID().toUpperCase(), name: name.trim(), accounts: accountsAfter(d, ticked, old?.accounts), order: old?.order ?? Math.max(-1, ...all.map((x) => x.order)) + 1 }, next = [...all.filter((x) => x.id !== v.id), v], text = old ? 'Saved' : `“${v.name}” was created`;
+      if (shared) change(text, (x) => ({ ...x, views: next }), () => write.putView(v)); else { keepViews(next); setToast({ text, undo: () => { keepViews(all); setToast(null); } }); }
+      setView(v.id);
+    },
+    deleteView(v: View) {
+      const all = localViews, text = `“${v.name}” was deleted`;
+      if (shared) change(text, (x) => ({ ...x, views: x.views?.filter((y) => y.id !== v.id), purses: x.purses?.filter((p) => p.view !== v.id) }), (g) => write.deleteView(g, v.id)); else { keepViews(all.filter((x) => x.id !== v.id)); setToast({ text, undo: () => { keepViews(all); setToast(null); } }); }
+    },
     addWallet(w: write.WalletForm) { change(`${w.name} was added`, (d) => ({ ...d, wallets: [...d.wallets, { id: crypto.randomUUID(), name: w.name, currency: w.currency, opening: w.opening }] }), (g) => write.addWallet(g, w)); },
     editWallet(id: string, to: { name: string; opening: number }) { change('Saved', (d) => ({ ...d, wallets: d.wallets.map((w) => (w.id === id ? { ...w, ...to } : w)) }), (g) => write.editWallet(g, id, to)); },
     nameMain(name: string) { change('Saved', (d) => ({ ...d, wallets: d.wallets.map((w) => (w.main ? { ...w, name: name || 'Main' } : w)) }), () => write.nameMain(name)); },
@@ -167,7 +183,7 @@ function useStoreValue(me: Me, source: Source) {
       try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency, saver.member?.group).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
     },
     reset() { change('Made-up data is back to the start', () => sample(today), () => []); },
-  }), [change, first, today, saver, real, shared, keepSkip, keepPreset]);
+  }), [change, first, today, saver, real, shared, keepSkip, keepPreset, keepViews, localViews, setView]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const leave = source.leave && (async (close: boolean) => {

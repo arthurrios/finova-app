@@ -1,8 +1,9 @@
 // Turns what a person does on the web into the same row changes the phone apps write
 // (docs/sync-wire-format.md). Only plain functions: nothing here talks to Google or to the screen.
 import type { Row, Tables, Value } from './drive';
-import { addMonths, dayIn, dayOf, monthOf, statementDates, type Card, type Month } from './model';
+import { addMonths, dayIn, dayOf, monthOf, statementDates, type Card, type Month, type View } from './model';
 import { monthFrom, SETTING } from './real';
+import { planOfView, viewText } from './views';
 
 /** One row and only the fields that change. */
 export interface Change { t: string; id: string; v: Row }
@@ -225,8 +226,8 @@ export function setBudget(g: Ground, m: Month, cents: number, later = false): Ch
   return [old ? change('budgets', old[0], { amount: cents }) : make('budgets', derived(`budget|${g.space}|${g.group ?? ''}|${yyyymm(m)}`), { month_date: monthValue(m), amount: cents })];
 }
 
-/** Where a plan that is not Main's is kept: the total ("all"), a wallet's own ("wallet:<id>"), or what a currency shares. */
-export const planKey = (p: { currency: string; wallet?: string; total?: boolean }) => (p.total ? 'all' : p.wallet ? `wallet:${p.wallet}` : p.currency);
+/** Where a plan that is not Main's is kept: the total ("all"), the one of a view ("view:<id>"), a wallet's own ("wallet:<id>"), or what a currency shares. */
+export const planKey = (p: { currency: string; wallet?: string; total?: boolean; view?: string }) => (p.total ? 'all' : p.view ? planOfView(p.view) : p.wallet ? `wallet:${p.wallet}` : p.currency);
 
 /** From this month on, in place of what later months had. 0 ends it. `later` false: only this month, so the next one gets what it had. */
 export function setPlanBudget(g: Ground, plan: string, m: Month, cents: number, later = true): Change[] {
@@ -304,6 +305,11 @@ export const nameMain = (name: string): Change[] => [make('settings', SETTING.ma
 
 /** Which wallets "All wallets" leaves out. It goes along to the person's phones. */
 export const leaveOut = (ids: string[]): Change[] => [make('settings', SETTING.walletsOut, { value: ids.join(',') })];
+
+/** A new view, or what an old one is now. It is the person's own, so it goes along to their phones. */
+export const putView = (v: View): Change[] => [make('settings', v.id, { value: viewText(v) })];
+/** The view and its total. The wallets in it stay as they are. */
+export const deleteView = (g: Ground, id: string): Change[] => [...['currency_budgets', 'currency_budget_allocations'].flatMap((t) => [...(g.tables[t] ?? [])].filter(([, r]) => str(r.currency) === planOfView(id)).map(([k]) => gone(t, k))), gone('settings', id)];
 
 /** The ready-made split for every new total. */
 export const keepPreset = (text: string): Change[] => [make('settings', SETTING.walletSplit, { value: text })];

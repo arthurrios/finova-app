@@ -8,6 +8,7 @@ import { useTween } from './motion';
 import { FREE, hover, pin, sliceAt, tagKey, usePick, useUnpin, type Slice } from './pick';
 import { Shares } from './split-windows';
 import { useStore } from './store';
+import { account } from './views';
 import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, cash, CURRENCIES, currencyIcon, currencyName, decimalsOf, plain, Roll, round, Seg, Select, short, sign, Switch } from './ui';
 import { go } from './router';
 
@@ -221,7 +222,7 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
   const [date, setDate] = useState(edit?.date ?? inMonth);
   const [cat, setCat] = useState(edit?.cat ?? given ?? usual(false));
   const [card, setCard] = useState(edit?.card ?? '');
-  const [wallet, setWallet] = useState(edit?.wallet ?? s.main.id);
+  const [wallet, setWallet] = useState(edit?.wallet ?? (s.view ? s.data.wallets.find((w) => !s.outside.has(w.id))! : s.main).id);
   const [mode, setMode] = useState<'once' | 'monthly' | 'installments'>('once');
   const [parts, setParts] = useState('2');
   const [tried, setTried] = useState(false);
@@ -470,7 +471,7 @@ export function ChooseWindow() {
   const s = useStore(), [out, setOut] = useState<ReadonlySet<string>>(s.skipped), left = s.data.wallets.length - out.size;
   const turn = (id: string) => setOut((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
   const save = () => { if (!left) return; s.setView('all'); if ([...out].join() !== [...s.skipped].join()) s.setSkip([...out]); s.close(); };
-  return <Modal title="Wallets in this view" sub="Only for you. Budgets and wallets stay as they are." onClose={s.close} onSubmit={save} width={440} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={!left}>Show {left === s.data.wallets.length ? 'all' : left || 'none'}</Button></>}>
+  return <Modal title="Wallets in this view" sub="Only for you. Budgets and wallets stay as they are." onClose={s.close} onSubmit={save} width={440} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm o" disabled={!left} onClick={() => s.open({ kind: 'view', accounts: s.data.wallets.filter((w) => !out.has(w.id)).map(account) })}>Save as a new view</Button><Button look="sm" submit disabled={!left}>Show {left === s.data.wallets.length ? 'all' : left || 'none'}</Button></>}>
     <div>{s.data.wallets.map((w) => <label key={w.id} className="li" style={{ cursor: 'pointer', paddingLeft: 0, paddingRight: 0 }}><Box n={currencyIcon(w.currency)} /><span className="tx"><b>{w.name}</b><span className="xs mut">{currencyName(w.currency)}</span></span><Switch label={w.name} on={!out.has(w.id)} onChange={() => turn(w.id)} /></label>)}</div>
     {!left && <p className="err" role="alert">Leave at least one wallet on.</p>}
     <p className="xs mut">A new wallet counts from the start. {s.skipShared ? 'Your phones will follow this choice too, after their next update.' : 'In a family group this choice stays on this computer.'}</p>

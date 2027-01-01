@@ -1,7 +1,7 @@
 // The windows for a total over all wallets and the part of each one (split.ts has the sums).
 import { useMemo, useRef, useState } from 'react';
 import { partsOf } from './all';
-import { addMonths, monthName, monthOf, parseMoney, type Data, type Month } from './model';
+import { addMonths, monthName, monthOf, parseMoney, type Data, type Month, type View } from './model';
 import { CategorySelect, look } from './parts';
 import { go } from './router';
 import { CATEGORIES } from './sample';
@@ -9,17 +9,18 @@ import { MAIN, makeRoom, mostOf, open, setTotal, slide, slotsOf, stepOf, sumOf, 
 import { accounts, fill, follows, NONE, percentOf, percents, read, setPercent, text as asText, type Preset } from './presets';
 import { useStore } from './store';
 import { Bar, Box, Button, cash, decimalsOf, Empty, Field, Icon, Modal, Money, Panel, plain, Seg, Select, sign, Switch } from './ui';
+import { planOfView } from './views';
 import { AHEAD, planKey, type Later } from './write';
 
 const money = (c: number, cur?: string) => (c ? plain(c, cur) : '');
 const Dot = ({ color }: { color: string }) => <span className="dot" style={{ background: color }} />;
-function useSlots(m: Month, cat: string) { const { data } = useStore(); return useMemo(() => slotsOf(data, m, cat, sign), [data, m, cat]); }
+function useSlots(m: Month, cat: string) { const { data, view } = useStore(); return useMemo(() => slotsOf(data, m, cat, sign, view), [data, m, cat, view]); }
 const useFree = (taken: string[]) => Object.keys(CATEGORIES).filter((c) => !taken.includes(c) && c !== 'Salary' && c !== 'Credit Card');
 /** `own`: a repeat that was made on a phone and that this page can only keep. */
 const Repeat = ({ m, on, set, own }: { m: Month; on: Later; set: (v: Later) => void; own?: string }) => <Select label="Repeat" value={on === 'keep' ? 'keep' : on ? 'on' : 'once'} onChange={(v) => set(v === 'keep' || v === 'on' ? v === 'keep' ? 'keep' : true : false)} options={[...(own ? [['keep', own] as [string, string]] : []), ['on', 'Every month'], ['once', `Only ${monthName(m)}`]]} />;
-const ownRepeat = (d: Data, m: Month, cat: string, key?: string) => d.purses?.filter((p) => !key || planKey(p) === key).flatMap((p) => p.plans).find((x) => x.month === m && x.cat === cat && x.every && x.every !== 'Every month')?.every ?? [!key || key === MAIN ? d.about?.[m]?.[cat]?.every : undefined].find((x) => x && x !== 'Every month');
+const ownRepeat = (d: Data, m: Month, cat: string, key?: string, view?: View | null) => d.purses?.filter((p) => (key ? planKey(p) === key : !p.view || p.view === view?.id)).flatMap((p) => p.plans).find((x) => x.month === m && x.cat === cat && x.every && x.every !== 'Every month')?.every ?? [!key || key === MAIN ? d.about?.[m]?.[cat]?.every : undefined].find((x) => x && x !== 'Every month');
 /** Any plan that has an amount here and also in the next month goes on. */
-const goesOn = (data: Data, m: Month, cat: string, key?: string) => { const n = slotsOf(data, addMonths(m, 1), cat, sign); return key ? n.slots.some((x) => x.key === key && x.cents > 0) : n.typed > 0 || n.slots.some((x) => x.cents > 0); };
+const goesOn = (data: Data, m: Month, cat: string, key?: string, view?: View | null) => { const n = slotsOf(data, addMonths(m, 1), cat, sign, view); return key ? n.slots.some((x) => x.key === key && x.cents > 0) : n.typed > 0 || n.slots.some((x) => x.cents > 0); };
 
 /** The total for all wallets, and its parts. `cat` "" is the limit of the month, and none is a new allocation. */
 export function SplitWindow({ cat: given, month }: { cat?: string; month?: Month }) {
@@ -46,12 +47,15 @@ function followers(data: Data, now: Month, skip: string, old: Preset, to: Preset
 
 function SplitForm({ cat, m, pick }: { cat: string; m: Month; pick: React.ReactNode }) {
   const s = useStore(), { slots, fixed, typed } = useSlots(m, cat), [first] = useState(() => open(typed, slots, fixed));
-  const known = slots.flatMap(accounts), saved = read(s.preset, known), savedText = asText(saved), parted = slots.some((x) => x.cents), had = typed > 0 || parted, mine = ownRepeat(s.data, m, cat);
+  // The ready-made split is about all wallets. In a view it only fills in the parts on the screen. A view in a group has no total:
+  // the view is this person's, and the budgets are everyone's.
+  const view = s.view, alone = !!view && !s.skipShared, whole = view ? planOfView(view.id) : 'all';
+  const known = slots.flatMap(accounts), saved = view ? NONE : read(s.preset, known), savedText = asText(saved), parted = slots.some((x) => x.cents), had = typed > 0 || parted, mine = ownRepeat(s.data, m, cat, undefined, view);
   const [now, setNow] = useState<Split>(first), [text, setText] = useState<{ i: number; v: string } | null>(null), [over, setOver] = useState<{ i: number; cents: number } | null>(null);
   // How it is split. Null: somebody moved the parts.
   const [way, setWay] = useState<Preset | null>(() => (!had ? saved : !parted ? NONE : [saved, { kind: 'equal' } as Preset].find((p) => p.kind !== 'none' && follows(p, slots, first.parts, (first.total ?? 0) - fixed)) ?? null));
   const [every, setEvery] = useState<boolean | null>(null), always = every ?? (!!way && asText(way) === savedText);
-  const [split, setSplit] = useState(parted), [later, setLater] = useState<Later>(() => (mine ? 'keep' : !had || goesOn(s.data, m, cat))), [tried, setTried] = useState(false), [asking, setAsking] = useState<{ sets: PlanSet[]; more: PlanSet[]; preset: string } | null>(null), told = useRef(0);
+  const [split, setSplit] = useState(parted || alone), [later, setLater] = useState<Later>(() => (mine ? 'keep' : !had || goesOn(s.data, m, cat, undefined, view))), [tried, setTried] = useState(false), [asking, setAsking] = useState<{ sets: PlanSet[]; more: PlanSet[]; preset: string } | null>(null), told = useRef(0);
   const sum = sumOf(now, slots, fixed), T = now.total, rest = Math.max(0, (T ?? sum) - sum), unit = 10 ** decimalsOf(s.main.currency), none = !T && !sum, percent = way?.kind === 'percent' ? way : null;
 
   const choose = (p: Preset, total = T ?? (sum || null)) => { setWay(p); setOver(null); setText(null); setNow({ total, parts: fill(p, slots, Math.max(0, (total ?? 0) - fixed)) }); };
@@ -83,15 +87,15 @@ function SplitForm({ cat, m, pick }: { cat: string; m: Month; pick: React.ReactN
     if (cut || Date.now() - told.current < 600) return;
     if (!had && !next.total && !sumOf(next, slots, fixed)) return;
     const edits: PlanEdit[] = slots.flatMap((x, i) => (next.parts[i] === x.cents ? [] : [{ key: x.key, cents: next.parts[i] }]));
-    if ((next.total ?? 0) !== typed && (edits.length || next.total !== first.total)) edits.unshift({ key: 'all', cents: next.total ?? 0 });
+    if ((next.total ?? 0) !== typed && (edits.length || next.total !== first.total)) edits.unshift({ key: whole, cents: next.total ?? 0 });
     const sets: PlanSet[] = [{ m, cat, edits, later }], mineText = how ? asText(how) : null, on = how !== way ? mineText === savedText : always;
-    const preset = mineText == null ? undefined : on && mineText !== savedText ? mineText : !on && mineText === savedText && mineText ? '' : undefined;
+    const preset = view || mineText == null ? undefined : on && mineText !== savedText ? mineText : !on && mineText === savedText && mineText ? '' : undefined;
     if (preset) { const more = followers(s.data, monthOf(s.today), cat, saved, how!); if (more.length) return setAsking({ sets, more, preset }); }
     s.setPlans(sets, preset); s.close();
   };
-  const clear = () => { s.setPlans([{ m, cat, edits: [...(typed ? [{ key: 'all', cents: 0 }] : []), ...slots.filter((x) => x.cents).map((x) => ({ key: x.key, cents: 0 }))], later }]); s.close(); };
+  const clear = () => { s.setPlans([{ m, cat, edits: [...(typed ? [{ key: whole, cents: 0 }] : []), ...slots.filter((x) => x.cents).map((x) => ({ key: x.key, cents: 0 }))], later }]); s.close(); };
   const field = (i: number, value: string) => ({ inputMode: 'decimal' as const, autoComplete: 'off', value: text?.i === i ? text.v : value, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setText({ i, v: e.target.value }), onFocus: (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select(), onBlur: () => { settle(); } });
-  const title = `${pick ? 'New allocation' : cat || `${monthName(m)} budget`} · All wallets`;
+  const title = `${pick ? 'New allocation' : cat || `${monthName(m)} budget`} · ${view?.name ?? 'All wallets'}`;
   if (asking) {
     const n = asking.more.length, done = (all: boolean) => { s.setPlans([...asking.sets, ...(all ? asking.more : [])], asking.preset); s.close(); };
     return <Modal key="ask" title={`Split the ${n === 1 ? 'amount' : `${n} amounts`} you already set too?`} width={440} onClose={s.close} onSubmit={() => done(true)} foot={<><Button look="sm q" onClick={() => done(false)}>Only new amounts</Button><Button look="sm" submit>From {monthName(monthOf(s.today))} on</Button></>}><p>{n === 1 ? 'It gets' : 'They get'} the same split: {wayName(way!).toLowerCase()}. Past months and splits that you made by hand stay as they are.</p></Modal>;
@@ -99,14 +103,14 @@ function SplitForm({ cat, m, pick }: { cat: string; m: Month; pick: React.ReactN
   return (
     <Modal title={title} onClose={s.close} onSubmit={save} foot={<>{had && cat && <><Button look="sm r" icon="trash-2" onClick={clear}>Delete</Button><span className="sp" /></>}<Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
       {pick}
-      <Field label="Total for all wallets" error={tried && !had && none && !text ? 'Write an amount above zero' : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} {...field(-1, money(T ?? 0))} placeholder={sum ? plain(sum) : '0.00'} />}</Field>
+      {alone ? tried && !had && none && !text && <p className="err" role="alert">Write an amount above zero</p> : <Field label={view ? `Total for ${view.name}` : 'Total for all wallets'} error={tried && !had && none && !text ? 'Write an amount above zero' : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} {...field(-1, money(T ?? 0))} placeholder={sum ? plain(sum) : '0.00'} />}</Field>}
       {T == null && sum > 0 && <p className="xs mut">No total of its own, so it is the sum of the parts.</p>}
       {!split ? <button type="button" className="card li" style={{ background: 'var(--surface)' }} onClick={() => { settle(); setSplit(true); }}><span className="tx"><b>{way && way.kind !== 'none' ? `Split: ${wayName(way).toLowerCase()}` : 'Split between wallets'}</b><span className="xs mut">{way && way.kind !== 'none' ? 'Open to change it for this amount.' : 'Optional. You can do it later.'}</span></span><Icon n="chevron-down" s={18} /></button> : <div className="spl">
-        <div className="fld"><span>How to split it</span><div className="spl-ways" role="group" aria-label="How to split it">{WAYS.map(([k, name]) => <button key={k} type="button" className={`chip ${way?.kind === k ? 'on' : ''}`} aria-pressed={way?.kind === k} onClick={() => start(k)}>{name}</button>)}</div></div>
+        {alone ? <p className="xs mut">In a family group a view adds up the parts of its wallets. These parts are the group’s, for everyone.</p> : <div className="fld"><span>How to split it</span><div className="spl-ways" role="group" aria-label="How to split it">{WAYS.map(([k, name]) => <button key={k} type="button" className={`chip ${way?.kind === k ? 'on' : ''}`} aria-pressed={way?.kind === k} onClick={() => start(k)}>{name}</button>)}</div></div>}
         {way?.kind === 'one' && <div className="row g8 wrap" role="group" aria-label="Which wallet" style={{ marginTop: 8 }}>{slots.map((x) => { const on = accounts(x).includes(way.id); return <button key={x.key} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} disabled={!x.rate} onClick={() => { choose({ kind: 'one', id: accounts(x)[0] }); }}>{x.name}</button>; })}</div>}
-        {way && !(way.kind === 'none' && !savedText) && <div className="row" style={{ marginTop: 12 }}><div className="sp"><b>Split every amount like this</b><p className="xs mut">{always ? 'New amounts start with this split.' : `Now: ${wayName(saved).toLowerCase()}.`}</p></div><Switch label="Split every amount like this" on={always} onChange={setEvery} /></div>}
+        {!view && way && !(way.kind === 'none' && !savedText) && <div className="row" style={{ marginTop: 12 }}><div className="sp"><b>Split every amount like this</b><p className="xs mut">{always ? 'New amounts start with this split.' : `Now: ${wayName(saved).toLowerCase()}.`}</p></div><Switch label="Split every amount like this" on={always} onChange={setEvery} /></div>}
         <div className="spl-line" aria-hidden style={{ marginTop: 16 }}>{slots.map((x, i) => now.parts[i] * x.rate > 0 && <i key={x.key} style={{ flexGrow: now.parts[i] * x.rate, background: x.color }} />)}{fixed > 0 && <i style={{ flexGrow: fixed, background: 'var(--g400)' }} />}{(rest > 0.5 || !sum) && <i style={{ flexGrow: rest || 1 }} />}</div>
-        <div className="row b" style={{ margin: '8px 0 4px' }}><span className="sp">Not in a wallet yet</span><span aria-live="polite"><Money c={rest} /></span></div>
+        {!alone && <div className="row b" style={{ margin: '8px 0 4px' }}><span className="sp">Not in a wallet yet</span><span aria-live="polite"><Money c={rest} /></span></div>}
         {fixed > 0 && <p className="xs mut">{cash(fixed)} belongs to archived wallets.</p>}
         {slots.map((x, i) => {
           const cur = x.currency, pc = percent ? percentOf(percent.of, x) : 0, free = percent ? 100 - Object.values(percent.of).reduce((a, b) => a + b, 0) + pc : 0;
@@ -114,13 +118,13 @@ function SplitForm({ cat, m, pick }: { cat: string; m: Month; pick: React.ReactN
           const at = (c: number) => (max ? Math.min(1, c / max) : 0), pos = (p: number) => `calc(13px + (100% - 26px) * ${p})`;
           const own = (c: number) => (percent ? `${c}%` : cash(x.rate ? Math.floor(c / x.rate + 1e-6) : c, cur));
           const move = (c: number) => { if (percent) return toPercent(x, c); byHand(); setOver(null); setText(null); setNow((o) => slide(o, slots, fixed, i, c, unit)); };
-          return <div className="spl-w" key={x.key}><div className="row g8"><Dot color={x.color} /><span className="sp"><b>{x.name}</b>{x.wallets.every((w) => s.skipped.has(w)) && <span className="xs mut" style={{ display: 'block' }}>Not in this view</span>}</span><span className="in" style={{ width: percent ? 88 : 148, height: 40, flex: 'none' }}>{!percent && <span className="mut">{sign(cur)}</span>}<input {...field(i, percent ? String(pc || '') : money(now.parts[i], cur))} className="v" aria-label={percent ? `Percent of ${x.name}` : `Part of ${x.name}`} placeholder={percent ? '0' : 'No part'} />{percent && <span className="mut">%</span>}</span></div>
+          return <div className="spl-w" key={x.key}><div className="row g8"><Dot color={x.color} /><span className="sp"><b>{x.name}</b>{x.wallets.every((w) => s.outside.has(w)) && <span className="xs mut" style={{ display: 'block' }}>Not in this view</span>}</span><span className="in" style={{ width: percent ? 88 : 148, height: 40, flex: 'none' }}>{!percent && <span className="mut">{sign(cur)}</span>}<input {...field(i, percent ? String(pc || '') : money(now.parts[i], cur))} className="v" aria-label={percent ? `Percent of ${x.name}` : `Part of ${x.name}`} placeholder={percent ? '0' : 'No part'} />{percent && <span className="mut">%</span>}</span></div>
             {slides && <input type="range" className="spl-r" aria-label={x.name} aria-valuetext={`${own(percent ? pc : v)}, ${full ? 'all that was left' : `up to ${own(most)}`}`} min={0} max={max} step="any" value={v} style={{ '--c': x.color, '--p': v ? pos(at(v)) : '0px', '--m': most >= max - 0.5 ? '100%' : pos(at(most)) } as React.CSSProperties}
               onChange={(e) => move(Number(e.target.value))} onKeyDown={(e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key]; if (d) { e.preventDefault(); move(v + d * (percent ? 1 : stepOf(max, unit))); } }} />}
             <div className="row xs mut v n"><span className="sp">{percent && T ? `${cash(now.parts[i], cur)} · ` : ''}{cat ? 'Spent' : 'Used'} {cash(x.used, cur)}</span>{slides ? <span>{full ? (most > 0.5 ? 'All that was left' : 'Nothing left') : `Up to ${own(most)}`}</span> : max != null && <span>No rate yet, so it is not in the sum</span>}</div>
             {over?.i === i && <p className="xs" role="alert" style={{ marginTop: 6 }}>Only {own(most)} fits. <button type="button" className="lk" onClick={() => { setNow(makeRoom(now, slots, fixed, i, over.cents)); setOver(null); }}>Make the total {cash(makeRoom(now, slots, fixed, i, over.cents).total!)}</button></p>}</div>;
         })}
-        {T == null && !percent && <p className="xs mut">Write a total to use sliders.</p>}
+        {T == null && !percent && !alone && <p className="xs mut">Write a total to use sliders.</p>}
       </div>}
       <Repeat m={m} on={later} set={setLater} own={mine} />
     </Modal>
@@ -131,7 +135,7 @@ const Line = ({ x }: { x: Slot }) => <div className="bar"><i style={{ width: `${
 /** How each wallet does in one category, below the sum of all of them. */
 export function Shares({ cat }: { cat: string }) {
   const s = useStore(), { slots } = useSlots(s.month, cat), loose = s.loose[s.month]?.get(cat) ?? 0;
-  const list = slots.filter((x) => !x.wallets.every((w) => s.skipped.has(w)) && (x.cents || x.used));
+  const list = slots.filter((x) => !x.wallets.every((w) => s.outside.has(w)) && (x.cents || x.used));
   const to = (x: Slot) => (x.key === MAIN ? (x.cents ? () => s.setView('main') : undefined) : x.wallets.length === 1 ? () => { s.close(); go(`/wallets/${x.wallets[0]}`); } : undefined);
   return <div style={{ flex: 'none' }}><Panel title="Split between wallets">{list.map((x) => { const f = to(x), inner = <><Dot color={x.color} /><span className="tx"><span className="spl-h"><b>{x.name}</b><span className="xs v n">{cash(x.used, x.currency)}<span className="mut">{x.cents ? ` / ${cash(x.cents, x.currency)}` : ' · no part'}</span></span></span><Line x={x} /></span></>; return f ? <button type="button" className="li" key={x.key} onClick={f}>{inner}</button> : <div className="li" key={x.key}>{inner}</div>; })}
     {loose > 0.5 && <div className="li"><Dot color="var(--g400)" /><span className="tx"><b>Not in a wallet yet</b></span><Money c={loose} /></div>}</Panel></div>;

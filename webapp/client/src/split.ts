@@ -1,8 +1,9 @@
 // A total, and how it is divided between the wallets. The sums of the split window, without the screen.
 // The rules: all-wallets/rules.md of the project, section 3, "The split form".
 import { partsOf, planned } from './all';
-import { addMonths, budgetMonth, monthOf, type Data, type Month, type Purse } from './model';
+import { addMonths, budgetMonth, monthOf, type Data, type Month, type Purse, type View } from './model';
 import { digits } from './real';
+import { walletsOf } from './views';
 import { AHEAD, planKey, type Later } from './write';
 
 /** One plan that can be given a part. `cat` is "" for the limit of the month. Money in `currency`. */
@@ -10,7 +11,8 @@ export interface Slot { /** "main", or where the plan is kept (planKey). */ key:
 export const MAIN = 'main';
 const COLORS = ['var(--mag)', '#2A9DB0', '#F0A020', '#5B7CFA', '#2E9E5B', '#E4572E', '#8D6E63', '#9AA02C'];
 
-export function slotsOf(data: Data, m: Month, cat: string, sign: (cur: string) => string): { slots: Slot[]; /** Of archived wallets: part of the sum, and nobody can change it. */ fixed: number; typed: number } {
+/** `view`: only the plans that its wallets follow, and its own total. */
+export function slotsOf(data: Data, m: Month, cat: string, sign: (cur: string) => string, view?: View | null): { slots: Slot[]; /** Of archived wallets: part of the sum, and nobody can change it. */ fixed: number; typed: number } {
   const main = data.wallets.find((w) => w.main)!, parts = partsOf(data, m);
   const rate = (cur: string) => (cur === main.currency ? 1 : (data.rates[cur] ?? 0) * 10 ** (digits(main.currency) - digits(cur)));
   const of = (p: { budget: number; cats: Map<string, number> }) => (cat ? p.cats.get(cat) ?? 0 : p.budget);
@@ -24,7 +26,8 @@ export function slotsOf(data: Data, m: Month, cat: string, sign: (cur: string) =
     for (const id of ids) done.add(id);
     slots.push({ key: w.main ? MAIN : shared ? w.currency : planKey({ currency: w.currency, wallet: w.id }), name: ids.length > 1 ? `All ${sign(w.currency).trim()} wallets` : w.name, currency: w.currency, wallets: ids, ...(shared ? { shared: true } : {}), cents: part ? of(part) : 0, used: spent(ids, shared ? w.currency : undefined), rate: rate(w.currency), color: COLORS[slots.length % COLORS.length] });
   }
-  return { slots, fixed: parts.filter((p) => !p.wallets.length).reduce((a, p) => a + of(p) * rate(p.currency), 0), typed: of(planned(data.purses?.find((p) => p.total), m)) };
+  const total = data.purses?.find((p) => (view ? p.view === view.id : p.total)), ids = view && walletsOf(data, view).map((w) => w.id);
+  return { slots: ids ? slots.filter((x) => x.wallets.some((w) => ids.includes(w))) : slots, fixed: ids ? 0 : parts.filter((p) => !p.wallets.length).reduce((a, p) => a + of(p) * rate(p.currency), 0), typed: of(planned(total, m)) };
 }
 
 /** `total` null: nothing typed, so the total is the sum. `parts` in the money of each slot. */
@@ -71,8 +74,8 @@ export function putPlan(d: Data, m: Month, cat: string, { key, cents }: PlanEdit
     for (const k of Object.keys(allocations)) if (k === m || (later && k > m)) { const { [cat]: _old, ...rest } = allocations[k]; allocations[k] = cents ? { ...rest, [cat]: cents } : rest; }
     return { ...d, allocations };
   }
-  const id = key.startsWith('wallet:') ? key.slice(7) : undefined, all = d.purses ?? [], main = d.wallets.find((w) => w.main)!;
-  const p: Purse = all.find((x) => planKey(x) === key) ?? { currency: id ? d.wallets.find((w) => w.id === id)!.currency : key === 'all' ? main.currency : key, ...(id ? { wallet: id } : key === 'all' ? { total: true } : {}), budgets: {}, plans: [] };
+  const id = key.startsWith('wallet:') ? key.slice(7) : undefined, view = key.startsWith('view:') ? key.slice(5) : undefined, all = d.purses ?? [], main = d.wallets.find((w) => w.main)!;
+  const p: Purse = all.find((x) => planKey(x) === key) ?? { currency: id ? d.wallets.find((w) => w.id === id)!.currency : key === 'all' || view ? main.currency : key, ...(id ? { wallet: id } : view ? { view } : key === 'all' ? { total: true } : {}), budgets: {}, plans: [] };
   const next: Purse = cat ? { ...p, plans: [...p.plans.filter((x) => x.cat !== cat || (later ? x.month < m : x.month !== m || x.on)), { month: m, cat, cents, on: later }] } : { ...p, budgets: { ...(later ? Object.fromEntries(Object.entries(p.budgets).filter(([k]) => k < m)) : { [addMonths(m, 1)]: planned(p, m).budget, ...p.budgets }), [m]: cents } };
   return { ...d, purses: [...all.filter((x) => planKey(x) !== key), next] };
 }
