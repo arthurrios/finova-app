@@ -163,6 +163,8 @@ class FamilyRun(
     private val refreshShared: (groupId: String) -> Unit = {},
     /** The other side of each transfer with someone's Personal. True when it changed the group. */
     private val settle: (groupId: String) -> Boolean = { false },
+    /** Alerts about money that waits, and a limited person's own ([FamilyAlertRules]). */
+    private val tell: (groupId: String) -> Unit = {},
 ) : FamilyRunSteps {
     override fun before(target: GroupZoneTarget, account: String): List<GroupRunChanges> {
         refreshShared(target.groupId)
@@ -174,6 +176,7 @@ class FamilyRun(
         var wrote = settle(target.groupId)
         wrote = parts.noteWhereIAm(target, account) || wrote
         wrote = parts.fill(target, account, hasNews || wrote) || wrote
+        runCatching { tell(target.groupId) }
         return FamilyRunSteps.Result(wrote, hidden)
     }
 

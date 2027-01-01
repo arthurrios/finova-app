@@ -20,6 +20,7 @@ import com.arthurrios.finova.data.sync.GoogleDriveAuth
 import com.arthurrios.finova.data.sync.PrefsSeqStore
 import com.arthurrios.finova.domain.groups.DriveGroupCloud
 import com.arthurrios.finova.domain.groups.GroupActivityNotifier
+import com.arthurrios.finova.domain.groups.gets
 import com.arthurrios.finova.domain.groups.GroupActivityText
 import com.arthurrios.finova.domain.groups.GroupDenial
 import com.arthurrios.finova.domain.groups.GroupDeviceKeyStore
@@ -117,6 +118,99 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         )
     }
 
+    // Private family sharing: what this phone tells by itself. Nothing is sent to a limited person's push address.
+
+    /** The open group as a limited person sees it. Null: this login sees the whole group. Off the main thread. */
+    suspend fun familySpace(groupId: String, account: String): com.arthurrios.finova.domain.groups.FamilySpace? {
+        val local = local(account)
+        if (!com.arthurrios.finova.domain.groups.FamilySettings(local).isLimited(account, groupId)) return null
+        val rows = container.financeRepository(DataSpace(groupId, account)).ledgerRows.first()
+        return com.arthurrios.finova.domain.groups.FamilySpace.load(groupId, account, local) {
+            com.arthurrios.finova.domain.groups.FamilyLedgerReader.entries(rows)
+        }
+    }
+
+    fun isLimited(groupId: String?, account: String?): Boolean = groupId != null && account != null &&
+        com.arthurrios.finova.domain.groups.FamilySettings(local(account)).isLimited(account, groupId)
+
+    /** Limits, allocations and balance of a limited person. With the group's alerts off it still remembers, and tells nothing. */
+    @Synchronized fun checkFamily(groupId: String, account: String) {
+        val local = local(account)
+        val key = com.arthurrios.finova.domain.groups.FamilyAlertRules.stateKey(groupId, account)
+        val held = local.state(key)
+        val space = kotlinx.coroutines.runBlocking { familySpace(groupId, account) }
+        val access = space?.person?.access
+        if (space == null || access == null) {
+            // Sees everything again: a later limit starts afresh.
+            if (held != null) local.setState(key, null)
+            return
+        }
+        val group = local.load(groupId)?.takeIf { space.hasArrived } ?: return
+        val month = java.time.YearMonth.now()
+        val old = com.arthurrios.finova.domain.groups.FamilyAlertState.read(held)
+        val (news, state) = com.arthurrios.finova.domain.groups.FamilyAlertRules.check(
+            access, space.view(month), com.arthurrios.finova.domain.groups.FamilyPartView.monthKey(month), old,
+        )
+        if (state != old) local.setState(key, state.text)
+        val lookup = RoomRowLookup(container.databases.forUser(account))
+        val text = activityText()
+        val name = com.arthurrios.finova.domain.groups.FamilyAlertRules.categoryName(text) { category ->
+            if (category.startsWith("custom_")) lookup.row("Categories", "key", category)?.get("name") as? String else null
+        }
+        val lines = com.arthurrios.finova.domain.groups.FamilyAlertRules.lines(news, space.ownerName, group.currency, text, name)
+        tell(lines.map {
+            com.arthurrios.finova.domain.groups.GroupActivityNotice(groupId, group.ownerUid, "${group.name}: $it", groupName = group.name, headline = it)
+        }, account)
+    }
+
+    /**
+     * Changes nobody sends an encrypted alert for: those of a limited person, which the others find in the
+     * group's files; and, on a limited person's phone, everyone's that they may see.
+     */
+    private fun familyNews(run: com.arthurrios.finova.domain.groups.GroupRunChanges, database: androidx.room.RoomDatabase) {
+        if (run.wasFirstPull || run.changed.isEmpty() || !alertsOn(run.groupId, run.account)) return
+        val local = local(run.account)
+        val settings = com.arthurrios.finova.domain.groups.FamilySettings(local)
+        val group = local.load(run.groupId) ?: return
+        val now = System.currentTimeMillis() / 1000
+        var news = if (settings.isLimited(run.account, run.groupId)) {
+            val access = settings.member(run.account, run.groupId)?.access ?: return
+            if (!access.gets(com.arthurrios.finova.domain.groups.FamilyAlert.ACTIVITY)) return
+            com.arthurrios.finova.domain.groups.FamilyAlertRules.visible(run, access, settings.visibility(run.groupId), now, java.time.ZoneId.systemDefault())
+        } else {
+            val limited = settings.members(run.groupId).filter { it.isLimited && !group.isOwner(it.uid) }.map { it.uid }.toSet()
+            val keep = run.changed.filterTo(mutableSetOf()) { run.makers[it] in limited }
+            run.copy(changed = keep, makers = run.makers.filterKeys { it in keep }, before = run.before.filterKeys { it in keep }, after = run.after.filterKeys { it in keep })
+        }
+        news = GroupActivityNotifier.withoutShown(news, shown.shownRows(now))
+        if (news.changed.isEmpty()) return
+        val notices = GroupActivityNotifier.notices(news, group, activityText(), RoomRowLookup(database)).filter { it.memberUid != run.account }
+            .map { notice ->
+                val own = news.changed.filter { news.makers[it] == notice.memberUid }.ifEmpty { news.changed }
+                notice.copy(rows = own.map { "${it.table}|${it.id}" }.sorted())
+            }
+        tell(notices, run.account)
+    }
+
+    /** An alert made on this phone, in the group's channel and in the in-app list. */
+    private fun tell(notices: List<com.arthurrios.finova.domain.groups.GroupActivityNotice>, account: String) {
+        val now = System.currentTimeMillis() / 1000
+        for (notice in notices) {
+            if (!alertsOn(notice.groupId, account)) continue
+            val content = notice.content(java.util.UUID.randomUUID().toString(), notice.rows)
+            val (title, body) = content.shown(com.arthurrios.finova.domain.groups.GroupNoticeTime.suffix(content.t, now, java.time.ZoneId.systemDefault(), activityText()))
+            val stacked = content.w != null
+            val show = IncomingNotice.Show(
+                notice.groupId, content.id, title, body, if (stacked) emptyList() else content.d, content.r, time = content.t,
+                headline = if (stacked) content.b else null, stack = if (stacked) content.d else emptyList(), lines = content.e ?: emptyList(),
+                listOnly = com.arthurrios.finova.domain.groups.GroupNoticeTime.isStale(content.t, now),
+            )
+            if (content.r.isNotEmpty()) shown.record(content.id, content.r, now)
+            if (!show.listOnly) poster.show(show)
+            runCatching { keepInList(show) }.onFailure { Log.w(TAG, "Group alert not listed", it) }
+        }
+    }
+
     private fun activityText(): GroupActivityText = java.util.Locale.getDefault().let { GroupActivityText.forLanguage(it.toLanguageTag(), it) }
 
     private fun runner(account: String): GroupDriveRunner {
@@ -138,8 +232,15 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 profilePhoto = container.profileImages::bytes, shrinkPhoto = ::smallPhoto,
                 shrinkForRelay = { file, side, quality -> com.arthurrios.finova.data.ProfileImageStore.square(file, side, quality) },
             ),
-            onChanged = { run -> GroupChangeLogStore.record(database.openHelper.writableDatabase, run) },
-            family = com.arthurrios.finova.domain.groups.FamilyRun(parts(account), refreshShared = money::refreshShared, settle = money::settle),
+            onChanged = { run ->
+                GroupChangeLogStore.record(database.openHelper.writableDatabase, run)
+                runCatching { familyNews(run, database) }.onFailure { Log.w(TAG, "Family news not shown", it) }
+            },
+            family = com.arthurrios.finova.domain.groups.FamilyRun(parts(account), refreshShared = money::refreshShared, settle = money::settle) { groupId ->
+                checkFamily(groupId, account)
+                val notices = money.notices(groupId)
+                if (notices.isNotEmpty()) tell(notices, account)
+            },
         )
     }
 
@@ -518,7 +619,8 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 val data = GroupNoticeData(local)
                 val zones = local.registeredZones(account).filter { it.isDrive }
                 for (zone in zones) {
-                    if (data.isViewOnly(zone.groupId, account)) continue
+                    // A limited person gets no push: it would say what they may not see.
+                    if (data.isViewOnly(zone.groupId, account) || isLimited(zone.groupId, account)) continue
                     data.setMyToken(if (alertsOn(zone.groupId, account)) token else "", zone.groupId, account, deviceId)
                 }
                 if (zones.isNotEmpty()) requestPull("push-address")
@@ -653,7 +755,11 @@ class GroupPullWorker(context: Context, params: WorkerParameters) : CoroutineWor
 /** Waits out a burst of group edits, then asks for one group run. */
 class GroupKickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        applicationContext.appContainer.groups.requestPull("local-change")
+        val groups = applicationContext.appContainer.groups
+        // A limited person's own expense: how much is left, also with no connection.
+        val account = groups.account()
+        if (account != null) groups.groups(account).filter { groups.isLimited(it.id, account) }.forEach { runCatching { groups.checkFamily(it.id, account) } }
+        groups.requestPull("local-change")
         return Result.success()
     }
 }
