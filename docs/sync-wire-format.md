@@ -481,8 +481,8 @@ owner's iPhone's last sync.
   identity (`cloud_id` starts with `_`) in both places. Someone who joined through Drive has a Google id.
 - In Drive, the owner's member row also has an iCloud `cloud_id`. A new device of the owner is proven there
   by Google: the person of the slot is the owner of the files.
-- A person who is limited has their own iCloud part and gets no access to the Drive files. A person who
-  joined through Drive can not be limited.
+- A person who is limited gets no access to the group's own Drive files. They have a part of their own: in
+  iCloud, or in Drive when they joined through Drive (next section but one).
 
 ## A group on the website
 
@@ -535,3 +535,44 @@ merges shows the right value after that sync.
 
 Not tested yet: whether a web login with `drive.file` opens files that the iPhone app made in the same
 Google project, for the owner and for a person who chose them on their phone.
+
+## A limited person's part in Google Drive
+
+Someone who may not see the whole group never gets the group's own files. The owner's phone makes a Drive
+folder just for them and copies there only what they may see. Made-up sample with the expected result:
+`docs/samples/group-part-in-drive.json`. Android code: `FamilyDriveParts.kt`.
+
+**1. The place.** Like a group (slots, entries, encryption, all of "A group on the website"), except:
+
+- Exactly two slots: the owner's and the person's. A `slots:` place with two slots is a part.
+- Shared as writer with that one person. The folder has app property `nituvaPart` = `1` and its slots have
+  `kind` = `part`, so no list of groups shows it.
+- A key of its own, epoch 0, never changed. Same group id, same `space`, same authenticated data.
+- The person's `group_members.place` is `{"zone": "GroupPart-<group>-<tag>", "url": "<Drive invite with the
+  part's key>"}`. Back to the whole group: `zone` = `Group-<group>`, `url` = the group's invite.
+- The website's record (`group-access`) of a limited person has the part's place and the part's key only.
+
+**2. The owner's slot is one whole copy**, not a list of changes. Each time it is replaced as a whole. Its
+entries have `kind` = `changes`, `device` = a random id of the copy, `seq` from 1, and also `copy` (the same id),
+`at` (milliseconds), `digest`, `view` and `viewClock` (only for the owner's phone, to skip equal copies). **Use only the
+entries whose `copy` is that of the entry with the largest `at`.** A row that is hidden later is not in the next copy.
+
+**3. The person's slot** has their changes, like in any group.
+
+**4. Which rows count.** A row counts when it is in the owner's newest copy, or when its `created_by_uid` is the
+person. Any other row in the person's slot does not count: it was hidden since. Merge field by field as always.
+A row with `_deleted` true is deleted.
+
+**5. What a limited person sees.** `groups.part_view` is there only in a part. Its JSON has what the owner's phone
+worked out: `months` by "2027-01", each with `balance`, `forecast`, `dayBalances` (only when they may see it),
+`limits` (`used` is always 0: add up the person's own expenses), `whole`, `progress` (rounded, no amounts) and
+`addOnly`; and `refused`, the ids of questions that got a no. `group_members.access` of the person has their
+preset, switches and limits. Never add up the rows and show the result as the group's: the part is not whole.
+While `access` says limited and the place is not a part yet, show only "being set up", never the group.
+
+**6. Moving there.** The owner's phone fills the part, then writes `place`. The person's phone opens the part, and
+writes the folder it reads from in `family_notes.at`. The owner's phone sees that, takes the person out of the
+group's own folder and makes a new group key. When the person gets the whole group back, the part stays 24 hours
+after their phone moved (30 days if it never did), then goes to the trash.
+
+What was on the person's phone before they were limited can not be taken back from a phone that stays offline.
