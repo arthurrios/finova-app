@@ -462,7 +462,9 @@ public final class TransactionCell: UITableViewCell {
   private func fitMember() {
     guard hasMember, contentView.bounds.width > 0 else { return }
     let left = Metrics.spacing5 + Metrics.spacing8 + Metrics.spacing4
-    let right = Metrics.spacing4 + valueWidth + Metrics.spacing3 + Metrics.spacing4 + Metrics.spacing5
+    // With no trash the amount stands at the edge.
+    let trash = trashIconView.isHidden ? 0 : Metrics.spacing3 + Metrics.spacing4
+    let right = Metrics.spacing4 + valueWidth + trash + Metrics.spacing5
     let line = GroupRowLine(
       width: contentView.bounds.width - left - right,
       photo: 18 + Metrics.spacing1,
