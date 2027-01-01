@@ -41,7 +41,10 @@ final class GroupFamilyScreensTests: XCTestCase {
             VALUES (?, ?, 120000, 0, ?);
             """, [Date().monthAnchor, TransactionCategory.groceries.key, group]))
         TransactionRepository.invalidateCache()
-        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        // Without a scene an animated scroll never moves.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
     }
 
     override func tearDown() {
@@ -131,6 +134,8 @@ final class GroupFamilyScreensTests: XCTestCase {
         show(GroupsUI.sheet(screen))
         for field in all(UITextField.self, in: screen.stack) {
             XCTAssertTrue(field.becomeFirstResponder())
+            // The simulator's hardware keyboard sends its own "will hide" first.
+            settle()
             NotificationCenter.default.post(name: UIResponder.keyboardWillShowNotification, object: nil)
             settle()
             XCTAssertTrue(screen.carousel.isHidden, "room for the field")
@@ -207,7 +212,7 @@ final class GroupFamilyScreensTests: XCTestCase {
     }
 
     private func button(_ label: String) throws -> Button {
-        try XCTUnwrap(all(Button.self, in: window).first { $0.label == label }, "no \(label)")
+        try XCTUnwrap(all(Button.self, in: window).first { $0.title(for: .normal) == label || $0.label == label }, "no \(label)")
     }
 
     private func assertTranslated(file: StaticString = #filePath, line: UInt = #line) {
@@ -253,7 +258,9 @@ final class GroupFamilyScreensTests: XCTestCase {
         let service = money(ana)
         let item = try XCTUnwrap(service.waiting(groupId: group).first)
         show(try XCTUnwrap(FamilyMoneyPrompt.screen(item, service: service)))
-        XCTAssertTrue(texts(in: window).contains("family.money.incoming.title".localized("Casa")))
+        // The sheet's title is drawn in capitals.
+        let title = "family.money.incoming.title".localized("Casa")
+        XCTAssertTrue(texts(in: window).contains { $0.caseInsensitiveCompare(title) == .orderedSame }, "\(texts(in: window))")
         XCTAssertTrue(texts(in: window).contains(WalletText.money(7_000, AppConfig.currencyCode)))
         assertTranslated()
         try button("family.money.incoming.add".localized).sendActions(for: .touchUpInside)
@@ -304,5 +311,106 @@ final class GroupFamilyScreensTests: XCTestCase {
         XCTAssertFalse(found.contains("Dad's tools"))
         XCTAssertFalse(found.contains { $0.filter(\.isNumber).contains("137000") }, "no total of everyone")
         assertTranslated()
+    }
+
+    // MARK: - Pictures
+
+    private func picture(_ screen: UIViewController, _ name: String) {
+        window.overrideUserInterfaceStyle = .light
+        show(screen)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let folder = ProcessInfo.processInfo.environment["FINOVA_SNAPSHOT_DIR"] ?? NSTemporaryDirectory()
+        let language = Bundle.main.preferredLocalizations.first ?? "en"
+        try? image.pngData()?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("family-\(name)-\(language).png"))
+        assertTranslated()
+    }
+
+    /// Writes what Ana's phone would send: her own money, as the owner's phone holds it.
+    private func shareAnasMoney() throws {
+        let pt = Bundle.main.preferredLocalizations.first?.hasPrefix("pt") ?? false
+        func entry(_ id: String, _ title: String, _ key: String?, _ amount: Int, income: Bool = false) -> FamilyEntry {
+            FamilyEntry(id: id, title: title, categoryKey: key, amount: amount, isIncome: income, authorId: ana, date: Date())
+        }
+        let month = FamilyShared.Month(income: 250_000, expenses: 96_500, balance: 184_300, entries: [
+            entry("pay", pt ? "Estágio" : "Internship", TransactionCategory.salary.key, 250_000, income: true),
+            entry("books", pt ? "Livros" : "Books", TransactionCategory.education.key, 36_500),
+            entry("trip", pt ? "Viagem" : "Weekend trip", TransactionCategory.entertainment.key, 60_000),
+        ])
+        let shared = FamilyShared(level: .everything, currency: AppConfig.currencyCode, months: [FamilyPartView.monthKey(Date()): month])
+        let zone = FamilyParts.zoneName(groupId: group, uid: ana)
+        _ = FamilyPartMirror.load(zone: zone, db: db)
+        XCTAssertTrue(db.runStatement("INSERT INTO FamilyPartRows (zone, tbl, uuid, payload, clocks) VALUES (?, ?, ?, ?, ?);", [
+            zone, GroupWire.membersTable, GroupWire.memberRowUuid(groupId: group, uid: ana),
+            SyncCloudRecordFormat.encodePayload([GroupWire.share: .text(try XCTUnwrap(FamilyText.write(shared)))]),
+            SyncCloudRecordFormat.encodeClocks([:]),
+        ]))
+    }
+
+    /// Every screen of an adult with their own money, for the eye (set FINOVA_SNAPSHOT_DIR to keep them).
+    func testPicturesOfAnIndependentAdult() throws {
+        let pt = Bundle.main.preferredLocalizations.first?.hasPrefix("pt") ?? false
+        makeAnaIndependent { $0.setShare(.ownLimit(50_000), for: TransactionCategory.groceries.key) }
+        picture(GroupsUI.sheet(FamilyAccessViewController(store: try store(), personId: ana)), "independent-access")
+
+        let owner = try XCTUnwrap(FamilyTransferViewController(service: money(dad), groupId: group, person: ana))
+        show(owner)
+        try XCTUnwrap(all(Input.self, in: window).first).setCentsValue(7_000)
+        picture(owner, "independent-transfer-owner")
+        for (name, from, to) in [("give", FamilyTransferViewController.Side.personal, FamilyTransferViewController.Side.group(group)),
+                                 ("take", .group(group), .personal)] {
+            let form = try XCTUnwrap(FamilyTransferViewController(service: money(dad), groupId: group))
+            show(form)
+            form.set(from: from, to: to)
+            try XCTUnwrap(all(Input.self, in: window).first).setCentsValue(30_000)
+            picture(form, "independent-transfer-\(name)")
+        }
+        let ask = try XCTUnwrap(FamilyTransferViewController(service: money(ana), groupId: group))
+        show(ask)
+        ask.set(from: .group(group), to: .personal)
+        try XCTUnwrap(all(Input.self, in: window).first).setCentsValue(5_000)
+        picture(ask, "independent-transfer-ask")
+
+        _ = try money(dad).move(.groupTo(ana), groupId: group, amount: 7_000, date: Date(), note: nil)
+        let hers = money(ana)
+        picture(try XCTUnwrap(FamilyMoneyPrompt.screen(try XCTUnwrap(hers.waiting(groupId: group).first), service: hers)), "independent-money-from-group")
+
+        try shareAnasMoney()
+        let his = money(dad)
+        let card = try XCTUnwrap(FamilyLinkedAccounts.card(service: his, groupId: group, open: { _ in }, total: { 892_345 }))
+        let page = UIViewController()
+        page.view.backgroundColor = Colors.gray200
+        card.translatesAutoresizingMaskIntoConstraints = false
+        page.view.addSubview(card)
+        NSLayoutConstraint.activate([
+            card.topAnchor.constraint(equalTo: page.view.safeAreaLayoutGuide.topAnchor, constant: Metrics.spacing5),
+            card.leadingAnchor.constraint(equalTo: page.view.leadingAnchor, constant: Metrics.spacing5),
+            card.trailingAnchor.constraint(equalTo: page.view.trailingAnchor, constant: -Metrics.spacing5),
+        ])
+        picture(page, "independent-linked-card")
+        picture(try XCTUnwrap(FamilyLinkedAccountViewController(service: his, groupId: group, uid: ana)), "independent-linked-account")
+        picture(FamilyTogetherViewController(service: his, group: try XCTUnwrap(GroupSpaceStore.load(groupId: group, db: db)), groupBalance: 892_345),
+                "independent-together")
+
+        let shared = CreditCard(id: 7, name: pt ? "Cartão da família" : "Family card", lastFourDigits: "1234", cardBrand: .visa, closingDay: 5,
+                                dueDay: 12, creditLimit: nil, cardColor: .allCases[0], userId: dad, isDeleted: false, isDefault: false,
+                                createdAt: Date(), updatedAt: Date())
+        func row(_ id: Int, _ title: String, _ amount: Int, _ category: TransactionCategory, month: Int = 0, number: Int? = nil) throws -> Transaction {
+            let date = try XCTUnwrap(Calendar.current.date(byAdding: .month, value: month, to: Date()))
+            return Transaction(data: UITransactionData(
+                id: id, title: title, amount: amount, dateTimestamp: Int(date.timeIntervalSince1970), budgetMonthDate: date.monthAnchor,
+                isRecurring: nil, hasInstallments: nil, parentTransactionId: nil, installmentNumber: number, totalInstallments: number == nil ? nil : 3,
+                originalAmount: nil, creditCardId: 7, createdByUid: ana, category: category, type: .expense))
+        }
+        let rows = try [row(1, pt ? "Mercado" : "Market", 8_450, .groceries)]
+            + (0..<3).map { try row(2 + $0, pt ? "Fone de ouvido" : "Headphones", 12_000, .entertainment, month: $0, number: $0 + 1) }
+        picture(FamilyCardViewController(card: shared, account: ana) { rows }, "independent-shared-card")
     }
 }

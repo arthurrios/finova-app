@@ -194,7 +194,8 @@ struct PlanSplit {
   func follows(_ preset: SplitPreset) -> Bool {
     let now = parts.map(\.amount)
     if now == amounts(for: preset, total: total) { return true }
-    guard preset == .equal, now.contains(where: { $0 > 0 }) else { return false }
+    // One account with everything is a choice somebody made, not equal parts.
+    guard preset == .equal, now.filter({ $0 > 0 }).count > 1 else { return false }
     let holders = PlanSplit(mainCurrency: mainCurrency, storedTotal: 0, parts: parts.filter { $0.amount > 0 })
     return holders.parts.map(\.amount) == holders.amounts(for: .equal, total: total)
   }

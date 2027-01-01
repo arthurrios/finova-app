@@ -145,7 +145,7 @@ final class RecurringSeriesLinkerTests: XCTestCase {
 
   func testDoesNotMergeTwoSeriesThatDifferByCategory() throws {
     let first = try makeSeries(title: "Category Split", category: "utilities")
-    _ = try makeSeries(title: "Category Split", category: "food")
+    _ = try makeSeries(title: "Category Split", category: "groceries")
     let firstId = try XCTUnwrap(first.id)
 
     let before = members(of: firstId).count

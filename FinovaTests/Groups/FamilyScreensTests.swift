@@ -18,7 +18,13 @@ final class FamilyScreensTests: XCTestCase {
     override func setUp() {
         super.setUp()
         ValueVisibilityStore.shared.setHidden(false)
-        window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        // A window with no scene draws white pictures, and drawing it can crash.
+        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: size)
+        } else {
+            window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        }
         window.overrideUserInterfaceStyle = .light
     }
 
@@ -102,14 +108,31 @@ final class FamilyScreensTests: XCTestCase {
                              "no month page on screen", file: file, line: line)
     }
 
+    /// Reads each row of a list, also those below the edge of the screen: a table only makes the rows it shows.
+    private func eachRow<T>(of table: UITableView, _ read: (UITableViewCell) -> T) -> [T] {
+        guard !table.isHidden else { return [] }
+        let top = table.contentOffset
+        defer { table.setContentOffset(top, animated: false); table.layoutIfNeeded() }
+        return (0..<table.numberOfSections).flatMap { section in
+            (0..<table.numberOfRows(inSection: section)).compactMap { row in
+                let path = IndexPath(row: row, section: section)
+                table.scrollToRow(at: path, at: .middle, animated: false)
+                table.layoutIfNeeded()
+                return table.cellForRow(at: path).map(read)
+            }
+        }
+    }
+
     /// Every text of the month page: the transactions side, then the allocations side.
     private func bothFaces(_ store: FamilyStore, _ personId: String) throws -> [String] {
         let page = try page()
-        var found = visibleTexts(in: page) + [String(page.monthCard.collapsedSummary.value)]
+        let side = { self.visibleTexts(in: page)
+            + [page.transactionTableView, page.allocationsTableView].flatMap { self.eachRow(of: $0, self.visibleTexts).flatMap { $0 } } }
+        var found = side() + [String(page.monthCard.collapsedSummary.value)]
         if let face = page.allocationsSource?(0), !face.isEmpty {
             page.restoreBudgetViewState(allocations: face.allocations, summary: face.summary)
             settle()
-            found += visibleTexts(in: page)
+            found += side()
         }
         return found
     }
@@ -118,7 +141,7 @@ final class FamilyScreensTests: XCTestCase {
     private func titles(_ page: MonthCarouselCell) -> Set<String> { Set(page.getDisplayedTransactions().map(\.title)) }
 
     private func trashes(_ page: MonthCarouselCell) -> Int {
-        all(TransactionCell.self, in: page.transactionTableView).filter { !$0.isHidden && !$0.trashIconView.isHidden }.count
+        eachRow(of: page.transactionTableView) { ($0 as? TransactionCell)?.trashIconView.isHidden == false }.filter { $0 }.count
     }
 
     private func title(_ store: FamilyStore, _ id: String) -> String {
@@ -166,7 +189,7 @@ final class FamilyScreensTests: XCTestCase {
             XCTAssertEqual(summary.value, item.value, item.id)
             if let caption = item.caption { XCTAssertEqual(summary.caption, caption.localized, item.id) }
             XCTAssertEqual(titles(page), item.rows, item.id)
-            XCTAssertEqual(all(TransactionCell.self, in: page.transactionTableView).filter { !$0.isHidden }.count,
+            XCTAssertEqual(eachRow(of: page.transactionTableView) { $0 is TransactionCell && !$0.isHidden }.filter { $0 }.count,
                            item.rows.count, "rows drawn for \(item.id)")
         }
     }
@@ -304,6 +327,11 @@ final class FamilyScreensTests: XCTestCase {
         return visibleTexts(in: screen.view)
     }
 
+    /// Card headers are drawn in capitals.
+    private func hasSplitTitle(_ shown: [String]) -> Bool {
+        shown.contains { $0.caseInsensitiveCompare("family.split.title".localized) == .orderedSame }
+    }
+
     private func part(_ used: Int, _ limit: Int) -> String {
         "\((used * major).maskedCompactCurrencyString()) / \((limit * major).maskedCompactCurrencyString())"
     }
@@ -312,7 +340,7 @@ final class FamilyScreensTests: XCTestCase {
         let store = FamilyPreview.family(), edit = "allocation.details.action.edit".localized
         for id in [FamilyPreview.dad, FamilyPreview.mom] {
             let shown = try openDetails(store, id, FamilyPreview.market)
-            XCTAssertTrue(shown.contains("family.split.title".localized), id)
+            XCTAssertTrue(hasSplitTitle(shown), id)
             XCTAssertTrue(shown.contains("Ana"), id)
             XCTAssertTrue(shown.contains(part(128, 200)), "Ana's part, for \(id)")
             XCTAssertTrue(shown.contains("family.split.rest".localized), id)
@@ -321,7 +349,7 @@ final class FamilyScreensTests: XCTestCase {
             XCTAssertTrue(shown.contains { $0.contains(edit) }, id)
             XCTAssertEqual(shown.contains("family.who.title".localized), id == FamilyPreview.dad, "only the owner changes it")
         }
-        XCTAssertFalse(try openDetails(store, FamilyPreview.mom, FamilyPreview.housing).contains("family.split.title".localized),
+        XCTAssertFalse(hasSplitTitle(try openDetails(store, FamilyPreview.mom, FamilyPreview.housing)),
                        "nobody has a part of housing")
     }
 
@@ -332,7 +360,7 @@ final class FamilyScreensTests: XCTestCase {
         XCTAssertTrue(own.contains((200 * major).currencyString(in: nil)))
         XCTAssertTrue(own.contains((128 * major).currencyString(in: nil)))
         XCTAssertFalse(own.contains((1_000 * major).currencyString(in: nil)), "the group's amount")
-        XCTAssertFalse(own.contains("family.split.title".localized))
+        XCTAssertFalse(hasSplitTitle(own))
         XCTAssertFalse(own.contains(title(store, "weekly")))
         XCTAssertFalse(own.contains { $0.contains("allocation.details.action.edit".localized) })
 

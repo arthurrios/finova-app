@@ -304,7 +304,7 @@ final class SyncBackgroundRunnerTests: XCTestCase {
     func testAHungCloudCallIsShownAsAProblemAndRetried() {
         let error = GroupCloudWait.TimedOut()
         XCTAssertEqual(SyncCloudProblem.classify(error), .other("iCloud did not answer in time"))
-        XCTAssertEqual(CloudEraseProblem.classify(error), .offline)
+        XCTAssertEqual(CloudAccountEraser.classify(error), .offline)
     }
 
     func testContinuedExpiryCompletesTheTaskAtOnceEvenIfTheRunHangs() {

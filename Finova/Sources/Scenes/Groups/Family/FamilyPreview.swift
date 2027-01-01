@@ -191,7 +191,7 @@ enum FamilyPreview {
     private static var ownerEntries: [FamilyEntry] {
         [
             entry("month", text("Monthly shopping", "Compras do mês"), market, 272, dad, 7),
-            entry("saved", text("Savings", "Poupança"), savings, 200, dad, 6),
+            entry("saved", text("Monthly deposit", "Depósito do mês"), savings, 200, dad, 6),
             entry("rent", text("Rent", "Aluguel"), housing, 1_200, dad, 5),
             entry("salary", text("Salary", "Salário"), nil, 3_000, dad, 1, income: true),
         ]
