@@ -1,8 +1,9 @@
 // The parts the screens share: month card, budget ring, rows, windows.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { addMonths, budgetMonth, dailyBalance, dateLabel, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, statementDates, type Allocation, type Tx } from './model';
 import { CATEGORIES, EUR_RATE, INCOME_CATEGORIES, TINTS } from './sample';
 import { useTween } from './motion';
+import { FREE, hover, pin, sliceAt, tagKey, usePick, useUnpin, type Slice } from './pick';
 import { useStore } from './store';
 import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, cash, currencyIcon, plain, Roll, round, Seg, Select, short, sign, Switch } from './ui';
 import { go } from './router';
@@ -63,36 +64,75 @@ function arc(a0: number, a1: number, r0: number, r1: number, inset = 2) {
   return `M${p(r1, a0 + d0)}A${r1} ${r1} 0 ${big} 1 ${p(r1, a1 - d0)}L${p(r0, a1 - d1)}A${r0} ${r0} 0 ${big} 0 ${p(r0, a0 + d1)}Z`;
 }
 export function BudgetCard() {
-  const { plan, month, rows, main, data } = useStore();
+  const { plan, month, rows, main, data, open } = useStore();
+  const pick = usePick(), ring = useRef<SVGSVGElement>(null);
+  useUnpin();
   const days = dailyBalance(rows, main.opening, month);
   const end = days[days.length - 1];
   const left = plan.allocations.reduce((a, x) => a + Math.max(0, x.planned - x.used), 0);
   const whole = Math.max(plan.budget, plan.allocated, 1), turn = 2 * Math.PI, most = plan.allocations[0]?.planned ?? 1;
   const swept = useTween([...plan.allocations.map((x) => (x.planned / whole) * turn)], 0, 600);
   let a = 0;
-  const outer = plan.allocations.map((x, i) => { const w = swept[i], k = 0.35 + 0.65 * Math.sqrt(x.planned / most), from = a; a += w; return { key: x.cat, d: arc(from, a, 66, 85), color: `rgb(${[218, 75, 221].map((c) => Math.round(c * k)).join()})`, title: `${x.cat}, ${cash(x.planned)}` }; });
+  const slices: Slice[] = [], tagSlices: Slice[] = [];
+  const outer = plan.allocations.map((x, i) => { const w = swept[i], k = 0.35 + 0.65 * Math.sqrt(x.planned / most), from = a; a += w; slices.push({ key: x.cat, from, to: a }); return { key: x.cat, d: arc(from, a, 66, 85), color: `rgb(${[218, 75, 221].map((c) => Math.round(c * k)).join()})`, label: `${x.cat}: ${cash(x.used)} used of ${cash(x.planned)}` }; });
   const free = turn - a > 0.02 ? arc(a, turn, 66, 85) : null;
+  if (free) slices.push({ key: FREE, from: a, to: turn });
   a = 0;
   const tagged = (cat: string) => data.tags.find((t) => t.cats.includes(cat));
   const groups = !data.tags.length ? [] : [...data.tags.map((t) => ({ name: t.name, color: t.color, sum: plan.allocations.filter((x) => tagged(x.cat)?.id === t.id).reduce((s, x) => s + x.planned, 0) })), { name: 'Untagged', color: GREY, sum: plan.allocations.filter((x) => !tagged(x.cat)).reduce((s, x) => s + x.planned, 0) }].filter((g) => g.sum);
   const inswept = useTween(groups.map((g) => (g.sum / whole) * turn), 0, 600);
-  const inner = groups.map((g, i) => { const from = a; a += inswept[i]; return { ...g, d: arc(from, a, 55, 62, 1) }; });
+  const inner = groups.map((g, i) => { const from = a; a += inswept[i]; tagSlices.push({ key: tagKey(g.name), from, to: a }); return { ...g, d: arc(from, a, 55, 62, 1) }; });
+  // What the middle says: the lit slice, or the whole budget.
+  const one = plan.allocations.find((x) => x.cat === pick.lit), group = groups.find((g) => tagKey(g.name) === pick.lit);
+  const middle = one ? { name: one.cat, value: one.planned, note: `${short(one.used)} used` } : group ? { name: group.name, value: group.sum, note: 'In this tag' } : pick.lit === FREE && free ? { name: 'Unallocated', value: Math.max(0, plan.unallocated), note: 'Free to plan' } : null;
+  const lit = middle ? pick.lit : null;
+  const shade = (key: string, cat?: string) => (!lit || lit === key || (cat && group && (tagged(cat)?.name ?? 'Untagged') === group.name) ? (lit ? 'sl on' : 'sl') : 'sl off');
+  const at = (e: React.PointerEvent | React.MouseEvent, touch: boolean) => {
+    const b = ring.current!.getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2;
+    const r = (Math.hypot(x, y) / b.width) * 170, angle = (Math.atan2(x, -y) + turn) % turn;
+    if (r > (touch ? 96 : 87) || r < (groups.length ? 52 : touch ? 54 : 64)) return null;
+    return sliceAt(groups.length && r < 64 ? tagSlices : slices, angle, touch);
+  };
+  const choose = (key: string | null) => {
+    const next = key === pick.pinned ? null : key;
+    pin(next);
+    if (next) requestAnimationFrame(() => showRow(next, ring.current));
+  };
+  const keys = slices.map((x) => x.key), stop = lit && keys.includes(lit) ? lit : keys[0];
+  const onKey = (e: React.KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (step) { e.preventDefault(); const k = keys[(keys.indexOf(stop) + step + keys.length) % keys.length]; ring.current?.querySelectorAll<SVGPathElement>('[role=button]')[keys.indexOf(k)]?.focus(); } else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(stop); }
+  };
+  const press = (key: string, label: string) => ({ role: 'button', tabIndex: key === stop ? 0 : -1, 'aria-label': label, 'aria-pressed': pick.pinned === key, onFocus: (e: React.FocusEvent) => { if (e.target.matches(':focus-visible')) hover(key); }, onBlur: () => hover(null) });
   return (
     <section className="dk" aria-label="Budget">
       <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={() => go('/budgets/monthly')} /></div><hr />
       <div className="row" style={{ alignItems: 'flex-start', marginBottom: 12 }}><div><div className="mut xs">By {monthShort(month)} {ordinal(days.length)}</div><div className="b v">{end < 0 ? '−' : ''}<Roll text={short(end)} /></div></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">If fully used</div><div className={`b v ${end - left >= 0 ? 'gr' : ''}`} style={end - left < 0 ? { color: 'var(--dred)' } : undefined}>{end - left < 0 ? '−' : ''}<Roll text={short(end - left)} /></div></div></div>
       <div style={{ position: 'relative', width: 190, height: 190, margin: '0 auto' }}>
-        <svg width="190" height="190" viewBox="0 0 170 170" role="img" aria-label={`Budget split by allocation, {cash(plan.budget)} dollars in total`}>
-          {outer.map((o) => <path key={o.key} d={o.d} fill={o.color} stroke={o.color} strokeWidth="3" strokeLinejoin="round"><title>{o.title}</title></path>)}
-          {free && <path d={free} fill="#494A49" stroke="#494A49" strokeWidth="3" strokeLinejoin="round"><title>Unallocated</title></path>}
-          {inner.map((o) => <path key={o.name} d={o.d} fill={o.color} stroke={o.color} strokeWidth="2" strokeLinejoin="round"><title>{o.name}</title></path>)}
+        <svg ref={ring} className="ring" data-pick width="190" height="190" viewBox="0 0 170 170" role="group" aria-label={`Budget split by allocation, ${cash(plan.budget)} in total`} onKeyDown={onKey} onClick={(e) => choose(at(e, (e.nativeEvent as PointerEvent).pointerType === 'touch'))} onPointerMove={(e) => { if (e.pointerType !== 'touch') hover(at(e, false)); }} onPointerLeave={(e) => { if (e.pointerType !== 'touch') hover(null); }}>
+          {outer.map((o) => <path key={o.key} d={o.d} fill={lit === o.key ? 'var(--dmag)' : o.color} stroke={lit === o.key ? 'var(--dmag)' : o.color} strokeWidth="3" strokeLinejoin="round" className={shade(o.key, o.key)} {...press(o.key, o.label)} />)}
+          {free && <path d={free} fill="#494A49" stroke="#494A49" strokeWidth="3" strokeLinejoin="round" className={shade(FREE)} {...press(FREE, `Unallocated: ${cash(Math.max(0, plan.unallocated))}`)} />}
+          {inner.map((o) => <path key={o.name} d={o.d} fill={o.color} stroke={o.color} strokeWidth="2" strokeLinejoin="round" className={one && (tagged(one.cat)?.name ?? 'Untagged') === o.name ? 'sl' : shade(tagKey(o.name))} />)}
         </svg>
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}><span className="t-md v"><Roll text={round(plan.budget)} /></span><span className="xs mut">Total Budget</span></div>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>{middle ? <div className="mid" key={lit}><b className="xs">{middle.name}</b><span className="t-md v">{round(middle.value)}</span><span className="xs mut v n">{middle.note}</span>{one && pick.pinned === one.cat && <button type="button" data-pick className="lk xs" onClick={() => open({ kind: 'allocationDetails', cat: one.cat })}>See details</button>}</div> : <><span className="t-md v"><Roll text={round(plan.budget)} /></span><span className="xs mut">Total Budget</span></>}</div>
       </div>
       <div className="row" style={{ marginTop: 'auto', paddingTop: 16 }}><div><div className="mut xs">{plan.unallocated < 0 ? 'Over the budget' : 'Unallocated'}</div><Money roll c={plan.unallocated} /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">Used</div><Money roll c={plan.used} /></div></div>
       <Bar edge part={plan.budget ? plan.used / plan.budget : 0} />
     </section>
   );
+}
+
+/** Brings the row of a slice into view, but never pushes the ring itself off the screen. */
+function showRow(key: string, ring: Element | null) {
+  const row = [...document.querySelectorAll<HTMLElement>('[data-cat]')].find((r) => r.dataset.cat === key), box = ring?.closest('.main');
+  if (!row || !ring || !box) return;
+  const down = row.getBoundingClientRect().bottom + 16 - box.getBoundingClientRect().bottom, room = ring.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+  if (down > 0 && down <= room) box.scrollBy({ top: down, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+/** Ties an allocation row to its slice: pointing at one lights the other. */
+export function useSlice(cat: string) {
+  const { lit } = usePick(), tag = useTagOf()(cat);
+  return { 'data-pick': true, 'data-cat': cat, className: `li ${lit === cat || lit === tagKey(tag.name) ? 'lit' : ''}`, onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') hover(cat); }, onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType !== 'touch') hover(null); } };
 }
 
 export const openRow = (t: Tx, open: ReturnType<typeof useStore>['open']) => (t.statement ? go(`/cards/${t.statement}`) : open({ kind: 'details', id: t.id }));
@@ -113,7 +153,7 @@ export function AllocationRow({ a }: { a: Allocation }) {
   const s = useStore(), { open } = s;
   const tag = useTagOf()(a.cat);
   return (
-    <button type="button" className="li" onClick={() => open({ kind: 'allocationDetails', cat: a.cat })}>
+    <button type="button" {...useSlice(a.cat)} onClick={() => open({ kind: 'allocationDetails', cat: a.cat })}>
       <Box {...look(a.cat)} /><span className="tx"><b>{a.cat}</b><span className="xs mut" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>{s.data.tags.length > 0 && <span className="dot" style={{ background: tag.color }} title={tag.name} />}<span className="v n">{cash(a.used)} / {cash(a.planned)}</span></span></span>
       <Money c={a.planned - a.used} /><Arrow up={a.planned >= a.used} />
     </button>

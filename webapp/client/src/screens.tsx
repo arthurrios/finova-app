@@ -1,7 +1,8 @@
 // One function per screen.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AllocationRow, CardFace, catIcon, look, openRow, TxRow, useTagOf, MonthCard, BudgetCard } from './parts';
+import { AllocationRow, useSlice, CardFace, catIcon, look, openRow, TxRow, useTagOf, MonthCard, BudgetCard } from './parts';
 import { addMonths, dateLabel, dayOf, ledger, listed, matches, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, sumListed, type Filter, type Month } from './model';
+import { usePick } from './pick';
 import { go } from './router';
 import { CATEGORIES } from './sample';
 import { useStore } from './store';
@@ -32,6 +33,8 @@ export function Home() {
   const sums = new Map<string, { name: string; color: string; sum: number }>();
   for (const a of s.plan.allocations) { const t = tagOf(a.cat); const e = sums.get(t.id) ?? { name: t.name, color: t.color, sum: 0 }; e.sum += a.planned; sums.set(t.id, e); }
   const allocations = s.plan.allocations.filter((a) => tag == null || tagOf(a.cat).id === tag);
+  // A slice chosen in the ring puts its row on top, right below the ring.
+  const { pinned } = usePick(), chosen = s.plan.allocations.find((a) => a.cat === pinned), shown = (chosen ? [chosen, ...allocations.filter((a) => a !== chosen)] : allocations).slice(0, 7);
   const history = useHistory(addMonths(monthOf(s.today), -1), 6).filter((h) => h.budget);
   const good = history.filter((h) => h.used <= h.budget).length, used = history.map((h) => h.used), top = Math.max(...used, 1);
   return <>
@@ -45,7 +48,7 @@ export function Home() {
       <div className="col g20">
         <Panel title="Allocations" n={s.plan.allocations.length} end={<>{s.data.tags.length > 0 && <Link to="/budgets/tags">Tags</Link>}<Link to="/budgets">See all</Link></>}>
           <div className="row g8 wrap" style={{ padding: '12px 20px', borderBottom: '1px solid var(--g300)', display: s.data.tags.length ? undefined : 'none' }}>{[...sums].map(([id, t]) => <button key={id} type="button" className={`chip ${tag === id ? 'on' : ''}`} aria-pressed={tag === id} onClick={() => setTag(tag === id ? null : id)}><span className="dot" style={{ background: t.color }} />{t.name}<b className="v">{short(t.sum)}</b></button>)}</div>
-          {allocations.slice(0, 7).map((a) => <AllocationRow key={a.cat} a={a} />)}{!allocations.length && <Empty>No allocations in {monthName(s.month)}.</Empty>}
+          {shown.map((a) => <AllocationRow key={a.cat} a={a} />)}{!shown.length && <Empty>No allocations in {monthName(s.month)}.</Empty>}
         </Panel>
         {history.length > 0 && <Link className="card pad row g16 hist" to="/budgets/history"><div><h2 className="cap">Budget history</h2><p className="t-md" style={{ marginTop: 6 }}>{good} of {history.length} months on plan</p><p className="mut">You usually spend between <span className="v n">{short(Math.min(...used))}</span> and <span className="v n">{short(Math.max(...used))}</span>.</p></div>
           <div className="row" style={{ alignItems: 'flex-end', gap: 8 }}>{history.map((h) => <div key={h.m} className="col" style={{ alignItems: 'center', gap: 4 }}><div style={{ width: 22, height: (h.used / top) * 52, borderRadius: '4px 4px 0 0', background: h.used > h.budget ? 'var(--red)' : 'var(--mag)' }} /><span className="xs mut">{monthShort(h.m)[0]}</span></div>)}</div><span className="mut"><Icon n="chevron-right" s={18} /></span></Link>}
@@ -109,13 +112,17 @@ export function Budgets({ path }: { path: string }) {
   return <><nav className="tabs scr" aria-label="Budgets">{TABS.filter(([to]) => to !== '/budgets/tags' || tags).map(([to, t]) => <a key={to} href={to} aria-current={to === path ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}>{t}</a>)}</nav>
     {path === '/budgets/history' ? <History /> : path === '/budgets/monthly' ? <Monthly /> : path === '/budgets/tags' && tags ? <Tags /> : <Plan />}</>;
 }
+function PlanRow({ cat, children }: { cat: string; children: ReactNode }) {
+  const s = useStore();
+  return <button type="button" {...useSlice(cat)} onClick={() => s.open({ kind: 'allocationDetails', cat })}>{children}</button>;
+}
 function Plan() {
   const s = useStore();
   const tagOf = useTagOf();
   const groups = [...s.data.tags, { id: '', name: s.data.tags.length ? 'Untagged' : 'Allocations', color: '#7E807E' }].map((g) => ({ ...g, list: s.plan.allocations.filter((a) => tagOf(a.cat).id === g.id) })).filter((g) => g.list.length);
   const sum = (x: number[]) => x.reduce((a, b) => a + b, 0);
   return <div className="cols mr"><div className="col g20">{groups.map((g) => <section className="card" key={g.name}><div className="ch"><span className="dot" style={{ background: g.color }} /><h2 className="cap">{g.name}</h2><span className="count">{g.list.length}</span><span className="sp" /><span className="xs mut v n">{cash(sum(g.list.map((a) => a.used)))} / {cash(sum(g.list.map((a) => a.planned)))}</span></div>
-    {g.list.map((a) => <button key={a.cat} type="button" className="li" onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><Box {...look(a.cat)} /><span className="tx" style={{ flex: '1 0 130px' }}><b>{a.cat}</b><span className="xs mut only-s v n">{cash(a.used)} / {cash(a.planned)}</span></span><span className="hide-s" style={{ flex: '0 1 200px', minWidth: 60 }}><Bar part={a.planned ? a.used / a.planned : 2} /></span><span className="xs mut v n hide-s" style={{ width: 140, textAlign: 'right' }}>{cash(a.used)} / {cash(a.planned)}</span><span style={{ minWidth: 96, textAlign: 'right' }}><Money c={a.planned - a.used} /></span><Arrow up={a.planned >= a.used} /></button>)}</section>)}
+    {g.list.map((a) => <PlanRow key={a.cat} cat={a.cat}><Box {...look(a.cat)} /><span className="tx" style={{ flex: '1 0 130px' }}><b>{a.cat}</b><span className="xs mut only-s v n">{cash(a.used)} / {cash(a.planned)}</span></span><span className="hide-s" style={{ flex: '0 1 200px', minWidth: 60 }}><Bar part={a.planned ? a.used / a.planned : 2} /></span><span className="xs mut v n hide-s" style={{ width: 140, textAlign: 'right' }}>{cash(a.used)} / {cash(a.planned)}</span><span style={{ minWidth: 96, textAlign: 'right' }}><Money c={a.planned - a.used} /></span><Arrow up={a.planned >= a.used} /></PlanRow>)}</section>)}
     {!groups.length && <div className="card"><Empty>No allocations in {monthName(s.month)} yet.</Empty></div>}</div>
     <div className="col g20"><BudgetCard />{s.plan.outside.length > 0 && <Panel title="Spent outside the plan" n={s.plan.outside.length} end={<Money c={sum(s.plan.outside.map((o) => o.used))} />}>{s.plan.outside.map((o) => <div className="li" key={o.cat}><Box {...look(o.cat)} off /><span className="tx"><b>{o.cat}</b><span className="xs mut">No allocation</span></span><Money c={o.used} />{!s.real && <button type="button" className="lk" onClick={() => s.open({ kind: 'allocation', cat: o.cat })}>Create</button>}</div>)}</Panel>}</div></div>;
 }
