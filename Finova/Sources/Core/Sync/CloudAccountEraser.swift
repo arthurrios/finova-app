@@ -126,6 +126,7 @@ enum CloudAccountEraser {
     }
 
     static func classify(_ error: Error) -> CloudEraseProblem {
+        if error is GroupCloudWait.TimedOut { return .offline }
         if let ck = error as? CKError {
             switch ck.code {
             case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy:
@@ -202,16 +203,10 @@ final class CloudKitSpaceEraser: CloudSpaceEraser, @unchecked Sendable {
         zoneID = CKRecordZone.ID(zoneName: SyncCloudRecordFormat.zoneName(account: account))
     }
 
-    private func wait<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
-        if Thread.isMainThread { throw CloudKitSyncError.onMainThread }
-        let semaphore = DispatchSemaphore(value: 0)
-        var result: Result<T, Error>!
-        Task.detached {
-            do { result = .success(try await work()) } catch { result = .failure(error) }
-            semaphore.signal()
-        }
-        semaphore.wait()
-        return try result.get()
+    /// With a limit: every sync run asks here first, so a call without an answer would hold all sync.
+    private func wait<T>(timeout: TimeInterval = GroupCloudWait.defaultTimeout,
+                         _ work: @escaping @Sendable () async throws -> T) throws -> T {
+        try GroupCloudWait.run(timeout: timeout, work)
     }
 
     func isReachable() throws -> Bool {
@@ -231,7 +226,9 @@ final class CloudKitSpaceEraser: CloudSpaceEraser, @unchecked Sendable {
     func eraseSpace() throws {
         let zoneID = zoneID
         do {
-            let results = try wait { try await self.database.modifyRecordZones(saving: [], deleting: [zoneID]) }
+            let results = try wait(timeout: 300) {
+                try await self.database.modifyRecordZones(saving: [], deleting: [zoneID])
+            }
             if case .failure(let error) = results.deleteResults[zoneID] {
                 if let ck = error as? CKError, ck.code == .zoneNotFound { return }
                 throw error

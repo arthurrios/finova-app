@@ -86,8 +86,9 @@ enum GroupCloudWait {
     }
 
     /// Runs async CloudKit work and waits for it on the calling (background) thread, at most
-    /// `timeout` seconds.
-    static func run<T>(timeout: TimeInterval = defaultTimeout,
+    /// `timeout` seconds. `lastSign`: when the work last showed it is still going (a long upload
+    /// reports every batch); the limit then counts from that moment, so slow work is never cut.
+    static func run<T>(timeout: TimeInterval = defaultTimeout, lastSign: (() -> Date)? = nil,
                        _ work: @escaping @Sendable () async throws -> T) throws -> T {
         if Thread.isMainThread { throw OnMainThread() }
         let semaphore = DispatchSemaphore(value: 0)
@@ -96,7 +97,13 @@ enum GroupCloudWait {
             do { box.set(.success(try await work())) } catch { box.set(.failure(error)) }
             semaphore.signal()
         }
-        guard semaphore.wait(timeout: .now() + timeout) == .success, let result = box.get() else {
+        let started = Date()
+        var left = timeout
+        while left > 0, semaphore.wait(timeout: .now() + left) != .success {
+            guard let lastSign else { break }
+            left = timeout - Date().timeIntervalSince(max(started, lastSign()))
+        }
+        guard let result = box.get() else {
             task.cancel()
             logWarning("[Groups] CloudKit call gave no answer in \(Int(timeout)) s")
             throw TimedOut()

@@ -36,6 +36,8 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
     }
     private var budget = DriveRESTClient.defaultWaitBudget
 
+    static let tokenTimeout: TimeInterval = 60
+
     private let session: URLSession
     private let lock = NSLock()
     private var waited: TimeInterval = 0
@@ -212,12 +214,16 @@ final class DriveRESTClient: DriveAPI, @unchecked Sendable {
         let semaphore = DispatchSemaphore(value: 0)
         var token: String?
         var failure: Error?
+        let answer = NSLock()
         user.refreshTokensIfNeeded { user, error in
-            token = user?.accessToken.tokenString
-            failure = error
+            answer.withLock {
+                token = user?.accessToken.tokenString
+                failure = error
+            }
             semaphore.signal()
         }
-        semaphore.wait()
+        // Google's library sets no limit: an answer that never comes must not hold every sync.
+        guard semaphore.wait(timeout: .now() + Self.tokenTimeout) == .success else { throw URLError(.timedOut) }
         if let failure {
             if Self.needsReconnect(failure) { Self.dropRevokedLogin() }
             throw failure

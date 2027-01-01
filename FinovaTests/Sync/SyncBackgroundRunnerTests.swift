@@ -271,6 +271,42 @@ final class SyncBackgroundRunnerTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 4)
     }
 
+    /// The member's phone of 2026-12-31: one iCloud call never answered, and sync loaded for good.
+    /// Slow work that still reports goes on; work that went silent ends.
+    func testSlowWorkThatReportsGoesOnAndSilentWorkEnds() {
+        let done = expectation(description: "returns")
+        var slow: Int?
+        var silentError: Error?
+        var silentTook: TimeInterval = 0
+        DispatchQueue.global().async {
+            slow = try? GroupCloudWait.run(timeout: 0.3, lastSign: { Date() }) { () async throws -> Int in
+                try await Task.sleep(for: .seconds(1))
+                return 1
+            }
+            let started = Date()
+            let lastSign = started.addingTimeInterval(0.2)
+            do {
+                _ = try GroupCloudWait.run(timeout: 0.3, lastSign: { lastSign }) { () async throws -> Int in
+                    try? await Task.sleep(for: .seconds(5))
+                    return 1
+                }
+            } catch { silentError = error }
+            silentTook = Date().timeIntervalSince(started)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(slow, 1)
+        XCTAssertTrue(silentError is GroupCloudWait.TimedOut)
+        XCTAssertGreaterThan(silentTook, 0.4, "the limit counts from the last sign")
+        XCTAssertLessThan(silentTook, 3)
+    }
+
+    func testAHungCloudCallIsShownAsAProblemAndRetried() {
+        let error = GroupCloudWait.TimedOut()
+        XCTAssertEqual(SyncCloudProblem.classify(error), .other("iCloud did not answer in time"))
+        XCTAssertEqual(CloudEraseProblem.classify(error), .offline)
+    }
+
     func testContinuedExpiryCompletesTheTaskAtOnceEvenIfTheRunHangs() {
         let system = FakeSystem()
         let (runner, _) = makeRunner(system)

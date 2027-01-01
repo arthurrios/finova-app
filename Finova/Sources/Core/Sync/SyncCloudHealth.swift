@@ -81,6 +81,7 @@ enum SyncCloudProblem: Equatable {
                 return .other("iCloud " + CloudKitSyncCloud.describe(ck))
             default: return .other("iCloud " + CloudKitSyncCloud.describe(ck))
             }
+        case is GroupCloudWait.TimedOut: return .other("iCloud did not answer in time")
         case let url as URLError:
             switch url.code {
             case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost,

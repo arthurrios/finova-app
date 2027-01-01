@@ -128,6 +128,10 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     private var storageFull = false
     /// The longest wait iCloud asked for on a refused record in the last send.
     private var throttledFor: TimeInterval = 0
+    /// How often each record went back in the queue during this push (`sendAgain`).
+    private var resends: [CKRecord.ID: Int] = [:]
+    /// The engine's last event: a long download or upload that still reports is not a hung one.
+    private var lastEvent = Date.distantPast
 
     /// The zone was deleted in iCloud (the user removed the app's iCloud data, or `wipe-cloud`).
     /// The next run sends every row again. Nothing local is deleted.
@@ -210,28 +214,42 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         return true
     }
 
-    private func wait<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
+    /// The longest the sync engine may stay silent inside one fetch or send.
+    static let engineSilence: TimeInterval = 120
+    /// A delete of the whole space: giving up early would say "failed" while it still goes on.
+    private static let deleteTimeout: TimeInterval = 300
+
+    private func wait<T>(timeout: TimeInterval = GroupCloudWait.defaultTimeout,
+                         _ work: @escaping @Sendable () async throws -> T) throws -> T {
+        try retryingThrottle { try GroupCloudWait.run(timeout: timeout, work) }
+    }
+
+    /// A fetch or a send. Without a limit, one that never ended held the sync queue for good: the
+    /// Sync screen kept loading and no family group synced either (Arthur, 2026-12-31). The silent
+    /// engine is dropped; the next run makes a new one from the last SAVED pull position, so
+    /// nothing is skipped and unsent rows are still unsent.
+    private func waitForEngine(_ work: @escaping @Sendable () async throws -> Void) throws {
+        try retryingThrottle {
+            do {
+                try GroupCloudWait.run(timeout: Self.engineSilence,
+                                       lastSign: { self.lock.withLock { self.lastEvent } }, work)
+            } catch let error as GroupCloudWait.TimedOut {
+                lock.withLock { engine = nil; engineToken = nil; outgoing = [:]; serverCopies = [:] }
+                throw error
+            }
+        }
+    }
+
+    private func retryingThrottle<T>(_ call: () throws -> T) throws -> T {
         while true {
             do {
-                return try waitOnce(work)
+                return try call()
             } catch {
                 guard let delay = Self.throttleDelay(error) else { throw error }
                 logWarning("[Sync] iCloud asked to wait \(Int(delay)) s")
                 guard throttleSleep(delay) else { throw error }
             }
         }
-    }
-
-    private func waitOnce<T>(_ work: @escaping @Sendable () async throws -> T) throws -> T {
-        if Thread.isMainThread { throw CloudKitSyncError.onMainThread }
-        let semaphore = DispatchSemaphore(value: 0)
-        var result: Result<T, Error>!
-        Task.detached {
-            do { result = .success(try await work()) } catch { result = .failure(error) }
-            semaphore.signal()
-        }
-        semaphore.wait()
-        return try result.get()
     }
 
     func accountStatus() throws -> CKAccountStatus {
@@ -320,7 +338,9 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     /// Deletes this login's sync zone (and only it). The test panel (Debug + Development) and
     /// "Start the cloud fresh" (the user confirms, a backup is taken first) call it.
     func deleteZone() throws {
-        _ = try wait { try await self.database.modifyRecordZones(saving: [], deleting: [self.zoneID]) }
+        _ = try wait(timeout: Self.deleteTimeout) {
+            try await self.database.modifyRecordZones(saving: [], deleting: [self.zoneID])
+        }
         lock.withLock { engine = nil; engineToken = nil }
         systemFields.removeAll(zone: zoneID)
     }
@@ -395,7 +415,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         let engine = engine(for: token)
         lock.withLock { fetched = []; fetchProblems = [] }
         // Only this login's zone: another login's zone in the same iCloud is never fetched.
-        try wait { try await engine.fetchChanges(.init(scope: .zoneIDs([self.zoneID]))) }
+        try waitForEngine { try await engine.fetchChanges(.init(scope: .zoneIDs([self.zoneID]))) }
         return lock.withLock {
             if !fetchProblems.isEmpty { logError("[Sync] CloudKit fetch: \(fetchProblems.joined(separator: "; "))") }
             let next = latestToken ?? token ?? ""
@@ -413,6 +433,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         lock.withLock {
             for (id, change) in zip(ids, changes) { outgoing[id] = change }
             sendFailures = [:]
+            resends = [:]
             storageFull = false
         }
         if scope != .shared {
@@ -427,7 +448,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
         while conflictRounds < 4 {
             lock.withLock { throttledFor = 0 }
             do {
-                try wait { try await engine.sendChanges() }
+                try waitForEngine { try await engine.sendChanges() }
             } catch let error as CKError where Self.sendRetryCodes.contains(error.code) {
                 // TestFlight 2.0 (43): the Sync screen showed a raw "iCloud 11" (unknownItem), and
                 // Apple's log showed a RecordSave with NOT_FOUND and no rows saved: sendChanges threw,
@@ -510,6 +531,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
 
     func nextRecordZoneChangeBatch(_ context: CKSyncEngine.SendChangesContext,
                                    syncEngine: CKSyncEngine) async -> CKSyncEngine.RecordZoneChangeBatch? {
+        guard isCurrent(syncEngine) else { return nil }
         let pending = syncEngine.state.pendingRecordZoneChanges.filter { context.options.scope.contains($0) }
         guard !pending.isEmpty else { return nil }
         return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: Array(pending)) { id in
@@ -519,7 +541,35 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
 
     // MARK: - Events
 
+    /// False for an engine given up as silent. Its late events must not move the new engine's
+    /// pull position past rows that were never saved here.
+    private func isCurrent(_ syncEngine: CKSyncEngine) -> Bool {
+        lock.withLock {
+            guard engine === syncEngine else { return false }
+            lastEvent = Date()
+            return true
+        }
+    }
+
+    /// Times one record may go back in the queue in one push. The engine asks for the next batch
+    /// inside the same send, so a record iCloud refuses for good would be sent without end.
+    static let resendLimit = 8
+    static let throttledResendLimit = 60
+
+    private func sendAgain(_ id: CKRecord.ID, on syncEngine: CKSyncEngine, limit: Int = resendLimit) {
+        let count = lock.withLock { () -> Int in
+            resends[id, default: 0] += 1
+            return resends[id] ?? 0
+        }
+        guard count <= limit else {
+            logWarning("[Sync] iCloud refused one record \(count) times; left for the next run")
+            return
+        }
+        syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+    }
+
     func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
+        guard isCurrent(syncEngine) else { return }
         switch event {
         case .stateUpdate(let update):
             let token = Self.encodeState(update.stateSerialization)
@@ -582,7 +632,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                         systemFields.save(server)
                         lock.withLock { serverCopies[id] = server }
                     }
-                    syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                    sendAgain(id, on: syncEngine)
                 case .zoneNotFound where scope == .shared:
                     // A joined group's zone is gone (the owner deleted it or removed this login).
                     systemFields.remove(id)
@@ -594,18 +644,18 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                     systemFields.remove(id)
                     lock.withLock { serverCopies[id] = nil }
                     syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: zoneID))])
-                    syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                    sendAgain(id, on: syncEngine)
                 case .unknownItem:
                     systemFields.remove(id)
                     lock.withLock { serverCopies[id] = nil }
-                    syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                    sendAgain(id, on: syncEngine)
                 case .batchRequestFailed:
                     // Failed only because another row of the same batch failed: send it again.
-                    syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                    sendAgain(id, on: syncEngine)
                 case let code where Self.throttleCodes.contains(code):
                     let delay = Self.throttleDelay(failure.error) ?? 5
                     lock.withLock { throttledFor = max(throttledFor, delay) }
-                    syncEngine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+                    sendAgain(id, on: syncEngine, limit: Self.throttledResendLimit)
                 default:
                     lock.withLock {
                         if failure.error.code == .quotaExceeded { storageFull = true }

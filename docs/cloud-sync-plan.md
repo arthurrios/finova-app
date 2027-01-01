@@ -571,6 +571,9 @@ New features ship as minor versions (x.y.0).
     Nituva login's email starts with `sync-test`. Runs at launch, on foreground, 3 s after a local
     edit, and every 30 s (no push yet; push is part of step 6). Follow-up jobs after an apply:
     cache reset, notification reconcile, screen refresh.
+  - Every iCloud and Google call has a time limit (60 s; a fetch or send: 120 s without any sign of
+    progress). All clouds and family groups share one queue, so a call without an answer stopped
+    them all. After a limit the run fails, the local data stays as it was, and the next run tries again.
   - Debug builds use `Finova/FinovaDebug.entitlements` (CloudKit **Development**). Release and Demo
     have no iCloud. This is checked by a **unit test, not a build step** (the e2e plan asked for a
     build check): it reads the entitlements files and the project's Debug/Release settings.
