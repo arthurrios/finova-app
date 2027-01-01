@@ -149,3 +149,34 @@ internal fun compact(vararg fields: Pair<String, Any?>): Map<String, Any?> = fie
 /** Null for no text or one this version can not read. */
 internal fun <T> readObject(text: String?, make: (Map<*, *>) -> T): T? =
     if (text.isNullOrEmpty()) null else runCatching { make(SyncJson.parse(text) as Map<*, *>) }.getOrNull()
+
+/** One transfer as its group row has it. */
+data class FamilyTransfer(
+    val link: FamilyTransferLink,
+    val amount: Long,
+    val date: java.time.LocalDate,
+    /** The login that made the group's row. */
+    val maker: String,
+)
+
+/** What waits for this login's answer (iOS `FamilyMoneyItem`). */
+sealed interface FamilyMoneyItem {
+    val id: String
+    val groupId: String
+
+    /** Money the group sent. */
+    data class Incoming(val transfer: FamilyTransfer) : FamilyMoneyItem {
+        override val id get() = transfer.link.id
+        override val groupId get() = transfer.link.groupId
+    }
+
+    /** A question from a member, for someone who may say yes. */
+    data class Asked(override val groupId: String, val uid: String, val request: FamilyRequest) : FamilyMoneyItem {
+        override val id get() = request.id
+    }
+
+    /** The owner asks to see an adult's own money. [time]: [FamilyAccess.askedToSee]. */
+    data class AskedToSee(override val groupId: String, val time: Long) : FamilyMoneyItem {
+        override val id get() = "see:$groupId:$time"
+    }
+}

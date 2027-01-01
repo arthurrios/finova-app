@@ -8,6 +8,8 @@ package com.arthurrios.finova.domain.groups
  */
 internal object GroupActivityStrings {
     val en: Map<String, String> = mapOf(
+        "family.transfer.fromTitle" to "From %@",
+        "family.transfer.toTitle" to "To %@",
         "family.alert.allocation.full" to "%@ is used up.",
         "family.alert.allocation.near" to "%@ is almost used up.",
         "family.alert.balance" to "This month may end below zero.",
@@ -115,6 +117,8 @@ internal object GroupActivityStrings {
     )
 
     val ptBR: Map<String, String> = mapOf(
+        "family.transfer.fromTitle" to "De %@",
+        "family.transfer.toTitle" to "Para %@",
         "family.alert.allocation.full" to "%@ acabou.",
         "family.alert.allocation.near" to "%@ está quase no fim.",
         "family.alert.balance" to "Este mês pode terminar abaixo de zero.",
