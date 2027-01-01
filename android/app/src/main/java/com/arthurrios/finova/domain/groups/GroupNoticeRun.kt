@@ -50,6 +50,8 @@ class GroupNoticeRun(
     /** This login's profile photo file, shown to the other members. Null: none. */
     private val profilePhoto: (account: String) -> ByteArray? = { null },
     private val shrinkPhoto: (ByteArray) -> ByteArray? = { null },
+    /** A smaller photo for a View only member's relay: file, side in pixels, JPEG quality. */
+    private val shrinkForRelay: (ByteArray, Int, Int) -> ByteArray? = { _, _, _ -> null },
     private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
 ) : GroupNoticeSteps {
     override fun prepare(target: GroupZoneTarget, account: String): Boolean {
@@ -69,6 +71,8 @@ class GroupNoticeRun(
             if (signer != null && data.setMyDeviceKey(signer.publicKeyText, groupId, account, local.deviceId)) wrote = true
             val photo = profilePhoto(account)
             if (photo != null && GroupMemberPhotos(local).publish(photo, groupId, account, nowSeconds(), shrinkPhoto)) wrote = true
+        } else {
+            sendPhotoToOwner(groupId, account)
         }
         val pushed = pushToken() ?: return wrote
         val token = if (alertsOn(groupId, account)) pushed else ""
@@ -90,6 +94,16 @@ class GroupNoticeRun(
         val address = GroupDeviceKeys.signed(GroupNoticeAddress(u = account, d = local.deviceId, t = token), groupId, signer, now)
         sender.sendAddress(groupId, address, key, owners)
         data.noteAddressSent(groupId, token, now)
+    }
+
+    /** A View only member's phone: its photo goes to the owner's phones the same way ([GroupPhotoRelay]). */
+    private fun sendPhotoToOwner(groupId: String, account: String) {
+        val photo = profilePhoto(account) ?: return
+        val key = data.noticeKey(groupId) ?: return
+        val signer = deviceKeys?.signer(groupId, account) ?: return
+        val owners = data.ownerTokens(groupId).takeIf { it.isNotEmpty() } ?: return
+        val parts = GroupPhotoRelay(local).due(photo, groupId, account, signer, nowSeconds(), shrinkForRelay)
+        if (parts.isNotEmpty()) sender.sendPhoto(groupId, parts, key, owners)
     }
 
     /**

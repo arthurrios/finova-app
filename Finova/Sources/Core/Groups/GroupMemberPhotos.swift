@@ -5,8 +5,8 @@
 //  Each member's profile photo, for the other members of a family group (Arthur, 2026-12-31).
 //
 //  The photo travels in the member's own row (`group_members.photo`): a small square JPEG as base64
-//  text, inside the group's own iCloud zone or Drive files like every other group row. It never goes
-//  to Nituva's servers. Only the member and the owner may change it (`GroupWire.selfEditable`); it is cleared
+//  text, inside the group's own iCloud zone or Drive files like every other group row. A View only
+//  member's photo gets there through the owner's phone (`GroupPhotoRelay`). Only the member and the owner may change it (`GroupWire.selfEditable`); it is cleared
 //  when the member leaves or is removed (`GroupSpaceStore.saveMember`).
 //
 //  - `publish` runs in each group pass. It writes only when this phone's photo file is not the one it
@@ -69,6 +69,7 @@ enum GroupMemberPhotos {
     /// The group is gone from this phone: a later join sends the photo again.
     static func forget(groupId: String, account: String, db: DBHelper) {
         db.runStatement("DELETE FROM SyncState WHERE key = ?;", [stateKey(groupId: groupId, account: account)])
+        GroupPhotoRelay.forget(groupId: groupId, account: account, db: db)
     }
 
     /// The JPEG of each active member who has one, by uid.

@@ -59,7 +59,7 @@ class ProfileImageStore(private val context: Context) {
         private const val MAX_SIDE = 512
 
         /** The middle square of a photo, [side] px, as a JPEG with none of the original's metadata. */
-        fun square(file: ByteArray, side: Int): ByteArray? {
+        fun square(file: ByteArray, side: Int, quality: Int = 70): ByteArray? {
             val photo = BitmapFactory.decodeByteArray(file, 0, file.size) ?: return null
             val edge = minOf(photo.width, photo.height)
             val left = (photo.width - edge) / 2
@@ -72,7 +72,7 @@ class ProfileImageStore(private val context: Context) {
                     android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
                 )
             }
-            return java.io.ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+            return java.io.ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
         }
     }
 }

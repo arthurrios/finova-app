@@ -8,6 +8,7 @@
 //
 
 import CloudKit
+import CryptoKit
 import XCTest
 @testable import Finova
 
@@ -15,6 +16,8 @@ import XCTest
 private final class PhotoZone {
     let inner = MergingFakeCloud()
     var savers: [SyncRowKey: String] = [:]
+    /// Who iCloud or Google made a reader: their saves fail.
+    var readers: Set<String> = []
 }
 
 private final class PhotoZoneView: SyncCloud {
@@ -24,6 +27,7 @@ private final class PhotoZoneView: SyncCloud {
     func accountMarker() throws -> String? { nil }
     func claim(account: String) throws {}
     func push(_ changes: [SyncChange], from device: String) throws {
+        if zone.readers.contains(saver) { throw NSError(domain: "read only", code: 403) }
         try zone.inner.push(changes, from: device)
         for change in changes { zone.savers[SyncRowKey(table: change.table, id: change.id)] = saver }
     }
@@ -160,5 +164,31 @@ final class GroupPhotosAfterUpdateTests: XCTestCase {
         try leo.sync()
         try ana.sync()
         assertBothSeeBoth("the member updated later")
+    }
+
+    /// Leo is View only, and has been since before the photos: his photo goes through Ana's phone.
+    func testAViewOnlyMembersPhotoReachesEveryone() throws {
+        ana.update()
+        leo.update()
+        try ana.sync()
+        let key = P256.Signing.PrivateKey(), group = Self.groupId
+        GroupNoticeData.ensureNoticeKey(groupId: group, db: ana.db)
+        GroupNoticeData.setMyDeviceKey(GroupDeviceKeys.publicKeyText(key), groupId: group, uid: "leo", deviceId: leo.device, db: ana.db)
+        var member = try XCTUnwrap(GroupSpaceStore.load(groupId: group, db: ana.db)?.activeMember("leo"))
+        member.permissions = .viewOnly
+        XCTAssertTrue(GroupSpaceStore.saveMember(member, groupId: group, db: ana.db, account: "ana"))
+        try ana.sync()
+        leo.zone.readers = [leo.cloudId]
+        try leo.sync(sendsPhoto: false)
+
+        let parts = GroupPhotoRelay.due(leo.photo, groupId: group, uid: "leo", db: leo.db, signing: key, shrink: { file, _, _ in file })
+        let notice = try XCTUnwrap(GroupNoticeData.noticeKey(groupId: group, db: leo.db))
+        let box = try GroupPhotoRelay.box(groupId: group, part: XCTUnwrap(parts.first), noticeKey: notice)
+        XCTAssertEqual(GroupNoticeData.acceptAddress(box: box, account: "ana", db: ana.db), .written(groupId: group))
+        try ana.sync()
+        try leo.sync(sendsPhoto: false)
+        assertBothSeeBoth("Leo is View only")
+        XCTAssertTrue(GroupPhotoRelay.due(leo.photo, groupId: group, uid: "leo", db: leo.db, signing: key,
+                                          now: Date().addingTimeInterval(90_000), shrink: { file, _, _ in file }).isEmpty)
     }
 }

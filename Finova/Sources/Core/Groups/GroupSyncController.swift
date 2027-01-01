@@ -520,6 +520,7 @@ final class GroupSyncController {
                GroupMemberPhotos.publish(photo, groupId: groupId, uid: account, db: db) {
                 restamped = true
             }
+            if viewOnly { sendPhotoToOwner(groupId: groupId, account: account) }
             if let pushed = pushToken() {
                 // "Member alerts" off on this phone: its address leaves the group, so the other
                 // phones stop sending to it (iOS can not drop a pushed alert in the extension).
@@ -639,6 +640,16 @@ final class GroupSyncController {
                                              groupId: groupId, key: signing)
         noticeSender.sendAddress(groupId: groupId, address: address, noticeKey: key, tokens: owners)
         GroupNoticeData.noteAddressSent(groupId: groupId, token: token, db: db)
+    }
+
+    /// A View only member's phone: its photo goes to the owner's phones the same way (`GroupPhotoRelay`).
+    private func sendPhotoToOwner(groupId: String, account: String) {
+        guard let photo = profilePhoto(account), let key = GroupNoticeData.noticeKey(groupId: groupId, db: db),
+              let signing = deviceKeys.signingKey(groupId: groupId, account: account) else { return }
+        let owners = GroupNoticeData.ownerTokens(groupId: groupId, db: db)
+        guard !owners.isEmpty else { return }
+        let parts = GroupPhotoRelay.due(photo, groupId: groupId, uid: account, db: db, signing: signing)
+        if !parts.isEmpty { noticeSender.sendPhoto(groupId: groupId, parts: parts, noticeKey: key, tokens: owners) }
     }
 
     /// End-to-end encrypted notice for what this phone sent, to the other members' phones only.

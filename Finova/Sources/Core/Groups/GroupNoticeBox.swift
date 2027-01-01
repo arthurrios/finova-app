@@ -35,6 +35,8 @@ struct GroupNoticeContent: Codable, Equatable {
     /// Not a notice: a View only member's push address, for the owner's phone to write in the group
     /// (the member can not write there). Sent as a quiet push (`kind: "address"`).
     var a: GroupNoticeAddress? = nil
+    /// Not a notice: a part of a View only member's photo, sent the same way (`GroupPhotoRelay`).
+    var p: GroupNoticePhotoPart? = nil
     /// When the change was made: the newest field clock of its rows, Unix seconds (2026-12-17). An
     /// older box has none. Optional fields stay out of the JSON when nil, so older builds still open
     /// new boxes and new builds old ones.
@@ -167,6 +169,19 @@ struct GroupNoticeAddress: Codable, Equatable {
     var k: String? = nil
     var ts: Int? = nil
     var s: String? = nil
+}
+
+/// One part of a View only member's photo: uid, sync device id, the photo's SHA-256 (hex), this part
+/// and how many there are, the text (base64url, no "="), the time and the phone's signature.
+struct GroupNoticePhotoPart: Codable, Equatable {
+    var u: String
+    var d: String
+    var h: String
+    var i: Int
+    var n: Int
+    var x: String
+    var ts: Int
+    var s: String
 }
 
 enum GroupNoticeBox {

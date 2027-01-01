@@ -35,9 +35,12 @@ protocol GroupNoticeSending: AnyObject {
     /// A View only member's phone: its own push address, sealed, to the owner's phones (a quiet
     /// push). The owner's phone writes it in the group (`GroupNoticeData.acceptAddress`).
     func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String])
+    /// The same, for the parts of their photo (`GroupPhotoRelay`).
+    func sendPhoto(groupId: String, parts: [GroupNoticePhotoPart], noticeKey: Data, tokens: [String])
 }
 
 extension GroupNoticeSending {
+    func sendPhoto(groupId: String, parts: [GroupNoticePhotoPart], noticeKey: Data, tokens: [String]) {}
     func sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: Data, tokens: [String]) {}
 }
 
@@ -225,6 +228,15 @@ final class GroupNoticeSender: GroupNoticeSending {
                                                                         noticeKey: noticeKey) else { return }
         call("groupNotice", ["groupId": groupId, "joinSecret": GroupNoticeBox.joinSecret(noticeKey: noticeKey),
                              "box": box, "tokens": Array(tokens.prefix(40)), "kind": "address"]) { _, _ in }
+    }
+
+    func sendPhoto(groupId: String, parts: [GroupNoticePhotoPart], noticeKey: Data, tokens: [String]) {
+        guard !tokens.isEmpty else { return }
+        for part in parts {
+            guard let box = try? GroupPhotoRelay.box(groupId: groupId, part: part, noticeKey: noticeKey) else { return }
+            call("groupNotice", ["groupId": groupId, "joinSecret": GroupNoticeBox.joinSecret(noticeKey: noticeKey),
+                                 "box": box, "tokens": Array(tokens.prefix(40)), "kind": "address"]) { _, _ in }
+        }
     }
 
     func registerOwner(groupId: String, noticeKey: Data) {

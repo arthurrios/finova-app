@@ -71,6 +71,8 @@ interface GroupNoticeSending : GroupNoticeOwnerDelete {
     fun retryPendingDeletes()
     /** A View only member's phone: its own signed address, sealed, to the owner's phones. */
     fun sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: ByteArray, tokens: List<String>) {}
+    /** The same, for the parts of their photo ([GroupPhotoRelay]). */
+    fun sendPhoto(groupId: String, parts: List<GroupNoticePhotoPart>, noticeKey: ByteArray, tokens: List<String>) {}
 
     companion object {
         val NONE = object : GroupNoticeSending {

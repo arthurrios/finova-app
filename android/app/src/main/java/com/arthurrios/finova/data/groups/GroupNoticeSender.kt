@@ -5,7 +5,9 @@ import com.arthurrios.finova.domain.groups.GroupNoticeAddress
 import com.arthurrios.finova.domain.groups.GroupNoticeBox
 import com.arthurrios.finova.domain.groups.GroupNoticeContent
 import com.arthurrios.finova.domain.groups.GroupNoticeOutgoing
+import com.arthurrios.finova.domain.groups.GroupNoticePhotoPart
 import com.arthurrios.finova.domain.groups.GroupNoticeSending
+import com.arthurrios.finova.domain.groups.GroupPhotoRelay
 import com.arthurrios.finova.domain.sync.SyncJson
 import com.arthurrios.finova.domain.sync.SyncRowKey
 import java.security.SecureRandom
@@ -53,6 +55,17 @@ class GroupNoticeSender(
             "groupId" to groupId, "joinSecret" to GroupNoticeBox.joinSecret(noticeKey), "box" to box,
             "tokens" to tokens.take(MAX_TOKENS), "kind" to "address",
         ))
+    }
+
+    override fun sendPhoto(groupId: String, parts: List<GroupNoticePhotoPart>, noticeKey: ByteArray, tokens: List<String>) {
+        if (tokens.isEmpty()) return
+        for (part in parts) {
+            val box = runCatching { GroupPhotoRelay.box(groupId, part, noticeKey) }.getOrNull() ?: return
+            call("groupNotice", mapOf(
+                "groupId" to groupId, "joinSecret" to GroupNoticeBox.joinSecret(noticeKey), "box" to box,
+                "tokens" to tokens.take(MAX_TOKENS), "kind" to "address",
+            ))
+        }
     }
 
     override fun registerOwner(groupId: String, noticeKey: ByteArray) = queue(Runnable {

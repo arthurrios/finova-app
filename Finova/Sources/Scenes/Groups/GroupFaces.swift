@@ -16,7 +16,9 @@ extension Notification.Name {
 
 extension GroupMemberPhotos {
     /// The middle square of a photo, 192 px, as a JPEG with none of the original's metadata.
-    static func small(_ file: Data) -> Data? {
+    static func small(_ file: Data) -> Data? { square(file, side: side, quality: 0.7) }
+
+    static func square(_ file: Data, side: Int, quality: Double) -> Data? {
         guard let image = UIImage(data: file), image.size.width > 0, image.size.height > 0 else { return nil }
         let side = CGFloat(side)
         let scale = side / min(image.size.width, image.size.height)
@@ -25,7 +27,7 @@ extension GroupMemberPhotos {
         format.scale = 1
         format.opaque = true
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
-            .jpegData(withCompressionQuality: 0.7) { context in
+            .jpegData(withCompressionQuality: quality) { context in
                 UIColor.white.setFill()
                 context.fill(CGRect(x: 0, y: 0, width: side, height: side))
                 image.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2,

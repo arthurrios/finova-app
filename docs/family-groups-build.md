@@ -151,9 +151,18 @@ App bookkeeping fields (`budget_month_date`, statement links, ...) are never lis
 - Each `group_members` row has a text field `photo`: a base64 JPEG, 192 px square, quality 0.7, no
   metadata, at most 96 KB of text (larger is not sent and not read). It is part of the encrypted row
   like every other field, so it lives only in the group's own iCloud zone or Drive file. Nothing new
-  in the CloudKit schema, nothing on Nituva's servers.
+  in the CloudKit schema, nothing kept on Nituva's servers.
 - Only the member (or the owner) may change it; the guards refuse anyone else. Leaving or being
-  removed clears it. View-only members don't send one.
+  removed clears it.
+- A View only member can not write to the group (read-only in iCloud, a reader in Google Drive), and that
+  stays so. Their phone sends the photo to the owner's phones the way it sends its push address: sealed
+  with the notice key, as quiet pushes through the notice relay (`kind: "address"`, no server change),
+  which can not read it and keeps nothing. The owner's phone writes it on the member's row
+  (`GroupPhotoRelay`, both apps). The relay takes one box size, so the photo is smaller (at most 112 px,
+  2,880 bytes) in up to 4 signed parts, field `p` of the box. Only a key already in the member's row
+  counts, only for their own photo, and only while they are View only. Quiet pushes can be lost: it is
+  tried hourly (6 times), then daily, until the photo is on the row; each try starts at another part and
+  the owner's phone keeps what came. An owner's phone on an older build ignores the parts.
 - Each phone remembers what it sent in `group_photo:<groupId>:<account>` (`<mark>|<seconds>`). A photo
   already in the row is kept the first time; one erased by an old app is sent again after 24 h.
 - Builds without the column keep the field in `SyncExtraFields`; the upgrade adopts it and pulls the

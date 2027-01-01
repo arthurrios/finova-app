@@ -40,6 +40,10 @@ open class GroupDriveServiceTest {
         override fun sendAddress(groupId: String, address: GroupNoticeAddress, noticeKey: ByteArray, tokens: List<String>) {
             addresses += address to tokens
         }
+        val photos = mutableListOf<Pair<List<GroupNoticePhotoPart>, List<String>>>()
+        override fun sendPhoto(groupId: String, parts: List<GroupNoticePhotoPart>, noticeKey: ByteArray, tokens: List<String>) {
+            photos += parts to tokens
+        }
         override fun send(groupId: String, notices: List<GroupActivityNotice>, rows: Set<SyncRowKey>, noticeKey: ByteArray, tokens: List<String>) {
             sent += Sent(groupId, notices, rows, noticeKey, tokens)
         }
@@ -60,6 +64,7 @@ open class GroupDriveServiceTest {
         var canOwn = true
         var pushToken: String? = "token-of-${device}-0000000000"
         var alertsOn = true
+        var photo: ByteArray? = null
         val runner = GroupDriveRunner(
             local, { google }, keys, { target, _ -> seqs.getOrPut(target.groupId + target.storeVariant) { MemoryDriveSeqStore() } },
             backup = { backups += it; true },
@@ -72,7 +77,8 @@ open class GroupDriveServiceTest {
         init {
             runner.onMembersChanged = { groupId, account -> service.applyFolderPermissions(groupId, account) }
             runner.onSent = relay::groupChanged
-            runner.notices = GroupNoticeRun(local, { pushToken }, { _, _ -> alertsOn }, sender = noticeSpy, deviceKeys = deviceKeys)
+            runner.notices = GroupNoticeRun(local, { pushToken }, { _, _ -> alertsOn }, sender = noticeSpy, deviceKeys = deviceKeys,
+                profilePhoto = { photo }, shrinkPhoto = { it }, shrinkForRelay = { file, _, _ -> file })
         }
 
         fun sync(groupId: String) = runner.run(local.zone(groupId, account)!!, account)
@@ -461,6 +467,29 @@ open class GroupDriveServiceTest {
         assertEquals(mapOf("0000000c" to "token-new-carla-0000000000"), tokens(bruno, group.id, carla.account))
         assertTrue("Bruno's alerts now reach Carla's new address",
             GroupNoticeData(bruno.local).otherMembersTokens(group.id, bruno.account).contains("token-new-carla-0000000000"))
+    }
+
+    @Test fun aViewOnlyMembersPhotoReachesEveryoneThroughTheOwner() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        listOf(ana, carla, ana).forEach { it.sync(group.id) }
+        ana.service.updatePermissions(group.id, carla.account, GroupPermissions.viewOnly, ana.account)
+        carla.sync(group.id)
+        // Google makes her a reader: she can not write a file. Her first photo comes after that.
+        carla.photo = ByteArray(1_500) { (it * 7).toByte() }
+        carla.sync(group.id)
+        val (parts, tokens) = carla.noticeSpy.photos.single()
+        assertEquals("to the owner's phones only", listOf("token-of-0000000a-0000000000"), tokens)
+        val key = GroupNoticeData(carla.local).noticeKey(group.id)!!
+        val outcomes = parts.map {
+            GroupNoticeData(ana.local).acceptAddress(GroupPhotoRelay.box(group.id, it, key), ana.account, System.currentTimeMillis() / 1000)
+        }
+        assertEquals(GroupNoticeData.AddressOutcome.Written(group.id), outcomes.last())
+        listOf(ana, bruno, carla, carla).forEach { it.sync(group.id) }
+        for (phone in listOf(ana, bruno, carla)) {
+            org.junit.Assert.assertArrayEquals(carla.photo, GroupMemberPhotos(phone.local).load(group.id)[carla.account])
+        }
+        assertEquals("on her row: not sent again", 1, carla.noticeSpy.photos.size)
+        assertTrue("still View only", bruno.local.load(group.id)!!.activeMember(carla.account)!!.isViewOnly)
     }
 
     @Test fun anEarlierMemberSeesALaterOneEvenWhenTheOwnersFileComesFirst() {

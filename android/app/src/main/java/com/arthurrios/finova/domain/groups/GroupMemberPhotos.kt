@@ -8,8 +8,8 @@ import java.util.Base64
  * the same rules).
  *
  * The photo travels in the member's own row (`group_members.photo`): a small square JPEG as base64
- * text, inside the group's own encrypted Drive files like every other group row. It never goes to
- * Nituva's servers. Only the member and the owner may change it ([GroupWire.SELF_EDITABLE]); it is
+ * text, inside the group's own encrypted Drive files like every other group row. A View
+ * only member's photo gets there through the owner's phone ([GroupPhotoRelay]). Only the member and the owner may change it ([GroupWire.SELF_EDITABLE]); it is
  * cleared when the member leaves or is removed.
  */
 class GroupMemberPhotos(private val local: GroupLocalSpace) {

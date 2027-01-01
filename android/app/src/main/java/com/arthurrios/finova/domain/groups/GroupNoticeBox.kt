@@ -39,6 +39,8 @@ data class GroupNoticeContent(
     val r: List<String> = emptyList(),
     /** Not a notice: a View only member's push address. */
     val a: GroupNoticeAddress? = null,
+    /** Not a notice: a part of a View only member's photo ([GroupPhotoRelay]). */
+    val p: GroupNoticePhotoPart? = null,
     /**
      * When the change was made: the newest field clock of its rows, Unix seconds (iOS 2026-12-17).
      * The optional fields stay out of the JSON when null, so older builds open new boxes (they skip
@@ -69,6 +71,7 @@ data class GroupNoticeContent(
     internal fun toMap(): Map<String, Any?> = buildMap {
         put("v", v); put("g", g); put("id", id); put("b", b); put("d", d); put("r", r)
         if (a != null) put("a", a.toMap())
+        if (p != null) put("p", p.toMap())
         if (t != null) put("t", t)
         if (n != null) put("n", n)
         if (w != null) put("w", w)
@@ -84,6 +87,7 @@ data class GroupNoticeContent(
             d = (map["d"] as? List<*>)?.map { it as String } ?: emptyList(),
             r = (map["r"] as? List<*>)?.map { it as String } ?: emptyList(),
             a = (map["a"] as? Map<*, *>)?.let(GroupNoticeAddress::fromMap),
+            p = (map["p"] as? Map<*, *>)?.let(GroupNoticePhotoPart::fromMap),
             t = (map["t"] as? Number)?.toLong(),
             n = map["n"] as? String,
             w = map["w"] as? String,

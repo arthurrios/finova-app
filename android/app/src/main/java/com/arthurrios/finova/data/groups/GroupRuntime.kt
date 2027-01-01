@@ -92,6 +92,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 lookup = RoomRowLookup(database),
                 deviceKeys = deviceKeys,
                 profilePhoto = container.profileImages::bytes, shrinkPhoto = ::smallPhoto,
+                shrinkForRelay = { file, side, quality -> com.arthurrios.finova.data.ProfileImageStore.square(file, side, quality) },
             ),
             onChanged = { run -> GroupChangeLogStore.record(database.openHelper.writableDatabase, run) },
         )

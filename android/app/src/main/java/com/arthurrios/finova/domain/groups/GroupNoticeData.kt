@@ -177,7 +177,9 @@ class GroupNoticeData(
             val group = local.load(groupId)?.takeIf { it.ownerUid == account } ?: continue
             val key = noticeKey(groupId) ?: continue
             val content = runCatching { GroupNoticeBox.open(box, key) }.getOrNull() ?: continue
-            val address = content.a?.takeIf { content.g == groupId } ?: continue
+            if (content.g != groupId) continue
+            content.p?.let { return GroupPhotoRelay(local).accept(it, groupId, account, nowSeconds) }
+            val address = content.a ?: continue
             val publicKey = address.k
             if (address.u == account || group.activeMember(address.u) == null || publicKey == null ||
                 !GroupAddressSignature.verify(address, groupId, nowSeconds)

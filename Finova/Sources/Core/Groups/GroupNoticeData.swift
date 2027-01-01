@@ -269,7 +269,11 @@ enum GroupNoticeData {
             guard let groupId = row["uuid"] as? String, let text = row["notice_key"] as? String,
                   let key = Data(base64Encoded: text), key.count == 32,
                   let content = try? GroupNoticeBox.open(box, noticeKey: key),
-                  content.g == groupId, let address = content.a else { continue }
+                  content.g == groupId else { continue }
+            if let part = content.p {
+                return GroupPhotoRelay.accept(part, groupId: groupId, owner: account, db: db, now: now)
+            }
+            guard let address = content.a else { continue }
             guard address.u != account, activeMemberUids(groupId: groupId, db: db).contains(address.u),
                   GroupDeviceKeys.verify(address, groupId: groupId, now: now), let publicKey = address.k else {
                 logWarning("[Notices] \(groupId.prefix(8)): an address was refused")
