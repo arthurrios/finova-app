@@ -111,6 +111,26 @@ final class GroupFamilyScreensTests: XCTestCase {
         XCTAssertTrue(window.rootViewController?.presentedViewController is UIAlertController)
     }
 
+    func testAlertSwitchesFitWhatThePersonSees() throws {
+        let store = try store()
+        store.update { $0.setPreset(.teen, for: self.ana) }
+        show(GroupsUI.sheet(FamilyAccessViewController(store: store, personId: ana)))
+        XCTAssertTrue(texts(in: window).contains("family.alerts.none".localized("Ana")))
+        store.update { $0.updateAccess(of: self.ana) { $0.setShare(.ownLimit(50_000), for: TransactionCategory.groceries.key) } }
+        show(GroupsUI.sheet(FamilyAccessViewController(store: store, personId: ana)))
+        func toggle(_ key: String) -> UISwitch? { all(UISwitch.self, in: window).first { $0.accessibilityLabel == key.localized } }
+        XCTAssertEqual(toggle("family.alerts.limit")?.isOn, true)
+        XCTAssertNil(toggle("family.alerts.balance"))
+        XCTAssertNil(toggle("family.alerts.activity"))
+        let main = try XCTUnwrap(all(UISwitch.self, in: window).first { $0.accessibilityLabel == "family.alerts.on".localized("Ana") })
+        main.isOn = false
+        main.sendActions(for: .valueChanged)
+        settle()
+        XCTAssertNil(toggle("family.alerts.limit"))
+        XCTAssertEqual(store.plan.person(ana)?.access?.getsAlerts, false)
+        XCTAssertNil(savedAccess)
+    }
+
     func testSeeAsShowsTheDraftAndNothingHidden() throws {
         let store = try store()
         store.update { $0.setPreset(.teen, for: self.ana) }

@@ -125,7 +125,8 @@ enum FamilyGroupStore {
         db.runStatement("UPDATE FamilyGroupMembers SET place = NULL WHERE uuid = ?;", [GroupWire.memberRowUuid(groupId: groupId, uid: uid)])
     }
 
-    /// A limited person gets no alerts: an alert says what they may not see.
+    /// No push from the group to a limited person: it says what they may not see. Their own phone makes
+    /// their alerts (`FamilyAlerts`).
     @discardableResult
     static func clearAddresses(uid: String, groupId: String, db: DBHelper) -> Bool {
         db.runStatement("UPDATE FamilyGroupMembers SET push_tokens = NULL WHERE uuid = ? AND IFNULL(push_tokens, '{}') <> '{}';",

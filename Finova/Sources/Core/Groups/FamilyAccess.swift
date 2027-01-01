@@ -58,6 +58,9 @@ struct FamilyAccess: Equatable, Codable {
     private(set) var shares: [String: FamilyShare] = [:]
     /// The Child preset's single limit.
     private(set) var simpleLimit: Int?
+    /// `FamilyAlert` names the owner turned on (`FamilyAlerts`). Nil: the usual ones. Names, not the enum:
+    /// one a later version adds must not make this app lose the whole choice.
+    var alertNames: [String]?
 
     init(preset: FamilyPreset) {
         self.preset = preset

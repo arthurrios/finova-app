@@ -31,15 +31,21 @@ struct FamilySpace {
 
     /// Nil in the personal space, and for everyone who sees the whole group.
     static func load(_ space: ActiveSpace = .shared) -> FamilySpace? {
-        guard let groupId = space.groupId, let uid = space.currentAccount, isLimited(uid: uid, groupId: groupId, space: space),
-              let group = space.currentGroup, let me = FamilyGroupStore.member(uid, groupId: groupId, db: space.database) else { return nil }
-        let view = FamilyGroupStore.partViewText(groupId: groupId, db: space.database)
+        guard let groupId = space.groupId, let uid = space.currentAccount else { return nil }
+        return load(groupId: groupId, uid: uid, db: space.database)
+    }
+
+    /// Any group on this phone, on screen or not.
+    static func load(groupId: String, uid: String, db: DBHelper) -> FamilySpace? {
+        guard let me = FamilyGroupStore.member(uid, groupId: groupId, db: db), me.isLimited,
+              let group = GroupSpaceStore.load(groupId: groupId, db: db), !group.isOwner(uid) else { return nil }
+        let view = FamilyGroupStore.partViewText(groupId: groupId, db: db)
         return FamilySpace(
             groupId: groupId,
             person: FamilyPerson(id: uid, name: group.activeMember(uid)?.name ?? "", email: "", hasJoined: true, access: me.access),
             ownerName: group.members.first { group.isOwner($0.uid) }?.name ?? "",
             hasArrived: view != nil, part: FamilyPartView(text: view),
-            entries: FamilyLedgerReader.entries(groupId: groupId, account: uid, db: space.database))
+            entries: FamilyLedgerReader.entries(groupId: groupId, account: uid, db: db))
     }
 
     func view(_ month: Date) -> FamilyMemberView {

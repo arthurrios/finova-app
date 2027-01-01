@@ -519,6 +519,94 @@ final class FamilyPartSyncTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(GroupFamilyStore(groupId: group, account: ana.account, db: ana.db)).mayLimit)
     }
 
+    // MARK: - Alerts
+
+    private final class Spy: GroupActivityPosting {
+        var told: [String] = []
+        func post(_ notices: [GroupActivityNotice]) { told += notices.map { $0.headline ?? $0.body } }
+    }
+
+    private func listen(_ phone: Phone) -> (spy: Spy, notifier: GroupActivityNotifier) {
+        let spy = Spy()
+        let notifier = GroupActivityNotifier(db: phone.db, poster: spy, shownRows: { [] }, keepInList: { _ in })
+        phone.controller.onChanges = { notifier.handle($0) }
+        return (spy, notifier)
+    }
+
+    func testTheirAlertsSayOnlyWhatTheyMaySee() throws {
+        XCTAssertTrue(dad.db.runStatement("""
+            INSERT INTO BudgetAllocations (month_date, category_key, allocated_amount, is_recurring, shared_group_id)
+            VALUES (?, ?, 120000, 0, ?);
+            """, [Date().monthAnchor, TransactionCategory.groceries.key, group]))
+        let (spy, notifier) = listen(ana)
+        var access = access()
+        access.setAlert(.activity, true)
+        limit(access)
+        XCTAssertEqual(spy.told, [], "the move itself is not news")
+
+        try dad.add("Bakery", 900, .groceries, group: group)
+        try dad.add("Secret", 8_000, .utilities, group: group)
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(spy.told.count, 1, "\(spy.told)")
+        XCTAssertFalse(spy.told.joined().contains("Secret"))
+
+        // Their own expense, at once and once.
+        spy.told = []
+        try ana.add("Shoes", 45_000, .groceries, group: group)
+        notifier.checkFamily(groupId: group, account: ana.account)
+        notifier.checkFamily(groupId: group, account: ana.account)
+        XCTAssertEqual(spy.told.count, 1, "\(spy.told)")
+        ana.sync()
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(spy.told.count, 1, "\(spy.told)")
+
+        // A new limit, then everything off.
+        spy.told = []
+        access.setShare(.ownLimit(90_000), for: TransactionCategory.groceries.key)
+        XCTAssertTrue(FamilyGroupStore.save(access, uid: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(spy.told.count, 1, "\(spy.told)")
+        spy.told = []
+        access.setAlerts(false)
+        access.setShare(.ownLimit(10_000), for: TransactionCategory.groceries.key)
+        XCTAssertTrue(FamilyGroupStore.save(access, uid: ana.account, groupId: group, db: dad.db))
+        try dad.add("Cake", 900, .groceries, group: group)
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(ana.titles(group), ["Market", "Bakery", "Shoes", "Cake"])
+        XCTAssertEqual(spy.told, [])
+    }
+
+    func testNewsAboutOthersIsOffUntilTheOwnerTurnsItOn() throws {
+        let (spy, _) = listen(ana)
+        limit()
+        try dad.add("Bakery", 900, .groceries, group: group)
+        dad.sync()
+        ana.sync()
+        XCTAssertTrue(ana.titles(group).contains("Bakery"))
+        XCTAssertEqual(spy.told, [])
+    }
+
+    func testBeforeTheMoveAnAlertHidesWhatTheyMayNotSee() throws {
+        let (spy, _) = listen(ana)
+        var access = access()
+        access.setAlert(.activity, true)
+        XCTAssertTrue(FamilyGroupStore.save(access, uid: ana.account, groupId: group, db: ana.db))
+        try dad.add("Secret", 8_000, .utilities, group: group)
+        let secret = try XCTUnwrap(dad.value("SELECT uuid FROM Transactions WHERE title = 'Secret';") as? String)
+        let key = SyncRowKey(table: "transactions", id: secret)
+        let row = SyncRowState(values: ["title": .text("Secret"), "category": .text(TransactionCategory.utilities.key),
+                                        "type": .text("expense"), "amount": .int(8_000), "date": .int(1_798_000_000),
+                                        GroupWire.createdBy: .text(dad.account)], clocks: [:])
+        var run = GroupRunChanges(groupId: group, account: ana.account, changed: [key], makers: [key: dad.account], wasFirstPull: false)
+        run.after = [key: row]
+        ana.controller.onChanges?(run)
+        XCTAssertEqual(spy.told, [])
+    }
+
     func testOneExpenseIsHiddenAtOnceAndNeverDeleted() throws {
         let store = try XCTUnwrap(GroupFamilyStore(groupId: group, account: dad.account, db: dad.db))
         let market = try XCTUnwrap(store.ledger.entries.first { $0.title == "Market" })

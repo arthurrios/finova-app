@@ -63,6 +63,9 @@ final class BalanceMonitorManager {
     #endif
     DispatchQueue.global(qos: .utility).async { [weak self] in
       self?.monitorCurrentMonthBalance()
+      if let groupId = ActiveSpace.shared.groupId, let uid = ActiveSpace.shared.currentAccount {
+        GroupActivityNotifier.shared.checkFamily(groupId: groupId, account: uid)
+      }
     }
   }
 

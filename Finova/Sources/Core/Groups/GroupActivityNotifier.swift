@@ -193,10 +193,17 @@ final class GroupActivityNotifier {
 
     /// Called after each group sync run that changed rows (any thread).
     func handle(_ run: GroupRunChanges) {
+        // A limited person: what their own part says, then only the news they may see.
+        checkFamily(groupId: run.groupId, account: run.account)
         guard !run.wasFirstPull, !run.changed.isEmpty,
               Self.isEnabled(groupId: run.groupId, account: run.account, defaults: defaults),
               let group = GroupSpaceStore.load(groupId: run.groupId, db: db) else { return }
-        let run = Self.withoutShown(run, shown: shownRows())
+        var run = Self.withoutShown(run, shown: shownRows())
+        if let me = FamilyGroupStore.member(run.account, groupId: run.groupId, db: db), me.isLimited, !group.isOwner(run.account),
+           let access = me.access {
+            guard access.gets(.activity) else { return }
+            run = FamilyAlertRules.visible(run, access: access, visibility: FamilyGroupStore.visibility(groupId: run.groupId, db: db), now: now())
+        }
         guard !run.changed.isEmpty else { return }
         var notices = Self.notices(for: run, group: group, lookup: Self.lookup(db))
         guard !notices.isEmpty else { return }
@@ -212,6 +219,14 @@ final class GroupActivityNotifier {
         logInfo("[Groups] \(run.groupId.prefix(8)): \(fresh.count) activity notice(s), \(stale.count) list only")
         if !stale.isEmpty { keepInList(stale) }
         if !fresh.isEmpty { poster.post(fresh) }
+    }
+
+    /// Limits, allocations and balance of a limited person (`FamilyAlerts`). After a sync run, and after an
+    /// expense of their own. With "Member alerts" off it still remembers, and tells nothing.
+    func checkFamily(groupId: String, account: String) {
+        let notices = FamilyAlertCheck.notices(groupId: groupId, account: account, db: db, now: now())
+        guard !notices.isEmpty, Self.isEnabled(groupId: groupId, account: account, defaults: defaults) else { return }
+        poster.post(notices)
     }
 
     /// The run without the rows the maker's encrypted notice already showed on this phone.

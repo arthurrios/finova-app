@@ -569,7 +569,8 @@ final class GroupSyncController {
         }
         // Encrypted notices: the owner's phone makes the group's notice key once; every phone puts
         // its push address on its own member row (`GroupNoticeData`). Not on the iCloud bridge.
-        // Not in a limited person's own part: no alerts there, and the owner's phone closed the addresses.
+        // Not in a limited person's own part: their phone makes its own alerts (`FamilyAlerts`), and the
+        // owner's phone closed the addresses.
         if store.firstPullDone, !bridge, !FamilyGroupStore.isLimited(uid: account, groupId: groupId, db: db) {
             // An owner's new phone may not have the key yet: it must not make another one.
             if target.ownedHere, !guarded.needsRepull, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }

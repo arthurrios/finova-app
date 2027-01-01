@@ -227,4 +227,6 @@ while it is open, also one from another screen at the same moment (rare, accepte
   carries that person's changes to `Group-<id>` (`FamilyPartService`). Hidden rows are removed as records.
 - Screens: the owner edits a draft (`GroupFamilyStore`), saved with Save. A limited person's dashboard,
   allocation details, tabs and balance alert read `FamilySpace`, never sums of the local rows.
-- No alerts, cards, wallets or group budgets for a limited person yet. Google Drive groups keep the switches.
+- Alerts (`FamilyAlerts`): the owner picks them per person (`access.alertNames`; missing: the usual ones), only
+  the kinds that fit what the person sees. Their own phone makes them from their part; no push is sent to them.
+- No cards, wallets or group budgets for a limited person yet. Google Drive groups keep the switches.

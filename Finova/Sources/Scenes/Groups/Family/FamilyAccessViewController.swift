@@ -202,6 +202,7 @@ final class FamilyAccessViewController: FamilyStackViewController {
                                enabled: FamilyAccessRules.canGrantChangeAccess(actor: store.plan.owner, target: person)) { $0.setChangeAccess($1) })
         }
         sections += [GroupsUI.headerLabel("family.access.does".localized), FamilyUI.card(does)]
+        if !access.seesEverything { sections += alertSection(person, access) }
         if store.isReal {
             sections.append(FamilyUI.card([actionRow("family.seeAs.row".localized(person.firstName), symbol: "eye") { [weak self] in
                 guard let self else { return }
@@ -209,6 +210,23 @@ final class FamilyAccessViewController: FamilyStackViewController {
             }, removeRow(person)]))
         }
         show(sections, scrollToTop: scrollToTop)
+    }
+
+    /// On or off for the person, then only the kinds that fit what they see.
+    private func alertSection(_ person: FamilyPerson, _ access: FamilyAccess) -> [UIView] {
+        let header = GroupsUI.headerLabel("family.alerts.title".localized)
+        guard !access.availableAlerts.isEmpty else {
+            return [header, FamilyUI.label("family.alerts.none".localized(person.firstName), Fonts.textXS, Colors.gray500)]
+        }
+        var rows = [FamilyUI.switchRow("family.alerts.on".localized(person.firstName), isOn: access.getsAlerts) { [weak self] on in
+            self?.change { $0.setAlerts(on) }
+        }]
+        if access.getsAlerts {
+            rows += access.availableAlerts.map { alert in
+                toggle("family.alerts.\(alert.rawValue)", access.gets(alert), detail: "family.alerts.\(alert.rawValue).detail") { $0.setAlert(alert, $1) }
+            }
+        }
+        return [header, FamilyUI.card(rows), FamilyUI.label("family.alerts.note".localized, Fonts.textXS, Colors.gray500)]
     }
 
     private func actionRow(_ title: String, symbol: String, color: UIColor = Colors.accentText, _ run: @escaping () -> Void) -> UIView {
