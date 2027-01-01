@@ -87,6 +87,8 @@ object Routes {
     fun group(id: String) = "group/$id"
     const val GROUP_MEMBER = "group/{id}/member/{uid}"
     fun groupMember(id: String, uid: String) = "group/$id/member/$uid"
+    const val GROUP_ACCESS = "group/{id}/access/{uid}"
+    fun groupAccess(id: String, uid: String) = "group/$id/access/$uid"
     const val GROUP_JOIN = "groups/join"
     const val NOTIFICATION_SETTINGS = "settings/notifications"
     const val NOTIFICATIONS = "notifications"
@@ -222,7 +224,22 @@ fun FinovaNavHost(
     val currentTab = FinovaTab.entries.firstOrNull { it.route == currentEntry?.destination?.route }
     var addRequests by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var addOverTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    // Family groups: someone who sees a part of the group has no whole budget or wallet to open.
+    val limitedOwner by androidx.compose.runtime.produceState<String?>(null, openSpace, groupChanges) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val groups = appContext.appContainer.groups
+            val id = openSpace.groupId
+            val login = groups.account()
+            if (id == null || login == null || !groups.isLimited(id, login)) null
+            else groups.local(login).load(id)?.let { com.arthurrios.finova.ui.groups.GroupText.ownerName(it) }.orEmpty()
+        }
+    }
+    var saysPart by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (saysPart) com.arthurrios.finova.ui.family.FamilyPartDialog(limitedOwner.orEmpty()) { saysPart = false }
+    /** False, with the reason on screen, for a limited person. */
+    fun ensureWholeGroup(): Boolean = (limitedOwner == null).also { if (!it) saysPart = true }
     fun selectTab(tab: FinovaTab) {
+        if ((tab == FinovaTab.Budgets || tab == FinovaTab.Wallets) && !ensureWholeGroup()) return
         if (tab == FinovaTab.Home) navController.popBackStack(Routes.DASHBOARD, inclusive = false)
         else navController.navigate(tab.route) {
             popUpTo(Routes.DASHBOARD) { saveState = true }
@@ -337,7 +354,8 @@ fun FinovaNavHost(
                         val container = appContext.appContainer
                         // Seeds the categories and starts the catalog for this account.
                         container.categoryRepository()
-                        DashboardViewModel(container.financeRepository(), container.settings, container.cardRepository(), container.allocationRepository(), container.tagRepository(), fx = container.fx, followIncome = container.followIncome, wallets = container.wallets)
+                        DashboardViewModel(container.financeRepository(), container.settings, container.cardRepository(), container.allocationRepository(), container.tagRepository(), fx = container.fx, followIncome = container.followIncome, wallets = container.wallets,
+                            family = container.groups.familyFlow(container.spaceNow().groupId, container.groups.account()))
                     }
                 }
             )
@@ -392,7 +410,10 @@ fun FinovaNavHost(
             androidx.compose.runtime.LaunchedEffect(accounts) {
                 if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) activeWallet = null
             }
-            val walletUuid = activeWallet
+            // A limited person's dashboard has no wallets, and a group's loads before its chip shows.
+            val showsWallets = state.family == null && !(state.isLoading && activeSpace.isGroup)
+            androidx.compose.runtime.LaunchedEffect(state.family != null) { if (state.family != null) activeWallet = null }
+            val walletUuid = activeWallet.takeIf { showsWallets }
             // Subscriptions (2.0): the one-time Founder note shows here only, never over other screens.
             com.arthurrios.finova.ui.paywall.FounderNote()
             androidx.compose.foundation.layout.Box {
@@ -404,18 +425,18 @@ fun FinovaNavHost(
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                 avatar = avatar,
                 onOpenProfile = { navController.navigate(Routes.PROFILE) },
-                onOpenBudgets = { navController.navigate(Routes.budgets(it)) },
+                onOpenBudgets = { if (ensureWholeGroup()) navController.navigate(Routes.budgets(it)) },
                 onOpenTransaction = { navController.navigate(Routes.details(it)) },
                 onCreateCard = { navController.navigate(Routes.cardForm()) },
                 onOpenStatement = { navController.navigate(Routes.statement(it)) },
                 onOpenAllocation = { month, category -> navController.navigate(Routes.allocation(month, category)) },
-                onOpenTags = { navController.navigate(Routes.TAGS) },
+                onOpenTags = { if (ensureWholeGroup()) navController.navigate(Routes.TAGS) },
                 onEditTag = { navController.navigate(Routes.tagEdit(it)) },
                 onOpenHistory = { navController.navigate(Routes.history(it)) },
                 addRequests = addRequests,
                 showAddButton = false,
                 accountChip = {
-                    com.arthurrios.finova.ui.wallets.AccountSwitcherChip(
+                    if (showsWallets) com.arthurrios.finova.ui.wallets.AccountSwitcherChip(
                         accounts = accounts,
                         selected = walletUuid,
                         hidden = state.valuesHidden,
@@ -501,12 +522,15 @@ fun FinovaNavHost(
             // fromKey keeps a hidden or custom category the screen was opened for.
             val category = com.arthurrios.finova.domain.model.TransactionCategory.fromKey(key)
             val month = java.time.YearMonth.of(packed / 100, (packed % 100).coerceIn(1, 12))
+            var whoSees by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             val viewModel: com.arthurrios.finova.ui.allocation.AllocationDetailsViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer {
                         val container = appContext.appContainer
                         com.arthurrios.finova.ui.allocation.AllocationDetailsViewModel(
                             container.financeRepository(), container.allocationRepository(), container.settings, category, month,
+                            family = container.groups.familyFlow(container.spaceNow().groupId, container.groups.account()),
+                            divided = { com.arthurrios.finova.ui.family.GroupFamilyStore.divided(container, key, month) },
                         )
                     }
                 }
@@ -516,7 +540,9 @@ fun FinovaNavHost(
                 onBack = { navController.popBackStack() },
                 onOpenTransaction = { navController.navigate(Routes.details(it)) },
                 onOpenHistory = { navController.navigate(Routes.history(month, category)) },
+                onWhoSees = { whoSees = true },
             )
+            if (whoSees) com.arthurrios.finova.ui.family.FamilyWhoSeesSheet(appContext.appContainer.spaceNow().groupId, allocation = key) { whoSees = false }
         }
         composable(
             Routes.HISTORY,
@@ -697,7 +723,24 @@ fun FinovaNavHost(
                 groupId = id,
                 onBack = { navController.popBackStack() },
                 onOpenMember = { uid -> navController.navigate(Routes.groupMember(id, uid)) },
+                onOpenAccess = { uid -> navController.navigate(Routes.groupAccess(id, uid)) },
             )
+        }
+        composable(Routes.GROUP_ACCESS) { entry ->
+            val id = entry.arguments?.getString("id") ?: return@composable
+            val uid = entry.arguments?.getString("uid") ?: return@composable
+            var sendsTo by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            // Over the screen, not a page of its own: it shows the choices that are not saved yet.
+            var seesAs by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Pair<com.arthurrios.finova.ui.family.GroupFamilyStore, String>?>(null) }
+            com.arthurrios.finova.ui.family.FamilyAccessScreen(
+                id, uid, onBack = { navController.popBackStack() }, onRole = { navController.navigate(Routes.groupMember(id, it)) },
+                onSeeAs = { store, person -> seesAs = store to person }, onSendMoney = { sendsTo = it },
+            )
+            seesAs?.let { (store, person) ->
+                androidx.activity.compose.BackHandler { seesAs = null }
+                com.arthurrios.finova.ui.family.FamilySeeAsScreen(store, person) { seesAs = null }
+            }
+            sendsTo?.let { person -> com.arthurrios.finova.ui.family.FamilyTransferSheet(groupId = id, person = person) { sendsTo = null } }
         }
         composable(Routes.GROUP_MEMBER) { entry ->
             val id = entry.arguments?.getString("id") ?: return@composable

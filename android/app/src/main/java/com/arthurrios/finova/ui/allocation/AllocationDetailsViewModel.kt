@@ -24,6 +24,9 @@ import com.arthurrios.finova.ui.budget.AllocationSheetActions
 import com.arthurrios.finova.ui.dashboard.TransactionRowUi
 import com.arthurrios.finova.ui.dashboard.toRowUi
 import com.arthurrios.finova.ui.wallets.WalletPlans
+import com.arthurrios.finova.domain.groups.FamilySpace
+import com.arthurrios.finova.ui.family.FamilyDetailFace
+import com.arthurrios.finova.ui.family.limitedFace
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -50,8 +53,11 @@ data class AllocationDetailsUiState(
     val history: BudgetHistorySeries? = null,
     /** Set for a wallet currency's plan: what the sheet needs of it. */
     val walletPlans: WalletPlans? = null,
+    /** Family groups: what a family member sees of it, or how it is divided. Null: the screen as it always was. */
+    val face: FamilyDetailFace? = null,
 ) {
     val isUnallocated: Boolean get() = allocation == null
+    val showsActions: Boolean get() = face?.showsActions ?: true
     val remaining: Long get() = allocation?.remaining ?: -used
     /** iOS shows a full ring at 100% for unallocated spending. */
     val percentage: Int get() = allocation?.usagePercentage?.toInt() ?: 100
@@ -73,6 +79,10 @@ class AllocationDetailsViewModel(
     private val today: () -> LocalDate = LocalDate::now,
     /** Set for a wallet currency's plan (2.0): reads and writes go to the wallet instead. */
     val wallet: WalletAllocationSource? = null,
+    /** The group's part on a limited person's phone; null for everyone who sees it all. */
+    family: kotlinx.coroutines.flow.Flow<FamilySpace?> = kotlinx.coroutines.flow.flowOf(null),
+    /** For who sees it all: how the allocation is divided between people. Null: nobody is limited here. */
+    private val divided: (suspend () -> FamilyDetailFace?)? = null,
 ) : ViewModel(), AllocationSheetActions {
     private val valuesHidden = MutableStateFlow(settings.hideValues)
     private var hadAllocation = false
@@ -87,7 +97,8 @@ class AllocationDetailsViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AllocationDetailsUiState(category, month, currencyCode = w.currency))
     } ?:
-        combine(repository.transactions, allocations.all, repository.budgets, valuesHidden) { rows, allocationRows, budgets, hidden ->
+        combine(repository.transactions, allocations.all, repository.budgets, valuesHidden, family) { rows, allocationRows, budgets, hidden, part ->
+            if (part != null) return@combine limited(part, rows, hidden)
             val allocation = Allocations.withUsage(allocationRows, rows, month).firstOrNull { it.category == category }
             val gone = hadAllocation && allocation == null
             if (allocation != null) hadAllocation = true
@@ -111,8 +122,22 @@ class AllocationDetailsViewModel(
                 history = BudgetHistoryReader.read(rows, budgets, 0, allocationRows, today(), includeWholeMonth = false)
                     .series(BudgetHistoryFilter.Category(category))
                     .previewEnding(month),
+                face = divided?.invoke(),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AllocationDetailsUiState(category, month))
+
+    /** Only what this person may see: nothing here is added up from the group's rows. */
+    private fun limited(part: FamilySpace, rows: List<Transaction>, hidden: Boolean): AllocationDetailsUiState {
+        val detail = part.detail(category.key, month)
+            ?: return AllocationDetailsUiState(category, month, valuesHidden = hidden, gone = true, face = FamilyDetailFace(showsActions = false))
+        val (allocation, face) = detail.limitedFace(category.key, month)
+        val seen = detail.entries.map { it.id }.toSet()
+        return AllocationDetailsUiState(
+            category = category, month = month, allocation = allocation, used = allocation.used,
+            rows = rows.filter { it.uuid in seen }.sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id }).map { it.toRowUi() },
+            currencyCode = settings.currencyCode, valuesHidden = hidden, face = face,
+        )
+    }
 
     fun deleteAllocation(scope: AllocationEditScope) {
         wallet?.let { w -> viewModelScope.launch { runCatching { w.deletePlan(scope) } }; return }

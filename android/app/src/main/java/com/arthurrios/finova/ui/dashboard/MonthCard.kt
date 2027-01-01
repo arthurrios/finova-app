@@ -110,6 +110,11 @@ fun MonthCard(
     var selectedDay by remember(page.month) { mutableStateOf(startDay) }
     val monthNames = stringArrayResource(R.array.month_short)
     val coachMarks = LocalCoachMarks.current
+    // A family member's card always has a big number, and a balance only when the owner lets them see it.
+    val kind = page.family?.card?.kind
+    val hasHeadline = kind != null || page.hasBudget
+    val canAdjust = canAdjustBalance && kind == null
+    val showsBalance = kind == null || kind == com.arthurrios.finova.domain.groups.FamilyCard.Kind.BALANCE
 
     Box(
         modifier = modifier
@@ -133,10 +138,10 @@ fun MonthCard(
                 Spacer(Modifier.width(Spacing.S2))
                 Text(text = "/ ${page.month.year}", style = FinovaType.TitleXS, color = FinovaColors.OnDark.Secondary)
                 Spacer(Modifier.weight(1f))
-                if (!page.hasBudget) {
+                if (!hasHeadline) {
                     HideValuesButton(valuesHidden, onToggleValues)
                     Spacer(Modifier.width(Spacing.S2))
-                } else {
+                } else if (showsBalance) {
                     // Swaps the day slider for the daily balance chart. Only a month with a budget
                     // has a slider to swap.
                     CompactIconButton(onClick = onToggleChart, size = Spacing.S6) {
@@ -151,7 +156,7 @@ fun MonthCard(
                     }
                     Spacer(Modifier.width(Spacing.S3))
                 }
-                CompactIconButton(onClick = onBudgetView, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardBudgetToggle)) {
+                if (page.family?.isEmpty != true) CompactIconButton(onClick = onBudgetView, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardBudgetToggle)) {
                     Icon(
                         imageVector = Icons.Filled.PieChart,
                         contentDescription = stringResource(R.string.month_card_budget_view),
@@ -160,6 +165,8 @@ fun MonthCard(
                         modifier = Modifier.size(Spacing.S6),
                     )
                 }
+                // The group's history and budgets are not for someone who sees a part of it.
+                if (kind == null) {
                 Spacer(Modifier.width(Spacing.S3))
                 // Opens the whole-month budget history with this month selected (iOS 1.6.0).
                 CompactIconButton(onClick = onHistory, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardHistory)) {
@@ -179,12 +186,13 @@ fun MonthCard(
                         modifier = Modifier.size(Spacing.S6),
                     )
                 }
+                }
             }
             Spacer(Modifier.height(Spacing.S4))
             HorizontalDivider(color = FinovaColors.OpaqueWhite)
             Spacer(Modifier.height(Spacing.S3))
 
-            if (filteredTotal != null && !page.hasBudget) {
+            if (filteredTotal != null && !hasHeadline) {
                 // No budget, so no balance row to borrow: the total takes the button's place.
                 FilteredLabel()
                 Spacer(Modifier.height(Spacing.S3))
@@ -193,13 +201,14 @@ fun MonthCard(
                     style = FinovaType.TitleLG,
                     color = FinovaColors.OnDark.Text,
                 )
-            } else if (page.hasBudget) {
-                val balance = filteredTotal ?: balanceForDay(selectedDay)
+            } else if (hasHeadline) {
+                val balance = filteredTotal ?: if (showsBalance) balanceForDay(selectedDay) else page.family!!.card.headline
                 if (filteredTotal != null) {
                     FilteredLabel()
                 } else {
                     Text(
-                        text = stringResource(R.string.month_card_balance_on_day, localizedDayOfMonth(selectedDay)),
+                        text = if (showsBalance) stringResource(R.string.month_card_balance_on_day, localizedDayOfMonth(selectedDay))
+                        else stringResource(page.family!!.caption),
                         style = FinovaType.TextSM,
                         color = FinovaColors.OnDark.Secondary,
                     )
@@ -213,7 +222,7 @@ fun MonthCard(
                         style = FinovaType.TitleLG,
                         color = FinovaColors.OnDark.Text,
                         // Holding the balance adjusts it, as on iOS (the button next to it does too).
-                        modifier = if (!canAdjustBalance) Modifier.weight(1f) else Modifier
+                        modifier = if (!canAdjust) Modifier.weight(1f) else Modifier
                             .weight(1f)
                             .pointerInput(onAdjustBalance) {
                                 detectTapGestures(onLongPress = {
@@ -223,7 +232,7 @@ fun MonthCard(
                             }
                             .semantics { onLongClick(label = adjustLabel) { onAdjustBalance(); true } },
                     )
-                    if (canAdjustBalance) AdjustBalanceButton(onAdjustBalance)
+                    if (canAdjust) AdjustBalanceButton(onAdjustBalance)
                     HideValuesButton(valuesHidden, onToggleValues)
                 }
                 Spacer(Modifier.height(Spacing.S3))
@@ -231,7 +240,9 @@ fun MonthCard(
                     selectedDay = it
                     coachMarks?.post(CoachMarkEvent.DashboardDayChanged)
                 }
-                if (showsChart) {
+                if (!showsBalance) {
+                    // No balance, so no day to pick.
+                } else if (showsChart) {
                     // In the slider's own 40dp, so nothing on the card moves. Today and the last
                     // day take the card's own figures, so the dot sits on the number shown above.
                     val balances = remember(page, dailyBalances) {
@@ -278,7 +289,7 @@ fun MonthCard(
                     )
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2), horizontalAlignment = Alignment.End) {
-                    Text(stringResource(R.string.month_card_limit_budget), style = FinovaType.TextXS, color = FinovaColors.OnDark.Secondary)
+                    Text(stringResource(if (kind == null || page.family.seesEverything || kind == com.arthurrios.finova.domain.groups.FamilyCard.Kind.GROUP_LIMIT) R.string.month_card_limit_budget else R.string.family_card_limit), style = FinovaType.TextXS, color = FinovaColors.OnDark.Secondary)
                     if (page.hasBudget) {
                         Text(
                             Money.formatMasked(page.budgetLimit ?: 0, currencyCode, valuesHidden),

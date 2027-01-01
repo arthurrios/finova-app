@@ -100,7 +100,9 @@ fun BudgetCard(
     val monthNames = stringArrayResource(R.array.month_short)
     val summary = page.unallocated
     val hasContent = summary.totalBudget > 0 || page.allocations.isNotEmpty()
-    val projection = page.projection()
+    // The balance stays on the month card: this side says limits and use.
+    val showsPlan = page.family == null
+    val projection = if (showsPlan) page.projection() else null
 
     Box(
         modifier = modifier
@@ -132,10 +134,13 @@ fun BudgetCard(
                         )
                     }
                 }
+                // A family member's card: the group's budgets are not theirs to change.
+                if (page.family == null) {
                 Spacer(Modifier.width(Spacing.S3))
                 CompactIconButton(onClick = onSettings, size = Spacing.S6, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardConfig)) {
                     Icon(painterResource(R.drawable.ic_settings_icon), contentDescription = stringResource(R.string.month_card_settings),
                         tint = FinovaColors.OnDark.Text, modifier = Modifier.size(Spacing.S6))
+                }
                 }
             }
             Spacer(Modifier.height(Spacing.S4))
@@ -150,8 +155,8 @@ fun BudgetCard(
                     modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.S4),
                 ) {
                     Icon(Icons.Filled.PieChart, contentDescription = null, tint = FinovaColors.OnDark.Secondary, modifier = Modifier.size(40.dp))
-                    Text(stringResource(R.string.budget_no_budget), style = FinovaType.TextSM, color = FinovaColors.OnDark.Secondary, textAlign = TextAlign.Center)
-                    FinovaAccentOutlinedButton(
+                    Text(stringResource(if (page.family == null) R.string.budget_no_budget else R.string.family_card_no_limits), style = FinovaType.TextSM, color = FinovaColors.OnDark.Secondary, textAlign = TextAlign.Center)
+                    if (page.family == null) FinovaAccentOutlinedButton(
                         text = stringResource(R.string.month_card_define_budget),
                         onClick = onDefineBudget,
                         modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardDefineBudget),
@@ -163,7 +168,7 @@ fun BudgetCard(
             Box(Modifier.fillMaxWidth()) {
                 Donut(page, currencyCode, valuesHidden, onOpenCategory, Modifier.align(Alignment.Center).size(170.dp),
                     breakdown ?: untaggedBreakdown(page), selectedTagId, onTagSelected)
-                page.budgetSideBalance?.let { balance ->
+                page.budgetSideBalance?.takeIf { showsPlan }?.let { balance ->
                     CornerBlock(
                         caption = stringResource(R.string.budget_by_day, monthDay(page.month.atEndOfMonth())),
                         value = Money.compactMasked(balance, currencyCode, valuesHidden),

@@ -95,6 +95,38 @@ fun UnplannedRowView(draft: AllocationDraft, currencyCode: String, valuesHidden:
     }
 }
 
+/** An allocation a family member sees in part: a rounded bar, or only that they may add to it. */
+@Composable
+fun FamilyRowView(row: com.arthurrios.finova.ui.family.FamilyRow, onClick: () -> Unit) {
+    val category = TransactionCategory.fromKey(row.key)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Spacing.S5, vertical = Spacing.S4),
+    ) {
+        CategoryIcon(category, FinovaColors.MainMagenta)
+        Spacer(Modifier.width(Spacing.S5))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(category.displayName(), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when (row) {
+                    is com.arthurrios.finova.ui.family.FamilyRow.Progress -> stringResource(R.string.family_progress_about, row.percent)
+                    is com.arthurrios.finova.ui.family.FamilyRow.AddOnly -> stringResource(R.string.family_share_add_only)
+                },
+                style = FinovaType.TextXS, color = FinovaColors.Gray500,
+            )
+        }
+        Spacer(Modifier.width(Spacing.S3))
+        when (row) {
+            is com.arthurrios.finova.ui.family.FamilyRow.Progress -> androidx.compose.material3.LinearProgressIndicator(
+                progress = { row.percent / 100f }, color = FinovaColors.MainMagenta, trackColor = FinovaColors.Gray300,
+                gapSize = 0.dp, drawStopIndicator = {}, modifier = Modifier.width(72.dp).height(8.dp),
+            )
+            is com.arthurrios.finova.ui.family.FamilyRow.AddOnly ->
+                Icon(painterResource(R.drawable.ic_plus), contentDescription = null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
 @Composable
 private fun CategoryIcon(category: TransactionCategory, tint: Color) {
     Box(

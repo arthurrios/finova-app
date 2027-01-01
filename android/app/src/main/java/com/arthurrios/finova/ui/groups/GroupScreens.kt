@@ -273,7 +273,7 @@ private val CREATE_CURRENCIES = listOf("BRL", "USD", "EUR", "GBP", "CAD", "AUD",
 // The group screen (iOS `GroupDetailsViewController`)
 
 @Composable
-fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (String) -> Unit) {
+fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (String) -> Unit, onOpenAccess: (String) -> Unit = onOpenMember) {
     val context = LocalContext.current
     val groups = context.appContainer.groups
     val account = remember { groups.account() } ?: return

@@ -85,6 +85,8 @@ fun AllocationDetailsScreen(
     onBack: () -> Unit,
     onOpenTransaction: (Long) -> Unit,
     onOpenHistory: () -> Unit = {},
+    /** Family groups: "Who sees this" for this allocation. */
+    onWhoSees: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<TransactionRowUi?>(null) }
@@ -104,7 +106,7 @@ fun AllocationDetailsScreen(
     val categoryName = state.category.displayName()
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
-            title = if (state.isUnallocated) categoryName else stringResource(R.string.alloc_details_title, categoryName),
+            title = if (state.isUnallocated || state.face?.spentOnly == true) categoryName else stringResource(R.string.alloc_details_title, categoryName),
             subtitle = if (state.isUnallocated) stringResource(R.string.alloc_unallocated_subtitle)
             else state.month.format(MonthYear).replaceFirstChar { it.titlecase() },
             onBack = onBack,
@@ -130,6 +132,9 @@ fun AllocationDetailsScreen(
             Column {
                 CardHeader(stringResource(R.string.alloc_summary_header))
                 Summary(state)
+            }
+            state.face?.takeIf { it.parts.isNotEmpty() || it.managesAccess }?.let { face ->
+                com.arthurrios.finova.ui.family.AllocationPeople(face, state.currencyCode, state.valuesHidden, onWhoSees)
             }
             state.history?.let { series ->
                 com.arthurrios.finova.ui.history.AllocationHistoryPreview(
@@ -164,8 +169,8 @@ fun AllocationDetailsScreen(
             }
             AllocationGroupHistory(viewModel.wallet?.currency, state)
         }
-        HorizontalDivider(color = FinovaColors.Gray300)
-        Column(
+        if (state.showsActions) HorizontalDivider(color = FinovaColors.Gray300)
+        if (state.showsActions) Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
             modifier = Modifier.background(FinovaColors.Gray100).navigationBarsPadding().padding(Spacing.S4),
         ) {
@@ -247,8 +252,18 @@ private fun Summary(state: AllocationDetailsUiState) {
             UsageRing(state)
             Spacer(Modifier.width(Spacing.S6))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S3)) {
+                val face = state.face
+                if (face?.percent != null) {
+                    // Rounded, and no amount anywhere on the screen.
+                    Text(stringResource(R.string.family_progress_about, face.percent), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
+                    return@Column
+                }
+                if (face?.spentOnly == true) {
+                    DetailRow(R.string.family_card_you_spent, Money.formatMasked(state.used, code, hidden))
+                    return@Column
+                }
                 DetailRow(
-                    R.string.alloc_summary_allocated,
+                    if (face?.showsActions == false && state.allocation != null) R.string.family_share_limit else R.string.alloc_summary_allocated,
                     if (state.isUnallocated) stringResource(R.string.alloc_unallocated_row)
                     else Money.formatMasked(state.allocation!!.allocated, code, hidden),
                 )
@@ -263,6 +278,7 @@ private fun Summary(state: AllocationDetailsUiState) {
             }
         }
         val warning = when {
+            state.face?.showsAmounts == false -> null
             state.isUnallocated -> stringResource(R.string.alloc_unallocated_warning)
             state.status != AllocationStatus.OverBudget -> null
             hidden -> stringResource(R.string.alloc_warning_hidden)
@@ -275,8 +291,9 @@ private fun Summary(state: AllocationDetailsUiState) {
 /** Port of CircularProgressView: a 120pt ring with the usage percentage and status inside. */
 @Composable
 private fun UsageRing(state: AllocationDetailsUiState) {
-    val color = if (state.isUnallocated) FinovaColors.Gray500 else state.status.color
-    val progress = if (state.isUnallocated) 1f else (state.percentage / 100f).coerceIn(0f, 1f)
+    val spentOnly = state.face?.spentOnly == true
+    val color = if (state.isUnallocated || spentOnly) FinovaColors.Gray500 else state.status.color
+    val progress = if (state.isUnallocated || spentOnly) 1f else (state.percentage / 100f).coerceIn(0f, 1f)
     Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 12.dp.toPx()
@@ -286,7 +303,7 @@ private fun UsageRing(state: AllocationDetailsUiState) {
             drawArc(color, -90f, 360f * progress, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (state.isUnallocated) {
+            if (state.isUnallocated || spentOnly) {
                 Text(Money.compactMasked(state.used, state.currencyCode, state.valuesHidden), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
                 Text(stringResource(R.string.alloc_unallocated_spent), style = FinovaType.TextSM, color = FinovaColors.Gray500)
             } else {

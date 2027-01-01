@@ -782,6 +782,13 @@ class GroupDriveService(
         changed()
     }
 
+    /** After the owner changed what people see: who may write, then the rows and each person's part. Throws when not sent. */
+    fun syncGroup(groupId: String, account: String) {
+        applyFolderPermissions(groupId, account)
+        runGroup(target(groupId, account), account)
+        changed()
+    }
+
     /**
      * Removes a member (owner, or a member with the remove switch). Their rows stay in the group.
      * The owner's phone also takes away their folder access and changes the key; for a member who
