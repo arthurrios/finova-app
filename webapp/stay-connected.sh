@@ -7,7 +7,8 @@ set -euo pipefail
 
 P=mybudget-9ac94
 NAME=nituva-web-drive
-BACK=https://nituva-web-test.web.app/api/drive/back
+# Both addresses open the same site, and Google must know each one.
+BACKS=(https://app.nituva.com/api/drive/back https://nituva-web-test.web.app/api/drive/back)
 g() { gcloud "$@" --project "$P" --quiet; }
 
 me=$(gcloud config get-value account 2>/dev/null)
@@ -25,7 +26,8 @@ First make the Google client, on this page (it opens in another tab):
   https://console.cloud.google.com/auth/clients/create?project=$P
     Application type:          Web application
     Name:                      Nituva web
-    Authorized redirect URIs:  $BACK
+    Authorized redirect URIs:  ${BACKS[0]}
+                               ${BACKS[1]}   (tap Add URI for the second)
 Tap Create. Google shows a Client ID and a Client secret. Paste them here, only here, never in a chat.
 
 T
@@ -35,12 +37,14 @@ read -r -s -p "Client secret (it stays hidden): " secret; echo
 [[ $secret =~ ^[A-Za-z0-9_-]{20,}$ ]] || { echo "This is not a client secret. Nothing was changed."; exit 1; }
 
 # Google answers "invalid_grant" to a made-up code when the ID and the secret belong together.
-answer=$(printf 'grant_type=authorization_code&code=x&client_id=%s&client_secret=%s&redirect_uri=%s' "$id" "$secret" "$BACK" |
-  curl -sS https://oauth2.googleapis.com/token --data-binary @-)
-case $answer in
-  *invalid_client*) echo "Google does not know this ID with this secret. Nothing was changed."; exit 1 ;;
-  *redirect_uri_mismatch*) echo "The redirect address is missing in the client: $BACK. Nothing was changed."; exit 1 ;;
-esac
+for BACK in "${BACKS[@]}"; do
+  answer=$(printf 'grant_type=authorization_code&code=x&client_id=%s&client_secret=%s&redirect_uri=%s' "$id" "$secret" "$BACK" |
+    curl -sS https://oauth2.googleapis.com/token --data-binary @-)
+  case $answer in
+    *invalid_client*) echo "Google does not know this ID with this secret. Nothing was changed."; exit 1 ;;
+    *redirect_uri_mismatch*) echo "The redirect address is missing in the client: $BACK. Nothing was changed."; exit 1 ;;
+  esac
+done
 
 number=$(gcloud projects describe "$P" --format='value(projectNumber)')
 server=$(g functions describe nituvaWebTest --region us-central1 --format='value(serviceConfig.serviceAccountEmail)' 2>/dev/null || true)

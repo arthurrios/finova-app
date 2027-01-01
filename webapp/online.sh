@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 P=mybudget-9ac94
 SITE=nituva-web-test
-DOMAIN=test.nituva.com
+DOMAIN=app.nituva.com
 say() { printf '\n== %s\n' "$*"; }
 fb() { npx --yes firebase-tools@16.0.1 "$@" --project "$P"; }
 api() { # method, address, [body]

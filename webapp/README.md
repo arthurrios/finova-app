@@ -26,7 +26,7 @@ Checks: `npm --prefix client test`, `npm --prefix server test`, `npm --prefix cl
 
 ## Put it online (each time only with Arthur's yes)
 
-First time: `bash webapp/online.sh` in Google Cloud Shell, signed in as the project's owner. It makes the test site, allows its address for Google sign-in, puts only the signed-in account on the list, deploys, and prints the DNS record for test.nituva.com. It is safe to run again.
+First time: `bash webapp/online.sh` in Google Cloud Shell, signed in as the project's owner. It makes the test site, allows its address for Google sign-in, puts only the signed-in account on the list, deploys, and prints the DNS record for app.nituva.com. It is safe to run again.
 
 Later, from THIS folder, never from the root: `firebase deploy --only functions:web,hosting --project mybudget-9ac94`.
 
@@ -49,7 +49,7 @@ People with `drive` in their `features` get a first page that connects Google Dr
 - Cards: each card belongs to one wallet, from one statement on (`credit_cards.accounts`, `client/src/accounts.ts`). Its purchases, statements and payments count there.
 - Search looks in every month (`search` in `model.ts`, same rules as the phones): "Coming up" with the next one of each repeat, then "Until today". Accents do not matter. Without a search text the filters stay in the month on screen.
 - Ready-made splits of a total (`presets.ts`): all in the main wallet, equal, by percentage, or only the total.
-- Another address (app.nituva.com later): nothing in the code names the address. It needs the domain in Firebase Hosting, in Firebase Authentication's authorized domains, and `https://<address>/api/drive/back` as a redirect address of the Google client of `stay-connected.sh`.
+- The address: app.nituva.com and nituva-web-test.web.app open the same site. Only the sign-in page's link preview names the address. An address needs three things: the domain in Firebase Hosting (site `nituva-web-test`) with its DNS record, the domain in Firebase Authentication's authorized domains, and `https://<address>/api/drive/back` as a redirect address of the Google client of `stay-connected.sh`. The sign-in, Google's key and what stays in the browser (own views in a family group, the theme, which guides were seen) belong to one address, so people sign in once more on a new one.
 - Guides (coach marks): `client/src/coach.tsx`. Texts follow the phone apps' `coachMarks.<guide>.<step>`; `webStart` ones are only here. They start by themselves only in an empty Personal that can be changed, and are always in Settings, App guides. What a person saw is in `localStorage`, `guides-<login>`.
 - Saving in a family group has its own feature, `save-group`, because it reaches the phones of other people: `client/src/groupsave.ts`. Each person has one file there and writes only that one, again as a whole, and puts in what a phone of the same person wrote in between. The owner may change everything, others what their switches say. This browser keeps one device id per login in `localStorage` (no key, no data) because the phones only accept devices named in the person's `group_members` row. Groups with a file that can not be read stay read only.
 - Wallets: one for each bank works. `client/src/all.ts` is the view that adds them all up, with the rules the phone apps share. The rate of another currency is the one of the latest transfer. A wallet with no rate is left out and named. In a family group only the owner makes wallets.

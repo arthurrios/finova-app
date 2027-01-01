@@ -16,23 +16,41 @@ export const Mark = ({ s = 28 }: { s?: number }) => (
   <svg width={s} height={s} viewBox="0 0 144 144" aria-hidden><g strokeWidth="9" strokeLinejoin="round"><polygon points="47,23 103,23 65,88 9,88" fill="#D28AD0" stroke="#D28AD0" /><polygon points="94,55 136,55 96,120 40,120 52,95 67,95" fill="#DA4BDD" stroke="#DA4BDD" /></g></svg>
 );
 
+/** Where each currency is at home, so its numbers are written as people there write them. The phones take this from the phone's
+    region. A browser only tells its language, so here the main currency decides, for every amount on the page: with reais as the
+    main currency, "R$ 39,53" and "US$ 1.000,00", as on a phone set to Brazil. */
+const HOME: Record<string, string> = { BRL: 'pt-BR', USD: 'en-US', EUR: 'de-DE', GBP: 'en-GB', AUD: 'en-AU', BGN: 'bg-BG', CAD: 'en-CA', CHF: 'de-CH', CNY: 'zh-CN', CZK: 'cs-CZ', DKK: 'da-DK', HKD: 'en-HK', HUF: 'hu-HU', IDR: 'id-ID', ILS: 'he-IL', INR: 'en-IN', ISK: 'is-IS', JPY: 'ja-JP', KRW: 'ko-KR', MXN: 'es-MX', MYR: 'ms-MY', NOK: 'nb-NO', NZD: 'en-NZ', PHP: 'en-PH', PLN: 'pl-PL', RON: 'ro-RO', SEK: 'sv-SE', SGD: 'en-SG', THB: 'th-TH', TRY: 'tr-TR', ZAR: 'en-ZA' };
+/** The euro is at home in many places that write it differently: the browser's own language says which one, when it is one of them. */
+const EURO = /-(AT|BE|BG|CY|DE|EE|ES|FI|FR|GR|HR|IE|IT|LT|LU|LV|MT|NL|PT|SI|SK)$/;
+export const styleOf = (main: string, langs: readonly string[] = globalThis.navigator?.languages ?? []) => (main === 'EUR' && langs.find((l) => EURO.test(l))) || HOME[main] || 'en-US';
+
 /** The main currency of what is on the screen. Set when the data is chosen, before anything is drawn. */
-let base = 'USD';
-export const showIn = (currency: string) => { base = currency; setDecimals(money(currency).digits); };
-const made = new Map<string, { sign: string; digits: number; f: Intl.NumberFormat }>();
+let base = 'USD', style = 'en-US';
+export const showIn = (currency: string) => { const next = styleOf(currency); if (next !== style) { style = next; made.clear(); } base = currency; setDecimals(money(currency).digits); };
+/** `gap`: what stands between the sign and the number. `after`: the sign comes last, as in "39,53 €". */
+const made = new Map<string, { sign: string; gap: string; after: boolean; digits: number; f: Intl.NumberFormat }>();
 function money(cur: string) {
   let m = made.get(cur);
   if (!m) {
-    let mark = cur, digits = 2;
-    try { const f = new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol' }); mark = f.formatToParts(0).find((x) => x.type === 'currency')?.value ?? cur; digits = f.resolvedOptions().maximumFractionDigits ?? 2; } catch { /* a code nobody knows is shown as it is */ }
-    made.set(cur, (m = { sign: mark, digits, f: new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) }));
+    let mark = cur, digits = 2, gap = '\u00a0', after = false;
+    try {
+      const f = new Intl.NumberFormat(style, { style: 'currency', currency: cur }), parts = f.formatToParts(0), at = parts.findIndex((x) => x.type === 'currency'), number = parts.findIndex((x) => x.type === 'integer');
+      // Hebrew and a few others add invisible direction marks, which only matter inside their own text.
+      mark = parts[at].value.replace(/[\u200e\u200f]/g, ''); after = at > number; digits = f.resolvedOptions().maximumFractionDigits ?? 2;
+      gap = parts.slice(Math.min(at, number), Math.max(at, number)).some((x) => x.type === 'literal' && /\s/.test(x.value)) ? '\u00a0' : '';
+    } catch { /* a code nobody knows is shown as it is */ }
+    made.set(cur, (m = { sign: mark, gap, after, digits, f: fixed(digits) }));
   }
   return m;
 }
+const fixed = (digits: number) => new Intl.NumberFormat(style, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: 'always' });
+const place = (number: string, cur: string) => { const m = money(cur); return m.after ? number + m.gap + m.sign : m.sign + m.gap + number; };
 export const sign = (cur = base) => money(cur).sign;
 export const decimalsOf = (cur: string) => money(cur).digits;
 export const plain = (cents: number, cur = base) => money(cur).f.format(Math.abs(cents) / 10 ** money(cur).digits);
-export const cash = (cents: number, cur = base) => sign(cur) + plain(cents, cur);
+export const cash = (cents: number, cur = base) => place(plain(cents, cur), cur);
+/** "US$ 1 = R$ 5,7651" */
+export const rateText = (from: string, rate: number, to = base) => `${place('1', from)} = ${place(fixed(4).format(rate), to)}`;
 /** An amount of another currency in the main one. */
 export const convert = (cents: number, from: string, rate: number) => Math.round((cents / 10 ** money(from).digits) * rate * 10 ** money(base).digits);
 export const currencyName = (cur: string) => { try { return new Intl.DisplayNames('en', { type: 'currency' }).of(cur) ?? cur; } catch { return cur; } };
@@ -43,10 +61,14 @@ export const currencyIcon = (cur: string) => (cur === 'USD' ? 'Dollar' : cur ===
 /** A number whose digits roll to the new value, as the phone app does. Each digit keeps its place from the right. */
 export const Roll = ({ text }: { text: string }) => <><span className="sr">{text}</span><span aria-hidden className="roll">{[...text].map((c, i) => <span key={text.length - i} className={c >= '0' && c <= '9' ? 'dg' : undefined} style={c >= '0' && c <= '9' ? { '--d': c } as CSSProperties : undefined}>{c}</span>)}</span></>;
 export const Money = ({ c, cur = base, sign: signed, roll, className = '' }: { c: number; cur?: string; sign?: boolean; roll?: boolean; className?: string }) => (
-  <span className={`v ${className}`}>{signed && c < 0 ? '−' : ''}<small>{sign(cur)}</small>{roll ? <Roll text={plain(c, cur)} /> : plain(c, cur)}</span>
+  <span className={`v ${className}`}>{signed && c < 0 ? '−' : ''}{!money(cur).after && <small className={money(cur).gap && 'gap'}>{sign(cur)}{money(cur).gap}</small>}{roll ? <Roll text={plain(c, cur)} /> : plain(c, cur)}{money(cur).after && <small className="gap">{money(cur).gap}{sign(cur)}</small>}</span>
 );
-export const round = (cents: number) => sign() + Math.round(Math.abs(cents) / 10 ** money(base).digits).toLocaleString('en-US');
-export const short = (cents: number) => { const n = Math.abs(cents) / 10 ** money(base).digits; return n >= 1000 ? `${sign()}${Number((n / 1000).toFixed(2))}k` : round(cents); };
+export const round = (cents: number) => place(fixed(0).format(Math.round(Math.abs(cents) / 10 ** money(base).digits)), base);
+/** Always a point, as on the phones: "R$28,3k" reads as a wrong thousands separator in Brazil. */
+export const short = (cents: number) => {
+  const n = Math.abs(cents) / 10 ** money(base).digits, [part, letter] = n >= 1e6 ? [n / 1e6, 'M'] : [n / 1000, 'k'];
+  return n < 1000 ? round(cents) : `${sign()}${part.toFixed(part >= (letter === 'M' ? 10 : 100) ? 0 : 1)}${letter}`;
+};
 
 export const Arrow = ({ up, s = 14 }: { up: boolean; s?: number }) => <span className={up ? 'gr' : 'rd'} style={{ display: 'inline-flex' }}><Icon n={up ? 'up' : 'down'} s={s} /><span className="sr">{up ? 'in' : 'out'}</span></span>;
 export const Box = ({ n, off, big, tint }: { n: string; off?: boolean; big?: boolean; tint?: number }) => <span className={`bx ${off ? 'off' : tint != null ? `k${tint}` : ''} ${big ? 'l' : ''}`}><Icon n={n} s={big ? 22 : 20} /></span>;
