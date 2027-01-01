@@ -6,7 +6,7 @@ import { divided, seesAll, type Link, type Log, type Person } from './family';
 import { useTween } from './motion';
 import { FREE, hover, pin, sliceAt, tagKey, usePick, useUnpin, type Slice } from './pick';
 import { useStore } from './store';
-import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, cash, CURRENCIES, currencyName, decimalsOf, plain, Roll, round, Seg, Select, short, sign, Switch } from './ui';
+import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, cash, CURRENCIES, currencyIcon, currencyName, decimalsOf, plain, Roll, round, Seg, Select, short, sign, Switch } from './ui';
 import { go } from './router';
 
 export const catIcon = (cat: string) => CATEGORIES[cat] ?? 'Tag';
@@ -442,4 +442,16 @@ export function WalletWindow({ id }: { id?: string }) {
         <p className="xs mut">What was in it before the first transaction you add here. Do not add money that {s.main.name} already counts.</p></>}
     </Modal>
   );
+}
+
+/** Which wallets "All wallets" adds up. Nothing about the wallets themselves changes. */
+export function ChooseWindow() {
+  const s = useStore(), [out, setOut] = useState<ReadonlySet<string>>(s.skipped), left = s.data.wallets.length - out.size;
+  const turn = (id: string) => setOut((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
+  const save = () => { if (!left) return; s.setSkip([...out]); s.setView('all'); s.close(); };
+  return <Modal title="What “All wallets” counts" sub="Balance, transactions and budgets add up only these." onClose={s.close} onSubmit={save} width={440} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={!left}>Show {left === s.data.wallets.length ? 'all' : left || 'none'}</Button></>}>
+    <div>{s.data.wallets.map((w) => <label key={w.id} className="li" style={{ cursor: 'pointer', paddingLeft: 0, paddingRight: 0 }}><Box n={currencyIcon(w.currency)} /><span className="tx"><b>{w.name}</b><span className="xs mut">{currencyName(w.currency)}</span></span><Switch label={w.name} on={!out.has(w.id)} onChange={() => turn(w.id)} /></label>)}</div>
+    {!left && <p className="err" role="alert">Leave at least one wallet on.</p>}
+    <p className="xs mut">A new wallet counts from the start. This choice stays on this computer.</p>
+  </Modal>;
 }

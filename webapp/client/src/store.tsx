@@ -13,7 +13,7 @@ import { ALL, allWallets } from './all';
 export interface Me { id?: string; name: string; email: string; features: string[] }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'card' } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'card' } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string }
 
 const KEY = 'nituva-test-data-1';
@@ -47,6 +47,8 @@ function useStoreValue(me: Me, source: Source) {
   const viewKey = `view-${!real ? 'sample' : real.place.kind === 'group' ? real.place.record.group : real.place.space.id}`;
   const [view, chooseView] = useState(() => localStorage.getItem(viewKey) ?? 'main');
   const setView = useCallback((v: string) => { localStorage.setItem(viewKey, v); chooseView(v); }, [viewKey]);
+  const [skip, chooseSkip] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-skip`) ?? '[]') as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } });
+  const setSkip = useCallback((v: string[]) => { localStorage.setItem(`${viewKey}-skip`, JSON.stringify(v)); chooseSkip(v); }, [viewKey]);
   const [hide, setHide] = useState(() => localStorage.getItem('hide') === '1');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') ?? 'system');
 
@@ -82,10 +84,10 @@ function useStoreValue(me: Me, source: Source) {
   }, [real, saver, today]);
 
   const derived = useMemo(() => {
-    const main = data.wallets.find((w) => w.main)!, all = view === ALL && data.wallets.length > 1, sum = all ? allWallets(data, today) : null, seen = sum?.data ?? data;
-    return { main, /** Every wallet together is open. Its plan is a sum, so it is changed in the wallet it came from. */ all, /** What the screens read: the main wallet, or all of them as one. */ seen, leftOut: sum?.leftOut ?? [], about: !!sum?.about, start: seen.wallets.find((w) => w.main)!.opening,
+    const main = data.wallets.find((w) => w.main)!, all = view === ALL && data.wallets.length > 1, out = new Set(data.wallets.filter((w) => skip.includes(w.id)).map((w) => w.id)), sum = all ? allWallets(data, today, out.size < data.wallets.length ? out : undefined) : null, seen = sum?.data ?? data;
+    return { main, /** Every wallet together is open. Its plan is a sum, so it is changed in the wallet it came from. */ all, /** What the screens read: the main wallet, or all of them as one. */ seen, /** Wallets that the person took out of "All wallets". */ skipped: out.size < data.wallets.length ? out : new Set<string>(), leftOut: sum?.leftOut ?? [], about: !!sum?.about, start: seen.wallets.find((w) => w.main)!.opening,
       /** What moves the balance. */ rows: ledger(seen, main.id, today), /** What the lists show. */ list: listed(seen, main.id, today), statements: statements(data, today) };
-  }, [data, today, view]);
+  }, [data, today, view, skip]);
   const monthPlan = useMemo(() => plan(derived.seen, month, derived.main.id), [derived.seen, month, derived.main.id]);
 
   const first = monthOf(today);
@@ -153,7 +155,7 @@ function useStoreValue(me: Me, source: Source) {
   });
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
-  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, setSkip, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

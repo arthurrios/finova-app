@@ -42,6 +42,11 @@ describe('wallets on the web', () => {
     expect(d.txs.find((x) => x.cents > 0)!.title).toBe('From Nubank');
     const all = allWallets(d, today).data;
     expect(Math.round(ledger(all, 'main', today).at(-1)!.after)).toBe(-4000 + 9000 * 5.4);
+    // Only the chosen wallets: a transfer with one that is out still moves the balance, and is no expense.
+    for (const [out, end] of [[ids[0], 9000 * 5.4], [ids[1], -4000]] as const) {
+      const part = allWallets(d, today, new Set([out])).data, rows = ledger(part, 'main', today);
+      expect([rows.map((x) => [x.title, x.joined]), Math.round(rows.at(-1)!.after)]).toEqual([[['Nubank → Wise', true]], end]);
+    }
     // Deleting one side takes the other along.
     put(t, deleteTxs(ground(t), [rows[1].id], false));
     expect(t.wallet_entries.size).toBe(0);
