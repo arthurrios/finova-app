@@ -28,7 +28,7 @@ class DataSpaceTest {
 
     private fun row(title: String, group: String? = null, by: String? = null, id: Long = 0) = TransactionEntity(
         id = id, title = title, category = "market", type = "expense", amount = 100, date = LocalDate.of(2026, 12, 1),
-        budgetMonth = YearMonth.of(2026, 12), sharedGroupId = group, createdByUid = by,
+        budgetMonth = YearMonth.of(2026, 12), sharedGroupId = group, createdByUid = by, createdAt = 0,
     )
 
     // --- The data-access wrappers, on a fake table
