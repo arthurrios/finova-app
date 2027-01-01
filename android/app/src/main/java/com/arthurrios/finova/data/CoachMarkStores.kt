@@ -30,6 +30,7 @@ object CoachMarkLedger {
         group: CoachMarkGroupFact = CoachMarkGroupFact.None,
         canCreateGroup: Boolean = false,
         canAddInGroup: Boolean = false,
+        hasOtherWallets: Boolean = false,
         thisMonth: YearMonth = YearMonth.now(),
     ): CoachMarkFacts {
         val budgets = finance.budgets.first()
@@ -47,6 +48,7 @@ object CoachMarkLedger {
             group = group,
             canCreateGroup = canCreateGroup,
             canAddInGroup = canAddInGroup,
+            hasOtherWallets = hasOtherWallets,
         )
     }
 }

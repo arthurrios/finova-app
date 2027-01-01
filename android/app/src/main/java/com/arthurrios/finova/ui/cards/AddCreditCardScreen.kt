@@ -106,7 +106,7 @@ fun AddCreditCardScreen(viewModel: AddCreditCardViewModel, onBack: () -> Unit, o
                     )
                 }
                 val account by viewModel.account.collectAsState()
-                account?.let { a -> AccountField(a, viewModel::selectAccount) }
+                account?.let { a -> Box(Modifier.coachMarkTarget(CoachMarkTarget.AddCardAccount)) { AccountField(a, viewModel::selectAccount) } }
                 Field(stringResource(R.string.add_card_last_four), stringResource(R.string.add_card_last_four_hint)) {
                     FinovaTextField(
                         value = form.lastFour,

@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
 import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.data.db.DataSpace
+import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
+import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import com.arthurrios.finova.ui.fx.FxFormat
 import com.arthurrios.finova.domain.groups.FamilyCardUse
 import com.arthurrios.finova.domain.groups.FamilyGroup
@@ -116,7 +118,7 @@ private fun rememberLinked(groupId: String?, onGone: () -> Unit = {}): Linked? {
 fun FamilyLinkedCard(hidden: Boolean, onOpen: (groupId: String, uid: String) -> Unit, onTogether: (groupId: String) -> Unit) {
     val container = LocalContext.current.appContainer
     val linked = rememberLinked(container.spaceNow().groupId) ?: return
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
+    Column(Modifier.coachMarkTarget(CoachMarkTarget.WalletsLinked), verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
         WalletListCard(stringResource(R.string.family_linked_title), linked.people.size) {
             linked.people.forEach { (person, shared) ->
                 PersonRow(person, shared, linked.faces, hidden, stringResource(R.string.family_linked_not_in_total)) { onOpen(linked.group.id, person.uid) }

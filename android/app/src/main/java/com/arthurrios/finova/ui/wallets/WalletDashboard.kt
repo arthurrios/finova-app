@@ -47,6 +47,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
+import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import com.arthurrios.finova.ui.dashboard.AdjustBalanceSheet
 import com.arthurrios.finova.ui.dashboard.DeleteTransactionDialog
 import com.arthurrios.finova.ui.dashboard.MonthCard
@@ -97,6 +99,7 @@ fun AccountSwitcherChip(
     Box {
         Row(
             Modifier
+                .coachMarkTarget(CoachMarkTarget.DashboardAccounts)
                 .heightIn(min = 36.dp)
                 .clip(CircleShape)
                 .background(FinovaColors.Gray200)

@@ -122,8 +122,8 @@ class CoachMarkGatingTest {
         assertEquals(listOf(SalaryAndExpenses, FirstBudget, Allocations), CoachMarkGuideId.automaticChain)
     }
 
-    @Test fun thereAreTenGuides() {
-        assertEquals(10, CoachMarkGuideId.entries.size)
+    @Test fun thereAreElevenGuides() {
+        assertEquals(11, CoachMarkGuideId.entries.size)
     }
 
     // Per-user state --------------------------------------------------------------------------

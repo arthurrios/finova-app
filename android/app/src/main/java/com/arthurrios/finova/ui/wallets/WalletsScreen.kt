@@ -113,13 +113,13 @@ fun WalletsScreen(
             }
             if (viewModel.canNameMain) Text(
                 stringResource(R.string.main_account_rename), style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta,
-                modifier = Modifier.clickable { namesMain = true }.padding(horizontal = Spacing.S1, vertical = Spacing.S2),
+                modifier = Modifier.coachMarkTarget(CoachMarkTarget.WalletsRename).clickable { namesMain = true }.padding(horizontal = Spacing.S1, vertical = Spacing.S2),
             )
             if (state.groups.isNotEmpty()) {
                 Box(Modifier.coachMarkTarget(CoachMarkTarget.WalletsTotal)) {
                     BalancesTotalCard(state, hidden, onSelect = viewModel::selectAhead, monthTitle = { viewModel.readDate(it) })
                 }
-                state.income?.let { MonthIncomeCard(it, hidden, onShift = viewModel::shiftIncomeMonth) }
+                state.income?.let { Box(Modifier.coachMarkTarget(CoachMarkTarget.WalletsIncome)) { MonthIncomeCard(it, hidden, onShift = viewModel::shiftIncomeMonth) } }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
                     WalletGhostButton(stringResource(R.string.wallet_screen_transfer), { transferFrom = state.groups.first().wallets.first().first.uuid }, Modifier.weight(1f).coachMarkTarget(CoachMarkTarget.WalletsTransfer))
                     WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, Modifier.weight(1f).coachMarkTarget(CoachMarkTarget.WalletsNew), locked = manageLock != null)

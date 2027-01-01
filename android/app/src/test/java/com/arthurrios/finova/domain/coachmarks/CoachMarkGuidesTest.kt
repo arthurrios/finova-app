@@ -18,7 +18,7 @@ class CoachMarkGuidesTest {
     private val withBudget = CoachMarkFacts(hasAnyBudget = true)
     private val everything = CoachMarkFacts(
         hasAnyBudget = true, hasBudgetThisMonth = true, hasAnyAllocation = true, hasAllocationThisMonth = true,
-        hasRecurringTransaction = true, hasAnyTransaction = true, hasCreditCard = true,
+        hasRecurringTransaction = true, hasAnyTransaction = true, hasCreditCard = true, hasOtherWallets = true,
     )
     private val saveEvents = listOf(
         CoachMarkEvent.BudgetSaved, CoachMarkEvent.AllocationSaved, CoachMarkEvent.TransactionSaved, CoachMarkEvent.CreditCardSaved,
@@ -98,7 +98,7 @@ class CoachMarkGuidesTest {
             ids(CoachMarkGuideId.Allocations, withBudget),
         )
         assertEquals(
-            listOf("avatar", "row", "add", "name", "lastFour", "brand", "closingDay", "dueDay", "limit", "save", "note"),
+            listOf("avatar", "row", "add", "name", "account", "lastFour", "brand", "closingDay", "dueDay", "limit", "save", "note"),
             ids(CoachMarkGuideId.CreditCard),
         )
     }
@@ -126,7 +126,7 @@ class CoachMarkGuidesTest {
 
     @Test fun tourCoversTheDashboard() {
         assertEquals(
-            listOf("monthFace", "months", "card", "budgetToggle", "monthFace", "transactions", "add", "space", "notifications", "budgets", "wallets", "avatar"),
+            listOf("monthFace", "months", "card", "hide", "budgetToggle", "monthFace", "transactions", "search", "add", "switcher", "space", "notifications", "budgets", "wallets", "avatar"),
             ids(CoachMarkGuideId.DashboardTour),
         )
     }
@@ -163,8 +163,29 @@ class CoachMarkGuidesTest {
         assertEquals(listOf("open", "createPlan"), ids(guide))
         assertEquals(listOf("open", "create", "name", "copy", "save", "people"), ids(guide, owner))
         assertEquals(listOf("open", "spaces", "info", "people"), ids(guide, member))
-        assertEquals(listOf("monthFace", "memberCard", "memberLimits", "monthFace", "memberAdd", "memberSpace"), ids(guide, limited))
+        assertEquals(listOf("monthFace", "memberCard", "memberLimits", "monthFace", "memberAdd", "memberMoney", "memberSpace"), ids(guide, limited))
         assertEquals(listOf("monthFace", "memberCard", "memberLimits", "monthFace", "memberSpace"), ids(guide, limited.copy(canAddInGroup = false)))
+    }
+
+    @Test fun allWalletsShowsTheViewOrHowToGetIt() {
+        val guide = CoachMarkGuideId.AllWallets
+        assertEquals(listOf("open", "new"), ids(guide))
+        val list = steps(guide, CoachMarkFacts(hasOtherWallets = true))
+        assertEquals(listOf("monthFace", "switcher", "card", "transactions", "budget", "add", "count", "views"), list.map { it.id })
+        // The chip's menu is a window the guide does not follow, so a touch there would lead nowhere.
+        assertTrue(list.filter { it.target == Target.DashboardAccounts }.all { it.isLookOnly })
+    }
+
+    /** Most people have only the main account, so nothing about wallets may hold these guides up. */
+    @Test fun stepsAboutWalletsPassWhenThereIsOnlyTheMainAccount() {
+        mapOf(
+            CoachMarkGuideId.DashboardTour to listOf("hide", "search", "switcher"),
+            CoachMarkGuideId.CreditCard to listOf("account"),
+            CoachMarkGuideId.Wallets to listOf("rename", "total", "income", "transfer", "linked"),
+        ).forEach { (guide, names) ->
+            names.forEach { name -> assertTrue("$guide.$name", steps(guide).first { it.id == name }.skipsWhenAbsent) }
+        }
+        assertEquals("existingTags", ids(CoachMarkGuideId.Allocations, everything).last())
     }
 
     @Test fun onlyARealGroupEndsTheCreateForm() {
@@ -180,7 +201,7 @@ class CoachMarkGuidesTest {
     }
 
     @Test fun walletAndDataGuides() {
-        assertEquals(listOf("open", "list", "total", "transfer", "new"), ids(CoachMarkGuideId.Wallets))
+        assertEquals(listOf("open", "list", "rename", "total", "income", "transfer", "new", "linked"), ids(CoachMarkGuideId.Wallets))
         assertEquals(listOf("avatar", "settings", "sync", "backups", "import"), ids(CoachMarkGuideId.YourData))
     }
 

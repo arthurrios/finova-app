@@ -678,7 +678,7 @@ internal fun BudgetFace(
                 stringResource(R.string.budget_tags_manage),
                 style = FinovaType.TitleXS,
                 color = FinovaColors.MainMagenta,
-                modifier = Modifier.clip(RoundedCornerShape(CornerRadius.Small)).clickable(onClick = onOpenTags).padding(Spacing.S1),
+                modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTags).clip(RoundedCornerShape(CornerRadius.Small)).clickable(onClick = onOpenTags).padding(Spacing.S1),
             )
         }
         if (explaining && projection != null) {

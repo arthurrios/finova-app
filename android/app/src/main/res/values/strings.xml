@@ -1112,8 +1112,8 @@
     <string name="coach_marks_stop_this_guide">Stop this guide</string>
     <string name="coach_marks_stop_all_guides">Turn off all guides</string>
     <string name="coach_marks_stop_cancel">Cancel</string>
-    <string name="coach_marks_guide_wallets_title">Wallets and other currencies</string>
-    <string name="coach_marks_guide_wallets_subtitle">Keep other currencies apart and see the total.</string>
+    <string name="coach_marks_guide_wallets_title">Wallets</string>
+    <string name="coach_marks_guide_wallets_subtitle">Keep each bank or currency apart and see the total.</string>
     <string name="coach_marks_guide_family_group_title">Family group</string>
     <string name="coach_marks_guide_family_group_subtitle">Share a budget and choose what each person sees.</string>
     <string name="coach_marks_guide_your_data_title">Sync, backups and import</string>
@@ -1122,12 +1122,12 @@
     <string name="coach_marks_allocations_existing_missing">This expense repeats but has no allocation. Tap it to create one with the same repeat.</string>
     <string name="coach_marks_dashboard_tour_space">This is the space you are in: Personal or a family group. Tap it to switch.</string>
     <string name="coach_marks_dashboard_tour_budgets">Your budgets and their history are here. Open them if you like.</string>
-    <string name="coach_marks_dashboard_tour_wallets">Your balances in each currency are here. Open them if you like.</string>
+    <string name="coach_marks_dashboard_tour_wallets">Your wallets and their total are here. Open them if you like.</string>
     <string name="coach_marks_wallets_open">Wallets show all your balances in one place. Tap here to continue.</string>
-    <string name="coach_marks_wallets_list">Each currency has its own balance. Later, tap one to see its transactions.</string>
+    <string name="coach_marks_wallets_list">Each wallet has its own balance. Later, tap one to see its transactions.</string>
     <string name="coach_marks_wallets_total">This is everything added up in your main currency. Drag to see the months ahead.</string>
     <string name="coach_marks_wallets_transfer">Transfer moves money between your wallets. In a family group, it also moves money between the group and Personal.</string>
-    <string name="coach_marks_wallets_new">Do you have money in another currency? Create a wallet for it here.</string>
+    <string name="coach_marks_wallets_new">Do you use another bank or currency? Create a wallet for it here.</string>
     <string name="coach_marks_family_group_open">A group is a shared space, apart from Personal. Tap here to continue.</string>
     <string name="coach_marks_family_group_create">You start a group here. Tap Create group to continue.</string>
     <string name="coach_marks_family_group_create_plan">Creating a group needs the Family plan. You can still join one with an invite link.</string>
@@ -1973,4 +1973,25 @@
         <item quantity="one">Split the amount you already set too?</item>
         <item quantity="other">Split the %1$d amounts you already set too?</item>
     </plurals>
+    <string name="coach_marks_guide_all_wallets_title">All wallets together</string>
+    <string name="coach_marks_guide_all_wallets_subtitle">See every wallet added up and choose what counts.</string>
+    <string name="coach_marks_all_wallets_month_face">Go back to the month side of the card. Tap here to continue.</string>
+    <string name="coach_marks_all_wallets_switcher">This button switches wallets. All wallets is at the top of its list, with each wallet below.</string>
+    <string name="coach_marks_all_wallets_card">This is All wallets: every wallet that counts, added up in your main currency.</string>
+    <string name="coach_marks_all_wallets_transactions">The transactions of these wallets are together here. Each one shows its wallet.</string>
+    <string name="coach_marks_all_wallets_budget">The gear sets one total for all these wallets. If you want, split it between them with the sliders.</string>
+    <string name="coach_marks_all_wallets_add">In this view, + asks which wallet first. Then the form opens.</string>
+    <string name="coach_marks_all_wallets_count">You choose which wallets count. Later, tap here and open Wallets in this view.</string>
+    <string name="coach_marks_all_wallets_views">You can also make your own views with just some wallets. Later, tap here and choose New view.</string>
+    <string name="coach_marks_all_wallets_open">All wallets appears once you have a second wallet. Tap here to continue.</string>
+    <string name="coach_marks_all_wallets_new">Create a wallet here for each bank or currency. Then look for the wallet button at the top of the home screen.</string>
+    <string name="coach_marks_wallets_rename">Is your main account at a bank? Give it that bank\'s name here.</string>
+    <string name="coach_marks_wallets_income">This is what came in this month, wallet by wallet.</string>
+    <string name="coach_marks_wallets_linked">People who chose to share their own money with you are here. It never counts in your total.</string>
+    <string name="coach_marks_credit_card_account">Choose the account this card belongs to. Its purchases count there.</string>
+    <string name="coach_marks_dashboard_tour_hide">Tap the eye to hide your amounts when someone is near.</string>
+    <string name="coach_marks_dashboard_tour_search">Find a transaction in any month, or filter the list.</string>
+    <string name="coach_marks_dashboard_tour_switcher">Switch wallets here, or see all of them together.</string>
+    <string name="coach_marks_allocations_existing_tags">Tags group your categories, like Home or Kids. Create and edit them here.</string>
+    <string name="coach_marks_family_group_member_money">The + form also has Transfer. Use it to send money or ask for it.</string>
 </resources>

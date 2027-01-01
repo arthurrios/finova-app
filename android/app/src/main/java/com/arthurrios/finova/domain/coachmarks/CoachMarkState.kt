@@ -99,7 +99,7 @@ object CoachMarkGating {
         CoachMarkGuideId.CreditCard -> facts.hasCreditCard
         CoachMarkGuideId.FamilyGroup -> facts.group != CoachMarkGroupFact.None
         CoachMarkGuideId.BudgetHistory, CoachMarkGuideId.DashboardTour,
-        CoachMarkGuideId.Wallets, CoachMarkGuideId.YourData,
+        CoachMarkGuideId.Wallets, CoachMarkGuideId.AllWallets, CoachMarkGuideId.YourData,
         -> false
     }
 

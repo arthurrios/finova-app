@@ -293,6 +293,7 @@ class AppContainer(private val context: Context) {
                     group = groups.coachMarkFact(),
                     canCreateGroup = entitlements.canOwnGroup,
                     canAddInGroup = groups.canAddInGroup(),
+                    hasOtherWallets = wallets.hasWallets(),
                 )
             },
             currentUid = ::currentUid,

@@ -2,6 +2,7 @@ package com.arthurrios.finova.ui.wallets
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,10 +34,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.tags.AllocationTagBook
 import com.arthurrios.finova.domain.wallet.AllWallets
 import com.arthurrios.finova.domain.wallet.WalletView
+import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.dashboard.AllWalletsCard
@@ -185,9 +188,9 @@ internal fun AllWalletsMonth(
         TransactionSearchBar(query = query, onQueryChange = { query = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
         Spacer(Modifier.height(Spacing.S3))
         TransactionListHeader(count = rows.size)
-        if (rows.isEmpty()) TransactionEmptyState() else {
+        if (rows.isEmpty()) Box(Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions)) { TransactionEmptyState() } else {
             val listState = rememberLazyListState()
-            TransactionListBox(modifier = Modifier.weight(1f, fill = false)) {
+            TransactionListBox(modifier = Modifier.weight(1f, fill = false).coachMarkTarget(CoachMarkTarget.DashboardTransactions)) {
                 LazyColumn(state = listState, contentPadding = addButtonClearance(listState), modifier = Modifier.fillMaxWidth()) {
                     itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
                         if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)

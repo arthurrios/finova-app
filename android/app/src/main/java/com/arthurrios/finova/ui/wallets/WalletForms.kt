@@ -65,6 +65,7 @@ import com.arthurrios.finova.ui.addtransaction.AddMode
 import com.arthurrios.finova.ui.addtransaction.BusinessDayRuleButton
 import com.arthurrios.finova.ui.addtransaction.ModeSelector
 import com.arthurrios.finova.ui.categories.CategoryPickerField
+import com.arthurrios.finova.ui.coachmarks.CoachMarkSheet
 import com.arthurrios.finova.ui.components.CurrencyTextField
 import com.arthurrios.finova.ui.dashboard.displayName
 import com.arthurrios.finova.ui.components.FinovaButton
@@ -90,17 +91,20 @@ internal fun WalletSheet(title: String, onDismiss: () -> Unit, content: @Composa
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = FinovaColors.Gray100,
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = Spacing.S6, vertical = Spacing.S2),
-            verticalArrangement = Arrangement.spacedBy(Spacing.S4),
-        ) {
-            Text(title.uppercase(), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
-            content()
+        // Its own screen to a guide, which waits for it to close.
+        CoachMarkSheet {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = Spacing.S6, vertical = Spacing.S2),
+                verticalArrangement = Arrangement.spacedBy(Spacing.S4),
+            ) {
+                Text(title.uppercase(), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
+                content()
+            }
         }
     }
 }

@@ -446,15 +446,17 @@ private fun DaySliderTrack(fraction: Float, selectedDay: Int, daysInMonth: Int, 
 
 @Composable
 private fun HideValuesButton(hidden: Boolean, onToggle: () -> Unit) {
-    CompactIconButton(onClick = onToggle, size = HideValuesButtonSize) {
-        Icon(
-            painter = painterResource(if (hidden) R.drawable.ic_eye else R.drawable.ic_eye_closed),
-            contentDescription = stringResource(
-                if (hidden) R.string.month_card_show_values else R.string.month_card_hide_values
-            ),
-            tint = FinovaColors.OnDark.Text,
-            modifier = Modifier.size(24.dp),
-        )
+    Box(Modifier.coachMarkTarget(CoachMarkTarget.DashboardHideValues)) {
+        CompactIconButton(onClick = onToggle, size = HideValuesButtonSize) {
+            Icon(
+                painter = painterResource(if (hidden) R.drawable.ic_eye else R.drawable.ic_eye_closed),
+                contentDescription = stringResource(
+                    if (hidden) R.string.month_card_show_values else R.string.month_card_hide_values
+                ),
+                tint = FinovaColors.OnDark.Text,
+                modifier = Modifier.size(24.dp),
+            )
+        }
     }
 }
 

@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.arthurrios.finova.R
+import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
+import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.format.Money
 import com.arthurrios.finova.appContainer
@@ -76,7 +78,7 @@ fun TransactionSearchBar(
     onFilter: () -> Unit,
     filterActive: Boolean = false,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.coachMarkTarget(CoachMarkTarget.DashboardSearch), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
             FinovaTextField(
                 value = query,

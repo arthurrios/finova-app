@@ -32,6 +32,7 @@ object CoachMarkGuides {
         Guide.BudgetHistory -> budgetHistory()
         Guide.DashboardTour -> dashboardTour()
         Guide.Wallets -> wallets()
+        Guide.AllWallets -> allWallets(facts)
         Guide.FamilyGroup -> familyGroup(facts)
         Guide.YourData -> yourData()
     }
@@ -145,6 +146,7 @@ object CoachMarkGuides {
             steps += info(guide, "existingList", Target.DashboardAllocations, optional = true)
             steps += info(guide, "existingMissing", Target.DashboardMissingAllocation, skipsWhenAbsent = true)
             steps += info(guide, "existingAdd", Target.DashboardAdd)
+            steps += info(guide, "existingTags", Target.DashboardTags, skipsWhenAbsent = true)
         } else {
             steps += tap(guide, "add", Target.DashboardAdd, until = TargetVisible(Target.AllocationSheet))
             steps += formSteps(
@@ -209,14 +211,17 @@ object CoachMarkGuides {
             steps += formSteps(
                 guide,
                 fields = listOf(
-                    "name" to Target.AddCardName, "lastFour" to Target.AddCardLastFour,
+                    "name" to Target.AddCardName, "account" to Target.AddCardAccount, "lastFour" to Target.AddCardLastFour,
                     "brand" to Target.AddCardBrand, "closingDay" to Target.AddCardClosingDay,
                     "dueDay" to Target.AddCardDueDay, "limit" to Target.AddCardLimit,
                 ),
+                // It opens with an account already chosen.
+                waitsForNext = setOf(Target.AddCardAccount),
                 save = Target.AddCardSave,
                 until = CoachMarkEvent.CreditCardSaved,
                 area = Target.AddCardForm,
-            )
+                // Asked only with a wallet in the main currency.
+            ).map { it.copy(skipsWhenAbsent = it.target == Target.AddCardAccount) }
             steps += info(guide, "note", Target.CreditCardsList, optional = true)
                 .copy(claimsEvent = CoachMarkEvent.CreditCardSaved, neutralTextKey = key(guide, "noteNeutral"))
         }
@@ -248,10 +253,14 @@ object CoachMarkGuides {
             monthFace(guide),
             info(guide, "months", Target.DashboardMonthSelector, tried = Event(CoachMarkEvent.DashboardMonthChanged)),
             info(guide, "card", Target.DashboardMonthCard, tried = Event(CoachMarkEvent.DashboardDayChanged)),
+            info(guide, "hide", Target.DashboardHideValues, skipsWhenAbsent = true),
             info(guide, "budgetToggle", Target.DashboardBudgetToggle, tried = TargetVisible(Target.DashboardFlipBack)),
             monthFace(guide),
             info(guide, "transactions", Target.DashboardTransactions, optional = true),
+            info(guide, "search", Target.DashboardSearch, skipsWhenAbsent = true).copy(isLookOnly = true),
             info(guide, "add", Target.DashboardAdd),
+            // Its menu is a window of its own, which the guide does not follow.
+            info(guide, "switcher", Target.DashboardAccounts, skipsWhenAbsent = true).copy(isLookOnly = true),
             info(guide, "space", Target.DashboardSpace),
             info(guide, "notifications", Target.DashboardNotifications),
             info(guide, "budgets", Target.DashboardBudgetsTab),
@@ -266,9 +275,38 @@ object CoachMarkGuides {
             tap(guide, "open", Target.DashboardWallets, until = TargetVisible(Target.WalletsList)),
             // A tap on a balance opens that account, which would end the guide here.
             info(guide, "list", Target.WalletsList).copy(isLookOnly = true),
+            info(guide, "rename", Target.WalletsRename, skipsWhenAbsent = true),
             info(guide, "total", Target.WalletsTotal, skipsWhenAbsent = true),
+            info(guide, "income", Target.WalletsIncome, skipsWhenAbsent = true),
             info(guide, "transfer", Target.WalletsTransfer, skipsWhenAbsent = true).copy(isLookOnly = true),
             info(guide, "new", Target.WalletsNew),
+            info(guide, "linked", Target.WalletsLinked, skipsWhenAbsent = true).copy(isLookOnly = true),
+        )
+    }
+
+    /**
+     * Runs with "All wallets" on the dashboard, which the dashboard shows while this guide is on. With
+     * the main account alone there is nothing to add up, so it shows how to get there.
+     */
+    private fun allWallets(facts: CoachMarkFacts): List<CoachMarkStep> {
+        val guide = Guide.AllWallets
+        if (!facts.hasOtherWallets) {
+            return listOf(
+                tap(guide, "open", Target.DashboardWallets, until = TargetVisible(Target.WalletsList)),
+                info(guide, "new", Target.WalletsNew),
+            )
+        }
+        // The chip's menu is a window of its own, which the guide does not follow: only to look at.
+        fun chip(id: String) = info(guide, id, Target.DashboardAccounts).copy(isLookOnly = true)
+        return listOf(
+            monthFace(guide),
+            chip("switcher"),
+            info(guide, "card", Target.DashboardMonthCard),
+            info(guide, "transactions", Target.DashboardTransactions, optional = true),
+            info(guide, "budget", Target.DashboardConfig),
+            info(guide, "add", Target.DashboardAdd),
+            chip("count"),
+            chip("views"),
         )
     }
 
@@ -286,6 +324,7 @@ object CoachMarkGuides {
                 info(guide, "memberLimits", Target.DashboardBudgetToggle, tried = TargetVisible(Target.DashboardFlipBack)),
                 monthFace(guide),
                 info(guide, "memberAdd", Target.DashboardAdd).takeIf { facts.canAddInGroup },
+                info(guide, "memberMoney", Target.DashboardAdd).takeIf { facts.canAddInGroup },
                 info(guide, "memberSpace", Target.DashboardSpace),
             )
             facts.group == CoachMarkGroupFact.Member -> listOf(

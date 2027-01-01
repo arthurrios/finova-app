@@ -1,5 +1,9 @@
 package com.arthurrios.finova.ui.navigation
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.arthurrios.finova.domain.coachmarks.CoachMarkGuideId
+import com.arthurrios.finova.domain.wallet.AllWallets
 import kotlinx.coroutines.launch
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -438,14 +442,19 @@ fun FinovaNavHost(
                     accounts.firstOrNull { it.isSum && com.arthurrios.finova.domain.wallet.PlanKey.isTotal(activeWallet!!) }?.walletUuid,
                 )
             }
-            // A guide is about the main account: "+" and the gear ask for a wallet first anywhere else.
-            // Only shown, not saved, so the person's own account is back at the end.
+            // A guide is about the main account, or about "All wallets": "+" and the gear ask for a wallet
+            // first anywhere else. Only shown, not saved, so the person's own account is back at the end.
             val guideSession by coachMarks.session.collectAsStateWithLifecycle()
-            val isGuiding = guideSession != null
-            var wasGuiding by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-            androidx.compose.runtime.LaunchedEffect(isGuiding) {
-                if (isGuiding) activeWallet = null else if (wasGuiding) activeWallet = accountPrefs.openAccount(activeSpace.groupId)
-                wasGuiding = isGuiding
+            val guide = guideSession?.guide
+            val allWallets = AllWallets.ACCOUNT_ID.takeIf { id -> accounts.any { it.walletUuid == id } }
+            var ranGuide by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(guide, allWallets) {
+                when {
+                    guide == CoachMarkGuideId.AllWallets -> activeWallet = allWallets
+                    guide != null -> activeWallet = null
+                    ranGuide -> activeWallet = accountPrefs.openAccount(activeSpace.groupId)
+                }
+                ranGuide = guide != null
             }
             // A limited person's dashboard has no wallets, and a group's loads before its chip shows.
             val showsWallets = state.family == null && !(state.isLoading && activeSpace.isGroup)

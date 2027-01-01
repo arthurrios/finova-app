@@ -1112,8 +1112,8 @@
     <string name="coach_marks_stop_this_guide">Parar este guia</string>
     <string name="coach_marks_stop_all_guides">Desligar todos os guias</string>
     <string name="coach_marks_stop_cancel">Cancelar</string>
-    <string name="coach_marks_guide_wallets_title">Carteiras e outras moedas</string>
-    <string name="coach_marks_guide_wallets_subtitle">Separe outras moedas e veja o total.</string>
+    <string name="coach_marks_guide_wallets_title">Carteiras</string>
+    <string name="coach_marks_guide_wallets_subtitle">Separe cada banco ou moeda e veja o total.</string>
     <string name="coach_marks_guide_family_group_title">Grupo da família</string>
     <string name="coach_marks_guide_family_group_subtitle">Divida um orçamento e escolha o que cada pessoa vê.</string>
     <string name="coach_marks_guide_your_data_title">Sincronização, backups e importação</string>
@@ -1122,12 +1122,12 @@
     <string name="coach_marks_allocations_existing_missing">Este gasto se repete, mas não tem alocação. Toque nele para criar uma com a mesma repetição.</string>
     <string name="coach_marks_dashboard_tour_space">Este é o espaço em que você está: Pessoal ou um grupo da família. Toque para trocar.</string>
     <string name="coach_marks_dashboard_tour_budgets">Seus orçamentos e o histórico ficam aqui. Abra se quiser.</string>
-    <string name="coach_marks_dashboard_tour_wallets">Seus saldos em cada moeda ficam aqui. Abra se quiser.</string>
+    <string name="coach_marks_dashboard_tour_wallets">Suas carteiras e o total delas ficam aqui. Abra se quiser.</string>
     <string name="coach_marks_wallets_open">As carteiras mostram todos os seus saldos em um só lugar. Toque aqui para continuar.</string>
-    <string name="coach_marks_wallets_list">Cada moeda tem o próprio saldo. Depois, toque em uma para ver os lançamentos dela.</string>
+    <string name="coach_marks_wallets_list">Cada carteira tem o próprio saldo. Depois, toque em uma para ver os lançamentos dela.</string>
     <string name="coach_marks_wallets_total">Aqui está tudo somado na sua moeda principal. Arraste para ver os próximos meses.</string>
     <string name="coach_marks_wallets_transfer">Transferir move dinheiro entre suas carteiras. Em um grupo da família, também move entre o grupo e a conta Pessoal.</string>
-    <string name="coach_marks_wallets_new">Tem dinheiro em outra moeda? Crie uma carteira para ele aqui.</string>
+    <string name="coach_marks_wallets_new">Você usa outro banco ou outra moeda? Crie uma carteira para isso aqui.</string>
     <string name="coach_marks_family_group_open">Um grupo é um espaço compartilhado, separado da conta Pessoal. Toque aqui para continuar.</string>
     <string name="coach_marks_family_group_create">Você começa um grupo aqui. Toque em Criar grupo para continuar.</string>
     <string name="coach_marks_family_group_create_plan">Criar um grupo precisa do plano Família. Você ainda pode entrar em um com um link de convite.</string>
@@ -1977,4 +1977,25 @@
         <item quantity="other">Dividir também os %1$d valores que você já definiu?</item>
         <item quantity="many">Dividir também os %1$d valores que você já definiu?</item>
     </plurals>
+    <string name="coach_marks_guide_all_wallets_title">Todas as carteiras juntas</string>
+    <string name="coach_marks_guide_all_wallets_subtitle">Veja todas as carteiras somadas e escolha o que conta.</string>
+    <string name="coach_marks_all_wallets_month_face">Volte para o lado do mês no cartão. Toque aqui para continuar.</string>
+    <string name="coach_marks_all_wallets_switcher">Este botão troca de carteira. Todas as carteiras fica no topo da lista, com cada carteira embaixo.</string>
+    <string name="coach_marks_all_wallets_card">Esta é a visão Todas as carteiras: todas as que contam, somadas na sua moeda principal.</string>
+    <string name="coach_marks_all_wallets_transactions">Os lançamentos dessas carteiras ficam juntos aqui. Cada um mostra a carteira dele.</string>
+    <string name="coach_marks_all_wallets_budget">A engrenagem define um total para todas essas carteiras. Se quiser, divida entre elas com os controles.</string>
+    <string name="coach_marks_all_wallets_add">Nesta visão, o + pergunta primeiro qual é a carteira. Depois o formulário abre.</string>
+    <string name="coach_marks_all_wallets_count">Você escolhe quais carteiras contam. Depois, toque aqui e abra Carteiras nesta visão.</string>
+    <string name="coach_marks_all_wallets_views">Você também pode criar suas visões com só algumas carteiras. Depois, toque aqui e escolha Nova visão.</string>
+    <string name="coach_marks_all_wallets_open">Todas as carteiras aparece quando você tem uma segunda carteira. Toque aqui para continuar.</string>
+    <string name="coach_marks_all_wallets_new">Crie aqui uma carteira para cada banco ou moeda. Depois, procure o botão de carteiras no topo da tela inicial.</string>
+    <string name="coach_marks_wallets_rename">Sua conta principal é de um banco? Dê o nome desse banco a ela aqui.</string>
+    <string name="coach_marks_wallets_income">Isto é o que entrou no mês, carteira por carteira.</string>
+    <string name="coach_marks_wallets_linked">Quem escolheu compartilhar o próprio dinheiro com você aparece aqui. Nunca conta no seu total.</string>
+    <string name="coach_marks_credit_card_account">Escolha a conta deste cartão. As compras dele contam nela.</string>
+    <string name="coach_marks_dashboard_tour_hide">Toque no olho para esconder seus valores quando houver alguém por perto.</string>
+    <string name="coach_marks_dashboard_tour_search">Encontre um lançamento em qualquer mês ou filtre a lista.</string>
+    <string name="coach_marks_dashboard_tour_switcher">Troque de carteira aqui ou veja todas juntas.</string>
+    <string name="coach_marks_allocations_existing_tags">As etiquetas juntam categorias, como Casa ou Filhos. Crie e edite aqui.</string>
+    <string name="coach_marks_family_group_member_money">O formulário do + também tem Transferir. Use para enviar ou pedir dinheiro.</string>
 </resources>

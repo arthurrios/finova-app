@@ -13,6 +13,7 @@ enum class CoachMarkGuideId(val key: String) {
     BudgetHistory("budgetHistory"),
     DashboardTour("dashboardTour"),
     Wallets("wallets"),
+    AllWallets("allWallets"),
     FamilyGroup("familyGroup"),
     YourData("yourData");
 
@@ -56,7 +57,11 @@ enum class CoachMarkTarget {
     DashboardSpace,
     DashboardBudgetsTab, DashboardWallets,
 
-    WalletsList, WalletsTotal, WalletsTransfer, WalletsNew,
+    /** The chip that switches between "All wallets" and each wallet. Only with a wallet besides the main account. */
+    DashboardAccounts,
+    DashboardHideValues, DashboardSearch, DashboardTags,
+
+    WalletsList, WalletsTotal, WalletsTransfer, WalletsNew, WalletsRename, WalletsIncome, WalletsLinked,
 
     SpacesList, SpacesCreate, SpacesInfo,
     GroupCreateForm, GroupCreateName, GroupCreateCopy, GroupCreateSave, GroupPeople,
@@ -74,7 +79,7 @@ enum class CoachMarkTarget {
 
     AllocationCategory, AllocationAmount, AllocationRecurring, AllocationSave,
 
-    AddCardName, AddCardLastFour, AddCardBrand, AddCardClosingDay, AddCardDueDay, AddCardLimit, AddCardSave,
+    AddCardName, AddCardAccount, AddCardLastFour, AddCardBrand, AddCardClosingDay, AddCardDueDay, AddCardLimit, AddCardSave,
 
     BudgetHistoryChart,
 
@@ -174,6 +179,8 @@ data class CoachMarkFacts(
     val hasAnyTransaction: Boolean = false,
     val hasCreditCard: Boolean = false,
     val hasIncomeThisMonth: Boolean = false,
+    /** At least one wallet besides the main account, so there is an "All wallets" to show. */
+    val hasOtherWallets: Boolean = false,
     val group: CoachMarkGroupFact = CoachMarkGroupFact.None,
     /** The plan lets this login own a group. Anyone may join one. */
     val canCreateGroup: Boolean = false,
