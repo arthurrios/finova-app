@@ -1,6 +1,176 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "groups.both.detail.copying": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copying now. You can keep using Nituva."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiando agora. Você pode continuar usando o Nituva."
+          }
+        }
+      }
+    },
+    "groups.both.step.preparing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Getting ready"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparando"
+          }
+        }
+      }
+    },
+    "groups.both.step.preparing.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Making a backup and getting the newest data from iCloud."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazendo um backup e buscando os dados mais novos do iCloud."
+          }
+        }
+      }
+    },
+    "groups.both.step.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking Google Drive"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando o Google Drive"
+          }
+        }
+      }
+    },
+    "groups.both.step.checking.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking at what is there already."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vendo o que já está lá."
+          }
+        }
+      }
+    },
+    "groups.both.step.sending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copying to Google Drive"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiando para o Google Drive"
+          }
+        }
+      }
+    },
+    "groups.both.step.sending.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ of %2$@ items. Keep Nituva open until it ends."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de %2$@ itens. Deixe o Nituva aberto até terminar."
+          }
+        }
+      }
+    },
+    "groups.both.stopped.offline": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The internet dropped before the copy ended. Nituva continues from there at the next sync."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A internet caiu antes de a cópia terminar. O Nituva continua de onde parou na próxima sincronização."
+          }
+        }
+      }
+    },
+    "groups.both.stopped.busy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive asked Nituva to slow down. It continues from there at the next sync."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Google Drive pediu para ir mais devagar. O Nituva continua de onde parou na próxima sincronização."
+          }
+        }
+      }
+    },
+    "groups.both.stopped.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Google Drive is full. Free some space, then try again."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu Google Drive está cheio. Libere espaço e tente de novo."
+          }
+        }
+      }
+    },
     "groups.switcher.both": {
       "extractionState": "manual",
       "localizations": {

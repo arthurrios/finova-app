@@ -129,6 +129,17 @@ final class SlotDriveFolderTests: XCTestCase {
         XCTAssertEqual(try one.names(), ["first", "from one", "from two"])
     }
 
+    /// The whole slot goes up with every write, so a big copy must not write it once per file.
+    func testFilesSentTogetherAreOneUpload() throws {
+        let one = Phone(drive, me: "bruno")
+        try one.add("first")
+        let slot = try XCTUnwrap(one.store.slots().first { $0.person == "bruno" }?.id)
+        let before = try one.store.revisions(slot: slot).count
+        try one.folder.create(["a", "b", "c"].map { DriveNewFile(name: $0, properties: ["kind": "changes"], data: Data($0.utf8)) })
+        XCTAssertEqual(try one.store.revisions(slot: slot).count, before + 1)
+        XCTAssertEqual(Set(try one.folder.list(properties: [:]).map(\.name)), ["first", "a", "b", "c"])
+    }
+
     func testAWriteRightAfterTheVersionListIsNotLost() throws {
         let one = Phone(drive, me: "bruno"), two = Phone(drive, me: "bruno")
         one.store.afterList = { try two.add("from two") }

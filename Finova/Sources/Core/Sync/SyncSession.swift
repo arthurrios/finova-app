@@ -212,6 +212,8 @@ final class SyncSession {
     var onApplied: (Set<SyncRowKey>) -> Void
     /// Called on the sync queue as the run moves on.
     var onProgress: (SyncProgress) -> Void = { _ in }
+    /// How many rows will be sent, before the first ones go.
+    var onSendStart: (Int) -> Void = { _ in }
 
     init(store: SyncLocalStore, cloud: SyncCloud, clock: HybridLogicalClockGenerator,
          pageSize: Int = 500, pushBatchSize: Int = 100,
@@ -375,6 +377,7 @@ final class SyncSession {
         guard store.firstPullDone, !options.pullOnly else { return report }
         if marker == nil { try cloud.claim(account: store.account) }
         let outbound = store.dirtyChanges()
+        if !outbound.isEmpty { onSendStart(outbound.count) }
         var batchCount = 0
         for start in stride(from: 0, to: outbound.count, by: pushBatchSize) {
             let batch = Array(outbound[start..<min(start + pushBatchSize, outbound.count)])

@@ -110,7 +110,7 @@ enum GroupDrivePacking {
 
 /// The change files of a group folder, sealed with the group key on the way out and opened on the
 /// way in. List and delete pass through.
-final class SealedDriveFolder: DriveAPI {
+final class SealedDriveFolder: DriveBatchAPI {
     private let inner: DriveAPI
     private let groupId: String
     private let keys: () -> GroupKeyChain?
@@ -133,9 +133,18 @@ final class SealedDriveFolder: DriveAPI {
     }
 
     func create(name: String, properties: [String: String], data: Data) throws -> DriveFile {
+        try inner.create(name: name, properties: properties, data: seal(data))
+    }
+
+    func create(_ files: [DriveNewFile]) throws {
+        let sealed = try files.map { DriveNewFile(name: $0.name, properties: $0.properties, data: try seal($0.data)) }
+        if let together = inner as? DriveBatchAPI { return try together.create(sealed) }
+        for file in sealed { _ = try inner.create(name: file.name, properties: file.properties, data: file.data) }
+    }
+
+    private func seal(_ data: Data) throws -> Data {
         guard let chain = keys(), let key = chain.currentKey else { throw GroupDriveCryptoError.missingKey(epoch: 0) }
-        let sealed = try GroupDriveCrypto.seal(packs ? GroupDrivePacking.pack(data) : data, key: key, epoch: chain.current, groupId: groupId)
-        return try inner.create(name: name, properties: properties, data: sealed)
+        return try GroupDriveCrypto.seal(packs ? GroupDrivePacking.pack(data) : data, key: key, epoch: chain.current, groupId: groupId)
     }
 
     func delete(id: String) throws { try inner.delete(id: id) }

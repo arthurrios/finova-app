@@ -57,6 +57,7 @@ final class GroupDetailsViewController: UITableViewController {
         tableView.register(GroupSwitchCell.self, forCellReuseIdentifier: "switch")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "people")
+        tableView.register(GroupCopyProgressCell.self, forCellReuseIdentifier: GroupCopyProgressCell.reuseId)
         people.onSelect = { [weak self] uid in self?.open(uid) }
         people.onAdd = { [weak self] in self?.invite() }
         if navigationController?.viewControllers.first === self {
@@ -65,9 +66,33 @@ final class GroupDetailsViewController: UITableViewController {
         }
         setupHeader()
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .familyGroupsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(driveCopyMoved), name: .driveCopyStepChanged, object: nil)
         // Background App Refresh changed in Settings (or Low Power Mode): the warning row follows.
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: BackgroundRefreshWarning.didChange, object: nil)
         reload()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        keepScreenOn(false)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        keepScreenOn(viewModel.driveCopyStep != nil)
+    }
+
+    /// The iPhone does not lock by itself while the person watches the copy: a locked iPhone stops it.
+    private func keepScreenOn(_ on: Bool) { UIApplication.shared.isIdleTimerDisabled = on }
+
+    /// The copy to Google Drive took a step: the row moves in place, without drawing the table again.
+    @objc private func driveCopyMoved(_ note: Notification) {
+        guard note.object as? String == viewModel.groupId else { return }
+        let step = viewModel.driveCopyStep
+        keepScreenOn(step != nil && viewIfLoaded?.window != nil)
+        guard let step, let row = driveCopyRows.firstIndex(of: .progress) else { return reload() }
+        let cell = tableView.cellForRow(at: IndexPath(row: row, section: Section.cloud.rawValue)) as? GroupCopyProgressCell
+        cell?.show(GroupDetailsViewModel.progressText(step))
     }
 
     /// Background App Refresh is off: iOS does not wake the app for group changes, so they come late.
@@ -469,17 +494,19 @@ final class GroupDetailsViewController: UITableViewController {
         case .toggle:
             let cell = tableView.dequeueReusableCell(withIdentifier: "switch", for: indexPath) as! GroupSwitchCell
             let isOn = viewModel.keepsInDrive
+            let copying = viewModel.driveCopyStep != nil
             let detail: String
             switch viewModel.driveCopyState {
+            case _ where copying: detail = "groups.both.detail.copying"
             case _ where !isOn: detail = "groups.both.detail.off"
             case .waiting: detail = "groups.both.detail.waiting"
             case .inStep: detail = "groups.both.detail.inStep"
             case .needsGoogle: detail = "groups.both.detail.needsGoogle"
             case .needsKey: detail = "groups.both.detail.needsKey"
             case .gone: detail = "groups.both.detail.gone"
-            case .failed: detail = "groups.both.detail.failed"
+            case .failed: detail = GroupDetailsViewModel.stoppedText(viewModel.driveCopyProblem)
             }
-            cell.configure(title: "groups.both.title".localized, detail: detail.localized, isOn: isOn, image: "externaldrive.badge.icloud")
+            cell.configure(title: "groups.both.title".localized, detail: detail.localized, isOn: isOn || copying, enabled: !copying, image: "externaldrive.badge.icloud")
             cell.onChange = { [weak self] on in
                 guard let self else { return }
                 // The switch shows what is true: it moves when the work is done.
@@ -487,6 +514,10 @@ final class GroupDetailsViewController: UITableViewController {
                 guard !self.busy else { return }
                 on ? self.confirmKeepInDrive() : self.confirmStopDriveCopy()
             }
+            return cell
+        case .progress:
+            let cell = tableView.dequeueReusableCell(withIdentifier: GroupCopyProgressCell.reuseId, for: indexPath) as! GroupCopyProgressCell
+            if let step = viewModel.driveCopyStep { cell.show(GroupDetailsViewModel.progressText(step)) }
             return cell
         case .fix(let state):
             let key: String
@@ -504,7 +535,7 @@ final class GroupDetailsViewController: UITableViewController {
 
     private func openDriveCopy(_ row: GroupDetailsViewModel.DriveCopyRow) {
         switch row {
-        case .toggle: break  // the switch takes its own taps
+        case .toggle, .progress: break  // the switch takes its own taps
         case .fix(.gone): confirmNewDriveFiles()
         case .fix: keepInDrive()
         case .invite:
@@ -551,7 +582,8 @@ final class GroupDetailsViewController: UITableViewController {
 
     private func keepInDrive() {
         withGoogle { [weak self] _ in
-            self?.run(usesGoogle: true, closes: false) { try await $0.keepInDriveToo() }
+            // The row in the Cloud section shows how far it is.
+            self?.run(usesGoogle: true, closes: false, spins: false) { try await $0.keepInDriveToo() }
         }
     }
 
@@ -827,7 +859,8 @@ final class GroupDetailsViewController: UITableViewController {
     }
 
     /// `usesGoogle`: an iCloud group's work that needs Google too. `closes`: leaves the screen when done.
-    private func run(usesGoogle: Bool = false, closes: Bool = true, afterReconnect: Bool = false,
+    /// `spins`: the small spinner at the top; off for work that shows its steps on the screen.
+    private func run(usesGoogle: Bool = false, closes: Bool = true, spins: Bool = true, afterReconnect: Bool = false,
                      _ work: @escaping (GroupDetailsViewModel) async throws -> Void) {
         // A Drive group needs Nituva's Drive access on this device first (asked again after the
         // access changed).
@@ -837,16 +870,18 @@ final class GroupDetailsViewController: UITableViewController {
             DriveRESTClient.connectGroups(presenting: self) { [weak self] result in
                 guard let self else { return }
                 switch result {
-                case .success: self.run(usesGoogle: usesGoogle, closes: closes, work)
+                case .success: self.run(usesGoogle: usesGoogle, closes: closes, spins: spins, work)
                 case .failure(let error): GroupsUI.showError(error, from: self)
                 }
             }
             return
         }
         busy = true
-        let spinner = UIActivityIndicatorView(style: .medium)
-        spinner.startAnimating()
-        navigationItem.rightBarButtonItem = UIBarButtonItem(customView: spinner)
+        if spins {
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.startAnimating()
+            navigationItem.rightBarButtonItem = UIBarButtonItem(customView: spinner)
+        }
         Task { @MainActor in
             defer {
                 busy = false
@@ -861,7 +896,7 @@ final class GroupDetailsViewController: UITableViewController {
                     DriveRESTClient.reconnectGroups(presenting: self) { [weak self] result in
                         guard let self else { return }
                         switch result {
-                        case .success: self.run(usesGoogle: usesGoogle, closes: closes, afterReconnect: true, work)
+                        case .success: self.run(usesGoogle: usesGoogle, closes: closes, spins: spins, afterReconnect: true, work)
                         case .failure(let error): GroupsUI.showError(error, from: self)
                         }
                     }

@@ -50,6 +50,7 @@ enum GroupServiceError: Error, Equatable, CustomStringConvertible {
 extension Notification.Name {
     /// A group was created, joined, left, removed or deleted on this device.
     static let familyGroupsChanged = Notification.Name("familyGroupsChanged")
+    static let driveCopyStepChanged = Notification.Name("driveCopyStepChanged")
 }
 
 /// One group the account delete still has to delete (owner) or leave (member).

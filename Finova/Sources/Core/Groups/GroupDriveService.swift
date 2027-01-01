@@ -45,7 +45,11 @@ enum DriveGroupError: Error, Equatable, CustomStringConvertible {
 }
 
 final class GroupDriveService {
-    static let shared = GroupDriveService(personalFiles: GroupWebAccess.personalFiles)
+    static let shared: GroupDriveService = {
+        let service = GroupDriveService(personalFiles: GroupWebAccess.personalFiles)
+        service.onCopyStep = { GroupSyncController.shared.noteCopyStep($1, $0) }
+        return service
+    }()
 
     let db: DBHelper
     private let backendProvider: () -> DriveGroupBackend?
@@ -57,6 +61,8 @@ final class GroupDriveService {
     let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     /// Shows Google's list of these files and waits until the person chose all of them.
     private let pickFiles: ([String]) throws -> Void
+    /// The steps of turning the Drive copy on (`GroupDriveCopy`), nil at the end.
+    var onCopyStep: (String, GroupDriveCopy.Step?) -> Void = { _, _ in }
     /// This person's own app folder (`GroupWebAccess`). Only `shared` has one.
     let personalFiles: () -> DriveAPI?
 

@@ -446,6 +446,13 @@ extension GroupScreensViewModelTests {
         XCTAssertEqual(GroupText.placeLabel(groupId: groupId, account: ana, db: db), "groups.switcher.both".localized)
     }
 
+    func testTheCopyToDriveSaysHowFarItIsAndWhyItStopped() {
+        XCTAssertEqual(GroupDetailsViewModel.progressText(.sending(50, of: 200)).fraction, 0.25)
+        XCTAssertNil(GroupDetailsViewModel.progressText(.checking).fraction)
+        XCTAssertEqual(GroupDetailsViewModel.stoppedText(.offline), "groups.both.stopped.offline".localized)
+        XCTAssertTrue(GroupDetailsViewModel.stoppedText(.other("Google Drive 403")).contains("(Google Drive 403)"))
+    }
+
     /// 2026-12-14: a Drive group said "iCloud" (the label was fixed text).
     func testThePlaceLabelFollowsTheGroupZone() {
         let db = DBHelper(path: FileManager.default.temporaryDirectory.appendingPathComponent("place-\(UUID().uuidString).sqlite"), syncDeviceId: "0000abcd")

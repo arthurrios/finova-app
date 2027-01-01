@@ -276,3 +276,62 @@ final class GroupSwitchCell: UITableViewCell {
         toggle.isEnabled = enabled
     }
 }
+
+/// How far the copy of a group to Google Drive is: what it does, the count, and the sync screen's bar.
+final class GroupCopyProgressCell: UITableViewCell {
+    static let reuseId = "GroupCopyProgressCell"
+    private let titleLabel = UILabel()
+    private let detailLabel = UILabel()
+    private let percentLabel = UILabel()
+    private let bar = SyncProgressBar()
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = GroupsUI.cardRow
+        selectionStyle = .none
+        titleLabel.font = Fonts.textSMBold.font
+        titleLabel.textColor = Colors.gray700
+        titleLabel.numberOfLines = 0
+        percentLabel.font = Fonts.textSMBold.font
+        percentLabel.textColor = Colors.accentText
+        percentLabel.setContentHuggingPriority(.required, for: .horizontal)
+        percentLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        detailLabel.font = Fonts.textXS.font
+        detailLabel.textColor = Colors.gray500
+        detailLabel.numberOfLines = 0
+
+        let top = UIStackView(arrangedSubviews: [titleLabel, percentLabel])
+        top.spacing = Metrics.spacing3
+        top.alignment = .firstBaseline
+        let stack = UIStackView(arrangedSubviews: [top, bar, detailLabel])
+        stack.axis = .vertical
+        stack.spacing = Metrics.spacing2
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            bar.heightAnchor.constraint(equalToConstant: 8),
+            stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Metrics.spacing3),
+            stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -Metrics.spacing3),
+            stack.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// The bar's loops start with a width, and iOS drops them when the row leaves the screen.
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        layoutIfNeeded()
+        bar.startAnimating()
+    }
+
+    func show(_ text: (title: String, detail: String, fraction: Double?)) {
+        titleLabel.text = text.title
+        detailLabel.text = text.detail
+        percentLabel.text = text.fraction.map { "\(Int($0 * 100))%" }
+        percentLabel.isHidden = text.fraction == nil
+        bar.setFraction(text.fraction)
+    }
+}

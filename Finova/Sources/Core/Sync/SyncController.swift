@@ -484,6 +484,9 @@ final class SyncController {
         }
     }
 
+    /// The short background time for work that a screen started outside the sync queue.
+    func holdBackgroundTime(name: String) -> () -> Void { backgroundRunner.hold(name: name) }
+
     /// Registers the resume task. Call from `application(_:didFinishLaunchingWithOptions:)`:
     /// iOS requires it before the app finishes launching.
     func registerBackgroundTasks() {

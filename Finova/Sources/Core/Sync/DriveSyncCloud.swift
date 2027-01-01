@@ -49,6 +49,18 @@ protocol DriveAPI: AnyObject {
     func delete(id: String) throws
 }
 
+/// A folder that writes several files in one upload (a slot, `SlotDriveFolder`: every upload there sends the
+/// person's whole file again).
+protocol DriveBatchAPI: DriveAPI {
+    func create(_ files: [DriveNewFile]) throws
+}
+
+struct DriveNewFile {
+    let name: String
+    let properties: [String: String]
+    var data: Data
+}
+
 enum DriveSyncError: Error, LocalizedError {
     case notConnected
     case http(Int, String)
@@ -414,18 +426,27 @@ final class DriveSyncCloud: SyncTransport, @unchecked Sendable {
         guard !changes.isEmpty else { return }
         let cached = lock.withLock { nextSeq }
         var seq = try cached ?? nextFileNumber()
-        var start = 0
-        while start < changes.count {
+        var files: [DriveNewFile] = []
+        for start in stride(from: 0, to: changes.count, by: Self.maxChangesPerFile) {
             let batch = Array(changes[start..<min(start + Self.maxChangesPerFile, changes.count)])
-            let number = String(format: "%010d", seq)
-            _ = try api.create(
+            let number = String(format: "%010d", seq + files.count)
+            files.append(DriveNewFile(
                 name: "\(space).\(self.device).changes.\(number).jsonl",
-                properties: ["space": space, "kind": "changes", "device": self.device, "seq": String(seq)],
-                data: Self.encodeLines(batch))
-            seq += 1
+                properties: ["space": space, "kind": "changes", "device": self.device, "seq": String(seq + files.count)],
+                data: Self.encodeLines(batch)))
+        }
+        let sent = { [self] (count: Int) in
+            seq += count
             lock.withLock { nextSeq = seq }
             seqStore?.save(seq)
-            start += batch.count
+        }
+        if let together = api as? DriveBatchAPI {
+            try together.create(files)
+            return sent(files.count)
+        }
+        for file in files {
+            _ = try api.create(name: file.name, properties: file.properties, data: file.data)
+            sent(1)
         }
     }
 

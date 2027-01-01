@@ -368,6 +368,8 @@ final class GroupDetailsViewModel {
 
     enum DriveCopyRow: Equatable {
         case toggle
+        /// The copy is going on: what it does and how far it is.
+        case progress
         /// What the owner can do when the copy is not in step.
         case fix(GroupDriveCopy.State)
         /// Someone without an iPhone joins through the Drive files.
@@ -376,13 +378,43 @@ final class GroupDetailsViewModel {
 
     var keepsInDrive: Bool { GroupDriveCopy.target(groupId: groupId, account: account, db: db) != nil }
 
+    var driveCopyProblem: SyncCloudProblem? { GroupSyncController.shared.driveCopyProblem(groupId: groupId) }
+
     var driveCopyState: GroupDriveCopy.State { GroupSyncController.shared.driveCopyState(groupId: groupId) }
+
+    var driveCopyStep: GroupDriveCopy.Step? { GroupSyncController.shared.driveCopyStep(groupId: groupId) }
+
+    /// Title, detail and how full the bar is (nil: not known yet).
+    static func progressText(_ step: GroupDriveCopy.Step) -> (title: String, detail: String, fraction: Double?) {
+        switch step {
+        case .preparing: return ("groups.both.step.preparing".localized, "groups.both.step.preparing.detail".localized, nil)
+        case .checking: return ("groups.both.step.checking".localized, "groups.both.step.checking.detail".localized, nil)
+        case .sending(let sent, let total):
+            return ("groups.both.step.sending".localized,
+                    "groups.both.step.sending.detail".localized(SyncProgressPresenter.number(sent), SyncProgressPresenter.number(total)),
+                    total > 0 ? Double(sent) / Double(total) : nil)
+        }
+    }
+
+    /// Why the last copy stopped, in words the person can act on.
+    static func stoppedText(_ problem: SyncCloudProblem?) -> String {
+        switch problem {
+        case .offline?: return "groups.both.stopped.offline".localized
+        case .rateLimited?: return "groups.both.stopped.busy".localized
+        case .storageFull?: return "groups.both.stopped.full".localized
+        case .signedOut?: return "groups.both.detail.needsGoogle".localized
+        // The code tells us what to fix when the person sends a picture of it.
+        case .other(let code)?: return "groups.both.detail.failed".localized + " (\(code.prefix(60)))"
+        case nil: return "groups.both.detail.failed".localized
+        }
+    }
 
     /// Only the owner of an iCloud group, and not while the group moves.
     var driveCopyRows: [DriveCopyRow] {
         guard isOwner, let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db),
               !zone.isDrive, !zone.isPart, zone.ownedHere,
               !GroupLocalStore.moveBridges(account: account, db: db).contains(where: { $0.groupId == groupId }) else { return [] }
+        if driveCopyStep != nil { return [.toggle, .progress] }
         guard keepsInDrive else { return [.toggle] }
         switch driveCopyState {
         case .waiting, .inStep: return [.toggle, .invite]
@@ -393,6 +425,10 @@ final class GroupDetailsViewModel {
 
     func keepInDriveToo() async throws {
         let (groupId, account) = (groupId, account)
+        // A big group takes a while: it goes on for a moment when the person leaves the app, and the next
+        // sync continues from the last part that was sent.
+        let release = SyncController.shared.holdBackgroundTime(name: "Nituva group to Google Drive")
+        defer { release() }
         try await offMain { try GroupDriveService.shared.keepInDriveToo(groupId: groupId, account: account) }
     }
 

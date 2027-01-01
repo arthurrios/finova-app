@@ -137,7 +137,7 @@ enum DriveSlotError: Error, Equatable {
     case oldGroup
 }
 
-final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
+final class SlotDriveFolder: DriveBatchAPI, @unchecked Sendable {
     static let maxTries = 5
 
     private let store: DriveSlotStore
@@ -203,6 +203,16 @@ final class SlotDriveFolder: DriveAPI, @unchecked Sendable {
             // Kept only once Google has it: a failed send is sent again by sync with the same number.
             try journal.save(journal.load() + [entry])
             return Self.file(entry, slot: slot, revision: revision, person: me)
+        }
+    }
+
+    func create(_ files: [DriveNewFile]) throws {
+        guard !files.isEmpty else { return }
+        try lock.withLock {
+            let entries = files.map { DriveSlotEntry(id: UUID().uuidString.lowercased(), name: $0.name, properties: $0.properties, data: $0.data) }
+            let journal = journalFor(try whoAmI())
+            _ = try update(mySlotId()) { $0.add(entries) }
+            try journal.save(journal.load() + entries)
         }
     }
 

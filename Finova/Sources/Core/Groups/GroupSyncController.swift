@@ -204,6 +204,8 @@ final class GroupSyncController {
     private var lastListed = Date.distantPast
     /// The Drive copies of this login's iCloud groups (`GroupDriveCopy`), by group id.
     private var driveCopies: [String: GroupDriveCopy.State] = [:]
+    private var copyProblems: [String: SyncCloudProblem] = [:]
+    private var copySteps: [String: GroupDriveCopy.Step] = [:]
     /// How often the zone list is read from iCloud on a normal pass (a push or launch reads it at once).
     static let listInterval: TimeInterval = 300
 
@@ -260,9 +262,7 @@ final class GroupSyncController {
             if target.isDrive, let driveBackend {
                 let device = db.syncDeviceId
                 return DriveGroupCloud(target: target, backend: driveBackend, keys: keys, device: device,
-                                       seqStore: UserDefaultsDriveSeqStore(space: DriveGroupCloud.space(groupId: target.groupId)
-                                                                               + target.storeVariant,
-                                                                           device: device))
+                                       seqStore: UserDefaultsDriveSeqStore(space: GroupDriveCopy.seqSpace(target, db: db), device: device))
             }
             #if DEMO
             return DemoNoICloudCloud()
@@ -301,6 +301,26 @@ final class GroupSyncController {
     var statuses: [String: GroupSyncStatus] { runLock.withLock { statusByGroup } }
     /// How the Drive copy of an iCloud group is doing. Does not wait for a sync that is going on.
     func driveCopyState(groupId: String) -> GroupDriveCopy.State { copyLock.withLock { driveCopies[groupId] } ?? .waiting }
+    /// Why the last copy stopped (`.failed`).
+    func driveCopyProblem(groupId: String) -> SyncCloudProblem? { copyLock.withLock { copyProblems[groupId] } }
+    /// What the copy does now; nil when it does nothing, or so little that it is not worth showing.
+    func driveCopyStep(groupId: String) -> GroupDriveCopy.Step? { copyLock.withLock { copySteps[groupId] } }
+
+    /// Any thread. The screen of the group follows `driveCopyStepChanged` (object: the group id).
+    func noteCopyStep(_ step: GroupDriveCopy.Step?, _ groupId: String) {
+        let isNews = copyLock.withLock { () -> Bool in
+            defer { copySteps[groupId] = step }
+            return copySteps[groupId] != step
+        }
+        if isNews { DispatchQueue.main.async { NotificationCenter.default.post(name: .driveCopyStepChanged, object: groupId) } }
+    }
+
+    private func noteCopyFailure(_ error: Error, _ groupId: String) {
+        Logger.errorCode("[Groups] Drive copy stopped:", error)
+        copyLock.withLock { copyProblems[groupId] = SyncCloudProblem.classify(error) }
+        noteCopy(DriveRESTClient.needsReconnect(error) ? .needsGoogle : .failed, groupId)
+    }
+
     private func noteCopy(_ state: GroupDriveCopy.State, _ groupId: String) {
         let isNews = copyLock.withLock { () -> Bool in
             defer { driveCopies[groupId] = state }
@@ -360,7 +380,7 @@ final class GroupSyncController {
             }
             if !target.ownedHere { memberPlaceStep(target, account: account) }
             if target.ownedHere { ownerMoveStep(target, account: account) } else { memberMoveStep(target, account: account) }
-            if !shouldStop() { runDriveCopy(of: target, account: account) }
+            if !shouldStop() { runDriveCopy(of: target, account: account, shouldStop: shouldStop) }
         }
         // After the Drive runs: a member's "on Drive" note may have just come in.
         for bridge in GroupLocalStore.moveBridges(account: account, db: db)
@@ -401,7 +421,7 @@ final class GroupSyncController {
     /// to iCloud in the same pass. A failure stays on the copy: iCloud's sync is not touched by it.
     /// Returns what stopped it.
     @discardableResult
-    private func runDriveCopy(of main: GroupZoneTarget, account: String) -> Error? {
+    private func runDriveCopy(of main: GroupZoneTarget, account: String, shouldStop: () -> Bool = { false }) -> Error? {
         let groupId = main.groupId
         guard let copy = GroupDriveCopy.target(groupId: groupId, account: account, db: db), driveBackend != nil,
               isHydrated(groupId: groupId, account: account) else { return nil }
@@ -413,6 +433,7 @@ final class GroupSyncController {
             noteCopy(.needsKey, groupId)
             return DriveGroupError.noKey
         }
+        var problem: Error?
         do {
             // Who may open the files, on every pass: a change made without Google is caught up here. First, so
             // a removed person does not get what this pass sends.
@@ -424,7 +445,8 @@ final class GroupSyncController {
                 GroupChangeLog.record(changes, db: db)
                 onChanges?(changes)
             }
-            let report = try run(copy, account: account)
+            let report = try run(copy, account: account, shouldStop: shouldStop)
+            guard report.status != .interrupted else { return nil }
             guard driveCopyState(groupId: groupId) != .gone else { return DriveGroupError.folderNotReachable }
             try permissions.get()
             if report.changed.contains(where: { $0.table == GroupWire.membersTable }) {
@@ -432,15 +454,19 @@ final class GroupSyncController {
             }
             // Every limited person's part follows the group. Their row says where it is: sent after the part is whole.
             let hasNews = !fromParts.isEmpty || !report.changed.isEmpty || report.pushedChanges > 0
-            if driveParts?.fill(copy, account: account, hasNews: hasNews) == true { _ = try run(copy, account: account) }
-            let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: main.place, variant: main.storeVariant)
-            if store.dirtyFieldCount() > 0 { _ = try run(main, account: account) }
-            return nil
+            if !shouldStop(), driveParts?.fill(copy, account: account, hasNews: hasNews) == true { _ = try run(copy, account: account) }
         } catch {
             logWarning("[Groups] \(groupId.prefix(8)) Drive copy waits: \(error)")
-            noteCopy(DriveRESTClient.needsReconnect(error) ? .needsGoogle : .failed, groupId)
-            return error
+            noteCopyFailure(error, groupId)
+            problem = error
         }
+        // What came from Drive goes on to iCloud. Trouble there is iCloud's, not the copy's.
+        let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: main.place, variant: main.storeVariant)
+        guard store.dirtyFieldCount() > 0, !shouldStop() else { return problem }
+        do { _ = try run(main, account: account) } catch {
+            logWarning("[Groups] \(groupId.prefix(8)) iCloud after the Drive copy waits: \(error)")
+        }
+        return problem
     }
 
     /// After a run with a group's Drive files: what the website needs to open them, in the person's own app folder.
@@ -699,13 +725,25 @@ final class GroupSyncController {
     /// `bridge`: the owner's old iCloud zone of a group that moved to Drive (`GroupCloudMove`):
     /// synced, but not registered as the group's place, and no share or status follow-ups.
     @discardableResult
-    func run(_ target: GroupZoneTarget, account: String, bridge: Bool = false) throws -> SyncRunReport {
+    func run(_ target: GroupZoneTarget, account: String, bridge: Bool = false,
+             shouldStop: () -> Bool = { false }) throws -> SyncRunReport {
         runLock.lock()
         defer { runLock.unlock() }
+        let isCopy = target.isDrive && GroupDriveCopy.target(groupId: target.groupId, account: account, db: db) == target
+        guard isCopy else { return try runOnce(target, account: account, bridge: bridge, isCopy: false, shouldStop: shouldStop) }
+        // The person turned it on and waits: their steps end there, not with this run.
+        let waits = driveCopyStep(groupId: target.groupId) != nil
+        defer { if !waits { noteCopyStep(nil, target.groupId) } }
+        do { return try runOnce(target, account: account, bridge: true, isCopy: true, shouldStop: shouldStop) } catch {
+            noteCopyFailure(error, target.groupId)
+            throw error
+        }
+    }
+
+    private func runOnce(_ target: GroupZoneTarget, account: String, bridge: Bool, isCopy: Bool,
+                         shouldStop: () -> Bool) throws -> SyncRunReport {
         let groupId = target.groupId
-        // The Drive copy of an iCloud group is carried across like the old place of a group that moved.
-        let isCopy = target.isDrive && GroupDriveCopy.target(groupId: groupId, account: account, db: db) == target
-        let bridge = bridge || isCopy
+        // The Drive copy of an iCloud group is carried across like the old place of a group that moved (`bridge`).
         let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: target.place,
                                               variant: target.storeVariant, backup: backup)
         let wasHydrated = store.firstPullDone
@@ -742,8 +780,25 @@ final class GroupSyncController {
                 Self.afterApply(Set(keys), db: db)
             }
         }
-        let session = SyncSession(store: store, cloud: guarded, clock: clock) { [db] changed in
+        let session = SyncSession(store: store, cloud: guarded, clock: clock,
+                                  pushBatchSize: isCopy ? GroupDriveCopy.rowsPerUpload : 100) { [db] changed in
             Self.afterApply(changed, db: db)
+        }
+        if isCopy {
+            session.onSendStart = { [unowned self] total in
+                if driveCopyStep(groupId: groupId) != nil || total >= GroupDriveCopy.showsFrom {
+                    noteCopyStep(.sending(0, of: total), groupId)
+                }
+            }
+            session.onProgress = { [unowned self] progress in
+                let shown = driveCopyStep(groupId: groupId) != nil
+                switch progress {
+                case .downloading, .saving: if shown { noteCopyStep(.checking, groupId) }
+                case .sending(let sent, let total):
+                    if shown || total >= GroupDriveCopy.showsFrom { noteCopyStep(.sending(sent, of: total), groupId) }
+                case .started, .finished: break
+                }
+            }
         }
         // The person waits for a group's first download: the full sync screen.
         // Not for a group this phone just made, and not for Drive, which has screens of its own.
@@ -766,7 +821,11 @@ final class GroupSyncController {
             }
         }
         var report: SyncRunReport
-        do { report = try session.run() } catch {
+        do {
+            report = try withoutActuallyEscaping(shouldStop) { stop in
+                try session.run(isCopy ? SyncRunOptions(shouldStop: stop) : SyncRunOptions())
+            }
+        } catch {
             // Sending into a zone that is gone fails: the same as a gone zone.
             guard zone.zoneWasDeleted else { throw error }
             report = SyncRunReport()
@@ -896,7 +955,7 @@ final class GroupSyncController {
             }
         }
         if target.isDrive, report.pushedChanges > 0 { onDriveSent?(groupId) }
-        if isCopy { noteCopy(.inStep, groupId) }
+        if isCopy { noteCopy(report.status == .ok ? .inStep : .waiting, groupId) }
         publishWebAccess(target, account: account)
         if !bridge, store.firstPullDone {
             if GroupLocalStore.isCopying(groupId: groupId, account: account, db: db) {

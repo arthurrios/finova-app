@@ -78,6 +78,8 @@ final class MoveDrive {
     var parts: [String: [Slot]] = [:]
     /// Set to make sharing fail, as with no internet.
     var sharingFails = false
+    /// Uploads that still work before the internet drops; nil = it never drops.
+    var uploadsLeft: Int?
     private var counter = 0
     let lock = NSRecursiveLock()
 
@@ -244,6 +246,10 @@ final class MoveFolderView: DriveAPI {
 
     func create(name: String, properties: [String: String], data: Data) throws -> DriveFile {
         guard try reach() != "reader" else { throw DriveSyncError.http(403, "read only") }
+        if let left = drive.uploadsLeft {
+            guard left > 0 else { throw URLError(.networkConnectionLost) }
+            drive.uploadsLeft = left - 1
+        }
         let file = DriveFile(id: drive.nextId("file-"), name: name, appProperties: properties,
                              owners: [DriveFileOwner(permissionId: me)])
         drive.lock.withLock { drive.files[file.id] = .init(file: file, folder: folder, data: data) }
@@ -364,8 +370,9 @@ final class GroupCloudMoveTests: XCTestCase {
             driveIdentity: { [google] in google.me }, driveConnected: { true }, relay: relay,
             makeCloud: { [unowned self] target in
                 guard target.isDrive else { return MoveICloudView(self.iCloud, saver: self.iCloudId) }
-                let seq = self.seqStores[target.zoneOwner] ?? MemoryDriveSeqStore()
-                self.seqStores[target.zoneOwner] = seq
+                let space = GroupDriveCopy.seqSpace(target, db: self.db)
+                let seq = self.seqStores[space] ?? MemoryDriveSeqStore()
+                self.seqStores[space] = seq
                 return DriveGroupCloud(target: target, backend: self.google, keys: self.keys,
                                        device: self.deviceId, seqStore: seq)
             })
@@ -401,6 +408,12 @@ final class GroupCloudMoveTests: XCTestCase {
                 "UPDATE Transactions SET shared_group_id = ?, user_id = ?, created_by_uid = ? WHERE uuid = ?;",
                 [GroupCloudMoveTests.groupId, account, account, uuid]))
             return uuid
+        }
+
+        func addMany(_ count: Int) throws {
+            XCTAssertTrue(db.runStatement("BEGIN;", []))
+            for index in 0..<count { _ = try add("Item \(index)") }
+            XCTAssertTrue(db.runStatement("COMMIT;", []))
         }
 
         func title(_ uuid: String) -> String? {
@@ -1109,6 +1122,46 @@ final class GroupCloudMoveTests: XCTestCase {
         XCTAssertEqual(ana.controller.driveCopyState(groupId: Self.groupId), .inStep)
         try joinCarlaOnDrive()
         XCTAssertEqual(carla.groupTitles(), ["Groceries", "Milk"])
+    }
+
+    /// A first copy that stops half way says why, and the next one sends only what is left (Arthur, 2027-01-01).
+    func testACopyThatStopsSaysWhyAndContinues() throws {
+        let usual = GroupDriveCopy.rowsPerUpload
+        GroupDriveCopy.rowsPerUpload = 100
+        defer { GroupDriveCopy.rowsPerUpload = usual }
+        _ = try iCloudCasaOfTwo()
+        try ana.addMany(230)
+        ana.service.onCopyStep = { [unowned self] in ana.controller.noteCopyStep($1, $0) }
+        // Two parts of 100 rows go, then the internet drops.
+        drive.uploadsLeft = 2
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        XCTAssertEqual(ana.controller.driveCopyState(groupId: Self.groupId), .failed)
+        XCTAssertEqual(ana.controller.driveCopyProblem(groupId: Self.groupId), .offline)
+        XCTAssertNil(ana.controller.driveCopyStep(groupId: Self.groupId), "the row goes when the work ends")
+        XCTAssertEqual(drive.files.values.filter { $0.file.appProperties?["kind"] == "changes" }.count, 2)
+
+        drive.uploadsLeft = nil
+        ana.syncAll()
+        XCTAssertEqual(ana.controller.driveCopyState(groupId: Self.groupId), .inStep)
+        XCTAssertEqual(drive.files.values.filter { $0.file.appProperties?["kind"] == "changes" }.count, 3, "only the rest")
+        try joinCarlaOnDrive()
+        XCTAssertEqual(carla.groupTitles().count, 231)
+    }
+
+    func testIOSStopsTheCopyBetweenParts() throws {
+        let usual = GroupDriveCopy.rowsPerUpload
+        GroupDriveCopy.rowsPerUpload = 100
+        defer { GroupDriveCopy.rowsPerUpload = usual }
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try ana.addMany(150)
+        let before = drive.files.count
+        ana.controller.runAll(account: ana.account, shouldStop: { [drive] in drive!.files.count > before })
+        XCTAssertEqual(ana.controller.driveCopyState(groupId: Self.groupId), .waiting)
+        ana.syncAll()
+        XCTAssertEqual(ana.controller.driveCopyState(groupId: Self.groupId), .inStep)
+        try joinCarlaOnDrive()
+        XCTAssertEqual(carla.groupTitles().count, 151)
     }
 
     func testOffAndOnAgain() throws {

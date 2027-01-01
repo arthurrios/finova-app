@@ -50,6 +50,29 @@ enum GroupDriveCopy {
         return !id.hasPrefix("_")
     }
 
+    /// What the copy is doing now, for the group's screen.
+    enum Step: Equatable {
+        /// The backup, and the newest rows from iCloud.
+        case preparing
+        /// Looking at what Google Drive has.
+        case checking
+        case sending(Int, of: Int)
+    }
+
+    /// Rows sent in one upload. A slot goes up whole each time, so 100 at a time (as in iCloud) sent a big
+    /// group's file dozens of times, and the first copy did not end before the iPhone slept (2027-01-01).
+    static var rowsPerUpload = 1000
+    /// A sync by itself shows its steps only when it has this much to send.
+    static let showsFrom = 200
+
+    /// Where this phone keeps the next number of its change files. New files start at 1 again: readers wait
+    /// for a number that is missing. So each copy has its own count; the other Drive groups keep theirs.
+    static func seqSpace(_ target: GroupZoneTarget, db: DBHelper) -> String {
+        let base = DriveGroupCloud.space(groupId: target.groupId) + target.storeVariant
+        guard let folder = target.driveFolderId, place(groupId: target.groupId, db: db) == folder else { return base }
+        return base + ".copy." + DriveSlotPlace.folderId(folder)
+    }
+
     enum State: Equatable {
         /// Not synced yet since the app started.
         case waiting
@@ -79,6 +102,8 @@ extension GroupDriveService {
         guard !GroupLocalStore.moveBridges(account: account, db: db).contains(where: { $0.groupId == groupId }) else {
             throw DriveGroupError.stillMoving
         }
+        onCopyStep(groupId, .preparing)
+        defer { onCopyStep(groupId, nil) }
         let backend = try backend()
         if let copy = GroupDriveCopy.target(groupId: groupId, account: account, db: db), let folder = copy.driveFolderId,
            try backend.folderOwner(folder) == backend.myPermissionId() {

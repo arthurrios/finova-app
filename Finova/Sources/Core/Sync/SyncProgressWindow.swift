@@ -328,7 +328,7 @@ private final class SyncCloudHero: UIView {
 
 /// A rounded bar with a magenta gradient fill that springs to each new value and a light sheen
 /// that sweeps across it. With no total yet it shows a gliding segment instead.
-private final class SyncProgressBar: UIView {
+final class SyncProgressBar: UIView {
     private let fill = CAGradientLayer()
     private let sheen = CAGradientLayer()
     private var fraction: Double?
