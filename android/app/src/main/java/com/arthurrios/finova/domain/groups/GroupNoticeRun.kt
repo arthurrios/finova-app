@@ -75,6 +75,8 @@ class GroupNoticeRun(
             sendPhotoToOwner(groupId, account)
         }
         val pushed = pushToken() ?: return wrote
+        // A limited person gets no push: it would say what they may not see ([FamilyAlertRules] tells them).
+        if (FamilySettings(local).isLimited(account, groupId)) return wrote
         val token = if (alertsOn(groupId, account)) pushed else ""
         if (viewOnly) sendAddressToOwner(token, groupId, account)
         else if (data.setMyToken(token, groupId, account, local.deviceId)) wrote = true
