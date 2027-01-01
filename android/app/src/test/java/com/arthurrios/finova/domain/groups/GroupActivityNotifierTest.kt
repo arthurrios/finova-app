@@ -136,6 +136,32 @@ class GroupActivityNotifierTest {
         assertEquals("Bruno added an expense, ${en.money(1000, "USD")} to the wallet Viagem in Casa", notices[0].body)
     }
 
+    /** Between two wallets there is no main row: the sender's entry tells it. With one, the main row does. */
+    @Test fun aTransferBetweenWalletsIsToldOnce() {
+        fun leg(id: String, kind: String, wallet: String) = Row(SyncRowKey("wallet_entries", id), b, null, SyncRowState(mapOf(
+            "wallet_uuid" to text(wallet), "kind" to text(kind), "amount_minor" to int(1000), "date" to int(0), "transfer_uuid" to text("t"),
+        )))
+        val legs = listOf(leg("e-out", "transfer_out", "w-1"), leg("e-in", "transfer_in", "w-2"))
+        fun lookup(hasMain: Boolean) = GroupActivityNotifier.RowLookup { table, column, value ->
+            when {
+                table == "Wallets" && column == "uuid" -> mapOf("name" to value, "currency" to "BRL")
+                table == "Transactions" && column == "wallet_transfer_uuid" && hasMain -> mapOf("uuid" to "m")
+                else -> null
+            }
+        }
+        assertEquals(listOf("Bruno added a transfer, ${en.money(1000, "BRL")} to the wallet w-1 in Casa"), GroupActivityNotifier.notices(run(legs), casa(), en, lookup(false)).map { it.body })
+        assertTrue(GroupActivityNotifier.notices(run(legs), casa(), en, lookup(true)).isEmpty())
+    }
+
+    @Test fun aBudgetSaysWhoseItIsInItsOwnMoney() {
+        fun budget(key: String) = Row(SyncRowKey("currency_budgets", "b"), b, null, SyncRowState(mapOf(
+            "currency" to text(key), "amount" to int(5000), "month_date" to int(1_767_225_600))))
+        val lookup = GroupActivityNotifier.RowLookup { table, _, value -> if (table == "Wallets" && value == "w") mapOf("name" to "Nubank", "currency" to "USD") else null }
+        fun body(key: String) = GroupActivityNotifier.notices(run(listOf(budget(key))), casa(), en, lookup).single().body
+        assertTrue(body("all"), body("all").contains("All wallets") && body("all").contains(en.money(5000, "BRL")))
+        assertTrue(body("wallet:w"), body("wallet:w").contains("Nubank") && body("wallet:w").contains(en.money(5000, "USD")))
+    }
+
     /** Test row 22: each person hears of the other's change of one row; the maker is per run. */
     @Test fun bothEditOneRowAndEachIsTold() {
         val before = SyncRowState(mapOf("title" to text("Groceries"), "amount" to int(5000)))

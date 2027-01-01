@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -57,6 +58,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.wallet.AllCurrenciesMonth
 import com.arthurrios.finova.domain.wallet.BudgetKey
+import com.arthurrios.finova.domain.wallet.PlanKey
 import com.arthurrios.finova.ui.components.RoundIconButton
 import com.arthurrios.finova.ui.components.ScreenHeader
 import com.arthurrios.finova.ui.format.HiddenValue
@@ -71,10 +73,7 @@ import com.arthurrios.finova.ui.wallets.WalletProgress
 import com.arthurrios.finova.ui.wallets.WalletText
 import java.time.YearMonth
 
-/** Checked against Gray100 and Gray200 for contrast (iOS AllCurrenciesBudgetViewModel.palette). */
-private val Palette = listOf(Color(0xFF2A9DB0), Color(0xFFE8833A), Color(0xFF4F6BED), Color(0xFF1FA342))
-
-private fun BudgetsTabUiState.color(currency: String): Color = colorIndex(currency)?.let { Palette[it % Palette.size] } ?: FinovaColors.MainMagenta
+private fun BudgetsTabUiState.color(currency: String): Color = if (currency == PlanKey.ALL) FinovaColors.Gray400 else com.arthurrios.finova.ui.wallets.partColor(colorIndex(currency))
 
 /** "Main account" for the main currency, the currency's name for the others. */
 @Composable
@@ -87,10 +86,10 @@ fun itemTitle(item: BudgetItem, state: BudgetsTabUiState): String = when (item) 
     }
 }
 
-/** A [BudgetKey]'s name: the wallet's for a plan of its own, the currency's symbol, or "R$ wallets" for the main-currency wallets. */
+/** A [BudgetKey]'s name: the main account's, the wallet's for a plan of its own, the currency's symbol, or "R$ wallets" for the main-currency wallets. */
 @Composable
 private fun keyLabel(key: String, state: BudgetsTabUiState): String =
-    state.ownPlans[key]?.name ?: if (BudgetKey.isMainWallets(key)) stringResource(R.string.wallet_balances_currency_group, FxFormat.symbol(BudgetKey.currency(key)))
+    if (key == PlanKey.ALL) stringResource(R.string.split_not_in_wallet) else if (key == state.mainCurrency) com.arthurrios.finova.ui.wallets.mainAccountName() else state.ownPlans[key]?.name ?: if (BudgetKey.isMainWallets(key)) stringResource(R.string.wallet_balances_currency_group, FxFormat.symbol(BudgetKey.currency(key)))
     else FxFormat.symbol(key)
 
 /** "Main · R$", "US dollar · US$"; the main-currency wallets need no symbol after their name. */
@@ -107,6 +106,9 @@ fun BudgetsTabScreen(
     viewModel: BudgetsTabViewModel,
     onOpenMainSettings: () -> Unit,
     onOpenWalletSettings: (String) -> Unit,
+    /** The month's total for every wallet, and the part of each. */
+    onSplitTotal: (YearMonth) -> Unit = {},
+    onManageWallets: () -> Unit = {},
     currencyContent: @Composable (String) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -140,10 +142,10 @@ fun BudgetsTabScreen(
             },
         )
         if (!state.isLoaded) return@Column
-        if (state.items.size > 1) AccountSwitcher(state, viewModel)
+        if (state.items.size > 1) AccountSwitcher(state, viewModel, onManageWallets)
         Box(Modifier.weight(1f)) {
             when (val s = state.selected) {
-                BudgetItem.All -> AllCurrenciesContent(state, viewModel)
+                BudgetItem.All -> AllCurrenciesContent(state, viewModel, onSplitTotal)
                 is BudgetItem.Currency -> currencyContent(s.code)
             }
         }
@@ -154,6 +156,10 @@ fun BudgetsTabScreen(
             title = { Text(stringResource(R.string.budgets_tab_settings_pick)) },
             text = {
                 Column {
+                    // The total for every wallet first, with its split.
+                    TextButton(onClick = { askCurrency = false; onSplitTotal(YearMonth.now()) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.budgets_tab_all))
+                    }
                     state.items.filterIsInstance<BudgetItem.Currency>().forEach { item ->
                         TextButton(onClick = { askCurrency = false; openSettings(item.code) }, modifier = Modifier.fillMaxWidth()) {
                             Text(itemSubtitle(item, state))
@@ -169,7 +175,7 @@ fun BudgetsTabScreen(
 
 /** The compact switcher under the header: the picked item, and a menu with each item's month line. */
 @Composable
-private fun AccountSwitcher(state: BudgetsTabUiState, viewModel: BudgetsTabViewModel) {
+private fun AccountSwitcher(state: BudgetsTabUiState, viewModel: BudgetsTabViewModel, onManage: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val main = state.mainCurrency
     Box(Modifier.padding(start = Spacing.S4, end = Spacing.S4, top = Spacing.S3)) {
@@ -198,9 +204,20 @@ private fun AccountSwitcher(state: BudgetsTabUiState, viewModel: BudgetsTabViewM
                     leadingIcon = (item as? BudgetItem.Currency)?.let { c ->
                         { Box(Modifier.size(10.dp).clip(CircleShape).background(state.color(c.code))) }
                     },
+                    trailingIcon = if (item == state.selected) {
+                        { Icon(Icons.Filled.Check, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                    // The single budgets are parts of "All wallets": one step to the right.
+                    modifier = if (item is BudgetItem.Currency) Modifier.padding(start = Spacing.S4) else Modifier,
                     onClick = { open = false; viewModel.show(item) },
                 )
             }
+            HorizontalDivider(color = FinovaColors.Gray300)
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.wallet_switcher_manage), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_lucide_icon_wallet), null, tint = FinovaColors.Gray600, modifier = Modifier.size(18.dp)) },
+                onClick = { open = false; onManage() },
+            )
         }
     }
 }
@@ -217,7 +234,8 @@ private fun monthLine(state: BudgetsTabUiState, item: BudgetItem): String? {
             stringResource(R.string.budgets_tab_all_of_plain, prefix + whole(month.totalUsed, state.mainCurrency), prefix + whole(month.totalBudget, state.mainCurrency))
         }
         is BudgetItem.Currency -> month.ownFigures(item.code)?.let {
-            stringResource(R.string.budgets_tab_all_of_plain, whole(it.used, it.currency), whole(it.budget, it.currency))
+            if (it.budget <= 0) whole(it.used, it.currency) + " " + stringResource(R.string.budgets_tab_all_no_limit)
+            else stringResource(R.string.budgets_tab_all_of_plain, whole(it.used, it.currency), whole(it.budget, it.currency))
         }
     }
 }
@@ -237,7 +255,7 @@ private fun plain(state: BudgetsTabUiState, amount: Long, currency: String): Str
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AllCurrenciesContent(state: BudgetsTabUiState, viewModel: BudgetsTabViewModel) {
+private fun AllCurrenciesContent(state: BudgetsTabUiState, viewModel: BudgetsTabViewModel, onSplitTotal: (YearMonth) -> Unit) {
     if (state.summary.isEmpty) {
         Column(
             Modifier.fillMaxSize().padding(Spacing.S8),
@@ -257,7 +275,7 @@ private fun AllCurrenciesContent(state: BudgetsTabUiState, viewModel: BudgetsTab
     ) {
         if (state.summary.missingRates.isNotEmpty()) {
             Text(
-                stringResource(R.string.budgets_tab_all_no_rate, state.summary.missingRates.joinToString(", ") { FxFormat.symbol(it) }),
+                stringResource(R.string.budgets_tab_all_no_rate, state.summary.missingRates.map { keyLabel(it, state) }.joinToString(", ")),
                 style = FinovaType.TextXS, color = FinovaColors.Gray600,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(CornerRadius.Large)).background(Color(0x1FF5A623)).padding(Spacing.S3),
             )
@@ -274,7 +292,7 @@ private fun AllCurrenciesContent(state: BudgetsTabUiState, viewModel: BudgetsTab
                         Box(Modifier.size(8.dp).clip(CircleShape).background(state.color(code)))
                         Spacer(Modifier.width(Spacing.S1))
                         Text(
-                            if (code == main || BudgetKey.isMainWallets(code) || state.currency(code) == main) keyLabel(code, state)
+                            if (code == main || code == PlanKey.ALL || BudgetKey.isMainWallets(code) || state.currency(code) == main) keyLabel(code, state)
                             else if (code in state.ownPlans) keyLabel(code, state) + " → " + FxFormat.symbol(main) else stringResource(R.string.budgets_tab_all_legend_converted, FxFormat.symbol(code), FxFormat.symbol(main)),
                             style = FinovaType.TextXS, color = FinovaColors.Gray500,
                         )
@@ -298,7 +316,7 @@ private fun AllCurrenciesContent(state: BudgetsTabUiState, viewModel: BudgetsTab
             }
         }
         // Breakdown by currency.
-        state.month?.let { month -> Breakdown(state, month, onOpen = { viewModel.show(BudgetItem.Currency(it), month.month) }) }
+        state.month?.let { month -> Breakdown(state, month, onOpen = { if (it == PlanKey.ALL) onSplitTotal(month.month) else viewModel.show(BudgetItem.Currency(it), month.month) }) }
     }
 }
 
@@ -438,11 +456,13 @@ private fun Breakdown(state: BudgetsTabUiState, month: AllCurrenciesMonth, onOpe
                     seg.percentUsed?.let { Text("$it%", style = FinovaType.TextXS, color = if (it > 100) FinovaColors.MainRed else FinovaColors.Gray500) }
                 }
                 Text(
-                    plain(state, seg.usedOriginal, seg.currency) + " " + stringResource(R.string.budgets_tab_all_of, plain(state, seg.budgetOriginal, seg.currency)),
+                    plain(state, seg.usedOriginal, seg.currency) + " " +
+                        if (seg.budgetOriginal > 0) stringResource(R.string.budgets_tab_all_of, plain(state, seg.budgetOriginal, seg.currency)) else stringResource(R.string.budgets_tab_all_no_limit),
                     style = FinovaType.TextSM, color = FinovaColors.Gray700,
                 )
                 if (seg.isConverted) Text(
-                    stringResource(R.string.budgets_tab_all_of_plain, money(state, seg.usedMain, true), money(state, seg.budgetMain, true)),
+                    if (seg.budgetMain > 0) stringResource(R.string.budgets_tab_all_of_plain, money(state, seg.usedMain, true), money(state, seg.budgetMain, true))
+                    else money(state, seg.usedMain, true),
                     style = FinovaType.TextXS, color = FinovaColors.Gray500,
                 )
                 WalletProgress(seg.usedOriginal, seg.budgetOriginal)
@@ -459,7 +479,8 @@ private fun Breakdown(state: BudgetsTabUiState, month: AllCurrenciesMonth, onOpe
                 }
                 // Its own money still shows: a missing rate never hides a currency's figures.
                 Text(
-                    stringResource(R.string.budgets_tab_all_of_plain, plain(state, own.used, own.currency), plain(state, own.budget, own.currency)),
+                    if (own.budget > 0) stringResource(R.string.budgets_tab_all_of_plain, plain(state, own.used, own.currency), plain(state, own.budget, own.currency))
+                    else plain(state, own.used, own.currency) + " " + stringResource(R.string.budgets_tab_all_no_limit),
                     style = FinovaType.TextSM, color = FinovaColors.Gray700,
                 )
             }

@@ -144,7 +144,11 @@ data class AllCurrenciesBudgetSummary(
     companion object {
         val Empty = AllCurrenciesBudgetSummary("", YearMonth.of(2000, 1), emptyList(), emptyList())
 
-        fun of(histories: List<CurrencyBudgetHistory>, rates: RateBook, mainCurrency: String): AllCurrenciesBudgetSummary {
+        /**
+         * [totals]: what was set for every account together, by month. What no account has of it yet is
+         * a segment of its own ([PlanKey.ALL]), with nothing spent.
+         */
+        fun of(histories: List<CurrencyBudgetHistory>, rates: RateBook, mainCurrency: String, totals: Map<YearMonth, Long> = emptyMap()): AllCurrenciesBudgetSummary {
             val ordered = histories.sortedWith(compareBy<CurrencyBudgetHistory> { it.id != mainCurrency }.thenBy { it.id })
             val current = rates.current
             // The union of every currency's window, the newest MAXIMUM_WINDOW_MONTHS.
@@ -175,11 +179,15 @@ data class AllCurrenciesBudgetSummary(
                         convert(figures.second, item.currency, rate, mainCurrency), rate, item.key,
                     )
                 }
+                val left = (totals[month] ?: 0) - segments.sumOf { it.budgetMain }
+                if (left > 0) segments += AllCurrenciesMonth.Segment(
+                    mainCurrency, 0, left, 0, left, RateBook.Rate(FxMath.MICROS_PER_UNIT, RateBook.Source.SameCurrency), PlanKey.ALL,
+                )
                 return AllCurrenciesMonth(month, isForecast, month == current, segments, missing, unconverted)
             }
 
             return AllCurrenciesBudgetSummary(
-                mainCurrency, current, ordered.map { it.id },
+                mainCurrency, current, ordered.map { it.id } + (if (totals.isEmpty()) emptyList() else listOf(PlanKey.ALL)),
                 past.map { build(it, false) } + ahead.map { build(it, true) },
             )
         }

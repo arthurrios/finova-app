@@ -53,6 +53,8 @@ data class SwitcherAccount(
     val walletUuid: String?, val currency: String, val name: String?, val balance: Long,
     /** Set on "All wallets" ([walletUuid] is then [AllWallets.ACCOUNT_ID]). */
     val all: AllShown? = null,
+    /** Left out of "All wallets" by the person. */
+    val isOut: Boolean = false,
 )
 
 /** What "All wallets" counts, for its chip, its picker row and its card. */
@@ -621,6 +623,10 @@ class WalletsViewModel(
         })
     }
 
+    /** The bank the main account is, for someone with one wallet per bank. It is the person's own: a group's has none. */
+    val canNameMain: Boolean get() = accounts != null && groupId == null
+    fun nameMain(name: String) { viewModelScope.launch { accounts?.setMainName(name) } }
+
     /** An expense paid with a wallet's card: a purchase like any other. The card says whose it is. */
     suspend fun addCardPurchase(draft: com.arthurrios.finova.domain.series.TransactionDraft, mode: com.arthurrios.finova.ui.addtransaction.AddMode, installments: Int) {
         when (mode) {
@@ -645,9 +651,9 @@ class WalletsViewModel(
         if (service.wallets().isEmpty()) return listOf(main)
         val all = allWallets()
         val total = all.balance(main.balance, day)
-        val items = mutableListOf(SwitcherAccount(AllWallets.ACCOUNT_ID, service.mainCurrency, null, total.minor, shown(all, total)), main)
+        val items = mutableListOf(SwitcherAccount(AllWallets.ACCOUNT_ID, service.mainCurrency, null, total.minor, shown(all, total)), main.copy(isOut = !all.showsMain))
         for (group in service.balancesByCurrency(day)) for (w in group.wallets) {
-            items += SwitcherAccount(w.uuid, w.currency, w.name, service.balance(w.uuid, day))
+            items += SwitcherAccount(w.uuid, w.currency, w.name, service.balance(w.uuid, day), isOut = !all.shows(w))
         }
         return items
     }

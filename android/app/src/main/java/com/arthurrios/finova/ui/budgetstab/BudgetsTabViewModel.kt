@@ -16,12 +16,14 @@ import com.arthurrios.finova.domain.wallet.RateBook
 import com.arthurrios.finova.domain.wallet.WalletBudgetHistory
 import com.arthurrios.finova.domain.wallet.WalletService
 import com.arthurrios.finova.ui.history.HistorySpan
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -57,6 +59,8 @@ data class BudgetsTabUiState(
     val todayRates: Map<String, Long> = emptyMap(),
     /** Wallets with a budget of their own, by plan key. */
     val ownPlans: Map<String, com.arthurrios.finova.domain.wallet.Wallet> = emptyMap(),
+    /** The plans in the wallets' order, as the split form shows them. */
+    val planOrder: List<String> = emptyList(),
 ) {
     /** The currency an item's money is in. */
     fun currency(code: String): String = ownPlans[code]?.currency ?: com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
@@ -80,9 +84,9 @@ data class BudgetsTabUiState(
     val hasStandInRates: Boolean
         get() = pastMonths.any { m -> m.segments.any { it.rate.source == RateBook.Source.TodayForPast } }
 
-    /** Main magenta; the others from a fixed list, in A→Z order. */
-    fun colorIndex(currency: String): Int? =
-        if (currency == summary.mainCurrency) null else summary.currencies.filter { it != summary.mainCurrency }.indexOf(currency).coerceAtLeast(0)
+    /** The same colours as in the split form: main first, the plans in the wallets' order, then the rest. */
+    fun colorIndex(currency: String): Int =
+        if (currency == summary.mainCurrency) 0 else (planOrder + summary.currencies.filter { it != summary.mainCurrency && it !in planOrder }).indexOf(currency) + 1
 }
 
 /**
@@ -109,6 +113,7 @@ class BudgetsTabViewModel(
     val state: StateFlow<BudgetsTabUiState> = _state
 
     private var mainHistory: CurrencyBudgetHistory? = null
+    private var totals: Map<YearMonth, Long> = emptyMap()
     private var histories: List<CurrencyBudgetHistory> = emptyList()
     private var refresh: Job? = null
     private val selectionKey get() = "budgetsTab.selected.$uid"
@@ -133,6 +138,26 @@ class BudgetsTabViewModel(
     private suspend fun load() {
         val main = mainHistory ?: return
         val now = today()
+        // Many reads of the database: not on the main thread.
+        val (own, codes, order) = withContext(Dispatchers.Default) { readPlans(main, now) }
+        val items = if (codes.isEmpty()) listOf<BudgetItem>(BudgetItem.Currency(main.currency))
+        else listOf(BudgetItem.All, BudgetItem.Currency(main.currency)) + codes.map { BudgetItem.Currency(it) }
+        val saved = BudgetItem.of(prefs.getString(selectionKey, null)) ?: BudgetItem.All
+        var selected = if (saved in items) saved else items.first()
+        // Free opens on the main currency; "All currencies" is Plus.
+        if (selected == BudgetItem.All && !allCurrencies(false)) selected = BudgetItem.Currency(main.currency)
+        val cached = cachedRates()
+        _state.update { it.copy(ownPlans = own, planOrder = order) }
+        apply(cached, items, selected)
+        refresh?.cancel()
+        refresh = viewModelScope.launch {
+            val fresh = refreshedRates(cached)
+            if (fresh != cached) apply(fresh, items, selected = _state.value.selected)
+        }
+    }
+
+    /** Reads every budget's history and the totals. Returns the wallets with a plan of their own, the other budgets, and the plans in the wallets' order. */
+    private suspend fun readPlans(main: CurrencyBudgetHistory, now: LocalDate): Triple<Map<String, com.arthurrios.finova.domain.wallet.Wallet>, List<String>, List<String>> {
         val since = YearMonth.from(now).minusMonths(BudgetHistory.MINIMUM_WINDOW_MONTHS - 1L)
         val own = wallets.ownPlans()
         val codes = wallets.budgetCurrencies(since) + own.keys
@@ -142,24 +167,15 @@ class BudgetsTabViewModel(
             val reader = WalletBudgetHistory(if (code in own) code else currency, wallets)
             CurrencyBudgetHistory(currency, reader.history(now), reader.forecast(now), key = code.takeIf { it != currency })
         }
-        val items = if (codes.isEmpty()) listOf<BudgetItem>(BudgetItem.Currency(main.currency))
-        else listOf(BudgetItem.All, BudgetItem.Currency(main.currency)) + codes.map { BudgetItem.Currency(it) }
-        val saved = BudgetItem.of(prefs.getString(selectionKey, null)) ?: BudgetItem.All
-        var selected = if (saved in items) saved else items.first()
-        // Free opens on the main currency; "All currencies" is Plus.
-        if (selected == BudgetItem.All && !allCurrencies(false)) selected = BudgetItem.Currency(main.currency)
-        val cached = cachedRates()
-        _state.update { it.copy(ownPlans = own) }
-        apply(cached, items, selected)
-        refresh?.cancel()
-        refresh = viewModelScope.launch {
-            val fresh = refreshedRates(cached)
-            if (fresh != cached) apply(fresh, items, selected = _state.value.selected)
-        }
+        val open = YearMonth.from(now)
+        totals = (-(BudgetHistory.MAXIMUM_WINDOW_MONTHS - 1L)..com.arthurrios.finova.domain.history.BudgetForecast.MONTHS_AHEAD.toLong()).map(open::plusMonths)
+            .mapNotNull { month -> wallets.budgetAmount(com.arthurrios.finova.domain.wallet.PlanKey.ALL, month)?.takeIf { it > 0 }?.let { month to it } }.toMap()
+        val plans = wallets.plans()
+        return Triple(own, codes, plans.wallets.filter { !it.isArchived }.map { plans.keyOf(it, open) }.distinct())
     }
 
     private fun apply(rates: RateBook, items: List<BudgetItem>, selected: BudgetItem) {
-        val summary = AllCurrenciesBudgetSummary.of(histories, rates, settings.currencyCode)
+        val summary = AllCurrenciesBudgetSummary.of(histories, rates, settings.currencyCode, totals)
         _state.update { s ->
             val next = s.copy(
                 isLoaded = true,

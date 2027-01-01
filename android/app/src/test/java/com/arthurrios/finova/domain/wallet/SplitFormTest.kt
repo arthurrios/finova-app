@@ -91,6 +91,15 @@ class SplitFormTest {
         assertEquals(listOf(57_000L, 33_000L, 10_000L), g.parts.map { it.amount })
         assertEquals(40_000, g.slidTo(0, 40_200).parts[0].amount)
         // A person's own split opens with its percents.
+        assertEquals(listOf(34, 33, 33), form(300_001, part("main", 100_001), part("nu", 100_000), part("br", 100_000)).copy(choice = null).choosingPercent().let { p -> (0..2).map(p::percent) })
         assertEquals(listOf(60, 20, 0), form(100_000, part("main", 60_000), part("nu", 20_000), part("br")).choosingPercent().let { p -> (0..2).map(p::percent) })
+    }
+
+    @Test fun `money between two wallets goes through the main currency`() {
+        val rates = mapOf("USD" to 5_000_000L, "EUR" to 6_000_000L)
+        assertEquals(1_200L, WalletMath.crossAmount(1_000, "EUR", "USD", "BRL", rates::get))
+        assertEquals(1_000L, WalletMath.crossAmount(1_000, "GBP", "GBP", "BRL", rates::get))
+        assertEquals(5_000L, WalletMath.crossAmount(1_000, "USD", "BRL", "BRL", rates::get))
+        assertNull(WalletMath.crossAmount(1_000, "GBP", "USD", "BRL", rates::get))
     }
 }

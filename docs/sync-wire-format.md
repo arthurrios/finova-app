@@ -126,7 +126,14 @@ The account is in the name because a budget month is unique per account. Currenc
 ### credit_cards (iOS `CreditCards`)
 
 Travels: `name`, `last_four_digits`, `card_brand`, `closing_day`, `due_day`, `credit_limit`,
-`card_color`, `is_default`, `created_at`.
+`card_color`, `is_default`, `created_at`, `accounts`.
+`accounts` — whose the card is: text, null = the main account always. Entries `<yyyymm>=<account>`
+separated by commas, oldest first. `<yyyymm>` is the closing month of the first statement the entry
+holds for (`000000` = from the start), `<account>` a wallet uuid, `main`, or `none` (counted nowhere:
+the wallet was deleted). One value with one clock. A statement belongs to the last entry not after its
+closing month, and its purchases with it. An account that is not an open or archived wallet in the
+main currency, in the same space, counts as `main`. In a copied group the wallet uuids become the
+copies'. A person who sees only a part of a group gets the card without this field.
 
 ### credit_card_statements (iOS `CreditCardStatements`)
 
@@ -187,12 +194,20 @@ Travels: `wallet_uuid`, `kind`, `amount_minor`, `date`, `title`, `category`, `tr
 `series_period`, `installment_number`, `total_installments`, `original_amount_minor`,
 `business_day_rule`, `unadjusted_date`, `credit_card_uuid`, `statement_uuid`, `series_end_period`,
 `created_at`.
+A transfer straight between two wallets is two rows with one `transfer_uuid`, a `transfer_out` and a
+`transfer_in`, and no row in `transactions`. Each keeps the other side in `counter_currency` and
+`counter_amount_minor`. `rate_micros` (main currency per unit) is set only when one side is in the
+main currency. An app that does not know this shows both rows as transfers with the main account.
 Derived uuid for series rows: `walletinstance|<series_uuid>|<yyyymm>`.
 
 ### currency_budgets (iOS `CurrencyBudgets`)
 
 Travels: `currency`, `month_date`, `amount`, `created_at`.
 Derived uuid: `currencybudget|<accountId>|<currency>|<yyyymm>`.
+`currency` names a plan, here and in `currency_budget_allocations`: a currency code is the plan the
+wallets of that currency share, `wallet:<wallet uuid>` one wallet's own plan in its currency, and
+`all` the total for every account in the main currency. The main account's part is `budgets` and
+`budget_allocations`. An app that does not know the last two keeps the rows and shows neither.
 
 ### currency_budget_allocations (iOS `CurrencyBudgetAllocations`)
 
@@ -214,7 +229,8 @@ use a random uuid.
 ### settings (iOS `SyncSettings`)
 
 One row per setting, `t = "settings"`, `id` = derived uuid `setting|<name>` (UUIDv5, the same
-namespace as the other derived uuids). Field `value` holds the value (an integer).
+namespace as the other derived uuids). Field `value` holds the value (an integer,
+except `mainAccountName`, `allWalletsOut` and `walletSplit`, which are text).
 Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is local only;
 `value` has no type, so integers stay integers.
 - `balanceOffset` — integer, minor units. A user edit (Adjust balance) is clocked like any edit.
@@ -225,6 +241,14 @@ Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is 
   device offers its own currency with NO clock, and only after its first full download. Every
   device adopts the value as its app currency (also over "auto"), and the automatic rate pass
   writes nothing while the device's currency differs from it (2026-12-12 incident).
+- `mainAccountName` — text, at most 40 characters: what the person calls the main account, for
+  example its bank. Empty means no name. Personal only. A clocked user edit.
+- `allWalletsOut` — text: the accounts this person leaves out of "All wallets", as wallet uuids and
+  `main`, separated by commas. Empty: all are in. For a group the name is `allWalletsOut|<group id>`,
+  and the row stays in the person's own settings. Unknown ids are ignored. A clocked user edit.
+- `walletSplit` — text: how a total is split between the wallets when nobody splits it by hand. Empty,
+  `one:<id>`, `equal`, or `percent:main=60,<uuid>=40` (whole percents, sorted by id, at most 100
+  together). Groups as in `allWalletsOut`. Anything else means no split. A clocked user edit.
 - `allocationTagBook` — the allocation tags (today in `AllocationTagStore`). Not built yet.
 
 Rules (both apps):

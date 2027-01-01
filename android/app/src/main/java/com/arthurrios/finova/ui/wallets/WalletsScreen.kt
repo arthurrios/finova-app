@@ -3,6 +3,7 @@ package com.arthurrios.finova.ui.wallets
 import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
 import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ fun WalletsScreen(
     onTogether: (groupId: String) -> Unit = {},
 ) {
     var movesFamilyMoney by remember { mutableStateOf(false) }
+    var namesMain by remember { mutableStateOf(false) }
     val canMove = com.arthurrios.finova.ui.family.rememberCanMoveMoney()
     // Family groups (layer 1, iOS newWallet): only the owner makes the group's wallets. A lock on
     // the button, and the reason on a tap, before any form opens.
@@ -109,6 +111,10 @@ fun WalletsScreen(
                     }
                 }
             }
+            if (viewModel.canNameMain) Text(
+                stringResource(R.string.main_account_rename), style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta,
+                modifier = Modifier.clickable { namesMain = true }.padding(horizontal = Spacing.S1, vertical = Spacing.S2),
+            )
             if (state.groups.isNotEmpty()) {
                 Box(Modifier.coachMarkTarget(CoachMarkTarget.WalletsTotal)) {
                     BalancesTotalCard(state, hidden, onSelect = viewModel::selectAhead, monthTitle = { viewModel.readDate(it) })
@@ -134,6 +140,7 @@ fun WalletsScreen(
             com.arthurrios.finova.ui.family.FamilyLinkedCard(hidden, onOpenLinked, onTogether)
         }
     }
+    if (namesMain) MainNameDialog(onSave = { namesMain = false; viewModel.nameMain(it) }) { namesMain = false }
     if (movesFamilyMoney) com.arthurrios.finova.ui.family.FamilyTransferSheet(
         androidx.compose.ui.platform.LocalContext.current.appContainer.spaceNow().groupId,
         onWallets = state.groups.firstOrNull()?.let { first -> { movesFamilyMoney = false; transferFrom = first.wallets.first().first.uuid } },
@@ -147,6 +154,27 @@ fun WalletsScreen(
             onDismiss = { transferFrom = null },
         )
     }
+}
+
+@Composable
+internal fun MainNameDialog(onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    val saved = mainAccountNameOrNull().orEmpty()
+    var name by remember(saved) { mutableStateOf(saved) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.main_account_rename_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3)) {
+                Text(stringResource(R.string.main_account_rename_body))
+                com.arthurrios.finova.ui.components.FinovaTextField(
+                    name, { name = it.take(com.arthurrios.finova.data.sync.SyncedSettings.MAIN_ACCOUNT_NAME_MAX) }, stringResource(R.string.wallet_balances_main),
+                )
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { onSave(name) }) { Text(stringResource(R.string.wallet_save)) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.wallet_cancel)) } },
+        containerColor = FinovaColors.Gray100,
+    )
 }
 
 /**

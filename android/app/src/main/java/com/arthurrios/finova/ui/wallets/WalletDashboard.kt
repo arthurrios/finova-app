@@ -106,8 +106,15 @@ fun AccountSwitcherChip(
             Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, null, tint = FinovaColors.Gray500, modifier = Modifier.size(12.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (a in accounts) {
+            // "All wallets" is the parent: what counts in it one step to the right, always open, then what was left out.
+            val (out, inside) = accounts.partition { it.isOut }
+            for (a in inside + out) {
+                if (a == out.firstOrNull()) Text(
+                    stringResource(R.string.all_wallets_outside), style = FinovaType.TextXS, color = FinovaColors.Gray500,
+                    modifier = Modifier.padding(start = Spacing.S3, end = Spacing.S3, top = Spacing.S3, bottom = Spacing.S1),
+                )
                 DropdownMenuItem(
+                    modifier = if (a.all == null && !a.isOut) Modifier.padding(start = Spacing.S4) else Modifier,
                     text = {
                         Column {
                             Text(nameOf(a), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
@@ -125,7 +132,7 @@ fun AccountSwitcherChip(
                 )
             }
             HorizontalDivider(color = FinovaColors.Gray300)
-            if (accounts.any { it.all != null }) DropdownMenuItem(
+            if (item.all != null) DropdownMenuItem(
                 text = { Text(stringResource(R.string.all_wallets_choose), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_filter), null, tint = FinovaColors.Gray600, modifier = Modifier.size(18.dp)) },
                 onClick = { open = false; onChoose() },

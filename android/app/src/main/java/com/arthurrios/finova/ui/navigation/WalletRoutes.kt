@@ -85,8 +85,15 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
                 }
             }
         )
+        var splitting by remember { mutableStateOf<java.time.YearMonth?>(null) }
+        val budgetsLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+            com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
+        )
+        splitting?.let { month -> com.arthurrios.finova.ui.wallets.SplitSheet(walletsViewModel(appContext), month, null) { splitting = null } }
         BudgetsTabScreen(
             viewModel,
+            onSplitTotal = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(budgetsLock)) splitting = it },
+            onManageWallets = { selectTab(FinovaTab.Wallets) },
             onOpenMainSettings = { navController.navigate(Routes.budgets(null)) },
             onOpenWalletSettings = { navController.navigate(Routes.walletBudgets(it)) },
             currencyContent = { code -> CurrencyHistory(viewModel, code, navController, appContext) },

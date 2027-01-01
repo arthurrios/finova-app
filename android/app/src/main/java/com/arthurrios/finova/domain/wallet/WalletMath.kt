@@ -14,6 +14,16 @@ import java.util.UUID
 
 /** The pure wallet rules: no store, no clock. Shared by [WalletService] and the screens. */
 object WalletMath {
+    /** What [minor] of [from] is worth in [to]. [rate]: main currency per unit × 1,000,000. Null while a rate is missing. */
+    fun crossAmount(minor: Long, from: String, to: String, main: String, rate: (String) -> Long?): Long? {
+        if (from == to) return minor
+        fun of(code: String) = if (code == main) com.arthurrios.finova.domain.fx.FxMath.MICROS_PER_UNIT else rate(code)
+        val sent = of(from) ?: return null
+        val received = of(to)?.takeIf { it > 0 } ?: return null
+        val digits = com.arthurrios.finova.domain.fx.FxCurrency.digits(to) - com.arthurrios.finova.domain.fx.FxCurrency.digits(from)
+        return Math.round(minor.toDouble() * sent / received * Math.pow(10.0, digits.toDouble()))
+    }
+
 
     /** Opening balance + every live entry up to [asOf] (inclusive). Null [asOf] counts every entry. */
     fun balance(wallet: Wallet, entries: List<WalletEntry>, asOf: LocalDate? = null): Long =

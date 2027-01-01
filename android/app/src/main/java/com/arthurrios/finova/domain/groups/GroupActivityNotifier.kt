@@ -4,6 +4,7 @@ import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.sync.SyncRowKey
 import com.arthurrios.finova.domain.sync.SyncRowState
 import com.arthurrios.finova.domain.sync.SyncValue
+import com.arthurrios.finova.domain.wallet.PlanKey
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.Instant
@@ -144,8 +145,8 @@ object GroupActivityNotifier {
     private val noLookup = RowLookup { _, _, _ -> null }
 
     /** Which local tables and columns a [RowLookup] is asked about (iOS `lookup(_:)` refuses the rest). */
-    val LOOKUP_TABLES: Set<String> = setOf("Wallets", "CreditCards", "Categories", "WalletEntries")
-    val LOOKUP_COLUMNS: Set<String> = setOf("uuid", "key", "transfer_uuid")
+    val LOOKUP_TABLES: Set<String> = setOf("Wallets", "CreditCards", "Categories", "WalletEntries", "Transactions")
+    val LOOKUP_COLUMNS: Set<String> = setOf("uuid", "key", "transfer_uuid", "wallet_transfer_uuid")
 
     /** The fields the rate pass writes on a foreign row. What the person typed (`fx_amount`) is not here. */
     val RATE_FIELDS: Set<String> = setOf("amount", "fx_rate_micros", "fx_rate_date", "fx_locked_at", "fx_rate_source")
@@ -397,7 +398,7 @@ object GroupActivityNotifier {
                 if (kind != Kind.ADDED) loose += Loose(maker, baseTitle(row), SeriesRow(kind, row, false, null, "${key.table}|${key.id}", time))
                 continue
             }
-            if (isGenerated(key.table, key.id, row, kind, changedIds)) continue
+            if (isGenerated(key.table, key.id, row, kind, changedIds, lookup)) continue
             // The months of a repeating budget line changed "from here on" (their first row not in
             // the run): one thing, like a transaction series.
             val allocParent = if (key.table in ALLOCATION_TABLES) text(row.values["parent_allocation_uuid"])
@@ -598,6 +599,7 @@ object GroupActivityNotifier {
                 val fallback = when (text(row.values["kind"])) {
                     "income" -> "groups.activity.anIncome"
                     "adjustment" -> "groups.activity.aCorrection"
+                    "transfer_out" -> "groups.activity.aTransfer"
                     else -> "groups.activity.anExpense"
                 }
                 Item(maker, sentence, kind, named(row.values["title"], fallback), kotlin.math.abs(int(row.values["amount_minor"]) ?: 0),
@@ -611,12 +613,12 @@ object GroupActivityNotifier {
                 Item(maker, sentence, kind, t.format("groups.activity.example.statement", card))
             }
             "budgets", "currency_budgets" -> {
-                val currency = if (table == "budgets") group.currency else text(row.values["currency"]) ?: group.currency
+                val currency = if (table == "budgets") group.currency else planCurrency(row, group, lookup)
                 Item(maker, sentence, kind, t.format("groups.activity.example.budget", monthName(int(row.values["month_date"]), t)),
                     if (kind == Kind.DELETED) null else int(row.values["amount"]) ?: 0, currency)
             }
             "budget_allocations", "currency_budget_allocations" -> {
-                val currency = if (table == "budget_allocations") group.currency else text(row.values["currency"]) ?: group.currency
+                val currency = if (table == "budget_allocations") group.currency else planCurrency(row, group, lookup)
                 val raw = text(row.values["category_key"])
                 val custom = raw?.let { lookup.row("Categories", "key", it)?.get("name") as? String }?.ifEmpty { null }
                 val label = custom ?: raw?.let { TransactionCategory.fromKey(it).builtIn }?.let { t["category.${it.key}"] }
@@ -642,7 +644,7 @@ object GroupActivityNotifier {
     private fun allocationRule(row: SyncRowState) = com.arthurrios.finova.domain.series.RepeatRule.parse(text(row.values["repeat_rule"]))
 
     /** Rows the app makes by itself from another row. Their maker did not do anything new. */
-    private fun isGenerated(table: String, id: String, row: SyncRowState, kind: Kind, changedIds: Map<String, Set<String>>): Boolean =
+    private fun isGenerated(table: String, id: String, row: SyncRowState, kind: Kind, changedIds: Map<String, Set<String>>, lookup: RowLookup): Boolean =
         when (table) {
             "transactions" -> {
                 // Recurring months and installments hang off their series row.
@@ -663,8 +665,10 @@ object GroupActivityNotifier {
             "wallet_entries" -> {
                 // A transfer's main side is a transaction, already told. Repeats and installments hang
                 // off their first entry.
-                if (text(row.values["transfer_uuid"]) != null) {
-                    true
+                val transfer = text(row.values["transfer_uuid"])
+                if (transfer != null) {
+                    // Between two wallets there is no main side: the sender's entry tells it, once.
+                    text(row.values["kind"]) != "transfer_out" || lookup.row("Transactions", "wallet_transfer_uuid", transfer) != null
                 } else {
                     val series = text(row.values["series_uuid"])
                     series != null && series != id &&
@@ -673,6 +677,14 @@ object GroupActivityNotifier {
             }
             else -> false
         }
+
+    /** The money a wallet budget is in: its key is a currency, one wallet, or every account. */
+    private fun planCurrency(row: SyncRowState, group: FamilyGroup, lookup: RowLookup): String {
+        val key = text(row.values["currency"])
+        if (key == null || key == PlanKey.ALL) return group.currency
+        val wallet = PlanKey.walletUuid(key) ?: return key
+        return lookup.row("Wallets", "uuid", wallet)?.get("currency") as? String ?: group.currency
+    }
 
     private fun sentence(
         table: String,
@@ -722,7 +734,7 @@ object GroupActivityNotifier {
                 }
             }
             "budget_allocations", "currency_budget_allocations" -> {
-                val currency = if (table == "budget_allocations") group.currency else text(row.values["currency"]) ?: group.currency
+                val currency = if (table == "budget_allocations") group.currency else planCurrency(row, group, lookup)
                 val name = category(row.values["category_key"])
                 if (kind == Kind.DELETED) {
                     t.format("groups.activity.allocation.deleted", who, name, group.name)
@@ -747,6 +759,7 @@ object GroupActivityNotifier {
                 val fallback = when (text(row.values["kind"])) {
                     "income" -> "groups.activity.anIncome"
                     "adjustment" -> "groups.activity.aCorrection"
+                    "transfer_out" -> "groups.activity.aTransfer"
                     else -> "groups.activity.anExpense"
                 }
                 val title = text(row.values["title"])?.ifEmpty { null } ?: t[fallback]
@@ -754,13 +767,17 @@ object GroupActivityNotifier {
                 t.format(by(kind, "groups.activity.entry"), who, title, amount, walletName, group.name)
             }
             "currency_budgets" -> {
-                val currency = text(row.values["currency"]) ?: group.currency
+                val currency = planCurrency(row, group, lookup)
                 val month = monthName(int(row.values["month_date"]), t)
+                // Whose budget: a currency's, one wallet's, or the one for every account.
+                val plan = text(row.values["currency"]) ?: currency
+                val owner = if (plan == PlanKey.ALL) t["groups.activity.allWallets"]
+                else PlanKey.walletUuid(plan)?.let { named("Wallets", SyncValue.Text(it), "groups.activity.aWallet") } ?: currency
                 if (kind == Kind.DELETED) {
-                    t.format("groups.activity.currencyBudget.deleted", who, currency, month, group.name)
+                    t.format("groups.activity.currencyBudget.deleted", who, owner, month, group.name)
                 } else {
                     val amount = t.money(int(row.values["amount"]) ?: 0, currency)
-                    t.format("groups.activity.currencyBudget.set", who, currency, month, amount, group.name)
+                    t.format("groups.activity.currencyBudget.set", who, owner, month, amount, group.name)
                 }
             }
             else -> null

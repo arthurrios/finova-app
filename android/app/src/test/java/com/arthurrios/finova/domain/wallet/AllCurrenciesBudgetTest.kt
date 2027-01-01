@@ -43,6 +43,21 @@ class AllCurrenciesBudgetTest {
         assertEquals(listOf("BRL", "EUR", "USD"), s.month(current)!!.segments.map { it.currency })
     }
 
+    @Test fun whatNoWalletHasOfTheTotalIsItsOwnSegment() {
+        val histories = listOf(item("BRL", history(mapOf(0 to (100_000L to 20_000L)))), item("USD", history(mapOf(0 to (10_000L to 1_000L)))))
+        val s = AllCurrenciesBudgetSummary.of(histories, rates, "BRL", mapOf(current to 200_000L, m(-1) to 30_000L))
+        val month = s.month(current)!!
+        assertEquals(50_000L, month.segment(PlanKey.ALL)!!.budgetMain)
+        assertEquals(200_000L, month.totalBudget)
+        assertEquals(25_000L, month.totalUsed)
+        assertEquals(30_000L, s.month(m(-1))!!.totalBudget)
+        assertEquals(PlanKey.ALL, s.currencies.last())
+        // Parts above the total: nothing is left.
+        val over = AllCurrenciesBudgetSummary.of(histories, rates, "BRL", mapOf(current to 120_000L)).month(current)!!
+        assertNull(over.segment(PlanKey.ALL))
+        assertEquals(150_000L, over.totalBudget)
+    }
+
     @Test fun mainCurrencyWalletsAreTheirOwnSegmentAtOneToOne() {
         val key = BudgetKey.mainWallets("BRL")
         val s = AllCurrenciesBudgetSummary.of(

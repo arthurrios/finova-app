@@ -510,7 +510,8 @@ fun FinovaNavHost(
                             onOpenEntry = { navController.navigate(Routes.walletEntry(it)) },
                             onDeleteCardRow = main.onDeleteMain,
                             onOpenBudget = { navController.navigate(Routes.walletBudget(it)) },
-                            onOpenBudgets = { navController.navigate(Routes.walletBudgets(it)) },
+                            // A budget shared with other wallets asks first: only this wallet, or all of them.
+                            onOpenBudgets = { homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Target(uuid, month, isLimit = true) },
                             onDefineBudget = { homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Target(uuid, month, isLimit = true) },
                         )
                     }

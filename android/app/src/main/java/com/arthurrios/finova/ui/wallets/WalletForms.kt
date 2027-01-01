@@ -242,7 +242,7 @@ fun WalletFormSheet(viewModel: WalletsViewModel, wallet: Wallet?, onDismiss: () 
     val service = viewModel.service
     val main = service.mainCurrency
     var name by remember { mutableStateOf(wallet?.name.orEmpty()) }
-    var currency by remember { mutableStateOf(wallet?.currency ?: FxCurrency.common.firstOrNull { it != main } ?: "USD") }
+    var currency by remember { mutableStateOf(wallet?.currency ?: main) }
     var opening by remember { mutableLongStateOf(wallet?.openingBalanceMinor ?: 0L) }
     var openingDate by remember { mutableStateOf(wallet?.openingDate ?: LocalDate.now()) }
     val defaults = remember(currency) {
@@ -332,9 +332,9 @@ internal fun CurrencyMenu(selected: String, mainCurrency: String, onSelect: (Str
             onClick = { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
-            // The common ones first, the main currency second (a wallet per bank or purpose, 2.0).
+            // The main currency first (a wallet per bank), then the common ones.
             val common = FxCurrency.common.filter { it != mainCurrency }.toMutableList()
-            common.add(minOf(1, common.size), mainCurrency)
+            common.add(0, mainCurrency)
             val codes = common + FxCurrency.all.filter { it !in common }
             codes.forEach { code ->
                 DropdownMenuItem(
@@ -371,6 +371,8 @@ fun WalletTransferSheet(
     LaunchedEffect(Unit) { wallets = service.wallets() }
     val walletUuid = (from as? WalletTransferSide.Of)?.walletUuid ?: (to as? WalletTransferSide.Of)?.walletUuid
     val wallet = wallets.firstOrNull { it.uuid == walletUuid }
+    // Straight from one wallet to another: no costs of its own, only what was sent and what arrived.
+    val between = from is WalletTransferSide.Of && to is WalletTransferSide.Of
     val walletCurrency = wallet?.currency
     val mainFrom = from == WalletTransferSide.Main
     var sent by remember { mutableLongStateOf(if (editing == null) 0L else if (editing.kind == WalletEntryKind.TransferIn) editing.counterAmountMinor ?: 0 else editing.amountMinor) }
@@ -381,29 +383,39 @@ fun WalletTransferSheet(
     var costs by remember(walletUuid) { mutableStateOf<WalletCosts?>(editing?.costs ?: wallet?.costs) }
     var error by remember { mutableStateOf<String?>(null) }
     val quotesVersion by viewModel.fx.quotesVersion.collectAsState()
-    LaunchedEffect(walletCurrency) { walletCurrency?.let { viewModel.fx.latest(it) } }
-    fun currencyOf(side: WalletTransferSide) = if (side == WalletTransferSide.Main) main else walletCurrency ?: main
+    fun currencyOf(side: WalletTransferSide) = (side as? WalletTransferSide.Of)?.let { s -> wallets.firstOrNull { it.uuid == s.walletUuid }?.currency } ?: main
+    val (fromCurrency, toCurrency) = currencyOf(from) to currencyOf(to)
+    LaunchedEffect(fromCurrency, toCurrency) { if (fromCurrency != toCurrency) for (code in setOf(fromCurrency, toCurrency) - main) viewModel.fx.latest(code) }
+    /** What should arrive in the other wallet at today's rates. Null with no rate yet. */
+    val cross = remember(between, sent, fromCurrency, toCurrency, quotesVersion) {
+        if (!between || sent <= 0) null
+        else com.arthurrios.finova.domain.wallet.WalletMath.crossAmount(sent, fromCurrency, toCurrency, main) { viewModel.fx.cachedLatest(it)?.rateMicros }
+    }
     val market = remember(walletCurrency, quotesVersion) { walletCurrency?.let { viewModel.fx.cachedLatest(it) } }
-    val quote: WalletCostBreakdown? = if (walletCurrency != null && market != null && sent > 0) {
+    val quote: WalletCostBreakdown? = if (!between && walletCurrency != null && market != null && sent > 0) {
         WalletCostMath.quote(sent, mainFrom, market.rateMicros, costs ?: wallet?.costs ?: WalletCosts.None, walletCurrency, main)
     } else null
-    LaunchedEffect(quote?.netReceivedMinor) { if (!receivedEdited && quote != null) received = quote.netReceivedMinor }
+    LaunchedEffect(quote?.netReceivedMinor, cross) { if (!receivedEdited) (cross ?: quote?.netReceivedMinor)?.let { received = it } }
     val amountsMissing = stringResource(R.string.wallet_transfer_amounts_missing)
     val invalidCosts = stringResource(R.string.wallet_costs_invalid)
     val failed = stringResource(R.string.wallet_form_failed)
 
     WalletSheet(stringResource(if (editing == null) R.string.wallet_transfer_title else R.string.wallet_transfer_edit_title), onDismiss) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            SideBox(stringResource(R.string.wallet_transfer_from), from, wallets, main, canPick = editing == null && from != WalletTransferSide.Main, Modifier.weight(1f), onFamily) { from = it }
+            SideBox(stringResource(R.string.wallet_transfer_from), from, wallets, main, canPick = editing == null, Modifier.weight(1f), onFamily) { if (it == to) to = from; from = it }
             if (editing == null) IconButton(onClick = {
                 val f = from; from = to; to = f
                 val s = sent; sent = received; received = s
             }) { Icon(Icons.Filled.SwapHoriz, contentDescription = stringResource(R.string.wallet_transfer_swap), tint = FinovaColors.Gray700) }
-            SideBox(stringResource(R.string.wallet_transfer_to), to, wallets, main, canPick = editing == null && to != WalletTransferSide.Main, Modifier.weight(1f), onFamily) { to = it }
+            SideBox(stringResource(R.string.wallet_transfer_to), to, wallets, main, canPick = editing == null, Modifier.weight(1f), onFamily) { if (it == from) from = to; to = it }
         }
         FieldLabel(stringResource(R.string.wallet_transfer_you_send)) { CurrencyTextField(sent, { sent = it }, currencyOf(from)) }
         FieldLabel(stringResource(R.string.wallet_transfer_you_get)) { CurrencyTextField(received, { received = it; receivedEdited = true }, currencyOf(to)) }
-        WalletCard(spacing = Spacing.S2) {
+        if (between && (cross != null || fromCurrency != toCurrency)) WalletCard(spacing = Spacing.S2) {
+            if (cross != null) KeyValue(stringResource(R.string.wallet_costs_net_estimate), WalletText.money(cross, toCurrency), bold = true)
+            else Text(stringResource(R.string.wallet_costs_no_rate), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+        }
+        if (!between) WalletCard(spacing = Spacing.S2) {
             // Same currency on both sides: no rate lines, only a fixed fee and what arrives.
             val same = walletCurrency == main
             val c = (costs ?: WalletCosts.None).let { if (same) it.withoutConversionCosts() else it }
@@ -427,7 +439,7 @@ fun WalletTransferSheet(
             }
             if (!same) Text(stringResource(R.string.wallet_transfer_rate_note), style = FinovaType.TextXS, color = FinovaColors.Gray500)
         }
-        if (wallet != null) {
+        if (wallet != null && !between) {
             Text(
                 stringResource(if (showCosts) R.string.wallet_transfer_costs_hide else R.string.wallet_transfer_costs_show),
                 style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta,
@@ -438,7 +450,7 @@ fun WalletTransferSheet(
         FieldLabel(stringResource(R.string.wallet_transfer_date)) { WalletDateField(date, { date = it }) }
         ErrorText(error)
         FinovaButton(stringResource(R.string.wallet_transfer_save), onClick = {
-            val c = costs
+            val c = if (between) WalletCosts.None else costs
             when {
                 sent <= 0 || received <= 0 -> error = amountsMissing
                 c == null -> { error = invalidCosts; showCosts = true }
@@ -461,18 +473,21 @@ private fun SideBox(caption: String, side: WalletTransferSide, wallets: List<Wal
     val name = wallet?.name ?: mainAccountName()
     val code = wallet?.currency ?: main
     Box(modifier) {
-        WalletCard(Modifier.clickable(enabled = if (side == WalletTransferSide.Main) onFamily != null else canPick && wallets.size > 1) { open = true }, spacing = Spacing.S1) {
+        WalletCard(Modifier.clickable(enabled = canPick && (wallets.size > 1 || onFamily != null)) { open = true }, spacing = Spacing.S1) {
             Text(caption, style = FinovaType.TextXS, color = FinovaColors.Gray500)
             Text("$name · ${FxFormat.symbol(code)}", style = FinovaType.TextSMBold, color = FinovaColors.Gray700, maxLines = 2)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
-            if (side == WalletTransferSide.Main) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.family_transfer_family)) }, onClick = { open = false; onFamily?.invoke() })
-                return@DropdownMenu
-            }
             Text(stringResource(R.string.wallet_transfer_pick_wallet), style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.padding(horizontal = Spacing.S4))
+            // Either side can be the main account or any wallet.
+            DropdownMenuItem(text = { Text("${mainAccountName()} · $main") }, onClick = { open = false; onPick(WalletTransferSide.Main) })
             wallets.forEach { w ->
                 DropdownMenuItem(text = { Text("${w.name} · ${w.currency}") }, onClick = { open = false; onPick(WalletTransferSide.Of(w.uuid)) })
+            }
+            // Money between Personal and a family group has its own form.
+            if (onFamily != null) {
+                HorizontalDivider(color = FinovaColors.Gray300)
+                DropdownMenuItem(text = { Text(stringResource(R.string.family_transfer_family)) }, onClick = { open = false; onFamily() })
             }
         }
     }

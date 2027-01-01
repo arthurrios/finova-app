@@ -91,7 +91,11 @@ data class SplitForm(
     fun choosingPercent(): SplitForm = choosing(
         when {
             saved is WalletSplit.Percent -> saved
-            total > 0 && sum > 0 -> WalletSplit.Percent(parts.indices.associate { parts[it].ids.first() to (inMain(it) * 100 / total).toInt() }.filterValues { it > 0 })
+            total > 0 && sum > 0 -> WalletSplit.Percent(parts.indices.associate { parts[it].ids.first() to (inMain(it) * 100 / total).toInt() }.toMutableMap().also { shares ->
+                // All of it is in wallets: a percent lost by rounding goes to the first account.
+                val left = 100 - shares.values.sum()
+                if (notInAWallet == 0L && left > 0) parts.indices.firstOrNull { parts[it].amount > 0 }?.let { shares.merge(parts[it].ids.first(), left, Int::plus) }
+            }.filterValues { it > 0 })
             else -> parts.flatMap { it.ids }.let { ids -> WalletSplit.Percent(ids.mapIndexed { i, id -> id to 100 / ids.size + if (i < 100 % ids.size) 1 else 0 }.toMap().filterValues { it > 0 }) }
         },
     )
