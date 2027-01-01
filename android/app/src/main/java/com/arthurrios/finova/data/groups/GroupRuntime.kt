@@ -76,8 +76,52 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         return GroupActivityNotifier.isEnabled(if (activityPrefs.contains(key)) activityPrefs.getBoolean(key, true) else null)
     }
 
+    /** What limited people get and send (private family sharing). */
+    fun parts(account: String): com.arthurrios.finova.domain.groups.FamilyDriveParts {
+        val local = local(account)
+        return com.arthurrios.finova.domain.groups.FamilyDriveParts(
+            local, auth::groupBackend, keys,
+            ledgers = { groupId, login, withBalance -> kotlinx.coroutines.runBlocking { ledgers(groupId, login, withBalance) } },
+            refused = { FamilyMoneyService.refused(it, local) },
+            log = { Log.i(TAG, it) },
+        )
+    }
+
+    /** The group's months as the family rules read them. */
+    suspend fun ledgers(groupId: String, account: String, withBalance: Boolean = true): Map<String, com.arthurrios.finova.domain.groups.FamilyLedger> {
+        val space = DataSpace(groupId, account)
+        val finance = container.financeRepository(space)
+        return com.arthurrios.finova.domain.groups.FamilyLedgerReader.ledgers(
+            finance.ledgerRows.first(), container.allocationRepository(space).all.first(), if (withBalance) finance.balanceOffset.first() else null,
+            java.time.LocalDate.now(), com.arthurrios.finova.domain.groups.FamilySettings(local(account)).visibility(groupId),
+        )
+    }
+
+    /** Money between Personal and the groups of this login. */
+    fun money(account: String): FamilyMoneyService {
+        val database = container.databases.forUser(account)
+        val parts = parts(account)
+        return FamilyMoneyService(
+            account = account, db = { database.openHelper.writableDatabase }, local = local(account),
+            transaction = { block -> database.runInTransaction(block) },
+            currency = { container.settings.currencyCode }, text = ::activityText,
+            personal = { withEntries ->
+                kotlinx.coroutines.runBlocking {
+                    val finance = container.financeRepository(DataSpace(null, account))
+                    com.arthurrios.finova.domain.groups.FamilyLedgerReader.personal(
+                        finance.ledgerRows.first(), finance.balanceOffset.first(), account, withEntries, java.time.LocalDate.now(),
+                    )
+                }
+            },
+            sharedText = parts::sharedText,
+        )
+    }
+
+    private fun activityText(): GroupActivityText = java.util.Locale.getDefault().let { GroupActivityText.forLanguage(it.toLanguageTag(), it) }
+
     private fun runner(account: String): GroupDriveRunner {
         val local = local(account)
+        val money = money(account)
         val database = container.databases.forUser(account)
         return GroupDriveRunner(
             local = local,
@@ -95,6 +139,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 shrinkForRelay = { file, side, quality -> com.arthurrios.finova.data.ProfileImageStore.square(file, side, quality) },
             ),
             onChanged = { run -> GroupChangeLogStore.record(database.openHelper.writableDatabase, run) },
+            family = com.arthurrios.finova.domain.groups.FamilyRun(parts(account), refreshShared = money::refreshShared, settle = money::settle),
         )
     }
 
@@ -186,6 +231,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
             log = { Log.i(TAG, it) },
             changed = ::notifyChanged,
             runBridge = { older, login -> runner.run(older, login, bridge = true).also { notifyChanged() } },
+            parts = parts(account),
         ).also { runner.onMembersChanged = it::applyFolderPermissions }
     }
 

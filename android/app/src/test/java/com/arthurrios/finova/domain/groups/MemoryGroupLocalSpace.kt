@@ -134,6 +134,12 @@ class MemoryGroupLocalSpace(override val deviceId: String, private val account: 
         registerZone(target, account)
     }
 
+    private val partStores = mutableMapOf<String, Bridge>()
+    override fun partStore(groupId: String, account: String, part: String): SyncLocalStore = partStores.getOrPut(part) { Bridge(store(groupId), false, null) }
+    override fun forgetPart(groupId: String, account: String, part: String) { partStores.remove(part) }
+    override fun allRows(groupId: String, account: String) = stores[groupId]?.rows?.toMap().orEmpty()
+    override fun removeRows(keys: Collection<SyncRowKey>, groupId: String) { stores[groupId]?.let { it.rows -= keys.toSet(); it.dirty -= keys.toSet() } }
+
     override fun forgetBridge(groupId: String, account: String) { bridges.remove(groupId) }
 
     override fun restamp(key: SyncRowKey, fields: Set<String>, clock: HybridLogicalClockGenerator) {

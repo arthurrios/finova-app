@@ -63,6 +63,11 @@ class RoomSyncStore(
      * group is registered at. It has its own state and sent marks ([GroupBridgeMarks]).
      */
     private val bridge: Boolean = false,
+    /**
+     * The inbox of a limited person's part (`FamilyDriveParts`), on the owner's phone: its own read position,
+     * and what it writes is still to be sent to the group.
+     */
+    private val part: String? = null,
 ) : FreshStartStore {
     interface CurrencySetting {
         /** The code the app uses now (a pick, or the phone's). */
@@ -227,7 +232,15 @@ class RoomSyncStore(
     // State
 
     /** "sync_<name>@drive:<account>" for personal (as before), "sync_<name>@drive:group:<id>:<account>" for a group. */
-    private fun stateKey(name: String) = SyncSpaceSql.stateKey(space, if (bridge) SyncSpaceSql.BRIDGE + name else name, account)
+    private fun stateKey(name: String) = SyncSpaceSql.stateKey(
+        space,
+        when {
+            bridge -> SyncSpaceSql.BRIDGE + name
+            part != null -> SyncSpaceSql.part(part) + name
+            else -> name
+        },
+        account,
+    )
 
     private fun state(name: String): String? =
         db.query("SELECT value FROM SyncState WHERE key = ?", arrayOf(stateKey(name))).use { if (it.moveToFirst()) it.getString(0) else null }
@@ -324,6 +337,13 @@ class RoomSyncStore(
 
     private fun idOf(localTable: String, uuid: String): Long? =
         db.query("SELECT id FROM $localTable WHERE uuid = ? LIMIT 1", arrayOf(uuid)).use { if (it.moveToFirst()) it.getLong(0) else null }
+
+    /** Every row of this space, deleted ones too. */
+    fun allRows(): Map<SyncRowKey, SyncRowState> = spaceTables.filter { it.wire != DeleteAct.WIRE }.flatMap { table ->
+        val scope = scope(table.local)
+        db.query("SELECT uuid FROM ${table.local} WHERE uuid IS NOT NULL AND ${scope.sql}", scope.args.toTypedArray())
+            .use { c -> buildList { while (c.moveToNext()) add(SyncRowKey(table.wire, c.getString(0))) } }
+    }.mapNotNull { key -> row(key)?.let { key to it } }.toMap()
 
     override fun deleteNotes() = if (space.includes(DeleteAct.WIRE)) DeleteAct.covers(db, space) else emptyList()
 
@@ -450,7 +470,7 @@ class RoomSyncStore(
             // The older folder holds this value now; the new files do not.
             val fromBridge = bridge && field in write.clean
             if (fromBridge) bridgeMarks.note(key, field, clock.toString())
-            val dirty: Int? = if (fromBridge) 1 else when (field) {
+            val dirty: Int? = if (fromBridge || part != null && field in write.clean) 1 else when (field) {
                 in write.dirty -> 1
                 in write.clean -> 0
                 else -> null
@@ -640,7 +660,7 @@ class RoomSyncStore(
      * move every field starts as "not sent").
      */
     override fun noteHeld(held: Map<SyncRowKey, Map<String, HybridLogicalClock>>) {
-        if (space == SyncSpace.Personal || bridge) return
+        if (space == SyncSpace.Personal || bridge || part != null) return
         database.runInTransaction { GroupHeldMarks.note(db, held) { row(it)?.clocks } }
     }
 

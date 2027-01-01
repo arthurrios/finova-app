@@ -70,6 +70,8 @@ class DriveSyncCloud(
     private val device: String,
     private val cache: DriveFileCache? = null,
     private val seqStore: DriveSeqStore? = null,
+    /** The read position drops devices that have no file any more (a part: each new copy has a name of its own). */
+    private val forgetsGoneDevices: Boolean = false,
 ) : SyncCloud {
     /** The next number for this device's change files, once known. */
     @Volatile private var nextSeq: Int? = null
@@ -183,7 +185,9 @@ class DriveSyncCloud(
     override fun pull(after: String?, limit: Int): SyncPullPage {
         val applied = decodeToken(after).toMutableMap()
         cache?.dropApplied(applied)
-        val unread = api.list(mapOf("space" to space, "kind" to "changes"))
+        val listed = api.list(mapOf("space" to space, "kind" to "changes"))
+        if (forgetsGoneDevices) applied.keys.retainAll(listed.mapNotNull { it.appProperties?.get("device") }.toSet())
+        val unread = listed
             .mapNotNull { file ->
                 val device = file.appProperties?.get("device") ?: return@mapNotNull null
                 val seq = file.appProperties["seq"]?.toIntOrNull() ?: return@mapNotNull null

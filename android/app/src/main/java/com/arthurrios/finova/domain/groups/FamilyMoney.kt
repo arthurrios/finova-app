@@ -54,6 +54,8 @@ data class FamilyNotes(
     val answers: Map<String, Answer>? = null,
     /** Requests this person said no to (the owner or a Partner). */
     val refused: List<String>? = null,
+    /** The Drive folder this person's phone last read the group from ([FamilyDriveParts]): the owner's phone sees that they moved. */
+    val at: String? = null,
 ) {
     enum class Answer(val wire: String) { ADDED("added"), RETURNED("returned") }
 
@@ -61,7 +63,7 @@ data class FamilyNotes(
         get() = SyncJson.write(
             compact(
                 "requests" to requests?.map { compact("id" to it.id, "amount" to it.amount, "date" to it.date, "note" to it.note) },
-                "answers" to answers?.mapValues { it.value.wire }, "refused" to refused,
+                "answers" to answers?.mapValues { it.value.wire }, "refused" to refused, "at" to at,
             ),
         )
 
@@ -70,7 +72,7 @@ data class FamilyNotes(
             FamilyNotes(
                 requests = (m["requests"] as List<*>?)?.map { it as Map<*, *> }?.map { FamilyRequest(it["id"] as String, it["amount"] as Long, it["date"] as Long, it["note"] as String?) },
                 answers = (m["answers"] as Map<*, *>?)?.entries?.associate { (k, v) -> k as String to Answer.entries.first { it.wire == v } },
-                refused = (m["refused"] as List<*>?)?.map { it as String },
+                refused = (m["refused"] as List<*>?)?.map { it as String }, at = m["at"] as String?,
             )
         } ?: FamilyNotes()
     }

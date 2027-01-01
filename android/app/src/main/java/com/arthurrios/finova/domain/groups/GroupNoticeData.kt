@@ -34,7 +34,8 @@ class GroupNoticeData(
 
     /** The uids of the group's active members. */
     fun activeMemberUids(groupId: String): Set<String> =
-        local.loadMembers(groupId).filter { !it.isRemoved }.map { it.uid }.toSet()
+        local.loadMembers(groupId)
+            .filter { !it.isRemoved && !FamilySettings(local).isClosed(it.uid, groupId) }.map { it.uid }.toSet()
 
     /**
      * Owner's phone: when a member who could read the current notice key is no longer active, makes
@@ -45,7 +46,8 @@ class GroupNoticeData(
     fun rotateIfMemberLeft(groupId: String): Boolean {
         val key = local.groupText(groupId, GroupWire.NOTICE_KEY)?.takeIf { noticeKey(groupId) != null } ?: return false
         val members = local.loadMembers(groupId)
-        val active = members.filter { !it.isRemoved }.map { it.uid }.toSet()
+        // Without the people who have only their own part: they get no notices and may not keep the key.
+        val active = activeMemberUids(groupId)
         val stateKey = "notice_members:$groupId"
         val saved = local.state(stateKey)?.let(::decodeKeyMembers)
         val tag = GroupNoticeBox.sha256Hex(key)

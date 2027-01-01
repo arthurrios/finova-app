@@ -8,6 +8,7 @@ import com.arthurrios.finova.domain.groups.DriveShareRole
 import com.arthurrios.finova.domain.groups.DriveSlotException
 import com.arthurrios.finova.domain.groups.DriveSlotJournal
 import com.arthurrios.finova.domain.groups.DriveSlotPlace
+import com.arthurrios.finova.domain.groups.DriveSlotStore
 import com.arthurrios.finova.domain.groups.SlotDriveFolder
 import com.arthurrios.finova.domain.sync.DriveApi
 import com.arthurrios.finova.domain.sync.DriveSyncException
@@ -69,17 +70,23 @@ class DriveGroupRestBackend(
         return id
     }
 
-    override fun createFolder(name: String, groupId: String): String {
+    override fun createFolder(name: String, groupId: String): String =
+        makeFiles(name, groupId, mapOf("nituvaGroup" to "1", "groupId" to groupId), "slot", DriveSlotPlace.SLOT_COUNT)
+
+    override fun createPart(name: String, groupId: String): String =
+        makeFiles(name, groupId, mapOf("nituvaPart" to "1", "groupId" to groupId), "part", DriveSlotPlace.PART_SLOTS)
+
+    private fun makeFiles(name: String, groupId: String, marks: Map<String, String>, kind: String, count: Int): String {
         val me = myPermissionId()
-        val folder = make(mapOf("name" to name, "mimeType" to FOLDER_MIME, "appProperties" to mapOf("nituvaGroup" to "1", "groupId" to groupId)))
+        val folder = make(mapOf("name" to name, "mimeType" to FOLDER_MIME, "appProperties" to marks))
         try {
             // The owner has the first slot. The others wait, free, until the owner shares the group.
-            val slots = (1..DriveSlotPlace.SLOT_COUNT).toList().concurrentMap { number ->
+            val slots = (1..count).toList().concurrentMap { number ->
                 make(
                     slotFile(
                         number, folder,
                         mapOf(
-                            "kind" to "slot", "nituvaSlot" to number.toString(), "groupId" to groupId, "folder" to folder,
+                            "kind" to kind, "nituvaSlot" to number.toString(), "groupId" to groupId, "folder" to folder,
                             DriveSlotRestStore.PERSON to if (number == 1) me else "",
                         ),
                     ),
@@ -104,6 +111,9 @@ class DriveGroupRestBackend(
         call("POST", "files", listOf("fields" to "id"), file)["id"] as? String ?: throw DriveSyncException("Google Drive made no file")
 
     private fun slotStore(place: DriveSlotPlace) = DriveSlotRestStore(place.slots, send, { access.setNeedsPick(it, place.folder) })
+
+    override fun slotStore(folderId: String): DriveSlotStore =
+        slotStore(DriveSlotPlace.parse(folderId) ?: throw DriveSyncException("no slot files"))
 
     override fun folderOwner(folderId: String): String? {
         val place = DriveSlotPlace.parse(folderId)
