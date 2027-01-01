@@ -77,6 +77,8 @@ data class TransactionEntity(
     @ColumnInfo(name = "is_deleted", defaultValue = "0") val isDeleted: Boolean = false,
     /** The main leg of a wallet transfer (2.0). Null on every other row, and on every row before 2.0. */
     @ColumnInfo(name = "wallet_transfer_uuid") val walletTransferUuid: String? = null,
+    /** One row of money between a family group and a person (`FamilyTransferLink` JSON, version 16). */
+    @ColumnInfo(name = "family_transfer") val familyTransfer: String? = null,
     /** Family groups (2.0): null = personal, else the group this row belongs to (iOS `shared_group_id`). */
     @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
     /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */

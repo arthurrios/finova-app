@@ -57,6 +57,8 @@ data class Transaction(
      * balance like any row, but it is never spending or income in a budget or a chart.
      */
     val walletTransferUuid: String? = null,
+    /** One side of money between a family group and a person (`FamilyTransferLink` JSON). */
+    val familyTransfer: String? = null,
     /** How the row's series repeats (`RepeatRule` text). Null: a one-off, or the plain monthly repeat. */
     val repeatRule: String? = null,
     /** Family groups: who added it. Read only, the DAO sets it on a write. */

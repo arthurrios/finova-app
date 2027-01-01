@@ -17,6 +17,8 @@ object SyncJson {
             null -> out.append("null")
             is Boolean -> out.append(if (value) "true" else "false")
             is Int, is Long -> out.append(value.toString())
+            // Like Swift: a whole number has no ".0".
+            is Double -> out.append(if (value == Math.rint(value) && Math.abs(value) < 1e15) value.toLong().toString() else value.toString())
             is String -> string(out, value)
             is Map<*, *> -> {
                 out.append('{')

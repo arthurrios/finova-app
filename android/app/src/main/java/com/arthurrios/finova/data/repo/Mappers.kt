@@ -52,6 +52,7 @@ fun TransactionEntity.toDomain() = Transaction(
     },
     uuid = uuid,
     walletTransferUuid = walletTransferUuid,
+    familyTransfer = familyTransfer,
     repeatRule = repeatRule,
     createdByUid = createdByUid,
 )
@@ -98,6 +99,7 @@ fun Transaction.toEntity() = TransactionEntity(
     // the insert. Never the uuid of the row it was copied from.
     uuid = uuid.takeIf { id != 0L },
     walletTransferUuid = walletTransferUuid,
+    familyTransfer = familyTransfer,
     repeatRule = repeatRule,
 )
 
