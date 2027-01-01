@@ -1,0 +1,140 @@
+//
+//  GroupFamilyScreensTests.swift
+//  FinovaTests
+//
+//  The family screens on a real group in a test database: the group screen's people, choosing what one
+//  sees, Save, and "See as". Reads what is really drawn.
+//
+
+import CloudKit
+import UIKit
+import XCTest
+
+@testable import Finova
+
+final class GroupFamilyScreensTests: XCTestCase {
+    private let group = "group-screens"
+    private let dad = "acct-dad", ana = "acct-ana"
+    private var db: DBHelper!
+    private var path: URL!
+    private var window: UIWindow!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        ValueVisibilityStore.shared.setHidden(false)
+        GroupOwnershipGate.ownerForTests = true
+        path = FileManager.default.temporaryDirectory.appendingPathComponent("GroupFamily-\(UUID().uuidString).sqlite")
+        db = DBHelper(path: path, syncDeviceId: "0000000c")
+        var family = FamilyGroup(id: group, name: "Casa", ownerUid: dad, ownerName: "Dad", createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        family.members.append(GroupMember(uid: ana, name: "Ana Silva", joinedAt: Date(timeIntervalSince1970: 1_790_000_100), cloudId: "_ana"))
+        XCTAssertTrue(GroupSpaceStore.save(family, db: db, account: dad, zoneOwner: CKCurrentUserDefaultName))
+        for (title, category, amount, type) in [("Salary", TransactionCategory.salary, 912_345, "income"),
+                                                ("Market", .groceries, 20_000, "expense")] {
+            let id = try TransactionRepository(db: db).insertTransactionAndGetId(
+                TransactionTestFixtures.makeTransactionModel(title: title, category: category.key, amount: amount, type: type))
+            XCTAssertTrue(db.runStatement("UPDATE Transactions SET shared_group_id = ?, user_id = ?, created_by_uid = ? WHERE id = ?;",
+                                          [group, dad, dad, id]))
+        }
+        XCTAssertTrue(db.runStatement("""
+            INSERT INTO BudgetAllocations (month_date, category_key, allocated_amount, is_recurring, shared_group_id)
+            VALUES (?, ?, 120000, 0, ?);
+            """, [Date().monthAnchor, TransactionCategory.groceries.key, group]))
+        TransactionRepository.invalidateCache()
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+    }
+
+    override func tearDown() {
+        GroupOwnershipGate.ownerForTests = nil
+        window.isHidden = true
+        window = nil
+        db = nil
+        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) }
+        TransactionRepository.invalidateCache()
+        super.tearDown()
+    }
+
+    private func show(_ screen: UIViewController) {
+        window.rootViewController = screen
+        window.makeKeyAndVisible()
+        settle()
+    }
+
+    private func settle() {
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        window.layoutIfNeeded()
+    }
+
+    private func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
+    }
+
+    private func texts(in view: UIView) -> [String] {
+        guard !view.isHidden, view.alpha > 0.01 else { return [] }
+        return [(view as? UILabel)?.text, view.accessibilityLabel, view.accessibilityValue].compactMap { $0 } + view.subviews.flatMap(texts)
+    }
+
+    private func store() throws -> GroupFamilyStore { try XCTUnwrap(GroupFamilyStore(groupId: group, account: dad, db: db)) }
+    private var savedAccess: FamilyAccess? { FamilyGroupStore.member(ana, groupId: group, db: db)?.access }
+
+    private func saveButton() throws -> Button {
+        try XCTUnwrap(all(Button.self, in: window).first { $0.label == "groups.save".localized })
+    }
+
+    func testTheGroupScreenShowsPeopleAsPhotosAndOpensOne() throws {
+        let model = GroupDetailsViewModel(groupId: group, account: dad, db: db, hydrated: { _, _ in true })
+        var opened: String?
+        show(GroupsUI.sheet(GroupDetailsViewController(viewModel: model) { opened = $0; return UIViewController() }))
+        let carousel = try XCTUnwrap(all(FamilyPeopleCarousel.self, in: window).first)
+        let people = all(UIControl.self, in: carousel).compactMap(\.accessibilityLabel)
+        XCTAssertEqual(people.count, 3, "me, Ana, and the + to invite: \(people)")
+        all(UIControl.self, in: carousel).first { $0.accessibilityLabel?.hasPrefix("Ana") == true }?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(opened, ana)
+        XCTAssertFalse(texts(in: window).contains { $0.hasPrefix("family.") || $0.hasPrefix("groups.") }, "a text has no translation")
+    }
+
+    func testAPresetWaitsForSave() throws {
+        let store = try store()
+        show(GroupsUI.sheet(FamilyAccessViewController(store: store, personId: ana)))
+        XCTAssertFalse(try saveButton().isEnabled)
+        XCTAssertFalse(texts(in: window).contains { $0.hasPrefix("family.") }, "a text has no translation")
+        let chips = try XCTUnwrap(all(FamilyChips.self, in: window).first)
+        let teen = try XCTUnwrap(FamilyPreset.allCases.firstIndex(of: .teen))
+        all(UIButton.self, in: chips)[teen].sendActions(for: .touchUpInside)
+        settle()
+        XCTAssertTrue(try saveButton().isEnabled)
+        XCTAssertNil(savedAccess)
+        XCTAssertTrue(texts(in: window).contains(TransactionCategory.groceries.displayName), "the group's own allocations")
+        try saveButton().sendActions(for: .touchUpInside)
+        settle()
+        XCTAssertNil(savedAccess, "first it says when this takes effect")
+        XCTAssertTrue(window.rootViewController?.presentedViewController is UIAlertController)
+    }
+
+    func testSeeAsShowsTheDraftAndNothingHidden() throws {
+        let store = try store()
+        store.update { $0.setPreset(.teen, for: self.ana) }
+        store.update { $0.updateAccess(of: self.ana) { $0.setShare(.ownLimit(50_000), for: TransactionCategory.groceries.key) } }
+        show(FamilyDashboardViewController(store: store, personId: ana))
+        let found = texts(in: window)
+        XCTAssertTrue(found.contains("family.seeAs.title".localized("Ana")), "\(found)")
+        XCTAssertFalse(found.contains { $0.contains("Salary") || $0.contains("Market") })
+        XCTAssertFalse(found.contains { $0.filter(\.isNumber).contains("912345") })
+        XCTAssertNil(savedAccess)
+    }
+
+    func testTheMonthCardOfALimitedPersonHasNoBalance() {
+        let month = MonthBudgetCardType(date: Date(), month: "", usedValue: 20_000, budgetLimit: 120_000, finalBalance: 892_345,
+                                        currentBalance: 892_345, previousBalance: 1)
+        var access = FamilyAccess(preset: .teen)
+        access.setShare(.ownLimit(50_000), for: "groceries")
+        var view = FamilyMemberView()
+        view.limits = [.init(key: "groceries", name: "", limit: 50_000, used: 1_500)]
+        let card = FamilyCard.make(for: FamilyPerson(id: ana, name: "Ana", email: "", access: access), view: view, allocations: [])
+        let limited = month.limited(to: card)
+        XCTAssertEqual([limited.usedValue, limited.budgetLimit], [1_500, 50_000])
+        XCTAssertNil(limited.finalBalance)
+        XCTAssertNil(limited.currentBalance)
+        XCTAssertNil(limited.previousBalance)
+    }
+}

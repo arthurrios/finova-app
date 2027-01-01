@@ -216,3 +216,15 @@ deletes, and the same brake (series units, raw >50% rule, cover check). JVM test
 triggers and DeleteAct.run are not tested on a device yet. An act counts any local delete made
 while it is open, also one from another screen at the same moment (rare, accepted).
 **Device check 2026-12-14:** iPhone deleted a whole repeating series in Casa; the iPad applied it with no stop (delete note covered it). Edit-started sync also reached the iPad after the app was closed at once.
+
+## What each person sees (2027-01-01, iCloud groups)
+
+- `group_members.access`: what the owner chose for a person (`FamilyAccess`, JSON). Missing: today's switches count.
+- `group_members.place`: where that person's phone syncs the group (`FamilyPlace`: zone and share link).
+- `groups.part_view`: only in a person's part. The amounts the owner's phone worked out (`FamilyPartView`).
+- `groups.family_visibility`: single expenses shown to or hidden from a person, by transaction id.
+- A limited person has their own zone, `GroupPart-<groupId>-<tag>`. Only the owner's phone fills it and
+  carries that person's changes to `Group-<id>` (`FamilyPartService`). Hidden rows are removed as records.
+- Screens: the owner edits a draft (`GroupFamilyStore`), saved with Save. A limited person's dashboard,
+  allocation details, tabs and balance alert read `FamilySpace`, never sums of the local rows.
+- No alerts, cards, wallets or group budgets for a limited person yet. Google Drive groups keep the switches.
