@@ -85,6 +85,8 @@ enum SyncedSettings {
     /// The accounts a person left out of "All wallets": ids with commas between them. A group's has
     /// "|<group id>" after the name, and stays in the person's own settings.
     static let allWalletsOut = "allWalletsOut"
+    /// How a new total is split between the accounts (`SplitPreset`). A group: "walletSplit|<group id>".
+    static let walletSplit = "walletSplit"
 
     /// A text setting's value. Nil: no row, deleted or empty.
     static func text(_ name: String, uid: String, limit: Int? = maxNameLength, db: DBHelper = .shared) -> String? {

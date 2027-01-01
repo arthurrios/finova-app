@@ -83,9 +83,10 @@ final class BudgetAllocationDetailsViewModel {
         return false
     }
 
-    /// Set when the screen shows a wallet currency's category (read through
-    /// `WalletTransactionRepository`). Every amount is then in this currency, and the plan lives in
-    /// that currency's allocations (`WalletAllocationPlan`), not in the main repository.
+    /// Set when the screen shows a category of a wallet plan (`WalletPlans.swift`, read through
+    /// `WalletTransactionRepository`): its allocations are there (`WalletAllocationPlan`), not in the
+    /// main repository, and every amount is in `walletCurrency`.
+    var walletPlan: String? { (transactionRepository as? WalletTransactionRepository)?.plan }
     var walletCurrency: String? { (transactionRepository as? WalletTransactionRepository)?.currency }
 
     // MARK: - Initialization
@@ -198,7 +199,7 @@ final class BudgetAllocationDetailsViewModel {
     /// occurrence instead of asking.
     var isRecurring: Bool {
         guard let allocation = allocation else { return false }  // Unallocated mode
-        if let currency = walletCurrency {
+        if let currency = walletPlan {
             if allocation.repeatRule != nil { return true }
             return WalletService.shared.allocationPlan(currency: currency, categoryKey: allocation.category.key)
                 .series(at: allocation.monthDate) != nil
@@ -274,7 +275,7 @@ final class BudgetAllocationDetailsViewModel {
     func groupHistory(db: DBHelper = .shared) -> GroupRowHistory? {
         guard let allocation else { return nil }
         let me = UIDUserDefaultsManager.shared.currentUserUID
-        if let currency = walletCurrency {
+        if let currency = walletPlan {
             // The row that gives this month its amount: its own, else the repeating one that covers it
             // (`WalletAllocationPlan`).
             guard let groupId = ActiveSpace.shared.groupId, let uuid = db.queryRows("""
@@ -437,7 +438,7 @@ final class BudgetAllocationDetailsViewModel {
     // MARK: - Allocation Actions
 
     func deleteAllocation() -> Result<Void, Error> {
-        if let currency = walletCurrency {
+        if let currency = walletPlan {
             return deleteWalletAllocation(currency: currency, option: .currentOnly)
         }
         guard let allocation = allocation, let dbId = allocation.dbId else {
@@ -463,7 +464,7 @@ final class BudgetAllocationDetailsViewModel {
     }
 
     func deleteRecurringAllocation(option: AllocationDeleteOption) -> Result<Void, Error> {
-        if let currency = walletCurrency { return deleteWalletAllocation(currency: currency, option: option) }
+        if let currency = walletPlan { return deleteWalletAllocation(currency: currency, option: option) }
         guard let allocation = allocation, let dbId = allocation.dbId else {
             logError("BudgetAllocationDetailsVM: Cannot delete - allocation is nil or dbId is nil")
             return .failure(BudgetAllocationError.allocationNotFound)
@@ -532,7 +533,7 @@ final class BudgetAllocationDetailsViewModel {
 
     func refreshAllocation() {
         defer { refreshFace() }
-        if let currency = walletCurrency {
+        if let currency = walletPlan {
             refreshWalletAllocation(currency: currency)
             return
         }

@@ -21,7 +21,8 @@ final class AddAllocationModalViewController: UIViewController {
     private let monthAnchor: Int
     private let allocationToEdit: BudgetAllocation?
     private let preselectedCategory: TransactionCategory?
-    /// Set for a wallet's budget (US$, €): the allocation goes to that currency's budget.
+    /// Set for a wallet's budget: the plan the allocation goes to, a currency's or one wallet's own
+    /// (`WalletPlans.swift`).
     private let walletCurrency: String?
     /// A new allocation filled in from a transaction (same category, amount and repeat).
     private let draft: AllocationDraft?
@@ -64,7 +65,7 @@ final class AddAllocationModalViewController: UIViewController {
         setupView()
         // A repeat starts in the month being allocated.
         contentView.setBaseMonth(monthAnchor)
-        if let walletCurrency { contentView.setWalletCurrency(walletCurrency) }
+        if let walletCurrency { contentView.setWalletCurrency(WalletService.shared.planCurrency(walletCurrency)) }
 
         if let allocation = allocationToEdit {
             let isRecurring = walletPlan(for: allocation.category).map { $0.series(at: monthAnchor) != nil }

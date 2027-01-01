@@ -67,7 +67,7 @@ extension BudgetFollowsIncomeService: FollowIncomeControlling {
 
 // MARK: - A wallet currency
 
-/// One wallet currency's budgets and its "follows income" switch, on WalletService's tables.
+/// One wallet plan's budgets (`currency` is a key of `WalletPlans.swift`) and its "follows income" switch, on WalletService's tables.
 final class WalletBudgetsStore: BudgetsStoring, FollowIncomeControlling {
     let currency: String
     private let service: WalletService
@@ -77,7 +77,7 @@ final class WalletBudgetsStore: BudgetsStoring, FollowIncomeControlling {
         self.service = service
     }
 
-    var currencyCode: String? { currency }
+    var currencyCode: String? { service.planCurrency(currency) }
 
     // MARK: Budgets
 

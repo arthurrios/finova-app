@@ -76,21 +76,24 @@ enum WalletLedger {
   }
 }
 
-/// The wallets of one currency, read through `TransactionRepositoryProtocol`. Only reads and
+/// The wallets of one plan, read through `TransactionRepositoryProtocol`. Only reads and
 /// deletes: adding and changing go through `WalletService` (the add/edit sheet does that itself).
 final class WalletTransactionRepository: TransactionRepositoryProtocol {
-  let currency: String
+  /// The plan whose entries it reads (`WalletPlans.swift`): a currency's shared one, or a wallet's own.
+  let plan: String
+  /// The currency of its money.
+  var currency: String { service.planCurrency(plan) }
   private let service: WalletService
 
-  init(currency: String, service: WalletService = .shared) {
-    self.currency = currency
+  init(plan: String, service: WalletService = .shared) {
+    self.plan = plan
     self.service = service
   }
 
   func fetchTransactions() -> [Transaction] { fetchAllTransactions() }
 
   func fetchAllTransactions() -> [Transaction] {
-    service.entries(currency: currency).compactMap(WalletLedger.transaction)
+    service.entries(currency: plan).compactMap(WalletLedger.transaction)
   }
 
   func fetchParentInstallmentTransactions() -> [Transaction] { [] }
