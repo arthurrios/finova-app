@@ -1,3 +1,4 @@
+import { Coach } from './coach';
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './nituva.css';
@@ -113,6 +114,7 @@ function App() {
       <nav className="tabbar" aria-label="Main, phone" inert={!!l}>{[NAV[0], NAV[2]].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}{!s.can ? <a href={NAV[1][0]} aria-label={NAV[1][1]} aria-current={inside(path, NAV[1][0]) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(NAV[1][0]); }}><Icon n={NAV[1][2]} s={24} /></a> : <button type="button" className="add" aria-label="New" onClick={() => setAdding(true)}><Icon n="plus" s={24} w={2} /></button>}{[NAV[3], NAV[4], ['/settings', 'Settings', 'settings']].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}</nav>
       {adding && !l && <Popover label="New" onClose={() => setAdding(false)} style={{}}>{mine.map(([i, t, f]) => <button key={t} type="button" className="mi" style={{ width: '100%' }} onClick={() => { setAdding(false); f(); }}><Icon n={i} s={18} />{t}{t === 'Transaction' && <span className="kbd hide-s">N</span>}</button>)}</Popover>}
       {layer}
+      <Coach />
       {s.toast && <div className="toast" key={s.toast.text} role="status"><span>{s.toast.text}</span>{s.toast.undo && <button type="button" className="b" style={{ color: '#E37BE5' }} onClick={s.toast.undo}>Undo</button>}</div>}
     </div>
   );

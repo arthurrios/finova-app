@@ -1,4 +1,5 @@
 // One function per screen.
+import { GuideList } from './coach';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AllocationRow, useSlice, CardFace, catIcon, look, openRow, TxRow, By, MissingRow, useTagOf, MonthCard, BudgetCard } from './parts';
 import { addMonths, dateLabel, dayOf, ledger, listed, matches, missing, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, sumListed, type Filter, type Month } from './model';
@@ -256,8 +257,9 @@ export function Settings({ logout }: { logout: () => void }) {
       {s.own && !(s.real.place.kind === 'personal' && s.real.place.space.web) && <TakeBack />}
       <div className="row wrap" style={{ padding: '0 20px 20px' }}><Button look="sm" icon="refresh-cw" onClick={s.leave}>Connect again</Button><Button look="sm q" icon="cloud-off" onClick={s.leave}>Close my data</Button></div></Panel>
       : <><div className="bn a"><span className="am"><Icon n="flask-conical" s={22} /></span><div className="sp"><b>This is a private test with made-up data</b><p className="mut">What you change stays in this tab and goes away when you close it.</p></div><Button look="sm q" icon="refresh-cw" onClick={s.reset}>Start again</Button></div>
-      {s.leave && <div className="card pad row wrap"><span className="acc"><Icon n="cloud" /></span><div className="sp"><b>See your own data</b><p className="mut">Open the copy your phone keeps in Google Drive, only for viewing.</p></div><Button look="sm" onClick={s.leave}>Connect Google Drive</Button></div>}</>}
+      {s.leave && <div className="card pad row wrap"><span className="acc"><Icon n="cloud" /></span><div className="sp"><b>See your own data</b><p className="mut">Open the copy your phone keeps in Google Drive.</p></div><Button look="sm" onClick={s.leave}>Connect Google Drive</Button></div>}</>}
     <Panel title="Preferences"><div className="li"><span className="mut"><Icon n="sun-moon" /></span><span className="tx"><b>Theme</b></span><Seg label="Theme" value={s.theme as 'system'} onChange={s.setTheme} options={[['system', 'Computer'], ['light' as 'system', 'Light'], ['dark' as 'system', 'Dark']]} /></div></Panel>
+    <GuideList />
     <div className="hide-s"><Panel title="Keyboard">{keys.map(([t, k]) => <div className="li" key={t} style={{ minHeight: 48 }}><span className="tx">{t}</span>{k ? <span className="kbd">{k}</span> : <><span className="kbd"><Icon n="chevron-left" s={12} /></span><span className="kbd"><Icon n="chevron-right" s={12} /></span></>}</div>)}</Panel></div>
     <div><Button look="sm q" icon="log-out" onClick={logout}>Logout</Button></div></div>;
 }
