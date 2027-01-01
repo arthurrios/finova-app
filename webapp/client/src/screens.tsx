@@ -30,13 +30,24 @@ export function PlaceButton() {
   return <div style={{ position: 'relative' }}><button type="button" className="chip" style={{ height: 36, borderRadius: 8 }} aria-haspopup="true" aria-expanded={asking} onClick={() => setAsking(true)}><Icon n={real.place.kind === 'group' ? 'users' : 'user'} s={16} /><b className="cut">{real.place.name}</b><Icon n="chevron-down" s={14} /></button>
     {asking && <Popover label="What to show" onClose={() => setAsking(false)} style={{ left: 0, top: 42, minWidth: 220 }}>{places.map((p) => { const on = placeId(p) === placeId(real.place); return <button key={placeId(p)} type="button" className="mi" aria-pressed={on} style={{ width: '100%' }} onClick={() => { setAsking(false); if (!on) goTo?.(p); }}><Icon n={p.kind === 'group' ? 'users' : 'user'} s={18} /><span className="sp" style={{ textAlign: 'left' }}>{p.name}</span>{on && <Icon n="check" s={16} />}</button>; })}</Popover>}</div>;
 }
-/** One wallet or all of them, in the screens that add things up. */
-export function ViewButton() {
-  const s = useStore(), [asking, setAsking] = useState(false);
-  if (s.data.wallets.length < 2) return null;
-  const line = (on: boolean, icon: string, name: string, f: () => void, key: string) => <button key={key} type="button" className="mi" aria-pressed={on} style={{ width: '100%' }} onClick={() => { setAsking(false); f(); }}><Icon n={icon} s={18} /><span className="sp" style={{ textAlign: 'left' }}>{name}</span>{on && <Icon n="check" s={16} />}</button>;
-  return <div style={{ position: 'relative' }}><button type="button" className="chip" data-view style={{ height: 36, borderRadius: 8 }} aria-haspopup="true" aria-expanded={asking} onClick={() => setAsking(true)}><Icon n="wallet" s={16} /><b className="cut">{!s.all ? s.main.name : s.skipped.size ? `${s.data.wallets.length - s.skipped.size} of ${s.data.wallets.length} wallets` : 'All wallets'}</b><Icon n="chevron-down" s={14} /></button>
-    {asking && <Popover label="Which wallet" onClose={() => setAsking(false)} style={{ left: 0, top: 42, minWidth: 220 }}>{line(s.all, 'layers', 'All wallets', () => s.setView('all'), 'all')}{line(!s.all, 'wallet', s.main.name, () => s.setView('main'), 'main')}{s.data.wallets.filter((w) => !w.main).map((w) => line(false, currencyIcon(w.currency), w.name, () => go(`/wallets/${w.id}`), w.id))}{line(false, 'sliders-horizontal', 'Choose what “All” counts', () => s.open({ kind: 'choose' }), 'choose')}</Popover>}</div>;
+/** Switches between all wallets and one of them. All is the parent, each wallet is under it. `here`: the wallet whose own page is open. */
+export function ViewButton({ here }: { here?: string }) {
+  const s = useStore(), now = useNow(), inMain = useInMain(), [asking, setAsking] = useState(false);
+  const wallets = s.data.wallets, count = wallets.length - s.skipped.size;
+  if (wallets.length < 2) return null;
+  const open = here ?? (s.all ? 'all' : s.main.id), name = wallets.find((w) => w.id === open)?.name ?? 'All wallets';
+  const to = (id: string) => { setAsking(false); if (id !== 'all' && id !== s.main.id) return go(`/wallets/${id}`); s.setView(id === 'all' ? 'all' : 'main'); if (here) go('/'); };
+  const line = (id: string, icon: string, title: string, note: string, money: ReactNode) => <button key={id} type="button" className="mi vw" aria-pressed={open === id} onClick={() => to(id)}><Icon n={icon} s={18} /><span className="sp"><span className="cut">{title}</span>{note && <span className="xs mut">{note}</span>}</span>{money}<span className="ok">{open === id && <Icon n="check" s={16} />}</span></button>;
+  const one = (w: (typeof wallets)[number]) => line(w.id, currencyIcon(w.currency), w.name, '', <Money c={now(w.id)} cur={w.currency} sign />);
+  const total = wallets.filter((w) => !s.skipped.has(w.id)).reduce((a, w) => a + (inMain(now(w.id), w.currency) ?? 0), 0);
+  return <div className="view"><button type="button" className="chip" data-view aria-label={`Wallet: ${name}. Switch`} aria-haspopup="true" aria-expanded={asking} onClick={() => setAsking(true)}><Icon n={open === 'all' ? 'layers' : 'wallet'} s={16} /><b className="cut">{name}</b>{open === 'all' && !!s.skipped.size && <span>{count} of {wallets.length}</span>}<span className="sp" /><Icon n="chevron-down" s={14} /></button>
+    {asking && <Popover label="Switch wallet" onClose={() => setAsking(false)} style={{ left: 0, top: 46 }}>
+      {line('all', 'layers', 'All wallets', s.skipped.size ? `Adds up ${count} of ${wallets.length}` : 'Adds up every wallet', <Money c={total} sign />)}
+      <div className="subs" role="group" aria-label="In this view">{wallets.filter((w) => !s.skipped.has(w.id)).map(one)}</div>
+      {s.skipped.size > 0 && <div role="group" aria-label="Not in this view"><p className="xs mut out">Not in this view</p>{wallets.filter((w) => s.skipped.has(w.id)).map(one)}</div>}
+      <div className="end">{open === 'all' && <button type="button" className="mi vw" onClick={() => { setAsking(false); s.open({ kind: 'choose' }); }}><Icon n="sliders-horizontal" s={18} /><span className="sp">Wallets in this view</span></button>}
+        <button type="button" className="mi vw" onClick={() => { setAsking(false); go('/wallets'); }}><Icon n="wallet" s={18} /><span className="sp">Manage wallets</span></button></div>
+    </Popover>}</div>;
 }
 /** What "All wallets" could not add up. */
 const LeftOut = () => { const s = useStore(); return s.leftOut.length ? <div className="bn a"><span className="am"><Icon n="info" /></span><span className="sp">{s.leftOut.map((c) => sign(c)).join(', ')} {s.leftOut.length === 1 ? 'is' : 'are'} not in the totals: no rate yet. A transfer with {s.main.name} gives one.</span></div> : null; };
