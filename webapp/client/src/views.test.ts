@@ -16,7 +16,7 @@ const sample = (more: Partial<Data> = {}): Data => ({
   txs: [T('a', 'm', 'Groceries', -1000), T('b', 'n', 'Groceries', -2000), T('c', 'b', 'Groceries', -4000), T('d', 'w', 'Groceries', -800), T('out', 'n', 'Transfer', -500, { transfer: true, move: 'x' }), T('in', 'b', 'Transfer', 500, { transfer: true, move: 'x' })], ...more,
 });
 const view = (accounts: string[], order = 0, id = 'V'): View => ({ id, name: 'Daily banks', accounts, order });
-const open = (d: Data, v: View) => { const list = walletsOf(d, v), r = allWallets(d, today, new Set(d.wallets.filter((w) => !list.includes(w)).map((w) => w.id)), v.id), p = plan(r.data, M, 'm'); return { ...r, p, end: ledger(r.data, 'm', today).at(-1)?.after, rows: listed(r.data, 'm', today) }; };
+const open = (d: Data, v: View) => { const list = walletsOf(d, v), r = allWallets(d, today, new Set(d.wallets.filter((w) => !list.includes(w)).map((w) => w.id)), v), p = plan(r.data, M, 'm'); return { ...r, p, end: ledger(r.data, 'm', today).at(-1)?.after, rows: listed(r.data, 'm', today) }; };
 
 describe('a view of chosen wallets', () => {
   it('is one text, the same on every device', () => {
@@ -39,7 +39,7 @@ describe('a view of chosen wallets', () => {
     const d = sample({ rates: {}, closed: [T('z', 'old', 'Groceries', -300, { was: { cents: -300, cur: 'BRL' } })] });
     expect(open(d, view(['main', 'n'])).leftOut).toEqual([]);
     expect(open(d, view(['w'])).leftOut).toEqual(['USD']);
-    expect([open(d, view(['main'])).p.used, open(d, view(['n'])).p.used]).toEqual([1000, 2300]);
+    expect([open(d, view(['main'])).p.used, open(d, view(['n'])).p.used, open(d, view(['n', 'old'])).p.used, open(d, view(['main', 'old'])).p.used]).toEqual([1000, 2000, 2300, 1300]);
   });
   it('has a total of its own, never under its parts, and away from the others', () => {
     const key = planKey({ currency: 'BRL', view: 'V' }), v = view(['main', 'n']), d = putPlan(putPlan(sample(), M, '', { key, cents: 600000 }, true), M, 'Housing', { key, cents: 9000 }, true);

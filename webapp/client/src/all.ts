@@ -1,7 +1,7 @@
 // "All wallets": every wallet together, seen as if it were one. It makes a second set of data in which each row belongs to
 // the main wallet, so the same rules (ledger, listed, plan) give the numbers. Nothing here is stored.
 // The rules, for iPhone, web and Android: all-wallets/rules.md of the project.
-import { addMonths, budgetMonth, monthOf, type Data, type Month, type Purse, type Tx } from './model';
+import { addMonths, budgetMonth, monthOf, type Data, type Month, type Purse, type Tx, type View } from './model';
 import { digits } from './real';
 
 /** What one plan holds for a month: the month's own row, or the last one that goes on. */
@@ -43,9 +43,9 @@ export function partsOf(data: Data, m: Month): Part[] {
 
 /**
  * `skip`: wallets that the person left out. A list of what is out, so a new wallet counts from its first day.
- * `view`: one of the person's own views, with everything outside it in `skip`. Its total is only about its own wallets.
+ * `view`: one of the person's own views, with everything outside it in `skip`. Its total is only about its own wallets, and an archived wallet's spending is in it only when the view names that wallet.
  */
-export function allWallets(data: Data, today: string, skip: ReadonlySet<string> = new Set(), view?: string): { data: Data; /** Currencies without a rate: in no sum. */ leftOut: string[]; /** Some sums hold converted money. */ about: boolean; /** What the total has beyond the parts, by month: for the limit ("") and by category. */ loose: Record<Month, Map<string, number>> } {
+export function allWallets(data: Data, today: string, skip: ReadonlySet<string> = new Set(), view?: View): { data: Data; /** Currencies without a rate: in no sum. */ leftOut: string[]; /** Some sums hold converted money. */ about: boolean; /** What the total has beyond the parts, by month: for the limit ("") and by category. */ loose: Record<Month, Map<string, number>> } {
   const main = data.wallets.find((w) => w.main)!, rate = (cur: string) => (cur === main.currency ? 1 : data.rates[cur] ?? 0);
   // Parts of a cent stay until the sum is made, so the rows always add up to the total.
   const into = (cents: number, cur: string) => (cur === main.currency ? cents : (cents / 10 ** digits(cur)) * rate(cur) * 10 ** digits(main.currency));
@@ -74,12 +74,12 @@ export function allWallets(data: Data, today: string, skip: ReadonlySet<string> 
     return [{ ...row, title: `${open.get(from.wallet)!.name} → ${open.get(to.wallet)!.name}`, at: undefined, joined: true }];
   });
 
-  const own = new Set((data.purses ?? []).flatMap((p) => p.wallet ?? [])), purses = data.purses ?? [], total = purses.find((p) => (view ? p.view === view : p.total));
-  // What only archived wallets used is part of everything, and of no view.
+  const own = new Set((data.purses ?? []).flatMap((p) => p.wallet ?? [])), purses = data.purses ?? [], total = purses.find((p) => (view ? p.view === view.id : p.total));
+  // A plan that only archived wallets used is part of everything, and of no view.
   const counts = (p: Part) => (!p.wallets.length && !view) || p.wallets.some((id) => !skip.has(id));
   const gone = (cur: string) => { const all = data.wallets.filter((w) => !w.main && w.currency === cur); return (view || all.length > 0) && all.every((w) => skip.has(w.id)); };
   for (const p of purses) if (!rate(p.currency) && !(p.wallet ? skip.has(p.wallet) : gone(p.currency))) leftOut.add(p.currency);
-  const closed = (data.closed ?? []).filter((t) => rate(t.was!.cur) && (own.has(t.wallet) ? !view : !gone(t.was!.cur))).map((t) => ({ ...t, wallet: main.id, cents: into(t.was!.cents, t.was!.cur) }));
+  const closed = (data.closed ?? []).filter((t) => rate(t.was!.cur) && (view ? view.accounts.includes(t.wallet) : own.has(t.wallet) || !gone(t.was!.cur))).map((t) => ({ ...t, wallet: main.id, cents: into(t.was!.cents, t.was!.cur) }));
 
   const budgets: Data['budgets'] = {}, allocations: Data['allocations'] = {}, loose: Record<Month, Map<string, number>> = {};
   const months = [...Object.keys(data.budgets), ...Object.keys(data.allocations), ...purses.flatMap((p) => [...Object.keys(p.budgets), ...p.plans.map((x) => x.month)])].sort(), first = months[0], now = monthOf(today), far = addMonths(now > first ? now : first ?? now, 36), end = (months.at(-1) ?? '') > far ? months.at(-1)! : far;
