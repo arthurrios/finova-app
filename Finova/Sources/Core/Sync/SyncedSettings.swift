@@ -25,6 +25,30 @@ enum SyncedSettings {
 
     static func uuid(_ name: String) -> String { DeterministicIdentity.v5("setting|\(name)") }
 
+    // MARK: - Two people on one phone
+
+    /// The uuid of this person's row in the local table. A setting's uuid comes from its name alone,
+    /// so it is the same for every person, and the table holds a uuid once: the second person who used
+    /// this phone could save none of these settings. Their row takes "<uuid>|<person>" here. Only this
+    /// phone knows it: `DatabaseSyncStore` sends and reads the plain uuid. The clocks are kept under
+    /// the local id too, so one person's edit never touches the other's.
+    static func localId(_ uuid: String, uid: String, db: DBHelper = .shared) -> String {
+        let own = "\(uuid)|\(uid)"
+        var owners: [String: String] = [:]
+        for row in db.queryRows("SELECT uuid, user_id FROM SyncSettings WHERE uuid IN (?, ?);", [uuid, own]) {
+            if let id = row["uuid"] as? String { owners[id] = row["user_id"] as? String ?? "" }
+        }
+        if owners[uuid] == uid { return uuid }
+        return owners[own] != nil || owners[uuid] != nil ? own : uuid
+    }
+
+    /// The uuid that travels, from a local one.
+    static func wireId(_ localId: String) -> String { String(localId.prefix { $0 != "|" }) }
+
+    static func rowId(_ name: String, uid: String, db: DBHelper = .shared) -> String {
+        localId(uuid(name), uid: uid, db: db)
+    }
+
     // MARK: - Account currency
 
     /// The currency the account's amounts are kept in. One value for every device of the account:
@@ -50,7 +74,7 @@ enum SyncedSettings {
     static func storedAccountCurrency(uid: String, db: DBHelper = .shared) -> String? {
         guard let row = db.queryRows(
             "SELECT value FROM SyncSettings WHERE uuid = ? AND user_id = ? AND is_deleted = 0;",
-            [uuid(accountCurrency), uid]).first, let value = row["value"] as? Int else { return nil }
+            [rowId(accountCurrency, uid: uid, db: db), uid]).first, let value = row["value"] as? Int else { return nil }
         return unpackCurrency(value)
     }
 
@@ -59,7 +83,7 @@ enum SyncedSettings {
     static func isCurrencyEdited(uid: String, db: DBHelper = .shared) -> Bool {
         guard let clock = db.queryRows(
             "SELECT MAX(clock) AS c FROM SyncFieldState WHERE tbl = 'settings' AND uuid = ?;",
-            [uuid(accountCurrency)]).first?["c"] as? String else { return false }
+            [rowId(accountCurrency, uid: uid, db: db)]).first?["c"] as? String else { return false }
         return !clock.hasPrefix("0000000000000000")
     }
 
@@ -92,7 +116,7 @@ enum SyncedSettings {
     static func text(_ name: String, uid: String, limit: Int? = maxNameLength, db: DBHelper = .shared) -> String? {
         let value = db.queryRows(
             "SELECT CAST(value AS TEXT) AS text FROM SyncSettings WHERE uuid = ? AND user_id = ? AND is_deleted = 0;",
-            [uuid(name), uid]).first?["text"] as? String
+            [rowId(name, uid: uid, db: db), uid]).first?["text"] as? String
         let clean = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return clean.isEmpty ? nil : String(clean.prefix(limit ?? .max))
     }
@@ -111,7 +135,7 @@ enum SyncedSettings {
     }
 
     private static func rowExists(_ name: String, uid: String, db: DBHelper) -> Bool {
-        !db.queryRows("SELECT 1 AS x FROM SyncSettings WHERE uuid = ? AND user_id = ?;", [uuid(name), uid]).isEmpty
+        !db.queryRows("SELECT 1 AS x FROM SyncSettings WHERE uuid = ? AND user_id = ?;", [rowId(name, uid: uid, db: db), uid]).isEmpty
     }
 
     /// A user edit. The triggers stamp it.
@@ -122,10 +146,10 @@ enum SyncedSettings {
     private static func write(_ name: String, value: Any, uid: String, db: DBHelper) {
         if rowExists(name, uid: uid, db: db) {
             db.runStatement("UPDATE SyncSettings SET value = ?, is_deleted = 0 WHERE uuid = ? AND user_id = ?;",
-                            [value, uuid(name), uid])
+                            [value, rowId(name, uid: uid, db: db), uid])
         } else {
             db.runStatement("INSERT INTO SyncSettings (uuid, user_id, name, value) VALUES (?, ?, ?, ?);",
-                            [uuid(name), uid, name, value])
+                            [rowId(name, uid: uid, db: db), uid, name, value])
         }
     }
 
@@ -141,7 +165,7 @@ enum SyncedSettings {
                 // The UPDATE trigger stamps only a changed value; force a new clock on the start.
                 if rowExists(balanceHistoryStart, uid: uid, db: db) {
                     db.runStatement("UPDATE SyncSettings SET value = NULL WHERE uuid = ? AND user_id = ?;",
-                                    [uuid(balanceHistoryStart), uid])
+                                    [rowId(balanceHistoryStart, uid: uid, db: db), uid])
                 }
                 recordEdit(balanceHistoryStart, value: start, uid: uid, db: db)
             }
@@ -156,7 +180,7 @@ enum SyncedSettings {
             db.runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", [])
             defer { db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
             db.runStatement("INSERT INTO SyncSettings (uuid, user_id, name, value) VALUES (?, ?, ?, ?);",
-                            [uuid(name), uid, name, value])
+                            [rowId(name, uid: uid, db: db), uid, name, value])
         }
     }
 
@@ -192,7 +216,7 @@ enum SyncedSettings {
         for name in all {
             guard let row = db.queryRows(
                 "SELECT value FROM SyncSettings WHERE uuid = ? AND user_id = ? AND is_deleted = 0;",
-                [uuid(name), uid]).first,
+                [rowId(name, uid: uid, db: db), uid]).first,
                   let value = row["value"] as? Int else { continue }
             let key = defaultsKey(name, uid: uid)
             if defaults.object(forKey: key) as? Int != value {

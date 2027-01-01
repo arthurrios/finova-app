@@ -25,6 +25,7 @@ final class AllWalletsScreensTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        removeTestRows()
         uid = "test_all_\(UUID().uuidString)"
         UIDUserDefaultsManager.shared.currentUserUID = uid
         TransactionRepository.invalidateCache()
@@ -63,12 +64,20 @@ final class AllWalletsScreensTests: XCTestCase {
         window.isHidden = true
         window.rootViewController = nil
         TransactionRepository().clearAllTransactionsForTesting()
+        removeTestRows()
         UserDefaults.standard.removeObject(forKey: "plus.founderWelcomeShown.\(uid)")
         UIDUserDefaultsManager.shared.signOut()
         try await super.tearDown()
     }
 
     // MARK: - Tools
+
+    /// Only this class's made-up users.
+    private func removeTestRows() {
+        for table in ["CurrencyBudgets", "CurrencyBudgetAllocations", "WalletEntries", "Wallets", "CreditCards"] {
+            XCTAssertTrue(DBHelper.shared.runStatement("DELETE FROM \(table) WHERE user_id LIKE 'test\\_all\\_%' ESCAPE '\\';", []), table)
+        }
+    }
 
     private func show(_ screen: UIViewController, inNavigation: Bool = true, height: CGFloat = 852) {
         window.frame.size.height = height
@@ -252,8 +261,12 @@ final class AllWalletsScreensTests: XCTestCase {
         try planGroceries()
         try service.planRows(BudgetKey.total).save(500_000, for: .limit, month: month, reach: .repeating(.everyMonth))
         try service.planRows(BudgetKey.wallet(nubank.uuid)).save(150_000, for: .limit, month: month, reach: .repeating(.everyMonth))
+        // The screen is SwiftUI, so `texts()` does not see its amounts.
+        let budgets = AllCurrenciesBudgetViewModel()
+        budgets.load()
+        let shown = try XCTUnwrap(budgets.summary.pastMonths.first { $0.monthAnchor == month })
+        XCTAssertEqual(shown.totalBudget, 500_000)
         show(BudgetsTabViewController(allCurrenciesAllowed: { true }), height: 1_400)
-        XCTAssertTrue(texts().contains { $0.contains("5,000") || $0.contains("5.000") }, "the total is on the screen: \(texts())")
         try picture("budgets-tab")
     }
 }

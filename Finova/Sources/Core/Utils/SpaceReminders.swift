@@ -31,7 +31,7 @@ enum SpaceReminders {
     static func isOff(groupId: String?, uid: String?, db: DBHelper = .shared) -> Bool {
         guard let uid else { return false }
         let value = db.queryRows("SELECT value FROM SyncSettings WHERE uuid = ? AND user_id = ? AND is_deleted = 0;",
-                                 [SyncedSettings.uuid(name(groupId: groupId)), uid]).first?["value"]
+                                 [SyncedSettings.rowId(name(groupId: groupId), uid: uid, db: db), uid]).first?["value"]
         return (value as? Int ?? (value as? NSNumber)?.intValue ?? 0) == 1
     }
 

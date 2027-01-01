@@ -476,7 +476,11 @@ final class BalancesViewController: WalletScreenViewController {
   }
 
   @objc private func familyMoneyChanged() {
-    if ActiveSpace.shared.groupId != nil, viewIfLoaded?.window != nil { reload() }
+    // The notice can come from a background thread.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, ActiveSpace.shared.groupId != nil, self.viewIfLoaded?.window != nil else { return }
+      self.reload()
+    }
   }
 
   /// "December 2026" in the phone's language.

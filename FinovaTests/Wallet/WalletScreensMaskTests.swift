@@ -105,6 +105,8 @@ final class WalletScreensMaskTests: XCTestCase {
         ValueVisibilityStore.shared.setHidden(false)
         let screen = CountingScreen()
         screen.loadViewIfNeeded()
+        // Wallet changes of the tests before this one can still be on their way: let them arrive first.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let afterLoad = screen.reloads
         ValueVisibilityStore.shared.setHidden(true)
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))

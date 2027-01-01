@@ -181,10 +181,22 @@ final class DatabaseSyncStore: SyncLocalStore {
     }
 
     func unsentFields(_ key: SyncRowKey) -> Set<String>? {
+        let key = localKey(key)
         let unsent = unsentSQL
         let rows = db.queryRows("SELECT s.field AS field \(unsent.sql) AND s.tbl = ? AND s.uuid = ?;",
                                 unsent.args + [key.table, key.id])
         return Set(rows.compactMap { $0["field"] as? String })
+    }
+
+    /// The key of this account's row in the local tables. Only a setting's can differ from the one
+    /// that travels: a second person on this phone (`SyncedSettings.localId`).
+    private func localKey(_ key: SyncRowKey) -> SyncRowKey {
+        guard key.table == "settings" else { return key }
+        return SyncRowKey(table: key.table, id: SyncedSettings.localId(key.id, uid: account, db: db))
+    }
+
+    private func wireId(_ localId: String, table: String) -> String {
+        table == "settings" ? SyncedSettings.wireId(localId) : localId
     }
 
     /// `SyncSent.place` of this store: the place for personal, "<place>:group:<id>" for a group.
@@ -328,7 +340,9 @@ final class DatabaseSyncStore: SyncLocalStore {
     /// it used to find the template first, so built-in category edits never synced either way.
     static let ownRowFirst = "ORDER BY CASE WHEN user_id = ? THEN 0 ELSE 1 END LIMIT 1"
 
-    func row(_ key: SyncRowKey) -> SyncRowState? {
+    func row(_ key: SyncRowKey) -> SyncRowState? { localRow(localKey(key)) }
+
+    private func localRow(_ key: SyncRowKey) -> SyncRowState? {
         // A table this space does not sync has no row here (a group never reads a personal wallet).
         guard space.includes(table: key.table) else { return nil }
         var state = SyncRowState()
@@ -484,7 +498,7 @@ final class DatabaseSyncStore: SyncLocalStore {
     }
 
     private func apply(_ write: SyncRowWrite) throws {
-        let key = write.key
+        let key = localKey(write.key)
         if write.cloudClocksOnly {
             try noteCloudHas(key, write.inbound, rowFields: Set(write.row.values.keys))
             return
@@ -681,10 +695,10 @@ final class DatabaseSyncStore: SyncLocalStore {
         }
         return keys.compactMap { entry -> SyncChange? in
             guard let tbl = entry["tbl"] as? String, let uuid = entry["uuid"] as? String,
-                  let row = row(SyncRowKey(table: tbl, id: uuid)) else { return nil }
+                  let row = localRow(SyncRowKey(table: tbl, id: uuid)) else { return nil }
             let values = row.values.filter { row.clocks[$0.key] != nil }
             guard !values.isEmpty else { return nil }
-            return SyncChange(table: tbl, id: uuid, values: values, clocks: row.clocks, schema: 1)
+            return SyncChange(table: tbl, id: wireId(uuid, table: tbl), values: values, clocks: row.clocks, schema: 1)
         }
     }
 
@@ -759,13 +773,14 @@ final class DatabaseSyncStore: SyncLocalStore {
         try db.inTransaction {
             for change in changes {
                 // This cloud holds what was sent. `dirty` below means "no cloud has it".
-                try noteCloudHas(SyncRowKey(table: change.table, id: change.id), change.clocks,
+                let key = localKey(SyncRowKey(table: change.table, id: change.id))
+                try noteCloudHas(key, change.clocks,
                                  rowFields: Set(change.clocks.keys))
                 for (field, clock) in change.clocks {
                     guard db.runStatement("""
                         UPDATE SyncFieldState SET dirty = 0
                          WHERE tbl = ? AND uuid = ? AND field = ? AND dirty = 1 AND clock <= ?;
-                        """, [change.table, change.id, field, clock.description]) else {
+                        """, [key.table, key.id, field, clock.description]) else {
                         throw SyncStoreError.writeFailed("mark sent")
                     }
                 }
@@ -774,7 +789,7 @@ final class DatabaseSyncStore: SyncLocalStore {
                     db.runStatement("""
                         UPDATE SyncFieldState SET dirty = 0
                          WHERE tbl = ? AND uuid = ? AND field = ? AND dirty = 1 AND clock <= ?;
-                        """, [change.table, change.id, SyncFieldClocks.allFieldsMarker, oldest.description])
+                        """, [key.table, key.id, SyncFieldClocks.allFieldsMarker, oldest.description])
                 }
             }
         }
@@ -813,7 +828,11 @@ final class DatabaseSyncStore: SyncLocalStore {
             defer { db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
             for table in spaceTables {
                 if table.wire == "settings" {
-                    db.runStatement("DELETE FROM SyncFieldState WHERE tbl = ?;", [table.wire])
+                    // Another person's settings on this phone keep their clocks.
+                    db.runStatement("""
+                        DELETE FROM SyncFieldState WHERE tbl = ?
+                           AND uuid NOT IN (SELECT uuid FROM SyncSettings WHERE user_id <> ?);
+                        """, [table.wire, account])
                     continue
                 }
                 let keep = table.wire == "categories" ? " AND uuid NOT LIKE 'builtin.%'" : ""
@@ -957,8 +976,8 @@ final class DatabaseSyncStore: SyncLocalStore {
             let scope = scope(table.local)
             for row in db.queryRows("SELECT uuid FROM \(table.local) WHERE uuid IS NOT NULL AND \(scope.sql);", scope.args) {
                 guard let uuid = row["uuid"] as? String else { continue }
-                let key = SyncRowKey(table: table.wire, id: uuid)
-                result[key] = self.row(key)
+                result[SyncRowKey(table: table.wire, id: wireId(uuid, table: table.wire))] =
+                    localRow(SyncRowKey(table: table.wire, id: uuid))
             }
         }
         return result

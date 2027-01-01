@@ -522,7 +522,7 @@ final class AccountSwitcher: UIView {
       shown.map { item in
         let amount = ValueMask.isActive ? ValueMask.placeholder : WalletText.money(item.balance, item.currency)
         return UIAction(
-          title: isInside ? Self.inside(item.name) : item.name, subtitle: isInside ? Self.inside(amount) : amount,
+          title: isInside ? Self.inside(item.name) : item.name, subtitle: isInside ? Self.inside(second: amount) : amount,
           image: Self.glyph(item.currency), state: item.id == selected ? .on : .off
         ) { [weak self] _ in self?.onSelect?(item.id) }
       }
@@ -547,7 +547,9 @@ final class AccountSwitcher: UIView {
   }
 
   /// A row under "All wallets" starts one step to the right. A system menu has no other way to say it.
-  private static func inside(_ text: String) -> String { "\u{2003}" + text }
+  /// The second line is set smaller, so it needs more space to start under the first.
+  private static func inside(_ title: String) -> String { "\u{2003}\u{2002}" + title }
+  private static func inside(second line: String) -> String { "\u{2003}\u{2003}" + line }
 
   /// "All wallets", first in the menu, with what every account adds up to.
   private func allWalletsAction(main: Int, selected: String?) -> UIAction {
@@ -628,7 +630,7 @@ final class AccountSwitcher: UIView {
       let isInside = row.item != .all && rows.contains { $0.item == .all }
       return UIAction(
         title: isInside ? Self.inside(row.title) : row.title,
-        subtitle: isInside ? row.subtitle.map(Self.inside) : row.subtitle, image: image, state: row.item == selected ? .on : .off
+        subtitle: isInside ? row.subtitle.map { Self.inside(second: $0) } : row.subtitle, image: image, state: row.item == selected ? .on : .off
       ) { _ in onSelect(row.item) }
     }
     let manage = UIAction(

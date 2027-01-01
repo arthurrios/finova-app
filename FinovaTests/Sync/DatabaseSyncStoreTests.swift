@@ -1027,6 +1027,79 @@ final class DatabaseSyncStoreTests: XCTestCase {
         XCTAssertEqual(clockCount(b, SyncedSettings.balanceOffset), 0, "backfilled values have no clock")
     }
 
+    /// A setting's uuid comes from its name, and the table holds a uuid once: the second person who
+    /// used a phone could save none of these settings. Each has their own row now, sends the same
+    /// uuid as on any other phone, and never touches the other's value or clocks.
+    func testTwoPeopleOnOnePhoneKeepAndSyncTheirOwnSettings() throws {
+        let name = SyncedSettings.mainAccountName
+        let second = "second_\(account!)"
+        let otherPhone = Device(id: "0000000c", account: second)
+        defer { otherPhone.remove() }
+        let secondCloud = MergingFakeCloud()
+        let secondStore = DatabaseSyncStore(db: a.db, account: second, backup: { _ in true })
+        func syncSecond() throws {
+            let clock = HybridLogicalClockGenerator(device: "0000000a")
+            if let local = secondStore.currentLocalClock() { clock.observe(local) }
+            _ = try SyncSession(store: secondStore, cloud: secondCloud, clock: clock).run(SyncRunOptions())
+        }
+        func text(_ db: DBHelper, _ uid: String) -> String? { SyncedSettings.text(name, uid: uid, db: db) }
+        let key = SyncRowKey(table: "settings", id: SyncedSettings.uuid(name))
+
+        SyncedSettings.recordTextEdit(name, value: "Itau", uid: account, db: a.db)
+        _ = try a.sync(cloud)
+        let firstClock = cloud.rows[key]?.row.clocks["value"]
+        XCTAssertNotNil(firstClock)
+
+        SyncedSettings.recordTextEdit(name, value: "Nubank", uid: second, db: a.db)
+        XCTAssertEqual(text(a.db, account), "Itau")
+        XCTAssertEqual(text(a.db, second), "Nubank")
+
+        // The first person's sync sends nothing of it, and their clock stays.
+        _ = try a.sync(cloud)
+        XCTAssertEqual(cloud.rows.keys.filter { $0.table == "settings" }, [key])
+        XCTAssertEqual(cloud.rows[key]?.row.values["value"], .text("Itau"))
+        XCTAssertEqual(cloud.rows[key]?.row.clocks["value"], firstClock)
+
+        // The second person's goes out under the plain uuid, and their other phone reads it.
+        try syncSecond()
+        XCTAssertEqual(secondCloud.rows.keys.filter { $0.table == "settings" }, [key])
+        XCTAssertEqual(secondStore.unsentFields(key), [])
+        _ = try otherPhone.sync(secondCloud)
+        XCTAssertEqual(text(otherPhone.db, second), "Nubank")
+
+        // And back: an edit there reaches only the second person's row here.
+        Thread.sleep(forTimeInterval: 0.01)
+        SyncedSettings.recordTextEdit(name, value: "Inter", uid: second, db: otherPhone.db)
+        _ = try otherPhone.sync(secondCloud)
+        try syncSecond()
+        XCTAssertEqual(text(a.db, second), "Inter")
+        XCTAssertEqual(text(a.db, account), "Itau")
+        XCTAssertEqual(secondStore.allRows()[key]?.values["value"], .text("Inter"))
+
+        // "Use the cloud's data" for the second person leaves the first one's clocks alone.
+        _ = try secondStore.dropLocalDataForCloud()
+        XCTAssertEqual(a.store.row(key)?.clocks["value"], firstClock)
+    }
+
+    /// The second person's setting can also arrive from the cloud first.
+    func testASecondPersonsSettingArrivesOnAPhoneThatHasTheFirstPersons() throws {
+        let name = SyncedSettings.walletSplit
+        let second = "second_\(account!)"
+        let otherPhone = Device(id: "0000000c", account: second)
+        defer { otherPhone.remove() }
+        let secondCloud = MergingFakeCloud()
+        SyncedSettings.recordTextEdit(name, value: "equal", uid: account, db: a.db)
+        SyncedSettings.recordTextEdit(name, value: "main", uid: second, db: otherPhone.db)
+        _ = try otherPhone.sync(secondCloud)
+
+        let store = DatabaseSyncStore(db: a.db, account: second, backup: { _ in true })
+        _ = try SyncSession(store: store, cloud: secondCloud, clock: HybridLogicalClockGenerator(device: "0000000a"))
+            .run(SyncRunOptions())
+        XCTAssertEqual(SyncedSettings.text(name, uid: second, db: a.db), "main")
+        XCTAssertEqual(SyncedSettings.text(name, uid: account, db: a.db), "equal")
+        XCTAssertTrue(store.skippedRows.filter { $0.0.table == "settings" }.isEmpty)
+    }
+
     /// The demo seeder's reset to 0 must not write a clocked row that would beat another
     /// device's real offset; Adjust balance must.
     func testAResetOffsetWritesNoSyncedRowButAnEditDoes() {

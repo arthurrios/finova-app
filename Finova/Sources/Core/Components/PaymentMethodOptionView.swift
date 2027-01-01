@@ -77,7 +77,7 @@ final class PaymentMethodOptionView: UIView {
         addSubview(textStack)
 
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
+            heightAnchor.constraint(equalToConstant: Metrics.spacing14),
 
             radioView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Metrics.spacing3),
             radioView.centerYAnchor.constraint(equalTo: centerYAnchor),

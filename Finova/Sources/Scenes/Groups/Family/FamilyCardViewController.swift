@@ -30,7 +30,11 @@ final class FamilyCardViewController: WalletScreenViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .transactionDataChanged, object: nil)
     }
 
-    @objc private func changed() { reload() }
+    /// The notice can come from a background thread: a limited person deletes a repeating purchase from
+    /// this page, and drawing there closed the app.
+    @objc private func changed() {
+        DispatchQueue.main.async { [weak self] in self?.reload() }
+    }
 
     override func reload() {
         let currency = ActiveSpace.shared.currentGroup?.currency ?? AppConfig.currencyCode
