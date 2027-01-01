@@ -319,6 +319,18 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     /** This login's name, for its member row. */
     fun myName(): String = container.authRepository.currentUser()?.name ?: ""
 
+    /**
+     * How this login stands with groups, for the guides. Limited is for the day a person can see only
+     * a part of a group on Android: say it here, and pass `canAddInGroup` with it.
+     */
+    suspend fun coachMarkFact(): com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val mine = account()
+            val isMember = mine != null && runCatching { groups(mine).any { it.activeMember(mine) != null } }.getOrDefault(false)
+            if (isMember) com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact.Member
+            else com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact.None
+        }
+
     /** The Drive groups of [account] on this phone (any member state). */
     fun groups(account: String): List<com.arthurrios.finova.domain.groups.FamilyGroup> {
         val local = local(account)

@@ -56,15 +56,16 @@ fun FinovaTabBar(
             unselectedTextColor = FinovaColors.Gray500,
         )
         @Composable
-        fun item(tab: FinovaTab) = NavigationBarItem(
+        fun item(tab: FinovaTab, target: CoachMarkTarget? = null) = NavigationBarItem(
             selected = current == tab,
             onClick = { onSelect(tab) },
             icon = { Icon(tab.icon, contentDescription = null) },
             label = { Text(stringResource(tab.label), style = FinovaType.TextXS, maxLines = 1) },
             colors = colors,
+            modifier = if (target != null) Modifier.coachMarkTarget(target, enabled = current == FinovaTab.Home) else Modifier,
         )
         item(FinovaTab.Home)
-        item(FinovaTab.Budgets)
+        item(FinovaTab.Budgets, CoachMarkTarget.DashboardBudgetsTab)
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             FloatingActionButton(
                 onClick = onAdd,
@@ -79,7 +80,7 @@ fun FinovaTabBar(
                 }
             }
         }
-        item(FinovaTab.Wallets)
+        item(FinovaTab.Wallets, CoachMarkTarget.DashboardWallets)
         item(FinovaTab.Profile)
     }
 }

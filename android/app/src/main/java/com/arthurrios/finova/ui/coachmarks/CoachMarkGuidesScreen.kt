@@ -47,12 +47,16 @@ import com.arthurrios.finova.ui.theme.Spacing
 @Composable
 fun CoachMarkGuidesScreen(center: CoachMarkCenter, onBack: () -> Unit) {
     var done by remember { mutableStateOf<Set<CoachMarkGuideId>>(emptySet()) }
+    var guides by remember { mutableStateOf<List<CoachMarkGuideId>>(emptyList()) }
     var reloads by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         reloads++
         onPauseOrDispose { }
     }
-    LaunchedEffect(reloads) { done = center.doneGuides() }
+    LaunchedEffect(reloads) {
+        done = center.doneGuides()
+        guides = center.availableGuides()
+    }
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(title = stringResource(R.string.settings_guides_title), subtitle = null, onBack = onBack)
@@ -64,7 +68,7 @@ fun CoachMarkGuidesScreen(center: CoachMarkCenter, onBack: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(Spacing.S4),
         ) {
-            CoachMarkGuideId.entries.forEach { guide ->
+            guides.forEach { guide ->
                 GuideRow(guide, isDone = guide in done, onClick = { center.startReplay(guide) })
             }
             Text(

@@ -11,7 +11,10 @@ enum class CoachMarkGuideId(val key: String) {
     FirstTransaction("firstTransaction"),
     CreditCard("creditCard"),
     BudgetHistory("budgetHistory"),
-    DashboardTour("dashboardTour");
+    DashboardTour("dashboardTour"),
+    Wallets("wallets"),
+    FamilyGroup("familyGroup"),
+    YourData("yourData");
 
     val titleKey: String get() = "coachMarks.guide.$key.title"
     val subtitleKey: String get() = "coachMarks.guide.$key.subtitle"
@@ -22,6 +25,16 @@ enum class CoachMarkGuideId(val key: String) {
          * budget form suggests it; everything else is Settings-only.
          */
         val automaticChain = listOf(SalaryAndExpenses, FirstBudget, Allocations)
+
+        /**
+         * The guides that fit the space on screen. Someone who sees only a part of a group has no
+         * budget, cards or history there, so those guides would point at screens they can't open.
+         */
+        fun available(facts: CoachMarkFacts): List<CoachMarkGuideId> = when {
+            facts.group != CoachMarkGroupFact.Limited -> entries
+            facts.canAddInGroup -> listOf(FamilyGroup, FirstTransaction)
+            else -> listOf(FamilyGroup)
+        }
 
         fun fromKey(key: String?): CoachMarkGuideId? = entries.firstOrNull { it.key == key }
     }
@@ -36,6 +49,20 @@ enum class CoachMarkTarget {
     DashboardAdd, DashboardAvatar, DashboardNotifications, DashboardMonthSelector, DashboardMonthCard,
     DashboardTransactions, DashboardAllocations,
 
+    /** A repeating expense with no allocation, in the list of the budget side. */
+    DashboardMissingAllocation,
+
+    /** The name of the space (Personal or a group) in the header. */
+    DashboardSpace,
+    DashboardBudgetsTab, DashboardWallets,
+
+    WalletsList, WalletsTotal, WalletsTransfer, WalletsNew,
+
+    SpacesList, SpacesCreate, SpacesInfo,
+    GroupCreateForm, GroupCreateName, GroupCreateCopy, GroupCreateSave, GroupPeople,
+
+    ProfileSettings, SettingsSync, SettingsBackups, SettingsImport,
+
     BudgetsForm, BudgetsList, BudgetsBack,
 
     AllocationSheet, TransactionSheet, TransactionMode,
@@ -43,7 +70,7 @@ enum class CoachMarkTarget {
     ProfileCreditCards, CreditCardsAdd, CreditCardsList, AddCardForm,
 
     TransactionTitle, TransactionCategory, TransactionAmount, TransactionDate, TransactionDateRule,
-    TransactionType, TransactionSave,
+    TransactionRepeat, TransactionType, TransactionSave,
 
     AllocationCategory, AllocationAmount, AllocationRecurring, AllocationSave,
 
@@ -66,6 +93,7 @@ sealed interface CoachMarkEvent {
     /** A form field now holds a value. Says nothing about whether it is valid. */
     data class FieldFilled(val target: CoachMarkTarget) : CoachMarkEvent
     data object CreditCardSaved : CoachMarkEvent
+    data object GroupCreated : CoachMarkEvent
     data object DashboardMonthChanged : CoachMarkEvent
     data object DashboardDayChanged : CoachMarkEvent
     data object HistoryMonthPicked : CoachMarkEvent
@@ -109,6 +137,8 @@ data class CoachMarkStep(
     val triedBy: CoachMarkAdvance? = null,
     /** On a note: the target only exists for some data, so a screen without it passes at once. */
     val skipsWhenAbsent: Boolean = false,
+    /** The target is shown but takes no touches, for a list where a tap would leave the guide. */
+    val isLookOnly: Boolean = false,
     /** The card that opens an automatic guide and asks before anything starts. It is not counted. */
     val isIntro: Boolean = false,
     /** The text says this save happened. Shown only if it really fired in this run; else [neutralTextKey]. */
@@ -123,6 +153,17 @@ data class CoachMarkStep(
     val isAction: Boolean get() = kind is CoachMarkStepKind.Action
 }
 
+/** How this login stands with family groups. */
+enum class CoachMarkGroupFact {
+    None,
+
+    /** In at least one group, and not looking at one they see only a part of. */
+    Member,
+
+    /** The space on screen is a group they see only a part of. */
+    Limited,
+}
+
 /** What the ledger says right now. Gating and step lists are pure functions of this. */
 data class CoachMarkFacts(
     val hasAnyBudget: Boolean = false,
@@ -133,6 +174,11 @@ data class CoachMarkFacts(
     val hasAnyTransaction: Boolean = false,
     val hasCreditCard: Boolean = false,
     val hasIncomeThisMonth: Boolean = false,
+    val group: CoachMarkGroupFact = CoachMarkGroupFact.None,
+    /** The plan lets this login own a group. Anyone may join one. */
+    val canCreateGroup: Boolean = false,
+    /** Only read in a group this person sees a part of. */
+    val canAddInGroup: Boolean = false,
 ) {
     val hasAnyData: Boolean
         get() = hasAnyBudget || hasAnyAllocation || hasAnyTransaction || hasCreditCard

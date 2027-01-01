@@ -142,7 +142,7 @@ fun ProfileScreen(
                 onClick = onCreditCards,
             )
             SectionHeader(stringResource(R.string.profile_section_general))
-            SettingRow(Icons.Outlined.Settings, stringResource(R.string.profile_settings), onClick = onSettings)
+            SettingRow(Icons.Outlined.Settings, stringResource(R.string.profile_settings), modifier = Modifier.coachMarkTarget(CoachMarkTarget.ProfileSettings), onClick = onSettings)
             SectionHeader(stringResource(R.string.profile_section_account))
             // Gift list (docs/gift-list.md): the exact keys a relative sends Arthur. Tap copies.
             val context = androidx.compose.ui.platform.LocalContext.current

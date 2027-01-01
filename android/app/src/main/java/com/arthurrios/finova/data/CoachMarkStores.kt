@@ -7,6 +7,7 @@ import com.arthurrios.finova.data.repo.CardRepository
 import com.arthurrios.finova.data.repo.FinanceRepository
 import com.arthurrios.finova.domain.coachmarks.BudgetSuggestion
 import com.arthurrios.finova.domain.coachmarks.CoachMarkFacts
+import com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact
 import com.arthurrios.finova.domain.coachmarks.CoachMarkPreferences
 import java.time.YearMonth
 import kotlinx.coroutines.flow.first
@@ -26,6 +27,8 @@ object CoachMarkLedger {
         finance: FinanceRepository,
         cards: CardRepository,
         allocations: AllocationRepository,
+        group: CoachMarkGroupFact = CoachMarkGroupFact.None,
+        canCreateGroup: Boolean = false,
         thisMonth: YearMonth = YearMonth.now(),
     ): CoachMarkFacts {
         val budgets = finance.budgets.first()
@@ -40,6 +43,8 @@ object CoachMarkLedger {
             hasAnyTransaction = transactions.isNotEmpty(),
             hasCreditCard = cards.activeCards.first().isNotEmpty(),
             hasIncomeThisMonth = BudgetSuggestion.monthlyIncome(transactions, thisMonth) > 0,
+            group = group,
+            canCreateGroup = canCreateGroup,
         )
     }
 }

@@ -1,7 +1,11 @@
 package com.arthurrios.finova.ui.groups
 
+import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
+import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
+import com.arthurrios.finova.ui.coachmarks.CoachMarkSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -21,6 +25,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -74,14 +79,14 @@ fun SpaceSwitcherSheet(onDismiss: () -> Unit, onCreateGroup: () -> Unit, onOpenG
     val container = LocalContext.current.appContainer
     val active by container.activeSpace().space.collectAsStateWithLifecycle()
     val rows = SpaceSwitcherRows.rows(container.groups.account(), rememberGroups())
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)) { CoachMarkSheet {
         SpaceSwitcherList(
             rows = rows, activeGroupId = active.groupId,
             onPick = { container.activeSpace().switchTo(it); onDismiss() },
             onInfo = { onDismiss(); onOpenGroup(it) },
             onCreate = { onDismiss(); onCreateGroup() },
         )
-    }
+    } }
 }
 
 /** The switcher sheet's content (also drawn by the screenshot tests). */
@@ -96,6 +101,7 @@ fun SpaceSwitcherList(rows: List<SpaceRow>, activeGroupId: String?, onPick: (Str
                 color = FinovaColors.Gray700,
                 modifier = Modifier.padding(horizontal = Spacing.S5, vertical = Spacing.S3),
             )
+            val firstGroup = rows.firstOrNull { it.groupId != null }?.groupId
             rows.forEach { row ->
                 val selected = row.groupId == activeGroupId
                 ListItem(
@@ -105,22 +111,25 @@ fun SpaceSwitcherList(rows: List<SpaceRow>, activeGroupId: String?, onPick: (Str
                         Icon(if (row.groupId == null) Icons.Outlined.Person else Icons.Outlined.Groups, null, tint = FinovaColors.MainMagenta)
                     },
                     trailingContent = {
-                        if (row.groupId != null && !selected) {
-                            IconButton(onClick = { onInfo(row.groupId) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (selected) Icon(Icons.Outlined.Check, null, tint = FinovaColors.MainMagenta)
+                            // On the active group too, or a person in one group could not open it from here.
+                            if (row.groupId != null) IconButton(
+                                onClick = { onInfo(row.groupId) },
+                                modifier = Modifier.coachMarkTarget(CoachMarkTarget.SpacesInfo, enabled = row.groupId == firstGroup),
+                            ) {
                                 Icon(Icons.Outlined.Info, stringResource(R.string.groupDetails_header_title), tint = FinovaColors.MainMagenta)
                             }
-                        } else if (selected) {
-                            Icon(Icons.Outlined.Check, null, tint = FinovaColors.MainMagenta)
                         }
                     },
-                    modifier = Modifier.clickable { onPick(row.groupId) },
+                    modifier = Modifier.coachMarkTarget(CoachMarkTarget.SpacesList, enabled = row.groupId == null).clickable { onPick(row.groupId) },
                 )
             }
             HorizontalDivider()
             ListItem(
                 headlineContent = { Text(stringResource(R.string.groups_switcher_create), style = FinovaType.TextSMBold, color = FinovaColors.MainMagenta) },
                 leadingContent = { Icon(Icons.Outlined.AddCircle, null, tint = FinovaColors.MainMagenta) },
-                modifier = Modifier.clickable(onClick = onCreate),
+                modifier = Modifier.coachMarkTarget(CoachMarkTarget.SpacesCreate).clickable(onClick = onCreate),
             )
         }
     }

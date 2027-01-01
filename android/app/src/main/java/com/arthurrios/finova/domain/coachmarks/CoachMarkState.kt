@@ -97,7 +97,10 @@ object CoachMarkGating {
         CoachMarkGuideId.SalaryAndExpenses -> facts.hasRecurringTransaction
         CoachMarkGuideId.FirstTransaction -> facts.hasAnyTransaction
         CoachMarkGuideId.CreditCard -> facts.hasCreditCard
-        CoachMarkGuideId.BudgetHistory, CoachMarkGuideId.DashboardTour -> false
+        CoachMarkGuideId.FamilyGroup -> facts.group != CoachMarkGroupFact.None
+        CoachMarkGuideId.BudgetHistory, CoachMarkGuideId.DashboardTour,
+        CoachMarkGuideId.Wallets, CoachMarkGuideId.YourData,
+        -> false
     }
 
     /**

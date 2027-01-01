@@ -1,7 +1,10 @@
 package com.arthurrios.finova.ui.wallets
 
+import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
+import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -72,7 +75,7 @@ fun WalletsScreen(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Spacing.S4),
             verticalArrangement = Arrangement.spacedBy(Spacing.S4),
         ) {
-            WalletListCard(stringResource(R.string.wallet_balances_by_currency), count = null) {
+            WalletListCard(stringResource(R.string.wallet_balances_by_currency), count = null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.WalletsList)) {
                 WalletRow(
                     title = stringResource(R.string.wallet_balances_main),
                     subtitle = state.mainCurrency,
@@ -101,11 +104,13 @@ fun WalletsScreen(
                 }
             }
             if (state.groups.isNotEmpty()) {
-                BalancesTotalCard(state, hidden, onSelect = viewModel::selectAhead, monthTitle = { viewModel.readDate(it) })
+                Box(Modifier.coachMarkTarget(CoachMarkTarget.WalletsTotal)) {
+                    BalancesTotalCard(state, hidden, onSelect = viewModel::selectAhead, monthTitle = { viewModel.readDate(it) })
+                }
                 state.income?.let { MonthIncomeCard(it, hidden, onShift = viewModel::shiftIncomeMonth) }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
-                    WalletGhostButton(stringResource(R.string.wallet_screen_transfer), { transferFrom = state.groups.first().wallets.first().first.uuid }, Modifier.weight(1f))
-                    WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, Modifier.weight(1f), locked = manageLock != null)
+                    WalletGhostButton(stringResource(R.string.wallet_screen_transfer), { transferFrom = state.groups.first().wallets.first().first.uuid }, Modifier.weight(1f).coachMarkTarget(CoachMarkTarget.WalletsTransfer))
+                    WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, Modifier.weight(1f).coachMarkTarget(CoachMarkTarget.WalletsNew), locked = manageLock != null)
                 }
             } else {
                 WalletCard {
@@ -114,7 +119,7 @@ fun WalletsScreen(
                     Text(stringResource(R.string.wallet_intro_body2), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                     Text(stringResource(R.string.wallet_intro_body3), style = FinovaType.TextSM, color = FinovaColors.Gray500)
                 }
-                WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, locked = manageLock != null)
+                WalletGhostButton(stringResource(R.string.wallet_balances_new_wallet), newWallet, Modifier.coachMarkTarget(CoachMarkTarget.WalletsNew), locked = manageLock != null)
             }
         }
     }

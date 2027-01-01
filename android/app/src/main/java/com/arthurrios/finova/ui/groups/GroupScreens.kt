@@ -1,5 +1,10 @@
 package com.arthurrios.finova.ui.groups
 
+import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
+import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
+import com.arthurrios.finova.domain.coachmarks.CoachMarkEvent
+import com.arthurrios.finova.ui.coachmarks.LocalCoachMarks
+import com.arthurrios.finova.ui.coachmarks.coachMarkFill
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,13 +88,13 @@ import kotlinx.coroutines.withContext
  */
 
 @Composable
-internal fun GroupPage(title: String, subtitle: String? = null, onBack: () -> Unit, busy: Boolean = false, content: @Composable () -> Unit) {
+internal fun GroupPage(title: String, subtitle: String? = null, onBack: () -> Unit, busy: Boolean = false, contentModifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(title = title, subtitle = subtitle, onBack = onBack)
         if (busy) LinearProgressIndicator(color = FinovaColors.MainMagenta, modifier = Modifier.fillMaxWidth())
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(Spacing.S4),
+            modifier = Modifier.weight(1f).then(contentModifier).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(Spacing.S4),
         ) { content() }
     }
 }
@@ -178,6 +183,7 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
     val work = rememberGroupWork(busy, message)
     val askAlerts = rememberGroupAlertsPermissionAsk()
     val scope = rememberCoroutineScope()
+    val coachMarks = LocalCoachMarks.current
 
     CreateGroupContent(
         name = name, onName = { name = it.take(CreateGroupRules.MAX_NAME_LENGTH) },
@@ -199,7 +205,12 @@ fun CreateGroupScreen(onBack: () -> Unit, onCreated: (String) -> Unit) {
                     runCatching { groups.copyPersonal(group.id, account) }
                         .onFailure { android.util.Log.w("NituvaGroups", "Starting copy failed", it) }
                 }
-                scope.launch { askAlerts(); onCreated(group.id) }
+                scope.launch {
+                    askAlerts()
+                    // After the question, or the guide would look for the group's screen under it.
+                    coachMarks?.post(CoachMarkEvent.GroupCreated)
+                    onCreated(group.id)
+                }
             }
         },
     )
@@ -213,7 +224,7 @@ fun CreateGroupContent(
     onCurrency: (String) -> Unit, canOwn: Boolean, busy: Boolean, onBack: () -> Unit, onCreate: () -> Unit,
     copyPersonal: Boolean = false, onCopyPersonal: (Boolean) -> Unit = {},
 ) {
-    GroupPage(stringResource(R.string.budgetGroups_create_title), onBack = onBack, busy = busy) {
+    GroupPage(stringResource(R.string.budgetGroups_create_title), onBack = onBack, busy = busy, contentModifier = Modifier.coachMarkTarget(CoachMarkTarget.GroupCreateForm)) {
         Text(stringResource(R.string.groups_create_heading), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
         Text(stringResource(R.string.groups_create_message), style = FinovaType.TextSM, color = FinovaColors.Gray600)
         OutlinedTextField(
@@ -223,7 +234,7 @@ fun CreateGroupContent(
             placeholder = { Text(stringResource(R.string.budgetGroups_create_namePlaceholder)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().coachMarkTarget(CoachMarkTarget.GroupCreateName).coachMarkFill(CoachMarkTarget.GroupCreateName) { name.isNotBlank() },
         )
         GroupSectionTitle(stringResource(R.string.groupDetails_currency_title))
         Column {
@@ -239,7 +250,7 @@ fun CreateGroupContent(
         GroupSectionTitle(stringResource(R.string.groups_create_place_title))
         Text(stringResource(R.string.groups_create_place_drive), style = FinovaType.TextSM, color = FinovaColors.Gray700, modifier = Modifier.padding(horizontal = Spacing.S4))
         GroupFooter(stringResource(R.string.groups_create_footnote_drive))
-        GroupCard {
+        GroupCard(Modifier.coachMarkTarget(CoachMarkTarget.GroupCreateCopy)) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.groups_copy_switch), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
                 trailingContent = {
@@ -262,7 +273,7 @@ fun CreateGroupContent(
             // Without Family the button opens the paywall, so it needs no name.
             enabled = !busy && (!canOwn || CreateGroupRules.isValid(name, canOwn = true)),
             colors = ButtonDefaults.buttonColors(containerColor = FinovaColors.MainMagenta),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().coachMarkTarget(CoachMarkTarget.GroupCreateSave),
         ) { Text(stringResource(R.string.budgetGroups_create_button)) }
     }
 }
@@ -366,7 +377,7 @@ fun GroupDetailsContent(
             GroupCard { ActionRow(stringResource(R.string.groups_files_row), Icons.Outlined.Checklist, onClick = onChooseFiles) }
         }
         GroupSectionTitle(stringResource(R.string.groupDetails_members_title))
-        GroupCard {
+        GroupCard(Modifier.coachMarkTarget(CoachMarkTarget.GroupPeople)) {
             model.memberRows.forEach { row ->
                 val name = row.name.ifEmpty { stringResource(R.string.groups_member_former) } +
                     if (row.isMe) " " + stringResource(R.string.groups_details_youSuffix) else ""

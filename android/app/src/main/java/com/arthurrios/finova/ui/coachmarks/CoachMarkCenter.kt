@@ -85,6 +85,8 @@ data class CoachMarkPresentation(
     val isBetweenSteps: Boolean = false,
     /** In screen pixels: the whole form around the target, whose touches reach the app too. */
     val area: MarkRect? = null,
+    /** False on a step that is only to look at: its hole takes no touches. */
+    val isHoleTouchable: Boolean = true,
 )
 
 /**
@@ -101,6 +103,8 @@ class CoachMarkCenter(
     private val currentUid: () -> String?,
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Last, so tests can leave it out. True while a family group is on screen. */
+    private val isInGroup: () -> Boolean = { false },
 ) {
     var stage: CoachMarkStage? = null
 
@@ -206,10 +210,13 @@ class CoachMarkCenter(
         return CoachMarkGuideId.entries.filter { CoachMarkGating.isSetupDone(it, facts) || it in completed }.toSet()
     }
 
+    /** For the guides list: the ones that fit the space on screen. */
+    suspend fun availableGuides(): List<CoachMarkGuideId> = CoachMarkGuideId.available(data.currentFacts())
+
     // Reminder ---------------------------------------------------------------------------------
 
     suspend fun refreshReminder() {
-        if (_session.value != null) {
+        if (_session.value != null || isInGroup()) {
             _reminder.value = null
             return
         }
@@ -221,7 +228,7 @@ class CoachMarkCenter(
             return
         }
         val facts = data.currentFacts()
-        _reminder.value = if (_session.value != null) null
+        _reminder.value = if (_session.value != null || isInGroup()) null
         else CoachMarkGating.reminderGuide(store.load(uid), facts, now())
     }
 
@@ -245,6 +252,9 @@ class CoachMarkCenter(
     suspend fun startAutomaticGuideIfDue() {
         val stage = stage ?: return
         if (_session.value != null || isAutoStartPausedUntilRelaunch || !stage.isDashboardOnTop || !stage.isAppActive) return
+        // The setup is for the person's own money. Someone invited before they had any data would be
+        // asked for a salary and a budget inside the family's group. It waits for Personal.
+        if (isInGroup()) return refreshReminder()
         val uid = currentUid() ?: return
         var state = store.load(uid)
         // Stops here for every existing user, so they pay for one preference read and no ledger read.
@@ -252,7 +262,7 @@ class CoachMarkCenter(
 
         val facts = data.currentFacts()
         // The read suspended, so the world may have moved on.
-        if (_session.value != null || !stage.isDashboardOnTop) return
+        if (_session.value != null || !stage.isDashboardOnTop || isInGroup()) return
         state = store.load(uid)
         val enrolled = CoachMarkGating.enrolling(state, facts)
         if (enrolled != state) {
@@ -378,6 +388,8 @@ class CoachMarkCenter(
             ScreenChange.Left -> {
                 didLeaveStepScreen = true
                 missingSince = null
+                // Back on the dashboard, the step's own screen is closed and will not come back.
+                if (stage.isDashboardOnTop) return endSession(if (session.isLastStep) Ending.Completed else Ending.Abandoned)
                 return suspend()
             }
             ScreenChange.CameBack -> return moveOn(session)
@@ -471,6 +483,7 @@ class CoachMarkCenter(
             keyboardTop = stage.keyboardTop,
             animated = !isShowingStep && current != null,
             area = session.step.touchArea?.let(stage::find),
+            isHoleTouchable = !session.step.isLookOnly,
         )
         isShowingStep = true
     }

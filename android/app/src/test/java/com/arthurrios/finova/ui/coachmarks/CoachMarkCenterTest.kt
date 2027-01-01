@@ -2,6 +2,7 @@ package com.arthurrios.finova.ui.coachmarks
 
 import com.arthurrios.finova.domain.coachmarks.CoachMarkEvent
 import com.arthurrios.finova.domain.coachmarks.CoachMarkFacts
+import com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact
 import com.arthurrios.finova.domain.coachmarks.CoachMarkGuideId
 import com.arthurrios.finova.domain.coachmarks.CoachMarkGuides
 import com.arthurrios.finova.domain.coachmarks.CoachMarkPreferences
@@ -222,7 +223,8 @@ class CoachMarkCenterTest {
         var time = 1_000L
         val stage = FakeStage()
         val store = CoachMarkStateStore(Memory())
-        val center = CoachMarkCenter(store, { facts }, { "user" }, CoroutineScope(Dispatchers.Unconfined), { time }).also { it.stage = stage }
+        var inGroup = false
+        val center = CoachMarkCenter(store, { facts }, { "user" }, CoroutineScope(Dispatchers.Unconfined), { time }, { inGroup }).also { it.stage = stage }
 
         /** Enough ticks to pass the settle, land a mark and note which screen it landed on. */
         fun land() = repeat(4) { step(100) }
@@ -285,6 +287,82 @@ class CoachMarkCenterTest {
         existing.center.startAutomaticGuideIfDue()
         assertNull(existing.center.session.value)
         assertEquals(false, existing.store.load("user").isEnrolled)
+    }
+
+    @Test fun theSetupWaitsForPersonalAndDecidesNothingInAGroup() = runBlocking {
+        val rig = Rig()
+        rig.inGroup = true
+        rig.center.startAutomaticGuideIfDue()
+        assertNull(rig.center.session.value)
+        assertNull(rig.store.load("user").isEnrolled)
+        rig.inGroup = false
+        rig.center.startAutomaticGuideIfDue()
+        assertEquals(CoachMarkGuideId.SalaryAndExpenses, rig.center.session.value?.guide)
+    }
+
+    @Test fun theReminderStaysOutOfAGroup() = runBlocking {
+        val rig = Rig()
+        rig.store.save(CoachMarkState(isEnrolled = true, isAutoDisabled = true), "user")
+        rig.center.refreshReminder()
+        assertNotNull(rig.center.reminder.value)
+        rig.inGroup = true
+        rig.center.refreshReminder()
+        assertNull(rig.center.reminder.value)
+    }
+
+    @Test fun aLookOnlyListTakesNoTouchesAndAButtonDoes() {
+        val rig = Rig()
+        rig.replay(CoachMarkGuideId.Wallets)
+        rig.stage.visible[CoachMarkTarget.DashboardWallets] = rect
+        rig.land()
+        assertEquals("open", rig.stepId)
+        assertEquals(true, rig.center.presentation.value?.isHoleTouchable)
+        rig.stage.top = Any() // The Wallets tab.
+        rig.stage.visible[CoachMarkTarget.WalletsList] = rect
+        rig.land()
+        assertEquals("list", rig.stepId)
+        assertEquals(false, rig.center.presentation.value?.isHoleTouchable)
+    }
+
+    @Test fun goingBackToTheDashboardEndsAGuideWhoseScreenIsClosed() {
+        fun onPeople(): Rig {
+            val rig = Rig(CoachMarkFacts(group = CoachMarkGroupFact.Member))
+            rig.replay(CoachMarkGuideId.FamilyGroup)
+            rig.stage.visible[CoachMarkTarget.DashboardSpace] = rect
+            rig.land()
+            rig.stage.top = Any() // The spaces sheet.
+            rig.stage.visible[CoachMarkTarget.SpacesList] = rect
+            rig.land()
+            assertEquals("spaces", rig.stepId)
+            return rig
+        }
+        val rig = onPeople()
+        rig.center.nextTapped()
+        rig.stage.visible[CoachMarkTarget.SpacesInfo] = rect
+        rig.land()
+        assertEquals("info", rig.stepId)
+        rig.stage.top = Any() // The group's screen.
+        rig.stage.visible[CoachMarkTarget.GroupPeople] = rect
+        rig.land()
+        assertEquals("people", rig.stepId)
+        rig.step(100) // Notes the screen it landed on.
+        rig.stage.top = rig.stage.dashboard
+        rig.land()
+        // The last note was read, so it counts as finished.
+        assertNull(rig.center.session.value)
+        assertTrue(CoachMarkGuideId.FamilyGroup in rig.store.load("user").completed)
+
+        val wallets = Rig()
+        wallets.replay(CoachMarkGuideId.Wallets)
+        wallets.stage.top = Any()
+        wallets.stage.visible[CoachMarkTarget.WalletsList] = rect
+        wallets.land()
+        assertEquals("list", wallets.stepId)
+        wallets.step(100)
+        wallets.stage.top = wallets.stage.dashboard
+        wallets.land()
+        assertNull(wallets.center.session.value)
+        assertFalse(CoachMarkGuideId.Wallets in wallets.store.load("user").completed)
     }
 
     @Test fun noGuideStartsWhileAnotherActivityIsUp() = runBlocking {
