@@ -239,6 +239,12 @@ final class GroupCloudKitService {
             }
         }
         if edited { try backend.saveShare(share, scope: .private) }
+        if GroupDriveCopy.target(groupId: groupId, account: account, db: db) != nil {
+            // Without Google now: every sync of the copy does this again.
+            do { try drive().applyFolderPermissions(groupId: groupId, account: account) } catch {
+                logWarning("[Groups] Drive copy's permissions wait: \(error)")
+            }
+        }
     }
 
     /// Owner only: a member's switches (section 9). View only also becomes read-only in iCloud.
@@ -313,6 +319,10 @@ final class GroupCloudKitService {
         try decide(.deleteGroup, account: account, group: group)
         guard target.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
         guard backup("pre-group-delete") else { throw GroupServiceError.backupFailed }
+        // The Drive copy first: without Google nothing is deleted, and the owner can try again.
+        if let copy = GroupDriveCopy.target(groupId: groupId, account: account, db: db) {
+            try drive().deleteCopy(copy, account: account)
+        }
         for part in try backend.ownPartZoneIDs(groupId: groupId) { try backend.deleteZone(part) }
         try backend.deleteZone(target.zoneID)
         notices.deleteOwner(groupId: groupId)
@@ -455,6 +465,10 @@ final class GroupCloudKitService {
             // this iCloud user that another LOGIN owns is left whole.
             let joined = !target.ownedHere && group != nil
                 && (isKnown || group?.activeMember(account) != nil)
+            // The Drive copy of an owned group goes too.
+            if owns, let copy = GroupDriveCopy.target(groupId: target.groupId, account: account, db: db) {
+                exits.append(GroupExit(groupId: copy.groupId, zoneOwner: copy.zoneOwner, deletes: true, cloudUser: try cloudUser(copy)))
+            }
             if owns || joined {
                 exits.append(GroupExit(groupId: target.groupId, zoneOwner: target.zoneOwner,
                                        deletes: owns && target.ownedHere, cloudUser: try cloudUser(target)))

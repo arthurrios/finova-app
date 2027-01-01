@@ -7207,6 +7207,8 @@ class DBHelper {
                                      ("FamilyGroupMembers", "group_members", "family_share"),
                                      ("FamilyGroups", "groups", "part_view"),
                                      ("FamilyGroups", "groups", "family_visibility"),
+                                     // The Google Drive copy of an iCloud group (`GroupDriveCopy`).
+                                     ("FamilyGroups", "groups", "also_in"),
                                      // Each phone's public signing key (`GroupDeviceKeys`).
                                      ("FamilyGroupMembers", "group_members", "device_keys")] {
             let had = sqlite3_exec(db, "SELECT \(field) FROM \(table) LIMIT 0;", nil, nil, nil) == SQLITE_OK

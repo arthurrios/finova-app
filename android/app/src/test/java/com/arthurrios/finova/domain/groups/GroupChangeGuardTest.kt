@@ -235,6 +235,16 @@ class GroupChangeGuardTest {
         }
     }
 
+    @Test fun aNewPhoneOfTheOwnerRegistersInTheDriveCopyOfAnICloudGroup() {
+        val row = localRow(null, mapOf(
+            GroupWire.UID to text(owner), GroupWire.CLOUD_ID to text("_ckOwner"),
+            GroupWire.DEVICE_IDS to GroupWire.encodeDeviceIds(setOf(ownerPhone)),
+        ))
+        val add = change(GroupWire.MEMBERS_TABLE, mapOf(GroupWire.DEVICE_IDS to GroupWire.encodeDeviceIds(setOf(ownerPhone, "0000beef"))), "0000beef", "M-owner")
+        assertTrue(GroupChangeGuard.check(add, row, group(), "1000000001", savedByZoneOwner = true).isClean)
+        assertEquals("anyone else", UnverifiedDevice, check(add, row, saver = "1000000002").refused[GroupWire.DEVICE_IDS])
+    }
+
     @Test fun aNewPhoneOfAMemberRegistersWithTheCloudsProof() {
         val add = change(GroupWire.MEMBERS_TABLE, mapOf(GroupWire.DEVICE_IDS to GroupWire.encodeDeviceIds(setOf(biaPhone, biaNewPhone))), biaNewPhone, "M-bia")
         assertTrue(check(add, biaRow(), saver = "_ckBia").isClean)

@@ -149,6 +149,7 @@ final class GroupSyncController {
         controller.deviceKeys = KeychainGroupDeviceKeys.shared
         controller.profilePhoto = { ProfileImageManager.shared.imageData(for: $0) }
         controller.onDriveSent = { controller.relay.groupChanged($0) }
+        controller.personalFiles = GroupWebAccess.personalFiles
         controller.onGroupRemoved = {
             GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
             GroupNoticeShared.removeKey(groupId: $0)
@@ -189,9 +190,13 @@ final class GroupSyncController {
     private let driveConnected: () -> Bool
     /// The group runs, the service and the push path may come from different threads: one at a time.
     private let runLock = NSRecursiveLock()
+    /// Only for `driveCopies`, which a screen reads while a run holds `runLock`.
+    private let copyLock = NSLock()
     private var clouds: [GroupZoneTarget: GroupZoneCloud] = [:]
     private var statusByGroup: [String: GroupSyncStatus] = [:]
     private var lastListed = Date.distantPast
+    /// The Drive copies of this login's iCloud groups (`GroupDriveCopy`), by group id.
+    private var driveCopies: [String: GroupDriveCopy.State] = [:]
     /// How often the zone list is read from iCloud on a normal pass (a push or launch reads it at once).
     static let listInterval: TimeInterval = 300
 
@@ -219,6 +224,8 @@ final class GroupSyncController {
     /// Called after a JOINED group was removed from this device because its zone is gone (the
     /// owner deleted it, or removed this login): group id, its name, the owner's uid, this login.
     var onGroupRemoved: ((String, String, String, String) -> Void)?
+    /// This person's own app folder in Google Drive, for the website (`GroupWebAccess`). Only `shared` has one.
+    var personalFiles: () -> DriveAPI? = { nil }
     /// Called after a run that sent changes to a Drive group (the wake-up relay tells the others).
     var onDriveSent: ((String) -> Void)?
 
@@ -285,6 +292,15 @@ final class GroupSyncController {
 
     func status(groupId: String) -> GroupSyncStatus? { runLock.withLock { statusByGroup[groupId] } }
     var statuses: [String: GroupSyncStatus] { runLock.withLock { statusByGroup } }
+    /// How the Drive copy of an iCloud group is doing. Does not wait for a sync that is going on.
+    func driveCopyState(groupId: String) -> GroupDriveCopy.State { copyLock.withLock { driveCopies[groupId] } ?? .waiting }
+    private func noteCopy(_ state: GroupDriveCopy.State, _ groupId: String) {
+        let isNews = copyLock.withLock { () -> Bool in
+            defer { driveCopies[groupId] = state }
+            return driveCopies[groupId] != state
+        }
+        if isNews { DispatchQueue.main.async { NotificationCenter.default.post(name: .familyGroupsChanged, object: nil) } }
+    }
 
     /// The group's first full pull is done on this device. Before it: no delete, no generated row,
     /// no repair in the group (`GroupRules` `hydrated`).
@@ -337,6 +353,7 @@ final class GroupSyncController {
             }
             if !target.ownedHere { memberPlaceStep(target, account: account) }
             if target.ownedHere { ownerMoveStep(target, account: account) } else { memberMoveStep(target, account: account) }
+            if !shouldStop() { runDriveCopy(of: target, account: account) }
         }
         // After the Drive runs: a member's "on Drive" note may have just come in.
         for bridge in GroupLocalStore.moveBridges(account: account, db: db)
@@ -370,6 +387,43 @@ final class GroupSyncController {
             }
         } catch {
             logWarning("[Groups] \(groupId.prefix(8)) bridge to the old place waits: \(error)")
+        }
+    }
+
+    /// The owner's phone: the group's copy in Google Drive, right after iCloud. What came from Drive goes on
+    /// to iCloud in the same pass. A failure stays on the copy: iCloud's sync is not touched by it.
+    private func runDriveCopy(of main: GroupZoneTarget, account: String) {
+        let groupId = main.groupId
+        guard let copy = GroupDriveCopy.target(groupId: groupId, account: account, db: db), driveBackend != nil,
+              isHydrated(groupId: groupId, account: account) else { return }
+        guard driveConnected() else { return noteCopy(.needsGoogle, groupId) }
+        guard keys.load(groupId: groupId) != nil else { return noteCopy(.needsKey, groupId) }
+        do {
+            // Who may open the files, on every pass: a change made without Google is caught up here. First, so
+            // a removed person does not get what this pass sends.
+            let permissions = Result { try driveService.applyFolderPermissions(groupId: groupId, account: account) }
+            let report = try run(copy, account: account)
+            guard driveCopyState(groupId: groupId) != .gone else { return }
+            try permissions.get()
+            if report.changed.contains(where: { $0.table == GroupWire.membersTable }) {
+                try driveService.applyFolderPermissions(groupId: groupId, account: account)
+            }
+            let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: main.place, variant: main.storeVariant)
+            if store.dirtyFieldCount() > 0 { _ = try run(main, account: account) }
+        } catch {
+            logWarning("[Groups] \(groupId.prefix(8)) Drive copy waits: \(error)")
+            noteCopy(DriveRESTClient.needsReconnect(error) ? .needsGoogle : .failed, groupId)
+        }
+    }
+
+    /// After a run with a group's Drive files: what the website needs to open them, in the person's own app folder.
+    private func publishWebAccess(_ target: GroupZoneTarget, account: String) {
+        guard target.isSlots, let files = personalFiles(), let chain = keys.load(groupId: target.groupId),
+              let owner = target.ownedHere ? driveIdentity() : target.cloudOwner,
+              let record = GroupWebAccess.record(target, name: GroupSpaceStore.load(groupId: target.groupId, db: db)?.name ?? "",
+                                                 ownerCloudId: owner, chain: chain) else { return }
+        do { try GroupWebAccess.publish(record, account: account, files: files) } catch {
+            logWarning("[Groups] Website access of \(target.groupId.prefix(8)) waits: \(error)")
         }
     }
 
@@ -502,7 +556,9 @@ final class GroupSyncController {
     /// A group of this login has changes this phone did not send yet. A run iOS stopped at the
     /// group step must ask for the resume task (before 2026-12-16 only the personal ledger did).
     func hasUnsentChanges(account: String) -> Bool {
-        GroupLocalStore.registeredZones(account: account, db: db).contains { target in
+        let zones = GroupLocalStore.registeredZones(account: account, db: db)
+        let copies = driveConnected() ? zones.compactMap { GroupDriveCopy.target(groupId: $0.groupId, account: account, db: db) } : []
+        return (zones + copies.filter { keys.load(groupId: $0.groupId) != nil && driveCopyState(groupId: $0.groupId) != .gone }).contains { target in
             GroupSpaceStore.syncStore(db: db, account: account, groupId: target.groupId, place: target.place,
                                       variant: target.storeVariant)
                 .dirtyFieldCount() > 0
@@ -546,6 +602,14 @@ final class GroupSyncController {
             let owned = try backend.ownGroupZoneIDs().compactMap(GroupZoneTarget.init(zoneID:))
             lastListed = Date()
             let listed = Set(joined + owned)
+            // A new phone of the owner found the group's Drive copy before iCloud: iCloud is its place.
+            for target in owned {
+                guard let index = known.firstIndex(where: { $0.groupId == target.groupId && $0.isDrive && $0.ownedHere }),
+                      let copy = GroupDriveCopy.place(groupId: target.groupId, db: db), let held = known[index].driveFolderId,
+                      DriveSlotPlace.folderId(copy) == DriveSlotPlace.folderId(held) else { continue }
+                GroupLocalStore.registerZone(target, account: account, db: db)
+                known[index] = target
+            }
             // Another phone of this login already moved to its own part, or back to the whole group, and
             // the old place is closed: this phone follows.
             // A joined group this device holds in full and that is open to this login nowhere: removed from
@@ -591,6 +655,7 @@ final class GroupSyncController {
             logError("[Groups] Could not remove gone group \(target.groupId.prefix(8)): \(error)")
             return
         }
+        if target.isDrive { GroupWebAccess.remove(groupId: target.groupId, account: account, files: personalFiles()) }
         clouds[target] = nil
         statusByGroup[target.groupId] = nil
         if !target.ownedHere, !target.isDrive { GroupLocalStore.noteLost(groupId: target.groupId, account: account, db: db) }
@@ -608,6 +673,9 @@ final class GroupSyncController {
         runLock.lock()
         defer { runLock.unlock() }
         let groupId = target.groupId
+        // The Drive copy of an iCloud group is carried across like the old place of a group that moved.
+        let isCopy = target.isDrive && GroupDriveCopy.target(groupId: groupId, account: account, db: db) == target
+        let bridge = bridge || isCopy
         let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: target.place,
                                               variant: target.storeVariant, backup: backup)
         let wasHydrated = store.firstPullDone
@@ -678,7 +746,9 @@ final class GroupSyncController {
             zone.clearFlags()
             if bridge {
                 // The old iCloud copy is gone: nothing left to carry across.
-                GroupLocalStore.endMoveBridge(groupId: groupId, account: account, db: db)
+                if isCopy { noteCopy(.gone, groupId) } else {
+                    GroupLocalStore.endMoveBridge(groupId: groupId, account: account, db: db)
+                }
                 return report
             }
             if try !follow(target, account: account) { removeGone(target, account: account) }
@@ -796,6 +866,8 @@ final class GroupSyncController {
             }
         }
         if target.isDrive, report.pushedChanges > 0 { onDriveSent?(groupId) }
+        if isCopy { noteCopy(.inStep, groupId) }
+        publishWebAccess(target, account: account)
         if !bridge, store.firstPullDone {
             if GroupLocalStore.isCopying(groupId: groupId, account: account, db: db) {
                 GroupLocalStore.setCopying(false, groupId: groupId, account: account, db: db)
@@ -816,7 +888,7 @@ final class GroupSyncController {
                 GroupChangeLog.record(changes, db: db)
                 onChanges?(changes)
             }
-            logInfo("[Groups] \(groupId.prefix(8)) iCloud bridge run: pulled \(report.pulledChanges), sent \(report.pushedChanges)")
+            logInfo("[Groups] \(groupId.prefix(8)) \(target.isDrive ? "Drive" : "iCloud") bridge run: pulled \(report.pulledChanges), sent \(report.pushedChanges)")
             return report
         }
 
@@ -894,7 +966,8 @@ final class GroupSyncController {
 
     /// This login's Drive groups on this device (the relay registers a push address for each).
     func driveGroupIds(account: String) -> [String] {
-        GroupLocalStore.registeredZones(account: account, db: db).filter(\.isDrive).map(\.groupId)
+        GroupLocalStore.registeredZones(account: account, db: db)
+            .filter { $0.isDrive || GroupDriveCopy.target(groupId: $0.groupId, account: account, db: db) != nil }.map(\.groupId)
     }
 
     /// What the relay needs to put this phone on each Drive group's list again. A group with no

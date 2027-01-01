@@ -87,12 +87,17 @@ final class GroupDetailsViewController: UITableViewController {
         moneyRows = viewModel.moneyRows
         showsBackgroundRefreshWarning = BackgroundRefreshWarning.showsNow
         myAlertsCode = viewModel.myAlertsCode()
+        driveCopyRows = viewModel.driveCopyRows
+        cloudRow = viewModel.cloudRow
         tableView.reloadData()
         askAboutNextAlertsPhone()
     }
 
     /// Read once per reload, so a tap is on the row that was drawn.
     private var moneyRows: [GroupDetailsViewModel.MoneyRow] = []
+
+    private var driveCopyRows: [GroupDetailsViewModel.DriveCopyRow] = []
+    private var cloudRow: GroupDetailsViewModel.CloudRow?
 
     /// A View only member's phone waiting for the owner: the code it shows (members footer).
     private var myAlertsCode: String?
@@ -170,7 +175,7 @@ final class GroupDetailsViewController: UITableViewController {
         // The people as photos, then who left.
         case .members: return 1 + formerRows.count
         case .settings: return settingsRows.count
-        case .cloud: return viewModel.cloudRow == nil ? 0 : 1
+        case .cloud: return driveCopyRows.count + (cloudRow == nil ? 0 : 1)
         case .demo: return showsDemo ? demoRows.count : 0
         case .danger: return 1
         }
@@ -182,7 +187,7 @@ final class GroupDetailsViewController: UITableViewController {
         case .money: return moneyRows.isEmpty ? nil : "family.money.waiting".localized
         case .members: return "groupDetails.members.title".localized
         case .settings: return "groups.details.section.you".localized
-        case .cloud: return viewModel.cloudRow == nil ? nil : "groups.move.section".localized
+        case .cloud: return driveCopyRows.isEmpty && cloudRow == nil ? nil : "groups.move.section".localized
         case .demo: return showsDemo ? "groups.demo.section".localized : nil
         case .danger: return "groupDetails.dangerZone.title".localized
         }
@@ -192,11 +197,12 @@ final class GroupDetailsViewController: UITableViewController {
         switch Section(rawValue: section)! {
         case .settings: return settingsRows.contains(.share) ? nil : "groups.transparent.footer".localized
         case .cloud:
-            switch viewModel.cloudRow {
-            case .moveToDrive?: return "groups.move.footer".localized
+            if viewModel.keepsInDrive, !driveCopyRows.isEmpty { return "groups.both.footer.on".localized }
+            switch cloudRow {
+            case .moveToDrive?: return "groups.both.footer.off".localized + "\n\n" + "groups.move.footer".localized
             case .moveToICloud?: return "groups.moveICloud.footer".localized
             case .updateDrive?: return "groups.update.footer".localized
-            default: return nil
+            default: return driveCopyRows.isEmpty ? nil : "groups.both.footer.off".localized
             }
         case .danger:
             return viewModel.isOwner ? "groups.delete.footer".localized : "groups.leave.footer".localized
@@ -273,7 +279,8 @@ final class GroupDetailsViewController: UITableViewController {
             }
             return cell
         case .cloud:
-            switch viewModel.cloudRow {
+            if indexPath.row < driveCopyRows.count { return driveCopyCell(indexPath, driveCopyRows[indexPath.row]) }
+            switch cloudRow {
             case .moveToDrive?:
                 return actionCell(indexPath, title: "groups.move.row".localized, image: "arrow.right.doc.on.clipboard",
                                   locked: !viewModel.moveDecision.isAllowed)
@@ -434,7 +441,8 @@ final class GroupDetailsViewController: UITableViewController {
                 present(alert, animated: true)
             }
         case .cloud:
-            switch viewModel.cloudRow {
+            if indexPath.row < driveCopyRows.count { return openDriveCopy(driveCopyRows[indexPath.row]) }
+            switch cloudRow {
             case .moveToDrive?: confirmMoveToDrive()
             case .moveToICloud?: confirmMoveToICloud()
             case .updateDrive?: confirmUpdateDrive()
@@ -452,6 +460,107 @@ final class GroupDetailsViewController: UITableViewController {
                 self.viewModel.isOwner ? self.confirmDelete() : self.confirmLeave()
             }
         }
+    }
+
+    // MARK: - In iCloud and in Google Drive (`GroupDriveCopy`)
+
+    private func driveCopyCell(_ indexPath: IndexPath, _ row: GroupDetailsViewModel.DriveCopyRow) -> UITableViewCell {
+        switch row {
+        case .toggle:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "switch", for: indexPath) as! GroupSwitchCell
+            let isOn = viewModel.keepsInDrive
+            let detail: String
+            switch viewModel.driveCopyState {
+            case _ where !isOn: detail = "groups.both.detail.off"
+            case .waiting: detail = "groups.both.detail.waiting"
+            case .inStep: detail = "groups.both.detail.inStep"
+            case .needsGoogle: detail = "groups.both.detail.needsGoogle"
+            case .needsKey: detail = "groups.both.detail.needsKey"
+            case .gone: detail = "groups.both.detail.gone"
+            case .failed: detail = "groups.both.detail.failed"
+            }
+            cell.configure(title: "groups.both.title".localized, detail: detail.localized, isOn: isOn, image: "externaldrive.badge.icloud")
+            cell.onChange = { [weak self] on in
+                guard let self else { return }
+                // The switch shows what is true: it moves when the work is done.
+                self.tableView.reloadData()
+                guard !self.busy else { return }
+                on ? self.confirmKeepInDrive() : self.confirmStopDriveCopy()
+            }
+            return cell
+        case .fix(let state):
+            let key: String
+            switch state {
+            case .needsGoogle: key = "groups.both.fix.google"
+            case .gone: key = "groups.both.fix.gone"
+            default: key = "groups.both.fix.retry"
+            }
+            return actionCell(indexPath, title: key.localized, image: "arrow.clockwise", locked: false)
+        case .invite:
+            return actionCell(indexPath, title: "groups.both.invite".localized, image: "person.badge.plus",
+                              locked: !viewModel.inviteDecision.isAllowed)
+        }
+    }
+
+    private func openDriveCopy(_ row: GroupDetailsViewModel.DriveCopyRow) {
+        switch row {
+        case .toggle: break  // the switch takes its own taps
+        case .fix(.gone): confirmNewDriveFiles()
+        case .fix: keepInDrive()
+        case .invite:
+            if case .denied(let denial) = viewModel.inviteDecision {
+                return GroupsUI.showDenied(denial, action: .invite, group: viewModel.group, from: self)
+            }
+            inviteOnDrive()
+        }
+    }
+
+    private func confirmKeepInDrive() {
+        if case .denied(let denial) = viewModel.moveDecision {
+            return GroupsUI.showDenied(denial, action: .moveCloud, group: viewModel.group, from: self)
+        }
+        confirm("groups.both.on.title", "groups.both.on.message", button: "groups.both.on.button") { [weak self] in self?.keepInDrive() }
+    }
+
+    private func confirmStopDriveCopy() {
+        confirm("groups.both.stop.title", "groups.both.stop.message", button: "groups.both.stop.button", style: .destructive) { [weak self] in
+            self?.withGoogle { _ in
+                self?.run(usesGoogle: true, closes: false) { try await $0.stopKeepingInDrive() }
+            }
+        }
+    }
+
+    /// The files are not in the connected Google account: the wrong account, or they were deleted.
+    private func confirmNewDriveFiles() {
+        let alert = UIAlertController(title: "groups.both.gone.title".localized, message: "groups.both.gone.message".localized,
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "groups.both.gone.account".localized, style: .default) { [weak self] _ in
+            guard let self else { return }
+            DriveRESTClient.reconnectGroups(presenting: self) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success: SyncController.shared.requestSync(reason: "another Google account", delay: 0)
+                case .failure(let error): GroupsUI.showError(error, from: self)
+                }
+            }
+        })
+        alert.addAction(UIAlertAction(title: "groups.both.gone.new".localized, style: .default) { [weak self] _ in self?.keepInDrive() })
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func keepInDrive() {
+        withGoogle { [weak self] _ in
+            self?.run(usesGoogle: true, closes: false) { try await $0.keepInDriveToo() }
+        }
+    }
+
+    private func confirm(_ title: String, _ message: String, button: String, style: UIAlertAction.Style = .default,
+                         then work: @escaping () -> Void) {
+        let alert = UIAlertController(title: title.localized, message: message.localized, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: button.localized, style: style) { _ in work() })
+        present(alert, animated: true)
     }
 
     // MARK: - Move to the other cloud (`GroupCloudMove`)
@@ -717,15 +826,18 @@ final class GroupDetailsViewController: UITableViewController {
         present(alert, animated: true)
     }
 
-    private func run(_ work: @escaping (GroupDetailsViewModel) async throws -> Void, afterReconnect: Bool = false) {
+    /// `usesGoogle`: an iCloud group's work that needs Google too. `closes`: leaves the screen when done.
+    private func run(usesGoogle: Bool = false, closes: Bool = true, afterReconnect: Bool = false,
+                     _ work: @escaping (GroupDetailsViewModel) async throws -> Void) {
         // A Drive group needs Nituva's Drive access on this device first (asked again after the
         // access changed).
-        let isDrive = GroupLocalStore.zone(groupId: viewModel.groupId, account: viewModel.account, db: .shared)?.isDrive == true
+        let isDrive = usesGoogle
+            || GroupLocalStore.zone(groupId: viewModel.groupId, account: viewModel.account, db: .shared)?.isDrive == true
         if isDrive, !DriveRESTClient.groupsConnected {
             DriveRESTClient.connectGroups(presenting: self) { [weak self] result in
                 guard let self else { return }
                 switch result {
-                case .success: self.run(work)
+                case .success: self.run(usesGoogle: usesGoogle, closes: closes, work)
                 case .failure(let error): GroupsUI.showError(error, from: self)
                 }
             }
@@ -742,14 +854,14 @@ final class GroupDetailsViewController: UITableViewController {
             }
             do {
                 try await work(viewModel)
-                close()
+                closes ? close() : reload()
             } catch {
                 // Google refused the saved login (access taken back): Google's sheet, then once more.
                 if isDrive, !afterReconnect, DriveRESTClient.needsReconnect(error) {
                     DriveRESTClient.reconnectGroups(presenting: self) { [weak self] result in
                         guard let self else { return }
                         switch result {
-                        case .success: self.run(work, afterReconnect: true)
+                        case .success: self.run(usesGoogle: usesGoogle, closes: closes, afterReconnect: true, work)
                         case .failure(let error): GroupsUI.showError(error, from: self)
                         }
                     }

@@ -24,6 +24,12 @@ enum DriveGroupError: Error, Equatable, CustomStringConvertible {
     case noKey
     /// Members are still on their way from the last move.
     case stillMoving
+    /// The Drive copy can not stop (`GroupDriveCopy`): someone is in the group only through it.
+    case peopleOnDrive
+    /// This login is in the group through iCloud; its Drive copy is for the others.
+    case alreadyOnICloud
+    /// The group is in iCloud and in Drive already: nothing to move.
+    case alsoInDrive
 
     var description: String {
         switch self {
@@ -31,12 +37,15 @@ enum DriveGroupError: Error, Equatable, CustomStringConvertible {
         case .wrongOwner: return "The invite does not match the group's folder"
         case .noKey: return "The group key is missing on this phone. Open the invite link again."
         case .stillMoving: return "The group is still moving. Wait until every member moved."
+        case .peopleOnDrive: return "Someone is in the group only through Google Drive"
+        case .alreadyOnICloud: return "This login is in the group through iCloud"
+        case .alsoInDrive: return "The group is in Google Drive already"
         }
     }
 }
 
 final class GroupDriveService {
-    static let shared = GroupDriveService()
+    static let shared = GroupDriveService(personalFiles: GroupWebAccess.personalFiles)
 
     let db: DBHelper
     private let backendProvider: () -> DriveGroupBackend?
@@ -48,6 +57,8 @@ final class GroupDriveService {
     let runGroup: (GroupZoneTarget, String) throws -> SyncRunReport
     /// Shows Google's list of these files and waits until the person chose all of them.
     private let pickFiles: ([String]) throws -> Void
+    /// This person's own app folder (`GroupWebAccess`). Only `shared` has one.
+    let personalFiles: () -> DriveAPI?
 
     init(db: DBHelper = .shared,
          backend: @escaping () -> DriveGroupBackend? = { GroupSyncController.defaultDriveBackend },
@@ -56,8 +67,10 @@ final class GroupDriveService {
          backup: ((String) -> Bool)? = nil,
          runGroup: ((GroupZoneTarget, String) throws -> SyncRunReport)? = nil,
          notices: GroupNoticeSending = GroupSyncController.defaultNoticeSender,
-         pickFiles: @escaping ([String]) throws -> Void = { try DriveFilePicker.pickAndWait($0) }) {
+         pickFiles: @escaping ([String]) throws -> Void = { try DriveFilePicker.pickAndWait($0) },
+         personalFiles: @escaping () -> DriveAPI? = { nil }) {
         self.db = db
+        self.personalFiles = personalFiles
         self.pickFiles = pickFiles
         self.notices = notices
         backendProvider = backend
@@ -110,11 +123,13 @@ final class GroupDriveService {
         changed()
     }
 
+    /// The group's Drive files: its place, or the copy of an iCloud group (`GroupDriveCopy`).
     private func target(_ groupId: String, account: String) throws -> GroupZoneTarget {
-        guard let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db), target.isDrive else {
+        if let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db), target.isDrive { return target }
+        guard let copy = GroupDriveCopy.target(groupId: groupId, account: account, db: db) else {
             throw GroupServiceError.unknownGroup
         }
-        return target
+        return copy
     }
 
     func group(_ groupId: String) throws -> FamilyGroup {
@@ -196,6 +211,11 @@ final class GroupDriveService {
     /// against Google's owner stamp), then a send. A second phone of a member only adds its id.
     @discardableResult
     func join(_ invite: DriveGroupInvite, account: String, memberName: String, mayAsk: Bool = true) throws -> SyncRunReport {
+        // In the group through iCloud already: its Drive copy must not take iCloud's place on this phone.
+        if let held = GroupLocalStore.zone(groupId: invite.groupId, account: account, db: db), !held.isDrive,
+           GroupMoveStore.movedTo(groupId: invite.groupId, db: db) == nil {
+            throw DriveGroupError.alreadyOnICloud
+        }
         let backend = try backend()
         let owner = try reachableOwner(invite.folderId, backend: backend, mayAsk: mayAsk)
         guard owner == invite.ownerCloudId else { throw DriveGroupError.wrongOwner }
@@ -212,6 +232,13 @@ final class GroupDriveService {
         GroupLocalStore.registerZone(target, account: account, db: db)  // the groups row exists now
 
         let existing = GroupSpaceStore.loadMembers(groupId: invite.groupId, db: db).first { $0.uid == account }
+        // The same, on a phone that did not know it: the others would refuse all this phone sends, because
+        // this person's member row names their iCloud account.
+        if !mine, let existing, !existing.isRemoved, existing.cloudId?.hasPrefix("_") == true {
+            try GroupLocalStore.removeGroupLocally(groupId: invite.groupId, account: account, db: db, backup: { _ in true }, reason: "on-icloud")
+            keys.remove(groupId: invite.groupId)
+            throw DriveGroupError.alreadyOnICloud
+        }
         var member = existing ?? GroupMember(uid: account, name: memberName, role: .member, permissions: .memberDefault,
                                              joinedAt: Date(), deviceIds: [], cloudId: cloudId)
         let device = db.syncDeviceId
@@ -320,6 +347,7 @@ final class GroupDriveService {
             for older in olderFolders(groupId) { try? backend.removePermission(folderId: older, permissionId: me) }
         }
         relay.leaveGroup(groupId)
+        GroupWebAccess.remove(groupId: groupId, account: account, files: personalFiles())
         try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db, backup: { _ in true }, reason: "leave")
         keys.remove(groupId: groupId)
         changed()
@@ -338,6 +366,7 @@ final class GroupDriveService {
         try backend.trashFolder(folder)
         for folder in older { try? backend.trashFolder(folder) }
         relay.deleteGroup(groupId)
+        GroupWebAccess.remove(groupId: groupId, account: account, files: personalFiles())
         notices.deleteOwner(groupId: groupId)
         try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db, backup: { _ in true }, reason: "delete")
         keys.remove(groupId: groupId)

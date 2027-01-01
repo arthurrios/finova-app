@@ -430,6 +430,22 @@ private final class ScreensFakeBackend: GroupCloudBackend {
 }
 
 extension GroupScreensViewModelTests {
+    /// Arthur, 2027-01-01: one group in iCloud and in Google Drive.
+    func testTheOwnerOfAnICloudGroupCanAlsoKeepItInDrive() {
+        func rows(_ account: String) -> [GroupDetailsViewModel.DriveCopyRow] {
+            GroupDetailsViewModel(groupId: groupId, account: account, db: db).driveCopyRows
+        }
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: groupId, zoneOwner: CKCurrentUserDefaultName), account: owner, db: db)
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: groupId, zoneOwner: "_owner"), account: ana, db: db)
+        XCTAssertEqual(rows(owner), [.toggle])
+        XCTAssertEqual(rows(ana), [], "only the owner")
+        XCTAssertTrue(GroupDriveCopy.setPlace("slots:F,S1,S2", groupId: groupId, db: db))
+        XCTAssertEqual(rows(owner), [.toggle, .invite])
+        XCTAssertEqual(rows(ana), [])
+        XCTAssertEqual(GroupText.placeLabel(groupId: groupId, account: owner, db: db), "groups.switcher.both".localized)
+        XCTAssertEqual(GroupText.placeLabel(groupId: groupId, account: ana, db: db), "groups.switcher.both".localized)
+    }
+
     /// 2026-12-14: a Drive group said "iCloud" (the label was fixed text).
     func testThePlaceLabelFollowsTheGroupZone() {
         let db = DBHelper(path: FileManager.default.temporaryDirectory.appendingPathComponent("place-\(UUID().uuidString).sqlite"), syncDeviceId: "0000abcd")

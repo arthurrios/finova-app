@@ -43,6 +43,8 @@ enum GroupWire {
     static let movedTo = "moved_to"
     static let moveAccount = "move_account"
     static let movedFor = "moved_for"
+    /// Group row: the Drive files of a group that is in iCloud and in Google Drive (`GroupDriveCopy`).
+    static let alsoIn = "also_in"
     // End-to-end encrypted group notices (`GroupNoticeData`)
     static let noticeKey = "notice_key"
     static let pushTokens = "push_tokens"
@@ -259,7 +261,10 @@ enum GroupChangeGuard {
                 // A known phone of the member, or the owner (a lost phone), may change the list.
                 let before = GroupWire.decodeDeviceIds(local?.values[field])
                 let after = GroupWire.decodeDeviceIds(change.values[field])
-                let newPhone = savedByRowMember && before.isSubset(of: after)
+                // The owner's row names their iCloud identity also in the group's Drive copy
+                // (`GroupDriveCopy`): there Google's stamp of the files' owner proves it.
+                let savedByOwner = savedByZoneOwner && rowUid == group.ownerUid
+                let newPhone = (savedByRowMember || savedByOwner) && before.isSubset(of: after)
                 let knownPhone = author != nil && (author == rowUid || group.isOwner(author!))
                 if !newPhone && !knownPhone {
                     refused[field] = author == nil ? .unverifiedDevice : .notAllowed(.noPermission)

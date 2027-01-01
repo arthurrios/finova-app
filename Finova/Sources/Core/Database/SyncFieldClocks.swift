@@ -117,7 +117,7 @@ enum SyncFieldClocks {
         // is `FamilyGroupMembers`: `GroupMembers` is the old (unused) 1.6.0 groups table.
         SyncedTable(wire: "groups", local: "FamilyGroups", columns: [
             "name", "currency", "owner_uid", "created_at", "balance_offset", "moved_to", "notice_key",
-            "part_view", "family_visibility", "is_deleted",
+            "part_view", "family_visibility", "also_in", "is_deleted",
         ]),
         SyncedTable(wire: "group_members", local: "FamilyGroupMembers", columns: [
             "uid", "name", "role", "permissions", "publishes", "device_ids", "cloud_id", "is_removed",

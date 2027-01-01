@@ -47,9 +47,9 @@ private final class MoveICloudView: GroupZoneCloud {
     func beginRun() {}
 }
 
-// MARK: - Fake Google Drive
+// MARK: - Fake Google Drive (also for `FamilyPartSyncTests`)
 
-private final class MoveDrive {
+final class MoveDrive {
     struct Folder {
         let owner: String
         let groupId: String
@@ -79,7 +79,7 @@ private final class MoveDrive {
     }
 }
 
-private final class MoveDriveUser: DriveGroupBackend {
+final class MoveDriveUser: DriveGroupBackend {
     let drive: MoveDrive
     let me: String
     init(_ drive: MoveDrive, me: String) { self.drive = drive; self.me = me }
@@ -93,6 +93,8 @@ private final class MoveDriveUser: DriveGroupBackend {
     }
 
     func folderOwner(_ folderId: String) throws -> String? {
+        // In the trash: Google's answer is "no such file" for everybody.
+        guard drive.lock.withLock({ drive.folders[DriveSlotPlace.folderId(folderId)] != nil }) else { return nil }
         guard drive.role(me, folderId) != nil else { throw DriveSyncError.http(404, "not found") }
         let id = DriveSlotPlace.folderId(folderId)
         return try drive.lock.withLock {
@@ -143,7 +145,7 @@ private final class MoveDriveUser: DriveGroupBackend {
     func files(in folderId: String) -> DriveAPI { MoveFolderView(drive: drive, folder: DriveSlotPlace.folderId(folderId), me: me) }
 }
 
-private final class MoveFolderView: DriveAPI {
+final class MoveFolderView: DriveAPI {
     let drive: MoveDrive
     let folder: String
     let me: String
@@ -241,6 +243,22 @@ private final class MoveICloudBackend: GroupCloudBackend {
     }
 
     func groupShareURL(zoneID: CKRecordZone.ID, title: String) throws -> URL { MoveICloudWorld.url(zoneID.zoneName) }
+}
+
+/// A person's own app folder (`appDataFolder`).
+private final class MemoryAppFolder: DriveAPI {
+    var all: [String: (properties: [String: String], data: Data)] = [:]
+    func list(properties: [String: String]) throws -> [DriveFile] {
+        all.filter { file in properties.allSatisfy { file.value.properties[$0.key] == $0.value } }
+            .map { DriveFile(id: $0.key, name: $0.key, appProperties: $0.value.properties) }
+    }
+    func download(id: String) throws -> Data { all[id]?.data ?? Data() }
+    func create(name: String, properties: [String: String], data: Data) throws -> DriveFile {
+        let id = UUID().uuidString
+        all[id] = (properties, data)
+        return DriveFile(id: id, name: name, appProperties: properties)
+    }
+    func delete(id: String) throws { all[id] = nil }
 }
 
 /// Counts the alerts a phone sends.
@@ -797,5 +815,325 @@ final class GroupCloudMoveTests: XCTestCase {
         XCTAssertNil(state?.moveAccount)
         XCTAssertEqual(state?.isMoved, false)
         XCTAssertFalse(GroupMoveStore.everyoneMoved(groupId: Self.groupId, db: bruno.db))
+    }
+
+    // MARK: - In iCloud and in Google Drive (`GroupDriveCopy`)
+
+    /// Carla is not in the iCloud group: she has Android, or joins with the Drive link.
+    private func iCloudCasaOfTwo() throws -> String {
+        var group = FamilyGroup(id: Self.groupId, name: "Casa", ownerUid: ana.account, ownerName: "Ana",
+                                createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        group.members[0].deviceIds = [ana.deviceId]
+        group.members[0].cloudId = ana.iCloudId
+        group.members.append(GroupMember(uid: bruno.account, name: "Bruno", joinedAt: Date(timeIntervalSince1970: 1_790_000_100),
+                                         deviceIds: [bruno.deviceId], cloudId: bruno.iCloudId))
+        XCTAssertTrue(GroupSpaceStore.save(group, db: ana.db, account: ana.account, zoneOwner: CKCurrentUserDefaultName))
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: Self.groupId, zoneOwner: CKCurrentUserDefaultName),
+                                     account: ana.account, db: ana.db)
+        let groceries = try ana.add("Groceries")
+        ana.syncAll()
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: Self.groupId, zoneOwner: "_ana"), account: bruno.account, db: bruno.db)
+        bruno.syncAll()
+        XCTAssertEqual(bruno.title(groceries), "Groceries")
+        return groceries
+    }
+
+    private func joinCarlaOnDrive() throws {
+        let invite = try ana.service.invite(groupId: Self.groupId, email: "carla@gmail.com", account: ana.account)
+        try carla.service.join(invite, account: carla.account, memberName: "Carla")
+    }
+
+    private func set(_ uuid: String, title: String, on phone: Phone) {
+        XCTAssertTrue(phone.db.runStatement("UPDATE Transactions SET title = ? WHERE uuid = ?;", [title, uuid]))
+    }
+
+    private func delete(_ uuid: String, on phone: Phone) {
+        XCTAssertTrue(phone.db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE uuid = ?;", [uuid]))
+    }
+
+    private func liveCount(_ phone: Phone, _ uuid: String) -> Int {
+        phone.db.queryRows("SELECT 1 AS x FROM Transactions WHERE uuid = ? AND is_deleted = 0;", [uuid]).count
+    }
+
+    func testTheGroupStaysInICloudAndIsAlsoInDrive() throws {
+        drive.makesSlots = true
+        let groceries = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+
+        XCTAssertEqual(ana.zone?.isDrive, false, "iCloud stays the group's place")
+        XCTAssertEqual(ana.controller.driveCopyState(groupId: Self.groupId), .inStep)
+        XCTAssertFalse(drive.files.isEmpty)
+        bruno.syncAll()
+        XCTAssertEqual(bruno.zone?.isDrive, false)
+        XCTAssertEqual(GroupMoveStore.memberStep(groupId: Self.groupId, account: bruno.account, db: bruno.db), .none,
+                       "nobody on iCloud is asked anything")
+
+        try joinCarlaOnDrive()
+        XCTAssertEqual(carla.title(groceries), "Groceries")
+
+        // Drive -> iCloud in one pass of Ana's phone.
+        let bread = try carla.add("Bread")
+        carla.syncAll()
+        ana.syncAll()
+        bruno.syncAll()
+        XCTAssertEqual(bruno.title(bread), "Bread")
+        XCTAssertEqual(GroupSpaceStore.load(groupId: Self.groupId, db: bruno.db)?.activeMember(carla.account)?.name, "Carla")
+
+        // iCloud -> Drive in one pass: a new row, an edit of hers, and a delete.
+        let milk = try bruno.add("Milk")
+        set(bread, title: "Brown bread", on: ana)
+        delete(groceries, on: ana)
+        bruno.syncAll()
+        ana.syncAll()
+        carla.syncAll()
+        XCTAssertEqual(carla.title(milk), "Milk")
+        XCTAssertEqual(carla.title(bread), "Brown bread")
+        XCTAssertEqual(liveCount(carla, groceries), 0)
+
+        // And the other way: she edits and deletes.
+        set(bread, title: "Rye bread", on: carla)
+        carla.syncAll()
+        ana.syncAll()
+        bruno.syncAll()
+        XCTAssertEqual(bruno.title(bread), "Rye bread")
+        delete(bread, on: carla)
+        carla.syncAll()
+        ana.syncAll()
+        bruno.syncAll()
+        XCTAssertEqual(liveCount(bruno, bread), 0)
+        XCTAssertEqual(ana.groupTitles(), ["Milk"])
+        XCTAssertEqual(bruno.groupTitles(), ["Milk"])
+        XCTAssertEqual(carla.groupTitles(), ["Milk"])
+    }
+
+    func testAQuietPassSendsNothingMore() throws {
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        ana.syncAll()
+        let files = drive.files.count
+        for _ in 0..<3 { bruno.syncAll(); ana.syncAll() }
+        XCTAssertEqual(drive.files.count, files)
+        XCTAssertFalse(ana.controller.hasUnsentChanges(account: ana.account))
+    }
+
+    func testTheSameRowEditedOnBothSidesEndsTheSameEverywhere() throws {
+        let groceries = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try joinCarlaOnDrive()
+        ana.syncAll(); bruno.syncAll()
+        ana.syncAll(); carla.syncAll()
+        XCTAssertTrue(GroupSpaceStore.load(groupId: Self.groupId, db: bruno.db)?.activeMember(carla.account) != nil)
+        // Full access, so both may edit Ana's row.
+        for phone in [bruno!, carla!] {
+            var member = try XCTUnwrap(GroupSpaceStore.load(groupId: Self.groupId, db: ana.db)?.activeMember(phone.account))
+            member.permissions = .fullAccess
+            XCTAssertTrue(GroupSpaceStore.saveMember(member, groupId: Self.groupId, db: ana.db, account: ana.account))
+        }
+        ana.syncAll(); bruno.syncAll(); carla.syncAll()
+        set(groceries, title: "From iCloud", on: bruno)
+        set(groceries, title: "From Drive", on: carla)
+        for _ in 0..<2 { bruno.syncAll(); carla.syncAll(); ana.syncAll() }
+        bruno.syncAll(); carla.syncAll()
+        XCTAssertEqual(ana.title(groceries), "From Drive", "the later edit wins")
+        XCTAssertEqual(bruno.title(groceries), "From Drive")
+        XCTAssertEqual(carla.title(groceries), "From Drive")
+    }
+
+    func testAPersonWhoJoinsICloudLaterIsKnownOnDrive() throws {
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try joinCarlaOnDrive()
+        ana.syncAll()
+
+        // Bruno gets a second iPhone.
+        let brunoPad = Phone(device: "000000b2", account: bruno.account, iCloudId: "_bruno",
+                             google: MoveDriveUser(drive, me: "g-bruno"), iCloud: iCloud)
+        defer { brunoPad.remove() }
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: Self.groupId, zoneOwner: "_ana"), account: brunoPad.account, db: brunoPad.db)
+        brunoPad.syncAll()
+        let jam = try brunoPad.add("Jam")
+        brunoPad.syncAll()
+        ana.syncAll()
+        carla.syncAll()
+        XCTAssertEqual(carla.title(jam), "Jam")
+    }
+
+    func testTheOwnersNewPhoneCarriesToo() throws {
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try joinCarlaOnDrive()
+        ana.syncAll()
+
+        // The old phone is gone; the new one has the key from iCloud Keychain and reads iCloud.
+        let newAna = Phone(device: "000000a2", account: ana.account, iCloudId: "_ana",
+                           google: MoveDriveUser(drive, me: "g-ana"), iCloud: iCloud)
+        defer { newAna.remove() }
+        newAna.keys.save(try XCTUnwrap(ana.keys.load(groupId: Self.groupId)), groupId: Self.groupId)
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: Self.groupId, zoneOwner: CKCurrentUserDefaultName),
+                                     account: newAna.account, db: newAna.db)
+        newAna.syncAll()
+        XCTAssertEqual(newAna.controller.driveCopyState(groupId: Self.groupId), .inStep)
+        let soap = try newAna.add("Soap")
+        newAna.syncAll()
+        carla.syncAll()
+        XCTAssertEqual(carla.title(soap), "Soap", "Carla's phone knows the owner's new phone")
+        let tea = try carla.add("Tea")
+        carla.syncAll()
+        newAna.syncAll()
+        bruno.syncAll()
+        XCTAssertEqual(bruno.title(tea), "Tea")
+    }
+
+    /// Google Drive is looked at before iCloud on a new phone.
+    func testANewPhoneThatFindsTheDriveCopyFirstGoesToICloud() throws {
+        let world = MoveICloudWorld()
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        world.zoneOwners["Group-\(Self.groupId)"] = "_ana"
+        let newAna = Phone(device: "000000a3", account: ana.account, iCloudId: "_ana",
+                           google: MoveDriveUser(drive, me: "g-ana"), iCloud: iCloud, world: world)
+        defer { newAna.remove() }
+        newAna.keys.save(try XCTUnwrap(ana.keys.load(groupId: Self.groupId)), groupId: Self.groupId)
+        newAna.controller.runAll(account: newAna.account, refreshList: true)
+        newAna.controller.runAll(account: newAna.account, refreshList: true)
+        XCTAssertEqual(newAna.zone?.isDrive, false)
+        XCTAssertEqual(newAna.groupTitles(), ["Groceries"])
+        XCTAssertEqual(newAna.controller.driveCopyState(groupId: Self.groupId), .inStep)
+    }
+
+    func testAPersonRemovedLosesTheDriveFilesAtOnce() throws {
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try joinCarlaOnDrive()
+        ana.syncAll()
+        let epoch = try XCTUnwrap(ana.keys.load(groupId: Self.groupId)?.current)
+
+        var member = try XCTUnwrap(GroupSpaceStore.load(groupId: Self.groupId, db: ana.db)?.activeMember(carla.account))
+        member.isRemoved = true
+        XCTAssertTrue(GroupSpaceStore.saveMember(member, groupId: Self.groupId, db: ana.db, account: ana.account))
+        ana.syncAll()
+        XCTAssertNil(drive.folders.values.first?.access["g-carla"])
+        XCTAssertEqual(ana.keys.load(groupId: Self.groupId)?.current, epoch + 1, "a new key for what comes next")
+        let late = try ana.add("Secret")
+        ana.syncAll()
+        carla.syncAll()
+        XCTAssertNil(carla.title(late))
+        bruno.syncAll()
+        XCTAssertEqual(bruno.title(late), "Secret")
+    }
+
+    func testDriveTroubleDoesNotTouchICloud() throws {
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        // The owner threw the folder away in Google Drive.
+        drive.folders.removeAll()
+        let milk = try bruno.add("Milk")
+        bruno.syncAll()
+        ana.syncAll()
+        XCTAssertEqual(ana.title(milk), "Milk")
+        XCTAssertEqual(ana.zone?.isDrive, false)
+        XCTAssertEqual(ana.controller.driveCopyState(groupId: Self.groupId), .gone)
+        XCTAssertFalse(iCloud.deleted)
+
+        // On again: new files with everything in them.
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        XCTAssertEqual(ana.controller.driveCopyState(groupId: Self.groupId), .inStep)
+        try joinCarlaOnDrive()
+        XCTAssertEqual(carla.groupTitles(), ["Groceries", "Milk"])
+    }
+
+    func testOffAndOnAgain() throws {
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try ana.service.stopKeepingInDrive(groupId: Self.groupId, account: ana.account)
+        XCTAssertTrue(drive.folders.isEmpty)
+        XCTAssertNil(GroupDriveCopy.place(groupId: Self.groupId, db: ana.db))
+        XCTAssertNil(ana.keys.load(groupId: Self.groupId))
+        XCTAssertFalse(ana.controller.hasUnsentChanges(account: ana.account))
+
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try joinCarlaOnDrive()
+        XCTAssertEqual(carla.groupTitles(), ["Groceries"])
+        ana.syncAll()
+        XCTAssertThrowsError(try ana.service.stopKeepingInDrive(groupId: Self.groupId, account: ana.account)) {
+            XCTAssertEqual($0 as? DriveGroupError, .peopleOnDrive)
+        }
+        XCTAssertFalse(drive.folders.isEmpty)
+    }
+
+    func testAPersonOnICloudKeepsICloudWhenTheyOpenTheDriveLink() throws {
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        bruno.syncAll()
+        let invite = try ana.service.invite(groupId: Self.groupId, email: "bruno@gmail.com", account: ana.account)
+        XCTAssertThrowsError(try bruno.service.join(invite, account: bruno.account, memberName: "Bruno")) {
+            XCTAssertEqual($0 as? DriveGroupError, .alreadyOnICloud)
+        }
+        XCTAssertEqual(bruno.zone?.isDrive, false)
+        XCTAssertEqual(bruno.groupTitles(), ["Groceries"])
+
+        // The same login on a phone that did not hold the group.
+        let other = Phone(device: "000000b3", account: bruno.account, iCloudId: "_bruno",
+                          google: MoveDriveUser(drive, me: "g-bruno"), iCloud: iCloud)
+        defer { other.remove() }
+        XCTAssertThrowsError(try other.service.join(invite, account: other.account, memberName: "Bruno"))
+        XCTAssertNil(other.zone)
+        XCTAssertTrue(other.groupTitles().isEmpty)
+    }
+
+    func testTheGroupKeyIsNotInICloudOrOnTheGroupRow() throws {
+        drive.makesSlots = true
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        bruno.syncAll()
+        let key = try XCTUnwrap(ana.keys.load(groupId: Self.groupId)?.currentKey)
+        let place = try XCTUnwrap(GroupDriveCopy.place(groupId: Self.groupId, db: bruno.db))
+        XCTAssertNotNil(DriveSlotPlace(text: place))
+        for row in bruno.db.queryRows("SELECT * FROM FamilyGroups;", []) {
+            for value in row.values {
+                XCTAssertFalse("\(value)".contains(key.base64EncodedString()) || "\(value)".contains(key.base64URL))
+            }
+        }
+    }
+
+    func testTheWebsiteGetsWhatItNeedsToOpenTheFiles() throws {
+        drive.makesSlots = true
+        let files = MemoryAppFolder()
+        ana.controller.personalFiles = { files }
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        ana.syncAll()
+        XCTAssertEqual(files.all.count, 1, "one file, and not again on each sync")
+        let stored = try XCTUnwrap(files.all.values.first)
+        XCTAssertEqual(stored.properties["space"], ana.account, "goes with the account")
+        let record = try JSONDecoder().decode(GroupWebAccess.Record.self, from: stored.data)
+        XCTAssertEqual(record.group, Self.groupId)
+        XCTAssertEqual(record.name, "Casa")
+        XCTAssertEqual(record.owner, "g-ana")
+        XCTAssertEqual(record.place, GroupDriveCopy.place(groupId: Self.groupId, db: ana.db))
+
+        // With only the record, a sealed file opens.
+        let keys = Dictionary(uniqueKeysWithValues: record.keys.map { (Int($0.key)!, Data(base64Encoded: $0.value)!) })
+        let sealed = try XCTUnwrap(drive.files.values.first { $0.file.appProperties?["kind"] == "changes" })
+        let plain = try GroupDrivePacking.unpack(GroupDriveCrypto.open(sealed.data, keys: keys, groupId: Self.groupId))
+        XCTAssertFalse(try DriveSyncCloud.decodeLines(plain, name: "x").isEmpty)
+
+        // A new key (someone was removed): a new record in place of the old one.
+        let target = try XCTUnwrap(GroupDriveCopy.target(groupId: Self.groupId, account: ana.account, db: ana.db))
+        try DriveGroupCloud.rotateKey(target: target, backend: ana.google, keys: ana.keys)
+        ana.syncAll()
+        XCTAssertEqual(files.all.count, 1)
+        XCTAssertEqual(try JSONDecoder().decode(GroupWebAccess.Record.self, from: files.all.values.first!.data).current, 1)
+    }
+
+    /// A limited person's part never says where the Drive copy is.
+    func testALimitedPersonDoesNotGetThePlace() {
+        let clock = HybridLogicalClock(millis: 1, counter: 0, device: "0000000a")
+        let row = SyncRowState(values: [GroupWire.alsoIn: .text("slots:f,a"), "name": .text("Casa")],
+                               clocks: [GroupWire.alsoIn: clock, "name": clock])
+        let key = SyncRowKey(table: GroupWire.groupsTable, id: Self.groupId)
+        let person = FamilyPerson(id: "uid-teen", name: "", email: "", hasJoined: true, access: FamilyAccess(preset: .teen))
+        let part = FamilyParts.project([key: row], for: person, visibility: [:], view: "", mirror: [:]) { clock }
+        XCTAssertEqual(part[key]?.values[GroupWire.alsoIn], SyncValue.null)
     }
 }

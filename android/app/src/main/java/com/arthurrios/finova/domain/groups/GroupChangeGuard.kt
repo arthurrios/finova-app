@@ -259,7 +259,10 @@ object GroupChangeGuard {
                 // member, or the owner (a lost phone), may change the list.
                 val before = GroupWire.decodeDeviceIds(local?.values?.get(field))
                 val after = GroupWire.decodeDeviceIds(change.values[field])
-                val newPhone = savedByRowMember && after.containsAll(before)
+                // The owner's row names their iCloud identity also in the group's Drive copy (iOS
+                // `GroupDriveCopy`): there Google's stamp of the files' owner proves it.
+                val savedByOwner = savedByZoneOwner && rowUid == group.ownerUid
+                val newPhone = (savedByRowMember || savedByOwner) && after.containsAll(before)
                 val knownPhone = author != null && (author == rowUid || group.isOwner(author))
                 if (!newPhone && !knownPhone) {
                     refused[field] = if (author == null) GroupChangeRefusal.UnverifiedDevice

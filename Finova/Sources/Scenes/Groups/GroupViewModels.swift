@@ -36,7 +36,9 @@ enum GroupText {
     static func placeLabel(groupId: String, account: String? = ActiveSpace.shared.currentAccount,
                            db: DBHelper = .shared) -> String? {
         guard let account, let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return nil }
-        return zone.place == .drive ? "groups.switcher.drive".localized : "groups.switcher.icloud".localized
+        if zone.place == .drive { return "groups.switcher.drive".localized }
+        return GroupDriveCopy.place(groupId: groupId, db: db) == nil
+            ? "groups.switcher.icloud".localized : "groups.switcher.both".localized
     }
 
     /// A member's display name. Deleted accounts carry the "Former member" key as their name.
@@ -350,7 +352,8 @@ final class GroupDetailsViewModel {
             guard zone.ownedHere else { return nil }
             if zone.isOlderDrive { return .updateDrive }
             if zone.isDrive { return .moveToICloud }
-            return SyncPlace.driveGroupsAvailable ? .moveToDrive : nil
+            // In both clouds already: nothing to move.
+            return SyncPlace.driveGroupsAvailable && !keepsInDrive ? .moveToDrive : nil
         }
         switch GroupMoveStore.memberStep(groupId: groupId, account: account, db: db) {
         case .none: return nil
@@ -360,6 +363,43 @@ final class GroupDetailsViewModel {
     }
 
     var moveDecision: GroupDecision { decision(.moveCloud) }
+
+    // MARK: In iCloud and in Google Drive (`GroupDriveCopy`)
+
+    enum DriveCopyRow: Equatable {
+        case toggle
+        /// What the owner can do when the copy is not in step.
+        case fix(GroupDriveCopy.State)
+        /// Someone without an iPhone joins through the Drive files.
+        case invite
+    }
+
+    var keepsInDrive: Bool { GroupDriveCopy.target(groupId: groupId, account: account, db: db) != nil }
+
+    var driveCopyState: GroupDriveCopy.State { GroupSyncController.shared.driveCopyState(groupId: groupId) }
+
+    /// Only the owner of an iCloud group, and not while the group moves.
+    var driveCopyRows: [DriveCopyRow] {
+        guard isOwner, let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db),
+              !zone.isDrive, !zone.isPart, zone.ownedHere,
+              !GroupLocalStore.moveBridges(account: account, db: db).contains(where: { $0.groupId == groupId }) else { return [] }
+        guard keepsInDrive else { return [.toggle] }
+        switch driveCopyState {
+        case .waiting, .inStep: return [.toggle, .invite]
+        case .needsKey: return [.toggle]
+        case .needsGoogle, .gone, .failed: return [.toggle, .fix(driveCopyState)]
+        }
+    }
+
+    func keepInDriveToo() async throws {
+        let (groupId, account) = (groupId, account)
+        try await offMain { try GroupDriveService.shared.keepInDriveToo(groupId: groupId, account: account) }
+    }
+
+    func stopKeepingInDrive() async throws {
+        let (groupId, account) = (groupId, account)
+        try await offMain { try GroupDriveService.shared.stopKeepingInDrive(groupId: groupId, account: account) }
+    }
 
     private func offMain(_ work: @escaping () throws -> Void) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -628,7 +668,7 @@ final class GroupJoinViewModel {
         if let error = error as? GroupServiceError, case .notSignedIn = error { return "groups.join.error.signIn".localized }
         guard isDrive else { return "groups.join.error.generic".localized }
         if DriveRESTClient.needsReconnect(error) { return "groups.error.driveAccess".localized }
-        if error is DriveSlotError || error is DriveFilePickError { return GroupsUI.message(for: error) }
+        if error is DriveSlotError || error is DriveFilePickError || error is DriveGroupError { return GroupsUI.message(for: error) }
         return "groups.join.error.drive".localized
     }
 

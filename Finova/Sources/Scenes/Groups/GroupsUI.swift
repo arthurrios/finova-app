@@ -79,6 +79,16 @@ enum GroupsUI {
             }
         }
         if error is DriveFilePickError { return "groups.error.files".localized }
+        if let group = error as? DriveGroupError {
+            switch group {
+            case .peopleOnDrive: return "groups.error.peopleOnDrive".localized
+            case .alreadyOnICloud: return "groups.error.alreadyOnICloud".localized
+            case .alsoInDrive: return "groups.error.alsoInDrive".localized
+            case .stillMoving: return "groups.error.stillMoving".localized
+            case .noKey: return "groups.error.noKey".localized
+            case .folderNotReachable, .wrongOwner: return "groups.join.error.drive".localized
+            }
+        }
         guard let error = error as? GroupServiceError else { return "groups.error.generic".localized }
         switch error {
         case .notAllowed(let denial): return GroupLockedAction.message(for: denial, action: .rename, group: nil)

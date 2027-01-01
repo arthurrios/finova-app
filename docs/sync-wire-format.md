@@ -468,3 +468,70 @@ Safety rules (review, 2026-12-12):
 - A reset that never ends (`ready=0` forever) is undone only by another "Start the cloud fresh"
   (a newer generation). There is no timeout.
 
+---
+
+## A group in iCloud and in Google Drive (2027-01-01)
+
+A group has one main place. When that is iCloud, the owner can also keep it in Google Drive
+(`GroupDriveCopy`). Every sync of an owner's iPhone carries changes both ways, so Drive is as new as the
+owner's iPhone's last sync.
+
+- `groups.also_in` (text, or null): the Drive files of the copy, `slots:<folder>,<slot1>,<slot2>,...`. Never a key.
+- The Drive files are those of any Drive group (next section). Members on iCloud keep their iCloud
+  identity (`cloud_id` starts with `_`) in both places. Someone who joined through Drive has a Google id.
+- In Drive, the owner's member row also has an iCloud `cloud_id`. A new device of the owner is proven there
+  by Google: the person of the slot is the owner of the files.
+- A person who is limited has their own iCloud part and gets no access to the Drive files. A person who
+  joined through Drive can not be limited.
+
+## A group on the website
+
+The website has no keychain and never sees the invite link. So each iPhone that syncs a group with Drive
+writes one small file per group in that person's OWN hidden app folder (`appDataFolder`), when Personal is
+kept in Google Drive too. Made-up sample of everything below, with the expected rows:
+`docs/samples/group-in-drive.json`.
+
+**1. The record.** App properties `space` = the Nituva account, `kind` = `group-access`, `group` = the
+group id, `rev` (only tells that it changed). Content, plain JSON:
+
+```json
+{ "v": 1, "group": "<id>", "name": "Casa", "place": "slots:<folder>,<slot1>,...",
+  "owner": "<Google permission id>", "keys": { "0": "<base64, 32 bytes>" }, "current": 0 }
+```
+
+It holds the group's keys: whoever can read this app folder and the group's files can read the group. Never
+log it or store it outside the tab. It is deleted when the person leaves, when the group or the copy is
+deleted, and with the account.
+
+**2. The slots.** One file per person, named in `place` (read them by id, a search does not find them for
+members; a file added later is in the owner's slot, app properties `more1`, `more2`...). App property
+`person` = the Google permission id it belongs to; no `person` = free, skip it. An empty file has no entries.
+
+```json
+{ "version": 1, "gone": ["<entry id>"],
+  "entries": [{ "id": "...", "name": "...", "properties": { }, "data": "<base64>" }] }
+```
+
+- **Trust a slot only when the writer of its newest revision** (`revisions.list`, `lastModifyingUser.permissionId`)
+  **is its `person`.** Otherwise skip the whole slot. Read the content of that same revision.
+- `version` other than 1: stop and ask for an update. Skip entries whose id is in `gone`.
+- An entry is what a file is in the Personal app folder (section 6), with `space` = `group-<group id>`. Use the
+  ones with `kind` = `changes`, per `device` in the order of `seq`.
+
+**3. Opening `data` of a `changes` entry.** Bytes: `NVG1`, epoch (4 bytes, big end first), nonce (12),
+text, tag (16). AES-256-GCM with the key of that epoch; authenticated data is the text
+`nituva-group|<group id>|<epoch>|changes`. Then: first byte 1 = the rest is raw DEFLATE (RFC 1951); `{` = plain.
+The result is one change per line (section 1), merged field by field with the clocks, newest wins.
+
+**4. New keys.** The owner makes a new key when someone is removed. Entries with `kind` = `key` (trust them only in
+the slot of `owner`) have `data` = plain JSON `{ "e": 1, "next": "...", "history": "..." }`. `next` is the key
+of epoch `e`, sealed with the key of `e - 1`, purpose `next-key` in place of `changes`. `history` is JSON
+`{ "<epoch>": "<base64 key>" }`, sealed with the key of `e`, purpose `history`. The record normally has all
+keys already; read these only when an entry names an epoch that it does not have.
+
+**5. Reading only.** The website does not write to a group. Phones also check who may change what
+(`GroupChangeGuard`); the owner's phone writes a refused value back with a newer clock, so a reader that only
+merges shows the right value after that sync.
+
+Not tested yet: whether a web login with `drive.file` opens files that the iPhone app made in the same
+Google project, for the owner and for a person who chose them on their phone.

@@ -160,11 +160,14 @@ final class FamilyPartSyncTests: XCTestCase {
         let user: String
         let backend: PretendBackend
         let controller: GroupSyncController
+        let keys = MemoryGroupKeyStore()
+        let google: MoveDriveUser?
         private(set) var backups: [String] = []
         /// Sending fails (no internet).
         var pushFails = false
 
-        init(_ deviceId: String, account: String, user: String, cloud: PretendICloud) {
+        init(_ deviceId: String, account: String, user: String, cloud: PretendICloud, google: MoveDriveUser? = nil) {
+            self.google = google
             self.deviceId = deviceId
             self.account = account
             self.user = user
@@ -175,11 +178,22 @@ final class FamilyPartSyncTests: XCTestCase {
             var fails: () -> Bool = { false }
             controller = GroupSyncController(
                 db: db, backend: backend, backup: { note($0); return true }, cloudIdentity: { user },
-                makeCloud: { PretendZone(cloud, name: $0.zoneID.zoneName, user: user, fails: { fails() }) })
+                driveBackend: google, keys: keys, driveIdentity: { google?.me }, driveConnected: { google != nil },
+                makeCloud: { [keys] target in
+                    if target.isDrive, let google {
+                        return DriveGroupCloud(target: target, backend: google, keys: keys, device: deviceId, seqStore: nil)
+                    }
+                    return PretendZone(cloud, name: target.zoneID.zoneName, user: user, fails: { fails() })
+                })
             fails = { [unowned self] in self.pushFails }
             controller.familyLedgers = { [db] in FamilyLedgerReader.ledgers(groupId: $0, account: $1, withBalance: $2, db: db) }
             note = { [unowned self] in self.backups.append($0) }
         }
+
+        /// The group in Google Drive, by the real service.
+        lazy var drive = GroupDriveService(db: db, backend: { [google] in google }, keys: keys, relay: NoWakeRelay(), backup: { _ in true },
+                                           runGroup: { [unowned self] in try self.controller.run($0, account: $1) },
+                                           notices: NoGroupNoticeSender(), pickFiles: { _ in })
 
         func sync() { controller.runAll(account: account, refreshList: true) }
 
@@ -1068,5 +1082,40 @@ final class FamilyPartSyncTests: XCTestCase {
         XCTAssertEqual(use.current.purchases.first { $0.id == 2 }?.number, 4)
         XCTAssertEqual(use.next.map(\.total), [10_000])
         XCTAssertEqual(use.next.first?.purchases.first?.of, 10)
+    }
+
+    /// A group in iCloud and in Google Drive (`GroupDriveCopy`), with a limited person in iCloud and someone
+    /// with full access on Drive: each gets what is theirs, and nothing goes around the limits.
+    func testALimitedPersonAndAPersonOnDriveInOneGroup() throws {
+        let google = MoveDrive()
+        google.makesSlots = true
+        google.emails = ["joe@gmail.com": "g-joe"]
+        let owner = Phone("000000a1", account: dad.account, user: "_dad", cloud: cloud, google: MoveDriveUser(google, me: "g-dad"))
+        let joe = Phone("000000d1", account: "acct-joe-\(UUID().uuidString)", user: "_joe", cloud: cloud, google: MoveDriveUser(google, me: "g-joe"))
+        extra = [owner, joe]
+        // Dad's phone with Google: a phone of his own that reads iCloud.
+        GroupLocalStore.registerZone(GroupZoneTarget(groupId: group, zoneOwner: CKCurrentUserDefaultName), account: owner.account, db: owner.db)
+        owner.sync()
+        try owner.drive.keepInDriveToo(groupId: group, account: owner.account)
+        let invite = try owner.drive.invite(groupId: group, email: "joe@gmail.com", account: owner.account)
+        try joe.drive.join(invite, account: joe.account, memberName: "Joe")
+        XCTAssertEqual(joe.titles(group), ["Salary", "Rent", "Market"])
+
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: owner.db))
+        for _ in 0..<3 { owner.sync(); ana.sync() }
+        XCTAssertEqual(ana.zone(group), partZone)
+        XCTAssertEqual(ana.titles(group), ["Market"])
+
+        // Ana's expense reaches Joe, and what Joe adds reaches her only as far as she may see it.
+        try ana.add("Snack", 1_500, .groceries, group: group)
+        ana.sync(); owner.sync(); joe.sync()
+        XCTAssertEqual(joe.titles(group), ["Salary", "Rent", "Market", "Snack"])
+        try joe.add("Fruit", 700, .groceries, group: group)
+        try joe.add("Secret gift", 9_000, .utilities, group: group)
+        joe.sync(); owner.sync(); ana.sync()
+        XCTAssertEqual(ana.titles(group), ["Market", "Snack", "Fruit"])
+        XCTAssertFalse(everyText(in: partZone).contains("Secret gift"))
+        XCTAssertFalse(everyText(in: partZone).contains("slots:"), "not even where the Drive files are")
+        XCTAssertNil(google.folders.values.first?.access["g-ana"])
     }
 }

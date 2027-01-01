@@ -1,6 +1,516 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "groups.switcher.both": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud + Drive"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud + Drive"
+          }
+        }
+      }
+    },
+    "groups.both.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also keep in Google Drive"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter também no Google Drive"
+          }
+        }
+      }
+    },
+    "groups.both.detail.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group stays in iCloud. A copy in your Google Drive lets you use it outside Apple devices."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O grupo continua no iCloud. Uma cópia no seu Google Drive permite usá-lo fora dos aparelhos da Apple."
+          }
+        }
+      }
+    },
+    "groups.both.detail.waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the next sync."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando a próxima sincronização."
+          }
+        }
+      }
+    },
+    "groups.both.detail.inStep": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud and Google Drive have the same data."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O iCloud e o Google Drive têm os mesmos dados."
+          }
+        }
+      }
+    },
+    "groups.both.detail.needsGoogle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google Drive is not connected on this iPhone, so the copy is not updated."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Google Drive não está conectado neste iPhone, então a cópia não é atualizada."
+          }
+        }
+      }
+    },
+    "groups.both.detail.needsKey": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the group key from your other iPhone. It comes through iCloud Keychain."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando a chave do grupo do seu outro iPhone. Ela chega pelas Chaves do iCloud."
+          }
+        }
+      }
+    },
+    "groups.both.detail.gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group files are not in this Google account. The group in iCloud is fine."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os arquivos do grupo não estão nesta conta do Google. O grupo no iCloud está bem."
+          }
+        }
+      }
+    },
+    "groups.both.detail.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last copy to Google Drive did not finish. Nituva tries again at the next sync."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A última cópia para o Google Drive não terminou. O Nituva tenta de novo na próxima sincronização."
+          }
+        }
+      }
+    },
+    "groups.both.footer.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyone on iCloud keeps using the group as today."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos no iCloud continuam usando o grupo como hoje."
+          }
+        }
+      }
+    },
+    "groups.both.footer.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your iPhone carries the changes between iCloud and Google Drive each time it syncs. People who join through Google Drive see the whole group, and you cannot limit what they see."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu iPhone leva as mudanças entre o iCloud e o Google Drive toda vez que sincroniza. Quem entra pelo Google Drive vê o grupo inteiro, e você não pode limitar o que essa pessoa vê."
+          }
+        }
+      }
+    },
+    "groups.both.invite": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invite someone on Android"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convidar alguém no Android"
+          }
+        }
+      }
+    },
+    "groups.both.fix.google": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect Google Drive"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectar o Google Drive"
+          }
+        }
+      }
+    },
+    "groups.both.fix.gone": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fix the Google Drive copy"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrigir a cópia no Google Drive"
+          }
+        }
+      }
+    },
+    "groups.both.fix.retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again now"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar de novo agora"
+          }
+        }
+      }
+    },
+    "groups.both.on.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep this group in Google Drive too?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter este grupo também no Google Drive?"
+          }
+        }
+      }
+    },
+    "groups.both.on.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nituva makes a backup, then a private folder in your Google Drive with a locked copy of the group. Nothing changes in iCloud."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Nituva faz um backup e depois cria uma pasta privada no seu Google Drive com uma cópia protegida do grupo. Nada muda no iCloud."
+          }
+        }
+      }
+    },
+    "groups.both.on.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar"
+          }
+        }
+      }
+    },
+    "groups.both.stop.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop keeping it in Google Drive?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar de manter no Google Drive?"
+          }
+        }
+      }
+    },
+    "groups.both.stop.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group stays in iCloud. Its folder goes to the trash of your Google Drive."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O grupo continua no iCloud. A pasta dele vai para a lixeira do seu Google Drive."
+          }
+        }
+      }
+    },
+    "groups.both.stop.button": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
+        }
+      }
+    },
+    "groups.both.gone.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group files are not here"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os arquivos do grupo não estão aqui"
+          }
+        }
+      }
+    },
+    "groups.both.gone.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Google account does not have them. If you used another account before, connect that one. If they were deleted, make new ones. People who joined through Google Drive then need a new invite."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta conta do Google não tem os arquivos. Se você usou outra conta antes, conecte aquela. Se eles foram apagados, crie novos. Quem entrou pelo Google Drive vai precisar de um novo convite."
+          }
+        }
+      }
+    },
+    "groups.both.gone.account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use another Google account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar outra conta do Google"
+          }
+        }
+      }
+    },
+    "groups.both.gone.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make new files"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar novos arquivos"
+          }
+        }
+      }
+    },
+    "groups.error.peopleOnDrive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Someone joined this group through Google Drive. They need the copy there, and what they see cannot be limited. Remove them from the group first."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguém entrou neste grupo pelo Google Drive. Essa pessoa precisa da cópia lá, e não dá para limitar o que ela vê. Remova a pessoa do grupo primeiro."
+          }
+        }
+      }
+    },
+    "groups.error.alreadyOnICloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are already in this group through iCloud. There is nothing to do."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você já está neste grupo pelo iCloud. Não precisa fazer nada."
+          }
+        }
+      }
+    },
+    "groups.error.alsoInDrive": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This group is already in iCloud and in Google Drive."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este grupo já está no iCloud e no Google Drive."
+          }
+        }
+      }
+    },
+    "groups.error.stillMoving": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group is still moving. Wait until everyone has moved."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O grupo ainda está sendo movido. Espere até todos mudarem."
+          }
+        }
+      }
+    },
+    "groups.error.noKey": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The group key is not on this phone yet. It comes through iCloud Keychain, or with the invite link."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A chave do grupo ainda não está neste celular. Ela chega pelas Chaves do iCloud ou pelo link do convite."
+          }
+        }
+      }
+    },
     "repeat.title": {
       "extractionState": "manual",
       "localizations": {

@@ -104,6 +104,11 @@ final class GroupFamilyStore: FamilyStore {
 
     override func save() async throws {
         let people = changed
+        // The Drive copy of the group is whole: a limit would not hold for someone who reads it.
+        let onDrive = Set((GroupSpaceStore.load(groupId: groupId, db: db)?.activeMembers ?? []).filter(GroupDriveCopy.isOnDrive).map(\.uid))
+        guard !people.contains(where: { !$0.seesEverything && onDrive.contains($0.id) }) else {
+            throw DriveGroupError.peopleOnDrive
+        }
         for person in people {
             guard let access = person.access else { continue }
             guard mayLimit, FamilyGroupStore.save(access, uid: person.id, groupId: groupId, db: db) else {
