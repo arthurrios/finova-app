@@ -177,7 +177,7 @@ class WalletService(
      * Every live entry that counts in one plan ([PlanKey]), oldest first: for a currency, its wallets'
      * (archived ones too) in the months they have no plan of their own.
      */
-    suspend fun currencyEntries(currency: String): List<WalletEntry> = plans().entries(currency)
+    suspend fun currencyEntries(currency: String, shown: ((Wallet) -> Boolean)? = null): List<WalletEntry> = plans().entries(currency, shown)
 
     /** Which plan each wallet follows, from the rows stored now. */
     suspend fun plans(): WalletPlans =
@@ -536,7 +536,8 @@ class WalletService(
 
     // ---- Follows income and budgets per currency -----------------------------------------------
 
-    suspend fun availableByMonth(currency: String): Map<YearMonth, Long> = WalletMath.availableByMonth(currencyEntries(currency))
+    suspend fun availableByMonth(currency: String, shown: ((Wallet) -> Boolean)? = null): Map<YearMonth, Long> =
+        WalletMath.availableByMonth(currencyEntries(currency, shown))
 
     fun followSettings(currency: String): WalletFollowSettings = store.followSettings(currency)
 

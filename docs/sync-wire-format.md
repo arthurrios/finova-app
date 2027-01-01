@@ -208,6 +208,8 @@ Derived uuid: `currencybudget|<accountId>|<currency>|<yyyymm>`.
 wallets of that currency share, `wallet:<wallet uuid>` one wallet's own plan in its currency, and
 `all` the total for every account in the main currency. The main account's part is `budgets` and
 `budget_allocations`. An app that does not know the last two keeps the rows and shows neither.
+`view:<view uuid>` is the total of one of the person's own views (see settings), only in Personal: it
+is left out when Personal is copied or moved into a group, and a group alert never tells it.
 
 ### currency_budget_allocations (iOS `CurrencyBudgetAllocations`)
 
@@ -230,7 +232,7 @@ use a random uuid.
 
 One row per setting, `t = "settings"`, `id` = derived uuid `setting|<name>` (UUIDv5, the same
 namespace as the other derived uuids). Field `value` holds the value (an integer,
-except `mainAccountName`, `allWalletsOut` and `walletSplit`, which are text).
+except `mainAccountName`, `allWalletsOut`, `walletSplit` and the views, which are text).
 Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is local only;
 `value` has no type, so integers stay integers.
 - `balanceOffset` — integer, minor units. A user edit (Adjust balance) is clocked like any edit.
@@ -249,6 +251,11 @@ Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is 
 - `walletSplit` — text: how a total is split between the wallets when nobody splits it by hand. Empty,
   `one:<id>`, `equal`, or `percent:main=60,<uuid>=40` (whole percents, sorted by id, at most 100
   together). Groups as in `allWalletsOut`. Anything else means no split. A clocked user edit.
+- A person's own view of chosen wallets: one row for each, always in the person's own settings. `id` is
+  a RANDOM uuid, and the name does not travel, so `value` says what it is: `view:` and JSON with sorted
+  keys, `{"accounts":["main","<wallet uuid>"],"group":"<group id>","name":"…","order":0}` (`group` is
+  left out for Personal). Unknown accounts are ignored, and a view with none left is not shown. Deleting
+  a view also deletes its `view:<id>` totals. A clocked user edit.
 - `allocationTagBook` — the allocation tags (today in `AllocationTagStore`). Not built yet.
 
 Rules (both apps):

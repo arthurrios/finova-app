@@ -135,4 +135,41 @@ class AllWalletsPlanWriterTest {
         assertEquals(before, db.wallets().allocations(null))
         assertTrue(amounts(groceries, now.plusMonths(4)) == listOf(15_000L, 20_000L, 40_000L))
     }
+
+    @Test fun `a view's total is saved by its own key and goes with the view`() = test {
+        val prefs = com.arthurrios.finova.data.AccountPrefs({ db }, RuntimeEnvironment.getApplication().getSharedPreferences("w", Context.MODE_PRIVATE), { "me" }, {})
+        assertEquals(null, prefs.createView(null, " ", setOf(nu)))
+        assertEquals(null, prefs.createView(null, "Banks", emptySet()))
+        val view = prefs.createView(null, "  Banks ", setOf(AllWallets.MAIN, nu))!!
+        val second = prefs.createView(null, "Trip", setOf("gone"))!!
+        prefs.createView("g", "Group's", setOf(nu))
+        assertEquals(listOf("Banks", "Trip"), prefs.views(null).map { it.name })
+        assertEquals(listOf("Group's"), prefs.views("g").map { it.name })
+        assertEquals(listOf(true, false), prefs.views(null).map { it.isShown(service.wallets()) })
+        // The name column does not travel: a row from another device has none.
+        db.openHelper.writableDatabase.execSQL("UPDATE SyncSettings SET name = NULL WHERE uuid = ?", arrayOf(second.uuid))
+        assertEquals(2, prefs.views(null).size)
+        // A new wallet is in no view.
+        val later = service.createWallet("Later", "BRL", 0, today)
+        assertTrue(prefs.views(null).none { later.uuid in it.accounts })
+
+        setTotal(PlanKey.ALL, 500_000)
+        setTotal(view.key, 200_000)
+        val line = com.arthurrios.finova.domain.wallet.AllWallets("BRL", service.plans(), com.arthurrios.finova.domain.wallet.RateBook("BRL", now, emptyMap()), view = view)
+        assertEquals(200_000L, line.month(now) { null }.limit!!.minor)
+        prefs.saveView(view.copy(name = "Daily", accounts = setOf(nu)))
+        assertEquals(listOf("Daily" to setOf(nu), "Trip" to setOf("gone")), prefs.views(null).map { it.name to it.accounts })
+        val clocks = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM SyncFieldState WHERE uuid = ?", arrayOf(view.uuid)).use { it.moveToFirst(); it.getInt(0) }
+        assertTrue(clocks > 0)
+
+        prefs.deleteView(view)
+        assertEquals(listOf("Trip"), prefs.views(null).map { it.name })
+        assertEquals(0L, service.budgetAmount(view.key, now) ?: 0)
+        assertEquals(0L, service.allocationPlan(view.key, "groceries").amount(now))
+        assertEquals(500_000L, service.budgetAmount(PlanKey.ALL, now))
+        assertEquals(500_000L, service.allocationPlan(PlanKey.ALL, "groceries").amount(now))
+    }
+
+    private suspend fun setTotal(key: String, amount: Long) =
+        writer.save(listOf(null, groceries).map { AllWalletsPlanWriter.Change(now, it, mapOf(key to amount), monthly, mapOf(key to 0L), null) })
 }

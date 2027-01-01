@@ -127,10 +127,11 @@ internal class SplitFormActions(
 
 /**
  * An amount for all wallets, and its split: the month's limit ([category] null) or a category. A new
- * allocation ([isNew]) asks for the category and the total first, and splits only if wanted.
+ * allocation ([isNew]) asks for the category and the total first, and splits only if wanted. [view]: the
+ * same for one of the person's own views, with only its accounts.
  */
 @Composable
-fun SplitSheet(viewModel: WalletsViewModel, month: YearMonth, category: TransactionCategory?, isNew: Boolean = false, onDismiss: () -> Unit) {
+fun SplitSheet(viewModel: WalletsViewModel, month: YearMonth, category: TransactionCategory?, isNew: Boolean = false, view: String? = null, onDismiss: () -> Unit) {
     var opening by remember { mutableStateOf<SplitOpening?>(null) }
     var form by remember { mutableStateOf<SplitForm?>(null) }
     var repeat by remember { mutableStateOf<PlanRepeat>(PlanRepeat.Once) }
@@ -145,7 +146,9 @@ fun SplitSheet(viewModel: WalletsViewModel, month: YearMonth, category: Transact
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        val o = viewModel.openSplit(month, category, isNew)
+        val o = viewModel.openSplit(month, category, isNew, view)
+        // With no total of its own there is nothing to split: only the field of each account.
+        if (o.form.totalKey == null) showsSplit = true
         opening = o; form = o.form; repeat = o.repeat
     }
     val o = opening ?: return
@@ -156,6 +159,7 @@ fun SplitSheet(viewModel: WalletsViewModel, month: YearMonth, category: Transact
     val title = when {
         isNew -> stringResource(R.string.split_new_title)
         category == null -> stringResource(R.string.split_limit_title, monthName(month))
+        o.view != null -> stringResource(R.string.view_category_title, category.displayName(), o.view.name)
         else -> category.displayName() + " · " + stringResource(R.string.all_wallets_title)
     }
     WalletSheet(title, onDismiss) {
@@ -166,7 +170,7 @@ fun SplitSheet(viewModel: WalletsViewModel, month: YearMonth, category: Transact
                 onSelect = { picked = it; error = null },
             )
         }
-        TotalField(f) { form = it; error = null }
+        if (f.totalKey != null) TotalField(f, o.view) { form = it; error = null }
         if (!o.isPast) FieldLabel(stringResource(R.string.split_repeat)) {
             FinovaTextField(value = repeatText(repeat, month), onValueChange = {}, placeholder = "", onClick = { pickingRepeat = true })
         }
@@ -240,10 +244,10 @@ fun SplitSheet(viewModel: WalletsViewModel, month: YearMonth, category: Transact
 }
 
 @Composable
-private fun TotalField(form: SplitForm, onForm: (SplitForm) -> Unit) {
+private fun TotalField(form: SplitForm, view: com.arthurrios.finova.domain.wallet.WalletView?, onForm: (SplitForm) -> Unit) {
     val now by rememberUpdatedState(form)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
-        FieldLabel(stringResource(R.string.split_total)) {
+        FieldLabel(if (view != null) stringResource(R.string.view_total, view.name) else stringResource(R.string.split_total)) {
             CurrencyTextField(
                 form.typed, { onForm(now.withTotal(it)) }, form.main,
                 modifier = Modifier.onFocusChanged { if (!it.isFocused && now.settled() != now) onForm(now.settled()) },
@@ -259,7 +263,7 @@ private fun TotalField(form: SplitForm, onForm: (SplitForm) -> Unit) {
 @Composable
 internal fun SplitFields(opening: SplitOpening, form: SplitForm, isLimit: Boolean, actions: SplitFormActions) {
     val main = form.main
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
+    if (form.totalKey != null) Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
         Text(stringResource(R.string.split_how), style = FinovaType.TextXS, color = FinovaColors.Gray500)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
             ChoiceChip(stringResource(R.string.split_none), form.choice == WalletSplit.None, Modifier.weight(1f)) { actions.onForm(form.choosing(WalletSplit.None)) }
@@ -277,7 +281,8 @@ internal fun SplitFields(opening: SplitOpening, form: SplitForm, isLimit: Boolea
             }
         }
         val byHand = form.choice == null
-        Row(
+        // The saved split is for "All wallets" only.
+        if (byHand || opening.view == null) Row(
             Modifier.fillMaxWidth().then(
                 if (byHand) Modifier else Modifier.toggleable(form.isForEvery, enabled = !(form.isForEvery && form.choice == WalletSplit.None), role = Role.Switch) { actions.onEvery(it) },
             ).padding(vertical = Spacing.S1),
@@ -300,8 +305,8 @@ internal fun SplitFields(opening: SplitOpening, form: SplitForm, isLimit: Boolea
             )
         }
     }
-    if (form.total > 0) Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
-        SplitLine(form)
+    if (form.total > 0 && form.totalKey != null) Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
+        SplitLine(opening, form)
         Row {
             Text(stringResource(R.string.split_not_in_wallet), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
             Text(WalletText.money(form.notInAWallet, main), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
@@ -334,10 +339,10 @@ private fun ChoiceChip(text: String, selected: Boolean, modifier: Modifier, onCl
 
 /** The total as one line: a coloured piece for each part, grey for what is in no wallet yet. */
 @Composable
-private fun SplitLine(form: SplitForm) {
+private fun SplitLine(opening: SplitOpening, form: SplitForm) {
     Row(Modifier.fillMaxWidth().height(14.dp).clip(CircleShape), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         val total = form.total.toFloat()
-        form.parts.indices.forEach { i -> val share = form.inMain(i) / total; if (share > 0) Box(Modifier.weight(share).height(14.dp).background(partColor(i))) }
+        form.parts.indices.forEach { i -> val share = form.inMain(i) / total; if (share > 0) Box(Modifier.weight(share).height(14.dp).background(partColor(opening.place(i)))) }
         val rest = form.notInAWallet / total
         if (rest > 0) Box(Modifier.weight(rest).height(14.dp).background(FinovaColors.Gray300))
     }
@@ -350,7 +355,7 @@ private fun PartRow(opening: SplitOpening, form: SplitForm, index: Int, isLimit:
     val now by rememberUpdatedState(form)
     Column(Modifier.padding(vertical = Spacing.S3), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(partColor(index)))
+            Box(Modifier.size(10.dp).clip(CircleShape).background(partColor(opening.place(index))))
             Spacer(Modifier.width(Spacing.S2))
             Text(name, style = FinovaType.TextSMBold, color = FinovaColors.Gray700, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             // While it is typed the field keeps what was typed, also above the limit.
@@ -372,7 +377,7 @@ private fun PartRow(opening: SplitOpening, form: SplitForm, index: Int, isLimit:
                 part.currency, modifier = field, placeholder = stringResource(R.string.split_no_part),
             )
         }
-        if (form.canSlide(index)) PartSlider(form, index, name) { onForm(now.slidTo(index, it)) }
+        if (form.canSlide(index)) PartSlider(form, index, partColor(opening.place(index)), name) { onForm(now.slidTo(index, it)) }
         Row {
             Text(
                 stringResource(if (isLimit) R.string.split_used else R.string.split_spent, WalletText.money(part.used, part.currency)),
@@ -407,11 +412,10 @@ private fun limitText(form: SplitForm, index: Int): String {
 
 /** As long as the whole total. What the others took is the striped end, where the knob can't go. */
 @Composable
-private fun PartSlider(form: SplitForm, index: Int, name: String, onValue: (Long) -> Unit) {
+private fun PartSlider(form: SplitForm, index: Int, color: Color, name: String, onValue: (Long) -> Unit) {
     val total = form.total.coerceAtLeast(1)
     val value = form.inMain(index)
     val limit = if (form.isPercent) total * form.percentLimit(index) / 100 else form.limit(index)
-    val color = partColor(index)
     val rest = FinovaColors.Gray300
     val stripe = FinovaColors.Gray500
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -471,10 +475,10 @@ private fun PartSlider(form: SplitForm, index: Int, name: String, onValue: (Long
 @Composable
 fun SplitCategorySheet(
     viewModel: WalletsViewModel, month: YearMonth, category: TransactionCategory, hidden: Boolean,
-    canEdit: Boolean, onOpenPart: (String) -> Unit, onChange: () -> Unit, onDismiss: () -> Unit,
+    canEdit: Boolean, view: String? = null, onOpenPart: (String) -> Unit, onChange: () -> Unit, onDismiss: () -> Unit,
 ) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
-    val line by produceState<AllWallets.Line?>(null, revision) { value = viewModel.categoryLine(month, category) }
+    val line by produceState<AllWallets.Line?>(null, revision) { value = viewModel.categoryLine(month, category, view) }
     val order by produceState(emptyMap<String, Int>(), revision) { value = viewModel.partOrder(month, category) }
     WalletSheet(category.displayName() + " · " + monthName(month), onDismiss) {
         line?.let { SplitCategory(it, order, viewModel.service.mainCurrency, hidden, onOpenPart) }
@@ -545,6 +549,8 @@ internal fun SplitCategory(line: AllWallets.Line, order: Map<String, Int>, main:
 sealed interface HomeWalletSheet {
     /** "Wallets in this view". */
     data object Choose : HomeWalletSheet
+    /** The form of one of the person's own views: a new one, with [picked] ticked, or [view]. */
+    data class ViewForm(val view: com.arthurrios.finova.domain.wallet.WalletView?, val picked: Set<String> = view?.accounts.orEmpty()) : HomeWalletSheet
     class Add(val main: com.arthurrios.finova.ui.dashboard.WalletPageActions) : HomeWalletSheet
     class Adjust(val main: com.arthurrios.finova.ui.dashboard.WalletPageActions) : HomeWalletSheet
     data class AdjustWallet(val account: ViewAccount) : HomeWalletSheet
@@ -561,6 +567,10 @@ sealed interface HomeWalletSheet {
 fun HomeWalletSheets(
     sheet: HomeWalletSheet, viewModel: WalletsViewModel, hidden: Boolean, canEditPlans: Boolean,
     onShow: (HomeWalletSheet?) -> Unit,
+    /** The person's own view on screen ([com.arthurrios.finova.domain.wallet.WalletView.key]): the sheets show only its accounts. */
+    view: String? = null,
+    /** A view was saved: it opens. */
+    onViewSaved: (String) -> Unit = {},
     onAddToWallet: (String) -> Unit,
     /** The limits of one plan. */
     onOpenLimit: (String) -> Unit,
@@ -569,12 +579,13 @@ fun HomeWalletSheets(
 ) {
     val close = { onShow(null) }
     when (sheet) {
-        HomeWalletSheet.Choose -> WalletsInViewSheet(viewModel, hidden, close)
-        is HomeWalletSheet.Add -> AccountPickerSheet(viewModel, stringResource(R.string.all_wallets_add_to), hidden, close) { account ->
+        HomeWalletSheet.Choose -> WalletsInViewSheet(viewModel, hidden, close, onSaveAs = { onShow(HomeWalletSheet.ViewForm(null, it)) })
+        is HomeWalletSheet.ViewForm -> WalletViewSheet(viewModel, sheet.view, sheet.picked, hidden, close) { key -> close(); onViewSaved(key) }
+        is HomeWalletSheet.Add -> AccountPickerSheet(viewModel, stringResource(R.string.all_wallets_add_to), hidden, close, view) { account ->
             close()
             if (account.id == AllWallets.MAIN) sheet.main.onAddToMain() else onAddToWallet(account.id)
         }
-        is HomeWalletSheet.Adjust -> AccountPickerSheet(viewModel, stringResource(R.string.all_wallets_adjust), hidden, close) { account ->
+        is HomeWalletSheet.Adjust -> AccountPickerSheet(viewModel, stringResource(R.string.all_wallets_adjust), hidden, close, view) { account ->
             if (account.id == AllWallets.MAIN) { close(); sheet.main.onAdjustMain() } else onShow(HomeWalletSheet.AdjustWallet(account))
         }
         is HomeWalletSheet.AdjustWallet -> com.arthurrios.finova.ui.dashboard.AdjustBalanceSheet(
@@ -583,12 +594,12 @@ fun HomeWalletSheets(
             onDismiss = close,
         )
         is HomeWalletSheet.Category -> SplitCategorySheet(
-            viewModel, sheet.month, sheet.category, hidden, canEditPlans,
+            viewModel, sheet.month, sheet.category, hidden, canEditPlans, view,
             onOpenPart = { close(); onOpenPart(it, sheet.month, sheet.category) },
             onChange = { if (canEditPlans) onShow(HomeWalletSheet.Split(sheet.month, sheet.category)) }, onDismiss = close,
         )
-        is HomeWalletSheet.Split -> SplitSheet(viewModel, sheet.month, sheet.category, onDismiss = close)
-        is HomeWalletSheet.NewAllocation -> SplitSheet(viewModel, sheet.month, null, isNew = true, onDismiss = close)
+        is HomeWalletSheet.Split -> SplitSheet(viewModel, sheet.month, sheet.category, view = view, onDismiss = close)
+        is HomeWalletSheet.NewAllocation -> SplitSheet(viewModel, sheet.month, null, isNew = true, view = view, onDismiss = close)
         is HomeWalletSheet.Target -> {
             fun go(key: String, currency: String) = if (sheet.isLimit) { close(); onOpenLimit(key) } else onShow(HomeWalletSheet.Allocation(key, currency, sheet.month))
             val target by produceState<Pair<com.arthurrios.finova.domain.wallet.Wallet, com.arthurrios.finova.domain.wallet.WalletPlans.Target>?>(null, sheet) {

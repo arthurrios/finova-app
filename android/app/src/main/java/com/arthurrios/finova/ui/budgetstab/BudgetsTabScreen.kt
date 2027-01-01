@@ -79,6 +79,7 @@ private fun BudgetsTabUiState.color(currency: String): Color = if (currency == P
 @Composable
 fun itemTitle(item: BudgetItem, state: BudgetsTabUiState): String = when (item) {
     BudgetItem.All -> stringResource(R.string.budgets_tab_all)
+    is BudgetItem.View -> state.view(item)?.view?.name ?: stringResource(R.string.budgets_tab_all)
     is BudgetItem.Currency -> when {
         item.code == state.mainCurrency -> com.arthurrios.finova.ui.wallets.mainAccountName()
         BudgetKey.isMainWallets(item.code) || item.code in state.ownPlans -> keyLabel(item.code, state)
@@ -99,15 +100,16 @@ private fun itemSubtitle(item: BudgetItem.Currency, state: BudgetsTabUiState): S
 
 /**
  * The Budgets tab (2.0). A tab root: the header has no back button. The switcher picks "All" or one
- * currency; the gear opens that currency's budget settings ("All" asks which one first).
+ * currency, or one of the person's own views; the gear opens that currency's budget settings ("All" asks
+ * which one first, a view opens its total).
  */
 @Composable
 fun BudgetsTabScreen(
     viewModel: BudgetsTabViewModel,
     onOpenMainSettings: () -> Unit,
     onOpenWalletSettings: (String) -> Unit,
-    /** The month's total for every wallet, and the part of each. */
-    onSplitTotal: (YearMonth) -> Unit = {},
+    /** The month's total for every wallet, or for those of a view (its key), and the part of each. */
+    onSplitTotal: (YearMonth, String?) -> Unit = { _, _ -> },
     onManageWallets: () -> Unit = {},
     currencyContent: @Composable (String) -> Unit,
 ) {
@@ -119,8 +121,8 @@ fun BudgetsTabScreen(
         ScreenHeader(
             title = stringResource(R.string.budgets_tab_title),
             subtitle = when (val s = state.selected) {
-                BudgetItem.All -> stringResource(R.string.budgets_tab_all)
                 is BudgetItem.Currency -> itemSubtitle(s, state)
+                else -> itemTitle(s, state)
             },
             onBack = null,
             trailing = {
@@ -135,6 +137,7 @@ fun BudgetsTabScreen(
                     RoundIconButton(onClick = {
                         when (val s = state.selected) {
                             BudgetItem.All -> askCurrency = true
+                            is BudgetItem.View -> onSplitTotal(YearMonth.now(), s.key)
                             is BudgetItem.Currency -> openSettings(s.code)
                         }
                     }) { Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.budgets_tab_set_budget), modifier = Modifier.size(20.dp)) }
@@ -145,8 +148,8 @@ fun BudgetsTabScreen(
         if (state.items.size > 1) AccountSwitcher(state, viewModel, onManageWallets)
         Box(Modifier.weight(1f)) {
             when (val s = state.selected) {
-                BudgetItem.All -> AllCurrenciesContent(state, viewModel, onSplitTotal)
                 is BudgetItem.Currency -> currencyContent(s.code)
+                else -> AllCurrenciesContent(state, viewModel) { month -> onSplitTotal(month, (s as? BudgetItem.View)?.key) }
             }
         }
     }
@@ -157,7 +160,7 @@ fun BudgetsTabScreen(
             text = {
                 Column {
                     // The total for every wallet first, with its split.
-                    TextButton(onClick = { askCurrency = false; onSplitTotal(YearMonth.now()) }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { askCurrency = false; onSplitTotal(YearMonth.now(), null) }, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.budgets_tab_all))
                     }
                     state.items.filterIsInstance<BudgetItem.Currency>().forEach { item ->
@@ -193,7 +196,7 @@ private fun AccountSwitcher(state: BudgetsTabUiState, viewModel: BudgetsTabViewM
             Icon(painterResource(R.drawable.ic_arrow_down), null, tint = FinovaColors.Gray500, modifier = Modifier.size(12.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = FinovaColors.Gray100) {
-            state.items.forEach { item ->
+            state.rows.forEach { (item, step) ->
                 DropdownMenuItem(
                     text = {
                         Column {
@@ -207,8 +210,8 @@ private fun AccountSwitcher(state: BudgetsTabUiState, viewModel: BudgetsTabViewM
                     trailingIcon = if (item == state.selected) {
                         { Icon(Icons.Filled.Check, null, tint = FinovaColors.MainMagenta, modifier = Modifier.size(16.dp)) }
                     } else null,
-                    // The single budgets are parts of "All wallets": one step to the right.
-                    modifier = if (item is BudgetItem.Currency) Modifier.padding(start = Spacing.S4) else Modifier,
+                    // The single budgets and the views are parts of "All wallets": to the right of it.
+                    modifier = Modifier.padding(start = Spacing.S4 * step),
                     onClick = { open = false; viewModel.show(item) },
                 )
             }
@@ -226,9 +229,9 @@ private fun AccountSwitcher(state: BudgetsTabUiState, viewModel: BudgetsTabViewM
 @Composable
 private fun monthLine(state: BudgetsTabUiState, item: BudgetItem): String? {
     if (state.hidden) return HiddenValue
-    val month = state.summary.month(state.summary.current) ?: return null
+    val month = state.summaryOf(item).let { it.month(it.current) } ?: return null
     return when (item) {
-        BudgetItem.All -> {
+        BudgetItem.All, is BudgetItem.View -> {
             if (!month.hasPlan && month.totalUsed <= 0) return null
             val prefix = if (month.isApproximate) "≈ " else ""
             stringResource(R.string.budgets_tab_all_of_plain, prefix + whole(month.totalUsed, state.mainCurrency), prefix + whole(month.totalBudget, state.mainCurrency))
@@ -363,7 +366,8 @@ private fun Readout(state: BudgetsTabUiState, month: AllCurrenciesMonth) {
             else if (month.isCurrent) Pill(stringResource(R.string.history_status_in_progress), FinovaColors.MainMagenta, FinovaColors.MainMagenta.copy(alpha = 0.1f))
         }
         Text(
-            stringResource(if (month.isForecast) R.string.budgets_tab_all_expected else R.string.budgets_tab_all_spent),
+            state.view(state.selected)?.let { stringResource(if (month.isForecast) R.string.view_expected else R.string.view_spent, it.view.name) }
+                ?: stringResource(if (month.isForecast) R.string.budgets_tab_all_expected else R.string.budgets_tab_all_spent),
             style = FinovaType.TextXS, color = FinovaColors.Gray500,
         )
         Text(money(state, month.totalUsed, month.isApproximate), style = FinovaType.TitleLG, color = FinovaColors.Gray700)

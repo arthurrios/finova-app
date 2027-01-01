@@ -33,7 +33,7 @@ class AllWalletsPlanWriter(
     private val optOutMain: (Collection<YearMonth>) -> Unit = {},
     private val today: () -> LocalDate = LocalDate::now,
 ) {
-    /** [amounts] by plan key ([AllWallets.MAIN] and [PlanKey.ALL] too), in each plan's money. 0 takes it away. */
+    /** [amounts] by plan key ([AllWallets.MAIN] and a total's too), in each plan's money. 0 takes it away. */
     data class Change(
         val month: YearMonth,
         /** Null: the month's limit. */
@@ -111,7 +111,7 @@ class AllWalletsPlanWriter(
             if (rows.none { it.month == next }) wallets.setBudget(key, next, after)
         } else {
             WalletBudgetsSource(key, wallets, today).apply {
-                if (key != PlanKey.ALL && currentFollow().isEnabled) disableFollow()
+                if (!PlanKey.isTotal(key) && currentFollow().isEnabled) disableFollow()
                 optOut(currentFollow().linkedMonths.filter { it >= month } + month)
             }
             for (row in rows) if (row.month > month) wallets.deleteBudget(key, row.month)

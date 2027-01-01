@@ -109,6 +109,9 @@ class GroupPersonalDataTest {
         insert("currency_budgets", "p-lost", "month" to month, "currency" to "wallet:gone", "amount" to 6)
         insert("currency_budget_allocations", "p-oa", "month" to month, "currency" to "wallet:p-w")
         insert("currency_budgets", "p-all", "month" to month, "currency" to "all", "amount" to 7)
+        // A person's own view: its total stays in Personal.
+        insert("currency_budgets", "p-view", "month" to month, "currency" to "view:v", "amount" to 8)
+        insert("currency_budget_allocations", "p-va", "month" to month, "currency" to "view:v")
         copy()
         val wallet = sql.one("SELECT uuid FROM wallets WHERE shared_group_id = ?", group)
         assertEquals("000000=$wallet,202702=main", sql.one("SELECT accounts FROM credit_cards WHERE shared_group_id = ?", group))
@@ -116,7 +119,8 @@ class GroupPersonalDataTest {
             listOf(listOf("all", 7L), listOf("wallet:$wallet", 5L)),
             sql.rows("SELECT currency, amount FROM currency_budgets WHERE shared_group_id = ? AND is_deleted = 0 ORDER BY currency", group),
         )
-        assertEquals("wallet:$wallet", sql.one("SELECT currency FROM currency_budget_allocations WHERE shared_group_id = ?", group))
+        assertEquals("wallet:$wallet", sql.rows("SELECT currency FROM currency_budget_allocations WHERE shared_group_id = ? AND is_deleted = 0", group).single().single())
+        assertEquals(8L, sql.one("SELECT amount FROM currency_budgets WHERE uuid = 'p-view' AND is_deleted = 0"))
     }
 
     @Test fun `every copy is stamped for sync`() {

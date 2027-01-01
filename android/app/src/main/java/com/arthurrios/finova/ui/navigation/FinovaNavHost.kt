@@ -432,9 +432,11 @@ fun FinovaNavHost(
             val accounts by androidx.compose.runtime.produceState(emptyList<com.arthurrios.finova.ui.wallets.SwitcherAccount>(), walletRevision) {
                 value = wallets.switcherAccounts()
             }
-            // An archived or deleted wallet falls back to the main balance.
+            // An archived or deleted wallet falls back to the main balance, a view that is gone to "All wallets".
             androidx.compose.runtime.LaunchedEffect(accounts) {
-                if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) selectAccount(null)
+                if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) selectAccount(
+                    accounts.firstOrNull { it.isSum && com.arthurrios.finova.domain.wallet.PlanKey.isTotal(activeWallet!!) }?.walletUuid,
+                )
             }
             // A guide is about the main account: "+" and the gear ask for a wallet first anywhere else.
             // Only shown, not saved, so the person's own account is back at the end.
@@ -477,12 +479,15 @@ fun FinovaNavHost(
                         hidden = state.valuesHidden,
                         onSelect = selectAccount,
                         onChoose = { homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Choose },
+                        onNewView = { homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.ViewForm(null) },
+                        onEditView = { homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.ViewForm(it) },
                         onManage = { selectTab(FinovaTab.Wallets) },
                     )
                 },
                 walletPage = walletUuid?.let { uuid ->
                     { month, budgetSide, onFlip, main ->
-                        if (uuid == com.arthurrios.finova.domain.wallet.AllWallets.ACCOUNT_ID) com.arthurrios.finova.ui.wallets.AllWalletsPage(
+                        if (com.arthurrios.finova.domain.wallet.PlanKey.isTotal(uuid)) com.arthurrios.finova.ui.wallets.AllWalletsPage(
+                            view = uuid.takeIf { com.arthurrios.finova.domain.wallet.PlanKey.viewUuid(it) != null },
                             viewModel = wallets, month = month, hidden = state.valuesHidden,
                             showsChart = state.showsDailyChart, onToggleChart = viewModel::onToggleDailyChart,
                             onToggleValues = viewModel::onToggleValues, showingBudget = budgetSide, onFlip = onFlip, tagBook = state.tagBook,
@@ -529,7 +534,7 @@ fun FinovaNavHost(
                 },
                 onAddToWallet = walletUuid?.let { uuid ->
                     { budget, month, main ->
-                        val isAll = uuid == com.arthurrios.finova.domain.wallet.AllWallets.ACCOUNT_ID
+                        val isAll = com.arthurrios.finova.domain.wallet.PlanKey.isTotal(uuid)
                         when {
                             budget && month != null -> if (!isAll) homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Target(uuid, month, isLimit = false)
                                 else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(budgetsLock)) homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.NewAllocation(month)
@@ -544,6 +549,8 @@ fun FinovaNavHost(
                     sheet, wallets, hidden = state.valuesHidden,
                     canEditPlans = budgetsLock == null,
                     onShow = { homeSheet = it },
+                    view = walletUuid?.takeIf { com.arthurrios.finova.domain.wallet.PlanKey.viewUuid(it) != null },
+                    onViewSaved = selectAccount,
                     onAddToWallet = { addToWallet = it },
                     onOpenPart = { key, month, category ->
                         navController.navigate(

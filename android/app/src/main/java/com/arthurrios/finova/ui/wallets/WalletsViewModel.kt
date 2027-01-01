@@ -19,6 +19,7 @@ import com.arthurrios.finova.domain.wallet.Wallet
 import com.arthurrios.finova.domain.wallet.WalletEntry
 import com.arthurrios.finova.domain.wallet.WalletService
 import com.arthurrios.finova.domain.wallet.WalletSplit
+import com.arthurrios.finova.domain.wallet.WalletView
 import com.arthurrios.finova.ui.dashboard.icon
 import com.arthurrios.finova.ui.dashboard.toRowUi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,9 +54,16 @@ data class SwitcherAccount(
     val walletUuid: String?, val currency: String, val name: String?, val balance: Long,
     /** Set on "All wallets" ([walletUuid] is then [AllWallets.ACCOUNT_ID]). */
     val all: AllShown? = null,
-    /** Left out of "All wallets" by the person. */
+    /** Left out of "All wallets" by the person, and in none of their views. */
     val isOut: Boolean = false,
-)
+    /** Set on one of the person's own views ([walletUuid] is then its [WalletView.key]). */
+    val view: WalletView? = null,
+    /** How many steps to the right it stands in the menu. */
+    val step: Int = 0,
+) {
+    /** "All wallets" or a view: several accounts added up. */
+    val isSum: Boolean get() = all != null
+}
 
 /** What "All wallets" counts, for its chip, its picker row and its card. */
 data class AllShown(
@@ -64,6 +72,8 @@ data class AllShown(
     val isConverted: Boolean,
     /** Currencies left out for want of a rate. */
     val missing: List<String>,
+    /** The name of the person's own view. Null: "All wallets". */
+    val view: String? = null,
 )
 
 /** One account of "Wallets in this view". [id]: a wallet's uuid or [AllWallets.MAIN]. */
@@ -95,7 +105,13 @@ data class SplitOpening(
     val isPast: Boolean,
     /** Categories that already have an amount this month. */
     val taken: Set<TransactionCategory> = emptySet(),
-)
+    /** The person's own view whose accounts these are. */
+    val view: WalletView? = null,
+    /** Each part's place among every account, so it has the same color in a view. */
+    val places: List<Int> = emptyList(),
+) {
+    fun place(index: Int): Int = places.getOrElse(index) { index }
+}
 
 /** A wallet's month as the dashboard shows it. [entries] maps each row id to its entry. */
 data class WalletDashboardPage(
@@ -384,7 +400,7 @@ class WalletsViewModel(
 
     // ---- All wallets ----
 
-    private fun shown(all: AllWallets, total: AllWallets.Total) = AllShown(all.shownCount, all.accountCount, total.isConverted, total.missing)
+    private fun shown(all: AllWallets, total: AllWallets.Total) = AllShown(all.shownCount, all.accountCount, total.isConverted, total.missing, all.view?.name)
 
     /** The rates already saved on the phone; what is missing is asked for once and bumps `quotesVersion`. */
     private fun rateBook(currencies: Set<String>): RateBook {
@@ -405,17 +421,43 @@ class WalletsViewModel(
         if (asked.add(key)) viewModelScope.launch { runCatching { ask() } }
     }
 
-    /** The accounts added up, without the ones this person left out. */
-    suspend fun allWallets(): AllWallets {
+    /**
+     * The accounts added up, without the ones this person left out. [key]: one of the person's own views
+     * ([WalletView.key]), with only its accounts. A view that is gone is "All wallets".
+     */
+    suspend fun allWallets(key: String? = null): AllWallets = added(key?.let { k -> views().firstOrNull { it.key == k } })
+
+    private suspend fun added(view: WalletView?): AllWallets {
         mainRead.await()
         val plans = service.plans()
-        return AllWallets(service.mainCurrency, plans, rateBook(plans.wallets.map { it.currency }.toSet()), accounts?.leftOut(groupId).orEmpty())
+        return AllWallets(
+            service.mainCurrency, plans, rateBook(plans.wallets.map { it.currency }.toSet()), accounts?.leftOut(groupId).orEmpty(), view,
+            // The budgets of a group are everyone's and a view is one person's, so there it has no total.
+            totalKey = if (view == null) PlanKey.ALL else view.key.takeIf { groupId == null },
+        )
+    }
+
+    /** The person's own views with an account that is still there and open. */
+    suspend fun views(): List<WalletView> = accounts?.views(groupId).orEmpty().let { all -> if (all.isEmpty()) all else service.wallets().let { open -> all.filter { it.isShown(open) } } }
+
+    /** What [picked] add up to today, for the form of a view. */
+    suspend fun sumOf(picked: Set<String>): AllWallets.Total = today().let { added(WalletView("", "", picked, groupId)).balance(mainMonths.balance(it), it) }
+
+    /** Saves a view, a new one without [old]. [onDone] gets its key, or null when it wasn't saved. */
+    fun saveView(old: WalletView?, name: String, picked: Set<String>, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            onDone(runCatching { if (old == null) accounts?.createView(groupId, name, picked) else accounts?.saveView(old.copy(name = name, accounts = picked)) }.getOrNull()?.key)
+        }
+    }
+
+    fun deleteView(view: WalletView, onDone: (Throwable?) -> Unit) {
+        viewModelScope.launch { onDone(runCatching { accounts?.deleteView(view) }.exceptionOrNull()) }
     }
 
     fun mainMonth(month: YearMonth): AllWallets.MainMonth = mainMonths.month(month)
 
-    suspend fun allPage(month: YearMonth): AllDashboardPage {
-        val all = allWallets()
+    suspend fun allPage(month: YearMonth, view: String? = null): AllDashboardPage {
+        val all = allWallets(view)
         val day = today()
         val current = YearMonth.from(day)
         // A past month is converted at its own close, when the phone has it.
@@ -488,9 +530,9 @@ class WalletsViewModel(
         }.mapValues { com.arthurrios.finova.domain.allocation.CategorySpendHistory(it.value) }
 
     /** Every open account, for "Wallets in this view" and the questions that ask for an account. */
-    suspend fun viewAccounts(): List<ViewAccount> {
+    suspend fun viewAccounts(view: String? = null): List<ViewAccount> {
         val day = today()
-        val all = allWallets()
+        val all = allWallets(view)
         return listOf(ViewAccount(AllWallets.MAIN, null, service.mainCurrency, mainMonths.balance(day), all.showsMain)) +
             service.wallets().map { ViewAccount(it.uuid, it.name, it.currency, service.balance(it.uuid, day), all.shows(it)) }
     }
@@ -499,27 +541,31 @@ class WalletsViewModel(
 
     /**
      * An amount for all wallets and its part in each account, as the form opens. [category] null: the
-     * month's limit; with [isNew], a category still to be picked.
+     * month's limit; with [isNew], a category still to be picked. [view]: only the accounts of one of the
+     * person's own views, whose ready-made splits are never saved.
      */
-    suspend fun openSplit(month: YearMonth, category: TransactionCategory?, isNew: Boolean = false): SplitOpening {
-        val saved = accounts?.split(groupId) ?: WalletSplit.None
-        val figures = splitFigures(allWallets(), month, category, isNew)
-        val form = SplitForm.opening(service.mainCurrency, figures.typed, figures.parts, saved)
-        val before = figures.parts.associate { it.key to it.amount } + (PlanKey.ALL to figures.typed)
+    suspend fun openSplit(month: YearMonth, category: TransactionCategory?, isNew: Boolean = false, view: String? = null): SplitOpening {
+        val all = allWallets(view)
+        val saved = (if (all.view == null) accounts?.split(groupId) else null) ?: WalletSplit.None
+        val figures = splitFigures(all, month, category, isNew)
+        val form = SplitForm.opening(service.mainCurrency, figures.typed, figures.parts, saved, all.totalKey)
+        val before = figures.parts.associate { it.key to it.amount } + listOfNotNull(all.totalKey?.let { it to figures.typed })
         val set = before.filterValues { it > 0 }.keys
         val repeat = when {
             isNew || set.isEmpty() -> PlanRepeat.every(1, month)
             category == null -> {
-                val next = splitFigures(allWallets(), month.plusMonths(1), null, false)
+                val next = splitFigures(all, month.plusMonths(1), null, false)
                 val same = next.typed == figures.typed && next.parts.associate { it.key to it.amount } == figures.parts.associate { it.key to it.amount }
                 if (same) PlanRepeat.every(1, month) else PlanRepeat.Once
             }
-            else -> (listOf(PlanKey.ALL) + before.keys).filter { it in set }.firstNotNullOfOrNull { planWriter?.repeatOf(it, category, month) } ?: PlanRepeat.Once
+            else -> (listOfNotNull(all.totalKey) + before.keys).filter { it in set }.firstNotNullOfOrNull { planWriter?.repeatOf(it, category, month) } ?: PlanRepeat.Once
         }
         val isPast = month < YearMonth.from(today())
         return SplitOpening(
             month, category, form, before, if (isPast) PlanRepeat.Once else repeat, figures.names, isPast,
-            taken = if (isNew) allWallets().month(month, mainMonths::month).lines.filter { it.full > 0 }.mapNotNull { it.category }.toSet() else emptySet(),
+            taken = if (isNew) all.month(month, mainMonths::month).lines.filter { it.full > 0 }.mapNotNull { it.category }.toSet() else emptySet(),
+            view = all.view,
+            places = if (all.view == null) emptyList() else splitFigures(added(null), month, category, isNew).parts.map { it.key }.let { every -> form.parts.map { every.indexOf(it.key) } },
         )
     }
 
@@ -529,8 +575,9 @@ class WalletsViewModel(
         val parts = all.formParts(month, category, mainMonths.month(month))
         val typed = when {
             isNew -> 0
-            category == null -> all.plans.limit(PlanKey.ALL, month) ?: 0
-            else -> all.plans.lines(PlanKey.ALL, month).firstOrNull { it.categoryKey == category.key }?.allocated ?: 0
+            all.totalKey == null -> 0
+            category == null -> all.plans.limit(all.totalKey, month) ?: 0
+            else -> all.plans.lines(all.totalKey, month).firstOrNull { it.categoryKey == category.key }?.allocated ?: 0
         }
         return SplitFigures(
             typed,
@@ -582,7 +629,7 @@ class WalletsViewModel(
     ) {
         val amounts = form.amounts.toMutableMap()
         // A total nobody typed isn't saved: parts above an old one only show it at their sum.
-        if (form.typed == opening.form.typed) amounts[PlanKey.ALL] = opening.before[PlanKey.ALL] ?: 0
+        form.totalKey?.let { if (form.typed == opening.form.typed) amounts[it] = opening.before[it] ?: 0 }
         viewModelScope.launch {
             val error = runCatching {
                 planWriter!!.save(listOf(AllWalletsPlanWriter.Change(opening.month, category, amounts, repeat, opening.before, opening.repeat)) + earlier)
@@ -599,8 +646,8 @@ class WalletsViewModel(
         allWallets().formParts(month, category, mainMonths.month(month))
             .flatMapIndexed { i, part -> (part.wallets.map { it.uuid } + part.key).map { it to i } }.toMap()
 
-    suspend fun categoryLine(month: YearMonth, category: TransactionCategory): AllWallets.Line? =
-        allWallets().month(month, mainMonths::month).lines.firstOrNull { it.category == category }
+    suspend fun categoryLine(month: YearMonth, category: TransactionCategory, view: String? = null): AllWallets.Line? =
+        allWallets(view).month(month, mainMonths::month).lines.firstOrNull { it.category == category }
 
     fun setLeftOut(out: Set<String>) { viewModelScope.launch { accounts?.setLeftOut(groupId, out) } }
 
@@ -645,17 +692,30 @@ class WalletsViewModel(
     }
 
     /** The accounts the dashboard switcher lists: the main balance, then each wallet by currency. Balances today. */
+    /**
+     * The accounts the dashboard switcher lists, in the menu's order: "All wallets"; each of the person's
+     * views with its accounts inside; what counts in "All wallets" and is in no view; what was left out.
+     */
     suspend fun switcherAccounts(): List<SwitcherAccount> {
         val day = today()
         val main = SwitcherAccount(null, service.mainCurrency, null, LedgerCalculator.balanceOn(mainRows, mainOffset, day))
         if (service.wallets().isEmpty()) return listOf(main)
         val all = allWallets()
         val total = all.balance(main.balance, day)
-        val items = mutableListOf(SwitcherAccount(AllWallets.ACCOUNT_ID, service.mainCurrency, null, total.minor, shown(all, total)), main.copy(isOut = !all.showsMain))
+        val each = mutableListOf(main.copy(isOut = !all.showsMain))
         for (group in service.balancesByCurrency(day)) for (w in group.wallets) {
-            items += SwitcherAccount(w.uuid, w.currency, w.name, service.balance(w.uuid, day), isOut = !all.shows(w))
+            each += SwitcherAccount(w.uuid, w.currency, w.name, service.balance(w.uuid, day), isOut = !all.shows(w))
         }
-        return items
+        val items = mutableListOf(SwitcherAccount(AllWallets.ACCOUNT_ID, service.mainCurrency, null, total.minor, shown(all, total)))
+        val viewed = mutableSetOf<String>()
+        for (view in views()) {
+            val sum = added(view).let { it to it.balance(main.balance, day) }
+            items += SwitcherAccount(view.key, service.mainCurrency, view.name, sum.second.minor, shown(sum.first, sum.second), view = view, step = 1)
+            items += each.filter { (it.walletUuid ?: AllWallets.MAIN) in view.accounts }.map { it.copy(isOut = false, step = 2) }
+            viewed += view.accounts
+        }
+        val rest = each.filter { (it.walletUuid ?: AllWallets.MAIN) !in viewed }
+        return items + rest.filter { !it.isOut }.map { it.copy(step = 1) } + rest.filter { it.isOut }
     }
 
     companion object {

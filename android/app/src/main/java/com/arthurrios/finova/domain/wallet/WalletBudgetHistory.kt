@@ -23,7 +23,22 @@ import java.time.temporal.ChronoUnit
  * unchanged, in that currency. Every figure comes from [WalletService] (the wallet budget card's
  * own numbers). Only `expense` entries are spending, so a transfer is never counted.
  */
-class WalletBudgetHistory(private val currency: String, private val wallets: WalletService) {
+class WalletBudgetHistory(
+    private val currency: String,
+    private val wallets: WalletService,
+    /** Wallets not counted: one of the person's own views ([WalletView]) shows only some. */
+    private val leavingOut: Set<String> = emptySet(),
+) {
+    private val shown: ((Wallet) -> Boolean)? = if (leavingOut.isEmpty()) null else { wallet -> wallet.uuid !in leavingOut }
+
+    /** A plan counts in a month when an open wallet shown follows it, as in [AllWallets]. */
+    private fun isShown(plans: WalletPlans, month: YearMonth) = shown == null || plans.followers(currency, month).any { !it.isArchived && shown.invoke(it) }
+
+    private fun followers(plans: WalletPlans, month: YearMonth) = plans.followers(currency, month).filter { shown == null || shown.invoke(it) }.map { it.uuid }
+
+    private fun lines(plans: WalletPlans, month: YearMonth) = if (isShown(plans, month)) plans.lines(currency, month, shown) else emptyList()
+
+    private fun budget(plans: WalletPlans, month: YearMonth): Long? = if (isShown(plans, month)) plans.limit(currency, month) else null
 
     /** The wallet entries behind the rows [expenses] returned, by the row's (negative) id. */
     var entryUuids: Map<Long, String> = emptyMap()
@@ -39,12 +54,13 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
         val allocations = mutableListOf<AllocationRow>()
         val spent = mutableMapOf<TransactionCategory, MutableMap<YearMonth, Long>>()
         val totals = mutableMapOf<YearMonth, BudgetHistory.MonthTotal>()
-        val rescues = if (!includeWholeMonth) emptyMap() else wallets.currencyEntries(currency)
+        val plans = wallets.plans()
+        val rescues = if (!includeWholeMonth) emptyMap() else plans.entries(currency, shown)
             .filter { !it.isDeleted && it.kind == WalletEntryKind.Income && it.category == TransactionCategory.Investments.key }
             .groupBy { it.monthAnchor }.mapValues { (_, list) -> list.sumOf { it.amountMinor } }
-        val available = if (rescues.isEmpty()) emptyMap() else wallets.availableByMonth(currency)
+        val available = if (rescues.isEmpty()) emptyMap() else wallets.availableByMonth(currency, shown)
         for (month in months) {
-            for (line in wallets.categoryLines(currency, month)) {
+            for (line in lines(plans, month)) {
                 val category = WalletMath.category(line.categoryKey, isIncome = false)
                 if (line.allocated > 0) allocations += AllocationRow(month = month, category = category, amount = line.allocated)
                 if (line.used > 0) {
@@ -53,9 +69,9 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
                 }
             }
             if (includeWholeMonth) {
-                val budget = wallets.budgetAmount(currency, month)
+                val budget = budget(plans, month)
                 totals[month] = BudgetHistory.MonthTotal(
-                    budget, wallets.usedTotal(currency, month),
+                    budget, plans.used(currency, month, shown),
                     invested = spent[TransactionCategory.Investments]?.get(month) ?: 0L,
                     rescued = BudgetHistory.rescueInBudget(budget, available[month] ?: 0L, rescues[month] ?: 0L),
                 )
@@ -67,7 +83,7 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
     /** The currency's `expense` entries as read-only rows. Each has its own negative id. */
     suspend fun expenses(): List<Transaction> {
         val ids = mutableMapOf<Long, String>()
-        val rows = wallets.currencyEntries(currency).filter { it.kind == WalletEntryKind.Expense }.mapIndexed { index, entry ->
+        val rows = wallets.currencyEntries(currency, shown).filter { it.kind == WalletEntryKind.Expense }.mapIndexed { index, entry ->
             val id = -(index + 1L)
             ids[id] = entry.uuid
             val category = WalletMath.category(entry.category, isIncome = false)
@@ -90,18 +106,18 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
         val plans = wallets.plans()
         return BudgetForecast((1..BudgetForecast.MONTHS_AHEAD).map { offset ->
             val month = current.plusMonths(offset.toLong())
-            val lines = wallets.categoryLines(currency, month)
+            val lines = lines(plans, month)
             val allocations = lines.filter { it.allocated > 0 }.map {
                 BudgetAllocation(0, month, WalletMath.category(it.categoryKey, false), it.allocated, true, null, it.used)
             }
             val outside = lines.filter { it.allocated == 0L && it.used > 0 }.map { UnallocatedSpending(WalletMath.category(it.categoryKey, false), it.used) }
             val summary = UnallocatedSummary(
-                month, wallets.budgetAmount(currency, month) ?: 0, allocations.sumOf { it.allocated }, outside.sumOf { it.spent },
+                month, budget(plans, month) ?: 0, allocations.sumOf { it.allocated }, outside.sumOf { it.spent },
             )
             BudgetForecastMonth.of(
                 month, allocations, summary, outside, closingBalance(month),
                 deferredCardSpending = commitments[month]?.outstandingCard ?: 0,
-                statementsDue = plans.cards.bills(plans.followers(currency, month).map { it.uuid }, month),
+                statementsDue = plans.cards.bills(followers(plans, month), month),
                 reservedPlan = commitments[month]?.reservedPlan,
             )
         })
@@ -115,15 +131,13 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
      * The wallets' own cards count as in the main account. No entry for a closed month.
      */
     suspend fun commitments(today: LocalDate, through: YearMonth): Map<YearMonth, BalanceCommitment> {
-        val rows = wallets.allocationRows(currency)
         val plans = wallets.plans()
-        val entries = plans.entries(currency)
-        val followers = plans.followers(currency, YearMonth.from(today)).map { it.uuid }
+        val followers = followers(plans, YearMonth.from(today))
         val plan = Allocations.PlanSoFar()
         val out = linkedMapOf<YearMonth, BalanceCommitment>()
         var month = YearMonth.from(today)
         while (month <= through) {
-            plan.add(month, WalletMath.categoryLines(month, rows, entries).filter { it.allocated > 0 }.map {
+            plan.add(month, lines(plans, month).filter { it.allocated > 0 }.map {
                 BudgetAllocation(0, month, WalletMath.category(it.categoryKey, false), it.allocated, true, null, it.used)
             }, plans.cards.bills(followers, month))
             out[month] = plan.commitment(plans.cards.owed(followers, month))
@@ -137,7 +151,7 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
      * currency's, so its projection starts from all of the currency's money, not from one wallet's.
      */
     suspend fun closingBalance(month: YearMonth): Long? {
-        val uuids = wallets.plans().followers(currency, month).map { it.uuid }
+        val uuids = followers(wallets.plans(), month)
         return if (uuids.isEmpty()) null else uuids.sumOf { wallets.balance(it, month.atEndOfMonth()) }
     }
 

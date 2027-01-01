@@ -19,6 +19,8 @@ data class SplitForm(
     /** The split new amounts start with. */
     val saved: WalletSplit = WalletSplit.None,
     val refusal: Refusal? = null,
+    /** Where the total is saved: [PlanKey.ALL] or a view's key. Null: there is none, only the parts are set. */
+    val totalKey: String? = PlanKey.ALL,
 ) {
     data class Part(
         /** [AllWallets.MAIN] or a plan's key. */
@@ -153,8 +155,8 @@ data class SplitForm(
     /** "Split every amount like this" is on while the chosen split is the saved one. */
     val isForEvery: Boolean get() = choice != null && choice == saved
 
-    /** What to save: the plan key of each part, and [PlanKey.ALL] for the total. */
-    val amounts: Map<String, Long> get() = parts.associate { it.key to it.amount } + (PlanKey.ALL to typed)
+    /** What to save: the plan key of each part, and [totalKey] for the total. */
+    val amounts: Map<String, Long> get() = parts.associate { it.key to it.amount } + listOfNotNull(totalKey?.let { it to typed })
 
     companion object {
         private fun pow10(n: Int): Long { var p = 1L; repeat(n) { p *= 10 }; return p }
@@ -169,9 +171,9 @@ data class SplitForm(
          * The form as it opens. Parts above the typed total open with the total at their sum. An amount
          * with no total and no part yet follows the saved split from the start.
          */
-        fun opening(main: String, typed: Long, parts: List<Part>, saved: WalletSplit): SplitForm {
+        fun opening(main: String, typed: Long, parts: List<Part>, saved: WalletSplit, totalKey: String? = PlanKey.ALL): SplitForm {
             val now = WalletSplit.current(saved, parts.flatMap { it.ids })
-            val form = SplitForm(main, typed, parts, null, now).settled()
+            val form = SplitForm(main, typed, parts, null, now, totalKey = totalKey).settled()
             if (form.total == 0L) return form.copy(choice = now)
             return form.copy(choice = form.followed())
         }

@@ -4,17 +4,22 @@ import java.time.YearMonth
 
 /**
  * The keys budgets and allocations are stored under (`currency` in `currency_budgets` and
- * `currency_budget_allocations`): a currency's shared plan ("BRL"), one wallet's own plan, or the
- * total for all wallets. Main's part stays in the main budget tables.
+ * `currency_budget_allocations`): a currency's shared plan ("BRL"), one wallet's own plan, the total
+ * for all wallets, or the total of one of the person's own views ([WalletView]). Main's part stays in the main budget tables.
  */
 object PlanKey {
     const val ALL = "all"
     private const val WALLET = "wallet:"
+    const val VIEW = "view:"
 
     fun wallet(uuid: String) = WALLET + uuid
     fun walletUuid(key: String): String? = if (key.startsWith(WALLET)) key.removePrefix(WALLET) else null
+    fun view(uuid: String) = VIEW + uuid
+    fun viewUuid(key: String): String? = if (key.startsWith(VIEW)) key.removePrefix(VIEW) else null
+    /** A plan over several accounts: no spending of its own, only an amount in the main currency. */
+    fun isTotal(key: String) = key == ALL || key.startsWith(VIEW)
     /** A shared plan, whose key is its currency. */
-    fun isShared(key: String) = key != ALL && !key.startsWith(WALLET)
+    fun isShared(key: String) = !isTotal(key) && !key.startsWith(WALLET)
 }
 
 /**
@@ -72,13 +77,13 @@ class WalletPlans(
 
     /** The currency a plan's money is in. Null: a wallet that is gone. */
     fun currency(key: String, main: String): String? = when {
-        key == PlanKey.ALL -> main
+        PlanKey.isTotal(key) -> main
         else -> PlanKey.walletUuid(key)?.let { byUuid[it]?.currency } ?: key.takeIf(PlanKey::isShared)
     }
 
     /** Every entry that counts in a plan, in the months its wallet follows it. Only [shown] wallets' when given. */
     fun entries(key: String, shown: ((Wallet) -> Boolean)? = null): List<WalletEntry> {
-        if (key == PlanKey.ALL) return emptyList()
+        if (PlanKey.isTotal(key)) return emptyList()
         val own = PlanKey.walletUuid(key)
         val members = if (own != null) listOfNotNull(byUuid[own]) else wallets.filter { it.currency == key }
         return members.filter { shown == null || shown(it) }.flatMap { wallet ->

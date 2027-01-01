@@ -81,18 +81,19 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
                             if (tapped) entitlements.requirePlus(PaidFeature.ALL_CURRENCY_BUDGETS, entitlements.canUseAllCurrencyBudgets)
                             else entitlements.canUseAllCurrencyBudgets
                         },
+                        views = { container.wallets.wallets().let { open -> container.accountPrefs.views(container.spaceNow().groupId).filter { it.isShown(open) } } },
                     )
                 }
             }
         )
-        var splitting by remember { mutableStateOf<java.time.YearMonth?>(null) }
+        var splitting by remember { mutableStateOf<Pair<java.time.YearMonth, String?>?>(null) }
         val budgetsLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
             com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
         )
-        splitting?.let { month -> com.arthurrios.finova.ui.wallets.SplitSheet(walletsViewModel(appContext), month, null) { splitting = null } }
+        splitting?.let { (month, view) -> com.arthurrios.finova.ui.wallets.SplitSheet(walletsViewModel(appContext), month, null, view = view) { splitting = null } }
         BudgetsTabScreen(
             viewModel,
-            onSplitTotal = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(budgetsLock)) splitting = it },
+            onSplitTotal = { month, view -> if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(budgetsLock)) splitting = month to view },
             onManageWallets = { selectTab(FinovaTab.Wallets) },
             onOpenMainSettings = { navController.navigate(Routes.budgets(null)) },
             onOpenWalletSettings = { navController.navigate(Routes.walletBudgets(it)) },

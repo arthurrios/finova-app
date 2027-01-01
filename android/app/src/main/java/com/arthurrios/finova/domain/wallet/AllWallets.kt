@@ -21,9 +21,13 @@ class AllWallets(
     private val rates: RateBook,
     /** The accounts left out of this view: wallet uuids, and [MAIN] for the main account. */
     out: Set<String> = emptySet(),
+    /** One of the person's own views: only its accounts count, and [out] is not used. */
+    val view: WalletView? = null,
+    /** The plan with the amounts set for all these accounts together. Null: none (a view of a group's wallets). */
+    val totalKey: String? = view?.key ?: PlanKey.ALL,
 ) {
     private val open = plans.wallets.filter { !it.isArchived }
-    private val out: Set<String> = out.takeUnless { MAIN in it && open.all { w -> w.uuid in out } }.orEmpty()
+    private val out: Set<String> = if (view != null) view.leftOut(plans.wallets) else out.takeUnless { MAIN in it && open.all { w -> w.uuid in out } }.orEmpty()
     val showsMain: Boolean = MAIN !in this.out
 
     /** Open accounts, and how many of them this view counts. */
@@ -110,7 +114,7 @@ class AllWallets(
         /** In the main currency, without the accounts left out. */
         val allocated: Long,
         val used: Long,
-        /** Every part, also of an account left out. Main first. */
+        /** Every part, also of an account left out (in a view only its own). Main first. */
         val parts: List<Part>,
         /** What the person typed for all wallets. 0: nothing. */
         val typed: Long,
@@ -140,11 +144,14 @@ class AllWallets(
         val followers = if (key == MAIN) emptyList() else plans.followers(key, month)
         return Part(
             key, currency, allocated, used, inMain(allocated), inMain(used), followers.filter { !it.isArchived },
-            isShown = if (key == MAIN) showsMain else followers.any(::shows),
+            // In a view only an open wallet brings its plan along.
+            isShown = if (key == MAIN) showsMain else followers.any { shows(it) && (view == null || !it.isArchived) },
         )
     }
 
-    private fun line(category: TransactionCategory?, parts: List<Part>, typed: Long, used: Total, month: YearMonth): Pair<Line, Total> {
+    private fun line(category: TransactionCategory?, everyPart: List<Part>, typed: Long, used: Total, month: YearMonth): Pair<Line, Total> {
+        // A view's total is only for its own accounts: the parts of the others were never in it.
+        val parts = if (view == null) everyPart else everyPart.filter { it.isShown }
         val rate = { code: String -> rate(code, month) }
         fun total(list: List<Part>) = sum(list.filter { it.allocated > 0 }.map { Money(it.currency, it.allocated) }, rate)
         val all = total(parts)
@@ -170,7 +177,7 @@ class AllWallets(
         )
         val limits = listOf(part(MAIN, main, own.limit ?: 0, if (showsMain) own.used else 0, month)) +
             keys.map { part(it, currency(it), plans.limit(it, month) ?: 0, spent.getValue(it), month) }
-        val (limitLine, limit) = line(null, limits, maxOf(0, plans.limit(PlanKey.ALL, month) ?: 0), used, month)
+        val (limitLine, limit) = line(null, limits, maxOf(0, totalKey?.let { plans.limit(it, month) } ?: 0), used, month)
         val lines = lines(month, own, keys)
         return Month(
             used, limit.takeIf { limitLine.full > 0 || it.missing.isNotEmpty() }, limitLine, lines,
@@ -192,7 +199,7 @@ class AllWallets(
         for (key in keys) for (line in plans.lines(key, month, ::shows)) {
             add(WalletMath.category(line.categoryKey, isIncome = false), part(key, plans.currency(key, main) ?: main, line.allocated, line.used, month))
         }
-        val typed = plans.lines(PlanKey.ALL, month).associate { WalletMath.category(it.categoryKey, isIncome = false) to it.allocated }
+        val typed = totalKey?.let { plans.lines(it, month) }.orEmpty().associate { WalletMath.category(it.categoryKey, isIncome = false) to it.allocated }
         return (parts.keys + typed.keys).map { category ->
             val list = parts[category].orEmpty()
             line(category, list, typed[category] ?: 0, sum(list.filter { it.used != 0L }.map { Money(it.currency, it.used) }, rate), month).first
@@ -252,6 +259,7 @@ class AllWallets(
     /**
      * Every account the total can be split between: Main, each wallet, and a shared plan as one part.
      * A wallet with no plan yet gets its own ([WalletPlans.target]). [category]: null for the limit.
+     * In a view only the parts with one of its accounts.
      */
     fun formParts(month: YearMonth, category: TransactionCategory?, mainMonth: MainMonth): List<Part> {
         val everyone = AllWallets(main, plans, rates)
@@ -260,7 +268,7 @@ class AllWallets(
             (a?.allocated ?: 0L) to (a?.used ?: mainMonth.offPlan.firstOrNull { it.category == category }?.spent ?: 0L)
         }
         val keys = open.map { plans.target(it, month).key to it }.groupBy({ it.first }, { it.second })
-        return listOf(everyone.part(MAIN, main, mine.first, mine.second, month)) + keys.map { (key, wallets) ->
+        return (listOf(everyone.part(MAIN, main, mine.first, mine.second, month)) + keys.map { (key, wallets) ->
             val isNew = PlanKey.walletUuid(key) != null && !plans.hasOwnPlan(wallets.first().uuid, month)
             // A wallet about to get its own plan brings its spending of the month with it.
             val entries = if (isNew) plans.budgetEntriesOf(wallets.first().uuid) else plans.entries(key)
@@ -272,7 +280,7 @@ class AllWallets(
                 if (category == null) usage.values.sum() else usage.filterKeys { WalletMath.category(it, false) == category }.values.sum(),
                 month,
             ).copy(wallets = wallets)
-        }
+        }).filter { part -> view == null || if (part.key == MAIN) showsMain else part.wallets.any(::shows) }
     }
 
     // ---- Rows ----------------------------------------------------------------------------------

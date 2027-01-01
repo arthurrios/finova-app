@@ -36,7 +36,9 @@ import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.tags.AllocationTagBook
 import com.arthurrios.finova.domain.wallet.AllWallets
+import com.arthurrios.finova.domain.wallet.WalletView
 import com.arthurrios.finova.ui.components.FinovaButton
+import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.dashboard.AllWalletsCard
 import com.arthurrios.finova.ui.dashboard.BudgetFace
 import com.arthurrios.finova.ui.dashboard.DeleteTransactionDialog
@@ -75,7 +77,7 @@ class AllWalletsActions(
     val createTag: (String) -> String? = { null },
 )
 
-/** "All wallets" on the dashboard: the same month card and list, over every account (iOS AllWalletsView). */
+/** "All wallets", or one of the person's own views ([view]), on the dashboard: the same month card and list, over every account (iOS AllWalletsView). */
 @Composable
 fun AllWalletsPage(
     viewModel: WalletsViewModel,
@@ -88,9 +90,10 @@ fun AllWalletsPage(
     onFlip: () -> Unit,
     tagBook: AllocationTagBook,
     actions: AllWalletsActions,
+    view: String? = null,
 ) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
-    val data by produceState<AllDashboardPage?>(null, month, revision) { value = viewModel.allPage(month) }
+    val data by produceState<AllDashboardPage?>(null, month, revision, view) { value = viewModel.allPage(month, view) }
     val d = data ?: return
     val main = viewModel.service.mainCurrency
     if (showingBudget) {
@@ -243,10 +246,10 @@ internal fun AllWalletsMonth(
 private fun moveTitle(t: AllWallets.Transfer, mainName: String): String =
     stringResource(R.string.all_wallets_move, t.from?.name ?: mainName, t.to?.name ?: mainName)
 
-/** "all wallets", or "2 of 4 wallets · without US$". */
+/** "all wallets", the name of a view, or "2 of 4 wallets · without US$". */
 @Composable
 internal fun allWalletsCaption(shown: AllShown): String {
-    val name = if (shown.shown == shown.count) stringResource(R.string.all_wallets_caption) else stringResource(R.string.all_wallets_some, shown.shown, shown.count)
+    val name = shown.view ?: if (shown.shown == shown.count) stringResource(R.string.all_wallets_caption) else stringResource(R.string.all_wallets_some, shown.shown, shown.count)
     return if (shown.missing.isEmpty()) name else name + " · " + withoutCurrencies(shown.missing)
 }
 
@@ -257,27 +260,37 @@ internal fun withoutCurrencies(codes: List<String>): String =
 
 /** "Wallets in this view": who counts in "All wallets". At least one stays. */
 @Composable
-fun WalletsInViewSheet(viewModel: WalletsViewModel, hidden: Boolean, onDismiss: () -> Unit) {
+fun WalletsInViewSheet(viewModel: WalletsViewModel, hidden: Boolean, onDismiss: () -> Unit, onSaveAs: ((Set<String>) -> Unit)? = null) {
     val accounts by produceState<List<ViewAccount>>(emptyList()) { value = viewModel.viewAccounts() }
     if (accounts.isEmpty()) return
     WalletSheet(stringResource(R.string.all_wallets_choose), onDismiss) {
-        WalletsInView(accounts, hidden) { out -> viewModel.setLeftOut(out); onDismiss() }
+        WalletsInView(accounts, hidden, onSaveAs) { out -> viewModel.setLeftOut(out); onDismiss() }
     }
 }
 
 @Composable
-internal fun WalletsInView(accounts: List<ViewAccount>, hidden: Boolean, onDone: (Set<String>) -> Unit) {
+internal fun WalletsInView(accounts: List<ViewAccount>, hidden: Boolean, onSaveAs: ((Set<String>) -> Unit)? = null, onDone: (Set<String>) -> Unit) {
     var out by remember(accounts) { mutableStateOf(accounts.filter { !it.isShown }.map { it.id }.toSet()) }
     Text(stringResource(R.string.all_wallets_choose_hint), style = FinovaType.TextSM, color = FinovaColors.Gray500)
+    // The last one in can't be taken out.
+    AccountChecklist(accounts, accounts.map { it.id }.toSet() - out, hidden, keepsOne = true) { id, on -> out = if (on) out - id else out + id }
+    FinovaButton(stringResource(R.string.all_wallets_done), onClick = { onDone(out) })
+    // The same ticks under a name. "All wallets" stays as it was.
+    if (onSaveAs != null) com.arthurrios.finova.ui.components.FinovaAccentOutlinedButton(
+        stringResource(R.string.view_save_as), onClick = { onSaveAs(accounts.map { it.id }.toSet() - out) },
+    )
+}
+
+@Composable
+private fun AccountChecklist(accounts: List<ViewAccount>, picked: Set<String>, hidden: Boolean, keepsOne: Boolean, onPick: (String, Boolean) -> Unit) {
     Column {
         accounts.forEachIndexed { i, account ->
             if (i > 0) HorizontalDivider(color = FinovaColors.Gray300)
-            val isIn = account.id !in out
-            // The last one in can't be taken out.
-            val isLast = isIn && accounts.count { it.id !in out } == 1
+            val isIn = account.id in picked
+            val isLast = keepsOne && isIn && accounts.count { it.id in picked } == 1
             Row(
                 Modifier.fillMaxWidth()
-                    .toggleable(value = isIn, enabled = !isLast, role = Role.Checkbox) { on -> out = if (on) out - account.id else out + account.id }
+                    .toggleable(value = isIn, enabled = !isLast, role = Role.Checkbox) { onPick(account.id, it) }
                     .padding(vertical = Spacing.S2),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.S2),
@@ -288,13 +301,84 @@ internal fun WalletsInView(accounts: List<ViewAccount>, hidden: Boolean, onDone:
             }
         }
     }
-    FinovaButton(stringResource(R.string.all_wallets_done), onClick = { onDone(out) })
 }
 
-/** One question with the accounts as answers: "Add to which account?". [onPick] gets null for the main account. */
+/** One of the person's own views: its name and its accounts. [view] null: a new one, with [picked] ticked. */
 @Composable
-fun AccountPickerSheet(viewModel: WalletsViewModel, title: String, hidden: Boolean, onDismiss: () -> Unit, onPick: (ViewAccount) -> Unit) {
+fun WalletViewSheet(viewModel: WalletsViewModel, view: WalletView?, picked: Set<String>, hidden: Boolean, onDismiss: () -> Unit, onSaved: (String) -> Unit) {
     val accounts by produceState<List<ViewAccount>>(emptyList()) { value = viewModel.viewAccounts() }
+    if (accounts.isEmpty()) return
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    WalletSheet(stringResource(if (view == null) R.string.view_new else R.string.view_edit_title), onDismiss) {
+        WalletViewForm(
+            view, picked, accounts, viewModel.service.mainCurrency, hidden, failed, { viewModel.sumOf(it) },
+            onSave = { name, ids ->
+                if (!busy) {
+                    busy = true
+                    viewModel.saveView(view, name, ids) { key -> busy = false; if (key != null) onSaved(key) else failed = true }
+                }
+            },
+            onDelete = { if (view != null) viewModel.deleteView(view) { error -> if (error == null) onDismiss() else failed = true } },
+        )
+    }
+}
+
+@Composable
+internal fun WalletViewForm(
+    view: WalletView?, start: Set<String>, accounts: List<ViewAccount>, main: String, hidden: Boolean, failed: Boolean,
+    sumOf: suspend (Set<String>) -> AllWallets.Total,
+    onSave: (String, Set<String>) -> Unit, onDelete: () -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(view?.name.orEmpty()) }
+    // Also holds the accounts the list can't show, such as an archived wallet: they stay in the view.
+    var picked by remember { mutableStateOf(start) }
+    var nameMissing by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    val sum by produceState<AllWallets.Total?>(null, picked) { value = sumOf(picked) }
+    val count = accounts.count { it.id in picked }
+    FieldLabel(stringResource(R.string.view_name)) {
+        FinovaTextField(
+            value = name, onValueChange = { name = it.take(WalletView.NAME_MAX); nameMissing = false },
+            placeholder = stringResource(R.string.view_name_hint), isError = nameMissing,
+        )
+    }
+    AccountChecklist(accounts, picked, hidden, keepsOne = false) { id, on -> picked = if (on) picked + id else picked - id }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (count == 1) stringResource(R.string.view_one_wallet) else stringResource(R.string.view_wallets_together, count),
+            style = FinovaType.TextSM, color = FinovaColors.Gray500, modifier = Modifier.weight(1f),
+        )
+        sum?.let {
+            Text(
+                (if (it.isConverted) "≈ " else "") + WalletText.money(it.minor, main, hidden) + if (it.missing.isEmpty()) "" else " · " + withoutCurrencies(it.missing),
+                style = FinovaType.TextSMBold, color = FinovaColors.Gray700,
+            )
+        }
+    }
+    if (failed) Text(stringResource(R.string.wallet_form_failed), style = FinovaType.TextSM, color = FinovaColors.MainRed)
+    FinovaButton(
+        stringResource(if (view == null) R.string.view_create else R.string.wallet_save), enabled = count > 0,
+        onClick = { if (name.isBlank()) nameMissing = true else onSave(name, picked) },
+    )
+    if (view != null) TextButton(onClick = { deleting = true }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.view_delete), style = FinovaType.TextSMBold, color = FinovaColors.MainRed)
+    }
+    Spacer(Modifier.height(Spacing.S2))
+    if (deleting && view != null) AlertDialog(
+        onDismissRequest = { deleting = false },
+        title = { Text(stringResource(R.string.view_delete_title, view.name)) },
+        text = { Text(stringResource(R.string.view_delete_body)) },
+        confirmButton = { TextButton(onClick = { deleting = false; onDelete() }) { Text(stringResource(R.string.view_delete), color = FinovaColors.MainRed) } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.alert_cancel)) } },
+        containerColor = FinovaColors.Gray100,
+    )
+}
+
+/** One question with the accounts as answers: "Add to which account?". [view]: only the accounts of one of the person's own views. */
+@Composable
+fun AccountPickerSheet(viewModel: WalletsViewModel, title: String, hidden: Boolean, onDismiss: () -> Unit, view: String? = null, onPick: (ViewAccount) -> Unit) {
+    val accounts by produceState<List<ViewAccount>>(emptyList()) { value = viewModel.viewAccounts(view).filter { view == null || it.isShown } }
     if (accounts.isEmpty()) return
     WalletSheet(title, onDismiss) {
         Column {

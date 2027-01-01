@@ -649,7 +649,8 @@ object GroupActivityNotifier {
 
     /** Rows the app makes by itself from another row. Their maker did not do anything new. */
     private fun isGenerated(table: String, id: String, row: SyncRowState, kind: Kind, changedIds: Map<String, Set<String>>, lookup: RowLookup): Boolean =
-        when (table) {
+        // The total of someone's own view of the wallets is not the group's news.
+        text(row.values["currency"])?.let(com.arthurrios.finova.domain.wallet.PlanKey::viewUuid) != null || when (table) {
             "transactions" -> {
                 // Recurring months and installments hang off their series row.
                 val parent = text(row.values["parent_transaction_uuid"])

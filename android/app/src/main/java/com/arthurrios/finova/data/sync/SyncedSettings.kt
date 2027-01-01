@@ -130,6 +130,21 @@ object SyncedSettings {
         if (text(db, name).orEmpty() != value) recordEdit(db, name, value)
     }
 
+    /** Every live row whose text starts with [prefix], by uuid: a row's `name` does not travel. */
+    fun textsStarting(db: SupportSQLiteDatabase, prefix: String): List<Pair<String, String>> =
+        db.query("SELECT uuid, CAST(value AS TEXT) FROM $TABLE WHERE is_deleted = 0 AND value LIKE ?", arrayOf("$prefix%")).use {
+            buildList { while (it.moveToNext()) add(it.getString(0) to it.getString(1)) }
+        }
+
+    /** A user edit of a row with a uuid of its own, not one made from its name. */
+    fun recordTextRow(db: SupportSQLiteDatabase, uuid: String, name: String, value: String) {
+        val exists = db.query("SELECT 1 FROM $TABLE WHERE uuid = ?", arrayOf(uuid)).use { it.moveToFirst() }
+        if (exists) db.execSQL("UPDATE $TABLE SET value = ?, is_deleted = 0 WHERE uuid = ?", arrayOf(value, uuid))
+        else db.execSQL("INSERT INTO $TABLE (uuid, name, value) VALUES (?, ?, ?)", arrayOf(uuid, name, value))
+    }
+
+    fun deleteRow(db: SupportSQLiteDatabase, uuid: String) = db.execSQL("UPDATE $TABLE SET is_deleted = 1 WHERE uuid = ?", arrayOf(uuid))
+
     private const val TABLE = SyncFieldClocks.SETTINGS_TABLE
 
     private fun rowExists(db: SupportSQLiteDatabase, name: String): Boolean =

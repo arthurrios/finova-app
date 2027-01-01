@@ -187,6 +187,95 @@ class AllWalletsTest {
         assertEquals(94_200L, all().month().commitment!!.reservedPlan)
     }
 
+    // ---- A person's own views ------------------------------------------------------------------
+
+    private suspend fun ownPlans() {
+        build()
+        for (code in listOf("BRL", "USD")) {
+            store.budgetRows.replaceAll { if (it.currency == code) it.copy(isDeleted = true) else it }
+            store.allocationRows.replaceAll { if (it.currency == code) it.copy(isDeleted = true) else it }
+        }
+        setPlan(PlanKey.wallet(uuids.getValue("nubank")), mapOf("budget" to 60_000, "allocations" to mapOf("Groceries" to 50_000)))
+        setPlan(PlanKey.wallet(uuids.getValue("bradesco")), mapOf("budget" to 40_000, "allocations" to mapOf("Transportation" to 30_000)))
+    }
+
+    private fun view(vararg names: String) = WalletView("v-" + names.joinToString("-"), "View", names.map { uuids[it] ?: it }.toSet())
+
+    private fun sums(view: WalletView, totalKey: String? = view.key) = runBlocking {
+        AllWallets("BRL", service.plans(), RateBook("BRL", january, mapOf("USD" to 5_400_000L)), setOf("main"), view, totalKey)
+    }
+
+    @Test fun aViewAddsUpOnlyItsAccounts() = runBlocking {
+        ownPlans()
+        val banks = sums(view("main", "nubank"))
+        val reserve = sums(view("bradesco", "wise", "gone"))
+        assertEquals(2 to 2, banks.shownCount to reserve.shownCount)
+        // The two views split everybody between them, so they add up to "All wallets".
+        val all = all()
+        fun AllWallets.figures() = month().let { listOf(balance(mainBalance(today), today).minor, it.used.minor, it.limit?.minor ?: 0, it.lines.sumOf { l -> l.allocated }) }
+        assertEquals(all.figures(), banks.figures().zip(reserve.figures()) { a, b -> a + b })
+        assertEquals(40_000L, reserve.month().limit!!.minor)
+        assertEquals(listOf(PlanKey.wallet(uuids.getValue("bradesco"))), reserve.month().limitLine.parts.map { it.key }.filter { it != PlanKey.wallet(uuids.getValue("wise")) && it != "USD" })
+        // A transfer with one side in the view is one row, as with accounts left out.
+        val rest = uuids.values.toSet() - uuids.getValue("nubank")
+        assertEquals(all(rest).rows().map { it.date to it::class }, banks.rows().map { it.date to it::class })
+        // An archived wallet's plan doesn't count in a view.
+        service.setArchived(uuids.getValue("bradesco"), true)
+        assertNull(sums(view("bradesco", "wise")).month().limit)
+    }
+
+    @Test fun aViewHasItsOwnTotal() = runBlocking {
+        ownPlans()
+        val view = view("nubank", "bradesco")
+        setPlan(PlanKey.ALL, mapOf("budget" to 700_000, "allocations" to mapOf("Groceries" to 200_000)))
+        val before = all().month()
+        assertEquals(100_000L to 0L, sums(view).month().let { it.limit!!.minor to it.limitLine.notInAWallet })
+        setPlan(view.key, mapOf("budget" to 150_000, "allocations" to mapOf("Groceries" to 80_000)))
+        val month = sums(view).month()
+        assertEquals(150_000L to 50_000L, month.limit!!.minor to month.limitLine.notInAWallet)
+        assertEquals(80_000L to 30_000L, month.line("Groceries").let { it.allocated to it.notInAWallet })
+        // Neither total is in the other one, and a family group's view has none.
+        assertEquals(before, all().month())
+        assertEquals(100_000L, sums(view, totalKey = null).month().limit!!.minor)
+        // Archived or not, a view's total is a plan of no wallet.
+        assertTrue(service.plans().keys(january).none(PlanKey::isTotal))
+        assertEquals("BRL", service.plans().currency(view.key, "BRL"))
+        assertEquals(0L, service.usedTotal(view.key, january))
+        val parts = sums(view).formParts(january, null, mainMonth(january)!!)
+        assertEquals(listOf("nubank", "bradesco").map { PlanKey.wallet(uuids.getValue(it)) }, parts.map { it.key })
+        val form = SplitForm.opening("BRL", 150_000, parts.map { SplitForm.Part(it.key, it.wallets.map { w -> w.uuid }, it.currency, null, it.allocated) }, WalletSplit.None, view.key)
+        assertEquals(parts.associate { it.key to it.allocated } + (view.key to 150_000L), form.amounts)
+        assertEquals(parts.map { it.key }.toSet(), form.copy(totalKey = null).amounts.keys)
+    }
+
+    @Test fun aViewsHistoryCountsOnlyItsWallets() = runBlocking {
+        build()
+        val nubank = uuids.getValue("nubank")
+        val others = uuids.values.toSet() - nubank
+        val whole = WalletBudgetHistory("BRL", service).history(today)
+        val mine = WalletBudgetHistory("BRL", service, others).history(today)
+        val rest = WalletBudgetHistory("BRL", service, setOf(nubank)).history(today)
+        fun used(h: com.arthurrios.finova.domain.history.BudgetHistory) = h.wholeMonth.months.sumOf { it.spent }
+        fun planned(h: com.arthurrios.finova.domain.history.BudgetHistory) = h.wholeMonth.months.last().planned
+        assertEquals(used(whole), used(mine) + used(rest))
+        assertTrue(used(mine) > 0 && used(rest) > 0)
+        // The shared plan stays whole while one of its wallets is shown, and leaves with the last one.
+        assertEquals(100_000L, planned(mine))
+        assertEquals(0L, planned(WalletBudgetHistory("BRL", service, uuids.values.toSet()).history(today)))
+    }
+
+    @Test fun aViewIsSavedAsTheTextEveryAppReads() {
+        val view = WalletView("u", "Daily", setOf("w-1", "main"), order = 2)
+        assertEquals("""view:{"accounts":["main","w-1"],"name":"Daily","order":2}""", view.text)
+        assertEquals("""view:{"accounts":["main","w-1"],"group":"g","name":"Daily","order":2}""", view.copy(group = "g").text)
+        assertEquals(view, WalletView.parse("u", view.text))
+        assertEquals(0, WalletView.parse("u", """view:{"accounts":["a"],"name":"x"}""")!!.order)
+        for (bad in listOf("view:", "view:{}", "view:[1]", """{"accounts":["a"],"name":"x"}""")) assertNull(bad, WalletView.parse("u", bad))
+        assertNull(view.copy(name = "  ").cleaned())
+        assertNull(view.copy(accounts = emptySet()).cleaned())
+        assertEquals("a".repeat(40), view.copy(name = "  " + "a".repeat(60)).cleaned()!!.name)
+    }
+
     @Test fun someoneWhoLeavesEveryoneOutSeesEveryone() = runBlocking {
         build()
         val everyone = uuids.values.toSet() + AllWallets.MAIN

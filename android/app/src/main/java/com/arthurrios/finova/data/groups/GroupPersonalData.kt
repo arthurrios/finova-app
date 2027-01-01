@@ -174,9 +174,12 @@ private fun relink(sql: CopySql, moved: Map<String, CopiedRows>, transfers: Muta
         sql.set("credit_cards", "accounts", CardAccountHistory.parse(accounts).rename(wallets).text, to)
     }
     // And so does a wallet's own plan. One whose wallet did not come along is deleted, and so is a
-    // month the wallet already has there, deleted or not (one row per month and plan).
+    // month the wallet already has there, deleted or not (one row per month and plan). A view is one
+    // person's, so its total never comes along.
     for (table in listOf("currency_budgets", "currency_budget_allocations")) for (to in moved.getValue(table).added.values) {
-        val wallet = PlanKey.walletUuid(sql.text(table, "currency", to) ?: continue) ?: continue
+        val plan = sql.text(table, "currency", to) ?: continue
+        if (PlanKey.viewUuid(plan) != null) { sql.set(table, "is_deleted", 1L, to); continue }
+        val wallet = PlanKey.walletUuid(plan) ?: continue
         val key = wallets[wallet]?.let(PlanKey::wallet)
         val isTaken = key != null && table == "currency_budgets" && sql.exists(
             "SELECT 1 FROM $table a JOIN $table b ON b.rowid <> a.rowid AND b.month = a.month AND b.shared_group_id IS a.shared_group_id " +

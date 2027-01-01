@@ -11,10 +11,14 @@ import com.arthurrios.finova.domain.history.BudgetHistory
 import com.arthurrios.finova.domain.history.BudgetHistoryReader
 import com.arthurrios.finova.domain.wallet.AllCurrenciesBudgetSummary
 import com.arthurrios.finova.domain.wallet.AllCurrenciesMonth
+import com.arthurrios.finova.domain.wallet.AllWallets
+import com.arthurrios.finova.domain.wallet.BudgetKey
 import com.arthurrios.finova.domain.wallet.CurrencyBudgetHistory
+import com.arthurrios.finova.domain.wallet.PlanKey
 import com.arthurrios.finova.domain.wallet.RateBook
 import com.arthurrios.finova.domain.wallet.WalletBudgetHistory
 import com.arthurrios.finova.domain.wallet.WalletService
+import com.arthurrios.finova.domain.wallet.WalletView
 import com.arthurrios.finova.ui.history.HistorySpan
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,26 +35,37 @@ import java.time.YearMonth
 sealed interface BudgetItem {
     data object All : BudgetItem
     data class Currency(val code: String) : BudgetItem
+    /** One of the person's own views ([WalletView.key]). */
+    data class View(val key: String) : BudgetItem
+
+    /** Several budgets on one chart. */
+    val isSum: Boolean get() = this !is Currency
 
     val storageValue: String get() = when (this) {
         All -> "all"
         is Currency -> "currency:$code"
+        is View -> key
     }
 
     companion object {
         fun of(value: String?): BudgetItem? = when {
             value == "all" -> All
+            value != null && PlanKey.viewUuid(value) != null -> View(value)
             value?.startsWith("currency:") == true -> Currency(value.removePrefix("currency:"))
             else -> null
         }
     }
 }
 
+/** A view's page: its accounts' budgets ([codes], [BudgetKey]s) added up. */
+data class ViewBudgets(val view: WalletView, val codes: List<String>, val summary: AllCurrenciesBudgetSummary)
+
 data class BudgetsTabUiState(
     val isLoaded: Boolean = false,
     val mainCurrency: String = "BRL",
     val items: List<BudgetItem> = emptyList(),
     val selected: BudgetItem = BudgetItem.All,
+    /** What is on the chart: every budget, or those of the view that is open. */
     val summary: AllCurrenciesBudgetSummary = AllCurrenciesBudgetSummary.Empty,
     val span: HistorySpan = HistorySpan.SixMonths,
     val selectedMonth: YearMonth = YearMonth.now(),
@@ -61,7 +76,26 @@ data class BudgetsTabUiState(
     val ownPlans: Map<String, com.arthurrios.finova.domain.wallet.Wallet> = emptyMap(),
     /** The plans in the wallets' order, as the split form shows them. */
     val planOrder: List<String> = emptyList(),
+    /** Every budget, also while a view is open. */
+    val allSummary: AllCurrenciesBudgetSummary = summary,
+    val views: List<ViewBudgets> = emptyList(),
 ) {
+    fun view(item: BudgetItem): ViewBudgets? = (item as? BudgetItem.View)?.let { v -> views.firstOrNull { it.view.key == v.key } }
+
+    /** What an item's page adds up. */
+    fun summaryOf(item: BudgetItem): AllCurrenciesBudgetSummary = view(item)?.summary ?: allSummary
+
+    /** The menu: "All", each view with its budgets inside, then the budgets in no view. With how far to the right each stands. */
+    val rows: List<Pair<BudgetItem, Int>>
+        get() {
+            if (BudgetItem.All !in items) return items.map { it to 0 }
+            val single = items.filterIsInstance<BudgetItem.Currency>()
+            val inside = views.flatMap { it.codes }.toSet()
+            return listOf<Pair<BudgetItem, Int>>(BudgetItem.All to 0) +
+                views.flatMap { v -> listOf<Pair<BudgetItem, Int>>(BudgetItem.View(v.view.key) to 1) + single.filter { it.code in v.codes }.map { it to 2 } } +
+                single.filter { it.code !in inside }.map { it to 1 }
+        }
+
     /** The currency an item's money is in. */
     fun currency(code: String): String = ownPlans[code]?.currency ?: com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
 
@@ -86,7 +120,7 @@ data class BudgetsTabUiState(
 
     /** The same colours as in the split form: main first, the plans in the wallets' order, then the rest. */
     fun colorIndex(currency: String): Int =
-        if (currency == summary.mainCurrency) 0 else (planOrder + summary.currencies.filter { it != summary.mainCurrency && it !in planOrder }).indexOf(currency) + 1
+        if (currency == allSummary.mainCurrency) 0 else (planOrder + allSummary.currencies.filter { it != allSummary.mainCurrency && it !in planOrder }).indexOf(currency) + 1
 }
 
 /**
@@ -108,6 +142,8 @@ class BudgetsTabViewModel(
      * whether it may open (it shows the paywall when not). Called with false only to ask.
      */
     private val allCurrencies: (userTapped: Boolean) -> Boolean = { true },
+    /** The person's own views in this space. */
+    private val views: suspend () -> List<WalletView> = { emptyList() },
 ) : ViewModel() {
     private val _state = MutableStateFlow(BudgetsTabUiState(mainCurrency = settings.currencyCode, hidden = settings.hideValues))
     val state: StateFlow<BudgetsTabUiState> = _state
@@ -115,7 +151,10 @@ class BudgetsTabViewModel(
     private var mainHistory: CurrencyBudgetHistory? = null
     private var totals: Map<YearMonth, Long> = emptyMap()
     private var histories: List<CurrencyBudgetHistory> = emptyList()
+    private var viewParts: List<ViewParts> = emptyList()
     private var refresh: Job? = null
+
+    private class ViewParts(val view: WalletView, val codes: List<String>, val histories: List<CurrencyBudgetHistory>, val totals: Map<YearMonth, Long>)
     private val selectionKey get() = "budgetsTab.selected.$uid"
 
     init {
@@ -141,11 +180,11 @@ class BudgetsTabViewModel(
         // Many reads of the database: not on the main thread.
         val (own, codes, order) = withContext(Dispatchers.Default) { readPlans(main, now) }
         val items = if (codes.isEmpty()) listOf<BudgetItem>(BudgetItem.Currency(main.currency))
-        else listOf(BudgetItem.All, BudgetItem.Currency(main.currency)) + codes.map { BudgetItem.Currency(it) }
+        else listOf(BudgetItem.All, BudgetItem.Currency(main.currency)) + codes.map { BudgetItem.Currency(it) } + viewParts.map { BudgetItem.View(it.view.key) }
         val saved = BudgetItem.of(prefs.getString(selectionKey, null)) ?: BudgetItem.All
         var selected = if (saved in items) saved else items.first()
         // Free opens on the main currency; "All currencies" is Plus.
-        if (selected == BudgetItem.All && !allCurrencies(false)) selected = BudgetItem.Currency(main.currency)
+        if (selected.isSum && !allCurrencies(false)) selected = BudgetItem.Currency(main.currency)
         val cached = cachedRates()
         _state.update { it.copy(ownPlans = own, planOrder = order) }
         apply(cached, items, selected)
@@ -161,31 +200,51 @@ class BudgetsTabViewModel(
         val since = YearMonth.from(now).minusMonths(BudgetHistory.MINIMUM_WINDOW_MONTHS - 1L)
         val own = wallets.ownPlans()
         val codes = wallets.budgetCurrencies(since) + own.keys
-        histories = listOf(main) + codes.map { code ->
-            // A key may be the main-currency wallets ("BRL+wallets"): their money is in BRL.
-            val currency = own[code]?.currency ?: com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
-            val reader = WalletBudgetHistory(if (code in own) code else currency, wallets)
-            CurrencyBudgetHistory(currency, reader.history(now), reader.forecast(now), key = code.takeIf { it != currency })
+        // A key may be the main-currency wallets ("BRL+wallets"): their money is in BRL.
+        fun currency(code: String) = own[code]?.currency ?: BudgetKey.currency(code)
+        suspend fun history(code: String, leavingOut: Set<String> = emptySet()): CurrencyBudgetHistory {
+            val reader = WalletBudgetHistory(if (code in own) code else currency(code), wallets, leavingOut)
+            return CurrencyBudgetHistory(currency(code), reader.history(now), reader.forecast(now), key = code.takeIf { it != currency(code) })
         }
+        histories = listOf(main) + codes.map { history(it) }
         val open = YearMonth.from(now)
-        totals = (-(BudgetHistory.MAXIMUM_WINDOW_MONTHS - 1L)..com.arthurrios.finova.domain.history.BudgetForecast.MONTHS_AHEAD.toLong()).map(open::plusMonths)
-            .mapNotNull { month -> wallets.budgetAmount(com.arthurrios.finova.domain.wallet.PlanKey.ALL, month)?.takeIf { it > 0 }?.let { month to it } }.toMap()
+        suspend fun totals(key: String) = (-(BudgetHistory.MAXIMUM_WINDOW_MONTHS - 1L)..com.arthurrios.finova.domain.history.BudgetForecast.MONTHS_AHEAD.toLong()).map(open::plusMonths)
+            .mapNotNull { month -> wallets.budgetAmount(key, month)?.takeIf { it > 0 }?.let { month to it } }.toMap()
+        totals = totals(PlanKey.ALL)
         val plans = wallets.plans()
+        viewParts = (if (codes.isEmpty()) emptyList() else views()).map { view ->
+            val members = plans.wallets.filter { it.uuid in view.accounts }
+            val mine = codes.filter { code -> own[code]?.let { it.uuid in view.accounts } ?: members.any { it.currency == currency(code) } }
+            val showsMain = AllWallets.MAIN in view.accounts
+            // A plan other wallets share is the view's only while one of its wallets follows it, or has figures in it.
+            val parts = mine.map { it to history(it, view.leftOut(plans.wallets)) }.filter { (code, h) ->
+                code in own || members.any { it.currency == h.currency && !it.isArchived && !plans.hasOwnPlan(it.uuid, open) } ||
+                    h.history.wholeMonth.months.any { it.planned > 0 || it.spent > 0 }
+            }
+            ViewParts(
+                view, listOfNotNull(main.currency.takeIf { showsMain }) + parts.map { it.first },
+                listOfNotNull(main.takeIf { showsMain }) + parts.map { it.second },
+                // In a family group the budgets are everyone's and a view is one person's: no total.
+                if (view.group == null) totals(view.key) else emptyMap(),
+            )
+        }
         return Triple(own, codes, plans.wallets.filter { !it.isArchived }.map { plans.keyOf(it, open) }.distinct())
     }
 
     private fun apply(rates: RateBook, items: List<BudgetItem>, selected: BudgetItem) {
-        val summary = AllCurrenciesBudgetSummary.of(histories, rates, settings.currencyCode, totals)
+        val every = AllCurrenciesBudgetSummary.of(histories, rates, settings.currencyCode, totals)
+        val views = viewParts.map { ViewBudgets(it.view, it.codes, AllCurrenciesBudgetSummary.of(it.histories, rates, settings.currencyCode, it.totals)) }
         _state.update { s ->
             val next = s.copy(
                 isLoaded = true,
                 mainCurrency = settings.currencyCode,
                 items = items,
                 selected = selected,
-                summary = summary,
+                allSummary = every,
+                views = views,
                 todayRates = rates.today,
-            )
-            if (next.visibleMonths.any { it.month == next.selectedMonth }) next else next.copy(selectedMonth = summary.current)
+            ).let { it.copy(summary = it.summaryOf(selected)) }
+            if (next.visibleMonths.any { it.month == next.selectedMonth }) next else next.copy(selectedMonth = every.current)
         }
     }
 
@@ -227,9 +286,9 @@ class BudgetsTabViewModel(
 
     fun show(item: BudgetItem, month: YearMonth? = null) {
         if (item !in _state.value.items) return
-        if (item == BudgetItem.All && !allCurrencies(true)) return
+        if (item.isSum && !allCurrencies(true)) return
         prefs.edit().putString(selectionKey, item.storageValue).apply()
-        _state.update { s -> s.copy(selected = item, selectedMonth = month ?: s.selectedMonth) }
+        _state.update { s -> s.copy(selected = item, summary = s.summaryOf(item), selectedMonth = month ?: s.selectedMonth) }
     }
 
     fun selectMonth(month: YearMonth) = _state.update { s ->

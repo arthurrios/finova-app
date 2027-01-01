@@ -160,6 +160,8 @@ class GroupActivityNotifierTest {
         fun body(key: String) = GroupActivityNotifier.notices(run(listOf(budget(key))), casa(), en, lookup).single().body
         assertTrue(body("all"), body("all").contains("All wallets") && body("all").contains(en.money(5000, "BRL")))
         assertTrue(body("wallet:w"), body("wallet:w").contains("Nubank") && body("wallet:w").contains(en.money(5000, "USD")))
+        // A person's own view is nobody else's news.
+        assertTrue(GroupActivityNotifier.notices(run(listOf(budget("view:v"))), casa(), en, lookup).isEmpty())
     }
 
     /** Test row 22: each person hears of the other's change of one row; the maker is per run. */

@@ -2,8 +2,10 @@ package com.arthurrios.finova.ui.wallets
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,16 +79,19 @@ fun AccountSwitcherChip(
     onManage: () -> Unit,
     /** "Wallets in this view". */
     onChoose: () -> Unit = {},
+    onNewView: () -> Unit = {},
+    onEditView: (com.arthurrios.finova.domain.wallet.WalletView) -> Unit = {},
 ) {
     if (accounts.size < 2) return
     var open by remember { mutableStateOf(false) }
-    val item = accounts.firstOrNull { it.walletUuid == selected } ?: accounts.first { it.all == null }
-    val shared = accounts.count { it.currency == item.currency && it.all == null } > 1
+    val item = accounts.firstOrNull { it.walletUuid == selected } ?: accounts.first { it.walletUuid == null }
+    val shared = accounts.filter { it.currency == item.currency && !it.isSum }.distinctBy { it.walletUuid }.size > 1
     val mainName = mainAccountName()
     val allName = stringResource(R.string.all_wallets_title)
-    fun nameOf(a: SwitcherAccount) = if (a.all != null) allName else a.name ?: mainName
+    fun nameOf(a: SwitcherAccount) = if (a.isSum) a.name ?: allName else a.name ?: mainName
     val title = item.all?.let {
-        if (it.shown == it.count) stringResource(R.string.all_wallets_short) else stringResource(R.string.all_wallets_some_short, it.shown, it.count)
+        if (item.view != null) chipName(item.view.name)
+        else if (it.shown == it.count) stringResource(R.string.all_wallets_short) else stringResource(R.string.all_wallets_some_short, it.shown, it.count)
     } ?: (FxFormat.symbol(item.currency) + if (shared) " " + (item.name ?: mainName).substringBefore(" ") else "")
     val label = stringResource(R.string.wallet_switcher_accessibility)
     Box {
@@ -106,15 +111,16 @@ fun AccountSwitcherChip(
             Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, null, tint = FinovaColors.Gray500, modifier = Modifier.size(12.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            // "All wallets" is the parent: what counts in it one step to the right, always open, then what was left out.
-            val (out, inside) = accounts.partition { it.isOut }
-            for (a in inside + out) {
-                if (a == out.firstOrNull()) Text(
-                    stringResource(R.string.all_wallets_outside), style = FinovaType.TextXS, color = FinovaColors.Gray500,
+            // "All wallets" is the parent: the views and what counts in it to the right, always open, then what was left out.
+            val firstOut = accounts.firstOrNull { it.isOut }
+            val hasViews = accounts.any { it.view != null }
+            for (a in accounts) {
+                if (a == firstOut) Text(
+                    stringResource(if (hasViews) R.string.view_outside_all else R.string.all_wallets_outside), style = FinovaType.TextXS, color = FinovaColors.Gray500,
                     modifier = Modifier.padding(start = Spacing.S3, end = Spacing.S3, top = Spacing.S3, bottom = Spacing.S1),
                 )
                 DropdownMenuItem(
-                    modifier = if (a.all == null && !a.isOut) Modifier.padding(start = Spacing.S4) else Modifier,
+                    modifier = Modifier.padding(start = Spacing.S4 * a.step),
                     text = {
                         Column {
                             Text(nameOf(a), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
@@ -132,7 +138,16 @@ fun AccountSwitcherChip(
                 )
             }
             HorizontalDivider(color = FinovaColors.Gray300)
-            if (item.all != null) DropdownMenuItem(
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.view_new), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
+                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Add, null, tint = FinovaColors.Gray600, modifier = Modifier.size(18.dp)) },
+                onClick = { open = false; onNewView() },
+            )
+            if (item.view != null) DropdownMenuItem(
+                text = { Text(stringResource(R.string.view_edit, item.view.name), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
+                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Edit, null, tint = FinovaColors.Gray600, modifier = Modifier.size(18.dp)) },
+                onClick = { open = false; onEditView(item.view) },
+            ) else if (item.isSum) DropdownMenuItem(
                 text = { Text(stringResource(R.string.all_wallets_choose), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_filter), null, tint = FinovaColors.Gray600, modifier = Modifier.size(18.dp)) },
                 onClick = { open = false; onChoose() },
@@ -145,6 +160,9 @@ fun AccountSwitcherChip(
         }
     }
 }
+
+/** A view's name on the chip, which has room for a short one. */
+internal fun chipName(name: String): String = if (name.length > 14) name.take(13).trimEnd() + "…" else name
 
 /**
  * A wallet's month on the dashboard (iOS WalletAccountView): the dashboard's own month card in the
