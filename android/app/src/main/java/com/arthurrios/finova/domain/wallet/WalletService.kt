@@ -126,6 +126,11 @@ class WalletService(
             deleteTransfersNow(transfers)
             store.upsertEntries(store.entries().filter { it.walletUuid == uuid && !it.isDeleted }.map { it.copy(isDeleted = true) })
             store.upsertWallet(current.copy(isDeleted = true))
+            // Its own plan goes with it. The total for all wallets and a shared plan stay.
+            val own = PlanKey.wallet(uuid)
+            store.currencyBudgets().filter { it.currency == own && !it.isDeleted }.forEach { store.upsertCurrencyBudget(it.copy(isDeleted = true)) }
+            store.currencyAllocations().filter { it.currency == own && !it.isDeleted }
+                .forEach { store.updateCurrencyAllocation(it.copy(isDeleted = true, repeatRule = null)) }
         }
         changed()
     }
@@ -163,12 +168,15 @@ class WalletService(
         store.entries().filter { it.walletUuid == walletUuid && !it.isDeleted }
             .sortedWith(compareByDescending<WalletEntry> { it.date }.thenByDescending { it.createdAt })
 
-    /** Every live entry of the wallets of one currency (archived wallets too), oldest first. */
-    suspend fun currencyEntries(currency: String, includeDeleted: Boolean = false): List<WalletEntry> {
-        val uuids = store.wallets().filter { it.currency == currency && !it.isDeleted }.map { it.uuid }.toSet()
-        return store.entries().filter { it.walletUuid in uuids && (includeDeleted || !it.isDeleted) }
-            .sortedWith(compareBy<WalletEntry> { it.date }.thenBy { it.createdAt })
-    }
+    /**
+     * Every live entry that counts in one plan ([PlanKey]), oldest first: for a currency, its wallets'
+     * (archived ones too) in the months they have no plan of their own.
+     */
+    suspend fun currencyEntries(currency: String): List<WalletEntry> = plans().entries(currency)
+
+    /** Which plan each wallet follows, from the rows stored now. */
+    suspend fun plans(): WalletPlans =
+        WalletPlans(store.wallets(), store.entries(), store.currencyBudgets(), store.currencyAllocations(), store::followSettings)
 
     /**
      * An income or expense made directly in the wallet (plan Q1-A, Q2-A). Never touches the main
@@ -278,6 +286,7 @@ class WalletService(
      * side's. Writes an ordinary `transactions` row for the main side (so balances, forecasts and the
      * negative-balance alert see the money move) and a wallet entry for the other, linked by the
      * transfer uuid, with the real rate implied from the two amounts. All or nothing.
+     * Wallet → wallet: two wallet entries and no `transactions` row ([transferBetweenWallets]).
      */
     suspend fun transfer(
         from: WalletTransferSide,
@@ -291,6 +300,10 @@ class WalletService(
         split: SplitLink? = null,
     ): String {
         if (sentMinor <= 0 || receivedMinor <= 0) throw WalletException(WalletException.Reason.InvalidAmount)
+        if (from is WalletTransferSide.Of && to is WalletTransferSide.Of) {
+            if (split != null) throw WalletException(WalletException.Reason.InvalidSides)
+            return transferBetweenWallets(from.walletUuid, to.walletUuid, sentMinor, receivedMinor, date)
+        }
         val (walletUuid, mainToWallet) = when {
             from == WalletTransferSide.Main && to is WalletTransferSide.Of -> to.walletUuid to true
             from is WalletTransferSide.Of && to == WalletTransferSide.Main -> from.walletUuid to false
@@ -338,6 +351,55 @@ class WalletService(
         }
         changed()
         return transferUuid
+    }
+
+    /**
+     * Money from one wallet straight to another: an entry on each side with the same transfer uuid,
+     * each keeping the other side's money. The rate is main currency per unit, so it exists only when
+     * one of the two wallets is in the main currency.
+     */
+    private suspend fun transferBetweenWallets(sender: String, receiver: String, sentMinor: Long, receivedMinor: Long, date: LocalDate): String {
+        if (sender == receiver) throw WalletException(WalletException.Reason.InvalidSides)
+        val source = wallet(sender) ?: throw WalletException(WalletException.Reason.NotFound)
+        val target = wallet(receiver) ?: throw WalletException(WalletException.Reason.NotFound)
+        val main = mainCurrency
+        val rate = when {
+            source.currency == target.currency -> if (source.currency == main) FxMath.MICROS_PER_UNIT else null
+            source.currency == main -> FxMath.impliedRateMicros(sentMinor, receivedMinor, FxCurrency.digits(target.currency), FxCurrency.digits(main))
+            target.currency == main -> FxMath.impliedRateMicros(receivedMinor, sentMinor, FxCurrency.digits(source.currency), FxCurrency.digits(main))
+            else -> null
+        }
+        val transferUuid = newUuid()
+        fun leg(wallet: Wallet, kind: WalletEntryKind, amount: Long, other: Wallet, otherAmount: Long) = WalletEntry(
+            uuid = newUuid(), walletUuid = wallet.uuid, kind = kind, amountMinor = amount, date = date, transferUuid = transferUuid,
+            rateMicros = rate, counterCurrency = other.currency, counterAmountMinor = otherAmount, createdAt = now(),
+        )
+        store.inTransaction {
+            store.upsertEntries(
+                listOf(
+                    leg(source, WalletEntryKind.TransferOut, sentMinor, target, receivedMinor),
+                    leg(target, WalletEntryKind.TransferIn, receivedMinor, source, sentMinor),
+                ),
+            )
+        }
+        changed()
+        return transferUuid
+    }
+
+    /** The account on the other side of a transfer's entry: another wallet, or the main account. */
+    suspend fun otherSide(entry: WalletEntry): WalletTransferSide {
+        val transfer = entry.transferUuid ?: return WalletTransferSide.Main
+        return store.entries().firstOrNull { it.transferUuid == transfer && it.uuid != entry.uuid && !it.isDeleted }
+            ?.let { WalletTransferSide.Of(it.walletUuid) } ?: WalletTransferSide.Main
+    }
+
+    /** Transfer entries whose other side is another wallet: that wallet, by entry uuid. */
+    suspend fun otherWallets(): Map<String, Wallet> {
+        val wallets = wallets(includeArchived = true).associateBy { it.uuid }
+        return store.entries().filter { !it.isDeleted && it.transferUuid != null }.groupBy { it.transferUuid }.values
+            .filter { it.size == 2 }
+            .flatMap { (a, b) -> listOf(a.uuid to wallets[b.walletUuid], b.uuid to wallets[a.walletUuid]) }
+            .mapNotNull { (id, wallet) -> wallet?.let { id to it } }.toMap()
     }
 
     /** Removes both legs. */
