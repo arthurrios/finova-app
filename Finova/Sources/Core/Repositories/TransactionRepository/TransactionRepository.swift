@@ -220,7 +220,9 @@ final class TransactionRepository: TransactionRepositoryProtocol {
       // money out of the main balance for an income that no longer exists. A series delete ("this and
       // future", "all") reaches here with exactly the months it removes, so only their parts go. A
       // single delete that keeps the parts unlinks them first (`WalletService.releaseSplit`).
-      let ids = requested + splitPartLegIds(ofIncomeIds: requested).filter { !requested.contains($0) }
+      // The other side of a transfer with a family group goes too (`FamilyMoneyService`).
+      let family = try DeleteAct.currentAccount.map { try FamilyMoneyService(account: $0, db: db).alsoDelete(requested) } ?? []
+      let ids = requested + (splitPartLegIds(ofIncomeIds: requested) + family).filter { !requested.contains($0) }
 
       // Statement links have to be read before the rows go.
       let doomed = Set(ids)

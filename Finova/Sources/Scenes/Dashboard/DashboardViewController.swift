@@ -278,6 +278,14 @@ final class DashboardViewController: UIViewController {
         cell.monthCard.refresh(with: month)
     }
 
+    /// Money the group sent, or a question for this person: opens by itself once.
+    private func showWaitingFamilyMoney() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self else { return }
+            FamilyMoneyPrompt.showNext(from: self)
+        }
+    }
+
     private func applyFamilySpace(to cell: MonthCarouselCell, month: MonthBudgetCardType) {
         let card = cell.monthCard
         guard let familySpace else {
@@ -387,6 +395,7 @@ final class DashboardViewController: UIViewController {
             // that may have been left active when navigating away mid-load
             self.hideShimmerOnAllCards()
         }
+        showWaitingFamilyMoney()
     }
     
     /// Recalculates the current day for the day slider in the visible cell
@@ -664,6 +673,7 @@ final class DashboardViewController: UIViewController {
         AdsManager.shared.request(.dashboard, rootViewController: self)
         // Subscriptions (2.0): once per login, tell existing users they keep everything + get Plus.
         FounderWelcomeViewController.showIfNeeded(from: self)
+        showWaitingFamilyMoney()
         refreshSetupReminder()
 
 #if DEBUG

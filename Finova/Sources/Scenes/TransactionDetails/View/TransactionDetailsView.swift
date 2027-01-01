@@ -501,6 +501,19 @@ final class TransactionDetailsView: UIView {
 
   private let groupHistoryView = GroupHistoryView()
 
+  /// Money between a Personal and a family group: its note, and that it has another side.
+  private let familyTransferHolder = UIStackView(axis: .vertical)
+
+  private func configureFamilyTransfer(with viewModel: TransactionDetailsViewModel) {
+    familyTransferHolder.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    let lines = viewModel.familyTransferLines
+    familyTransferHolder.isHidden = lines.isEmpty
+    guard !lines.isEmpty else { return }
+    familyTransferHolder.addArrangedSubview(WalletViews.card(
+      [WalletViews.caption("family.transfer.type".localized)]
+        + lines.map { WalletViews.label($0, Fonts.textSM, lines: 0) }))
+  }
+
   private func configureGroupHistory(with viewModel: TransactionDetailsViewModel) {
     let currency = viewModel.walletCurrency
     groupHistoryView.configure(
@@ -686,6 +699,8 @@ final class TransactionDetailsView: UIView {
     contentView.addSubview(tailStackView)
 
     groupHistoryView.onToggle = { [weak self] in self?.setNeedsLayout() }
+    familyTransferHolder.isHidden = true
+    tailStackView.addArrangedSubview(familyTransferHolder)
     tailStackView.addArrangedSubview(groupHistoryView)
 
     moveToStatementContainer.addSubview(moveToStatementIcon)
@@ -1140,6 +1155,7 @@ final class TransactionDetailsView: UIView {
     currentViewModel = viewModel
     configureWalletActions(for: viewModel.transaction, walletMode: viewModel.walletCurrency != nil)
     configureGroupHistory(with: viewModel)
+    configureFamilyTransfer(with: viewModel)
     if visibilityObservation == nil {
       visibilityObservation = ValueVisibilityStore.shared.observe { [weak self] _ in
         guard let self, let viewModel = self.currentViewModel else { return }

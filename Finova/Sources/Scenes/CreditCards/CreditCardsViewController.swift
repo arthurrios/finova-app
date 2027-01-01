@@ -30,7 +30,7 @@ final class CreditCardsViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         viewModel.loadCards()
-        contentView.setAddLocked(!GroupWriteGate.allows(.create(.cards)))
+        contentView.setAddLocked(FamilySpace.isLimited() || !GroupWriteGate.allows(.create(.cards)))
     }
 
     private func setup() {
@@ -47,11 +47,20 @@ extension CreditCardsViewController: CreditCardsViewDelegate {
     }
 
     func didTapAdd() {
+        // A limited person may start a month of a shared card, never a new card.
+        if FamilySpace.isLimited() {
+            return GroupsUI.showDenied(.noPermission, action: .create(.cards), group: ActiveSpace.shared.currentGroup, from: self)
+        }
         guard GroupLockedAction.ensure(.create(.cards), from: self) else { return }
         flowDelegate?.navigateToAddCreditCard()
     }
 
     func didTapCard(_ card: CreditCard) {
+        // A card the owner shared: their own purchases, nothing to edit.
+        if FamilySpace.isLimited() {
+            navigationController?.pushViewController(FamilyCardViewController(card: card), animated: true)
+            return
+        }
         guard GroupLockedAction.ensure(.cards, id: card.id, delete: false, from: self) else { return }
         flowDelegate?.navigateToEditCreditCard(card)
     }

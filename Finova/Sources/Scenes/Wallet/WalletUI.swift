@@ -340,6 +340,42 @@ enum WalletViews {
     return iv
   }
 
+  /// The From / To box of a transfer sheet, a button that opens a menu.
+  static func styleSide(_ box: UIButton) {
+    box.contentHorizontalAlignment = .leading
+    box.titleLabel?.numberOfLines = 2
+    box.backgroundColor = Colors.gray200
+    box.layer.cornerRadius = CornerRadius.large
+    box.layer.borderWidth = 1
+    box.dynamicBorderColor = Colors.gray300
+    box.contentEdgeInsets = UIEdgeInsets(top: Metrics.spacing2, left: Metrics.spacing4, bottom: Metrics.spacing2, right: Metrics.spacing2)
+    box.heightAnchor.constraint(equalToConstant: Metrics.spacing15).isActive = true
+    box.showsMenuAsPrimaryAction = true
+  }
+
+  static func setSide(_ box: UIButton, caption: String, name: String) {
+    let text = NSMutableAttributedString(
+      string: caption + "\n", attributes: [.font: Fonts.textXS.font, .foregroundColor: Colors.gray500])
+    text.append(NSAttributedString(
+      string: name, attributes: [.font: Fonts.textSMBold.font, .foregroundColor: Colors.gray700]))
+    box.setAttributedTitle(text, for: .normal)
+  }
+
+  static func swapButton(target: Any, action: Selector) -> UIButton {
+    let swap = UIButton(type: .system)
+    swap.setImage(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate), for: .normal)
+    swap.tintColor = Colors.gray700
+    swap.backgroundColor = Colors.sheetSurface
+    swap.layer.cornerRadius = CornerRadius.extraLarge
+    swap.layer.borderWidth = 1
+    swap.dynamicBorderColor = Colors.gray300
+    swap.accessibilityLabel = "wallet.transfer.swap".localized
+    swap.widthAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
+    swap.heightAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
+    swap.addTarget(target, action: action, for: .touchUpInside)
+    return swap
+  }
+
   static func progress(used: Int, total: Int) -> UIView {
     let track = UIView()
     track.backgroundColor = Colors.gray300

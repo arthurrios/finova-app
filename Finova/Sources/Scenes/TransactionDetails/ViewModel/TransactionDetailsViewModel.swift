@@ -17,6 +17,22 @@ final class TransactionDetailsViewModel {
     self.transaction = transaction
   }
 
+  /// Set when this row is one side of money between a Personal and a family group.
+  var familyTransfer: FamilyTransferLink? {
+    guard walletCurrency == nil, let id = transaction.id else { return nil }
+    return FamilyMoneyService.current?.link(ofTransaction: id)
+  }
+
+  /// What the screen says about it: the note, whether the person took the money, and the other row.
+  var familyTransferLines: [String] {
+    guard let link = familyTransfer, let group = GroupSpaceStore.load(groupId: link.groupId, db: .shared) else { return [] }
+    let person = group.members.first { $0.uid == link.person }.map(GroupText.displayName) ?? ""
+    return [
+      link.note, FamilyMoneyService.current?.isWaiting(link) == true ? "family.transfer.waiting".localized(person) : nil,
+      "family.transfer.linked".localized(group.name),
+    ].compactMap { $0 }
+  }
+
   // MARK: - Wallet mode
 
   /// Set when this screen shows an income or expense of a wallet (the same screen as the main

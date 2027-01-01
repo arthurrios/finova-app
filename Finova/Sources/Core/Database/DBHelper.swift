@@ -7073,6 +7073,15 @@ class DBHelper {
             CREATE INDEX IF NOT EXISTS idx_tx_wallet_transfer
                 ON Transactions(wallet_transfer_uuid) WHERE wallet_transfer_uuid IS NOT NULL;
             """, nil, nil, nil)
+        // One side of a transfer between a Personal and a family group (`FamilyTransferLink`). NULL on every other row.
+        if sqlite3_exec(db, "SELECT family_transfer FROM Transactions LIMIT 0;", nil, nil, nil) != SQLITE_OK {
+            try addColumnIfNotExists(table: "Transactions", column: "family_transfer", definition: "TEXT")
+            adoptKeptGroupText(table: "Transactions", wire: "transactions", field: "family_transfer")
+        }
+        sqlite3_exec(db, """
+            CREATE INDEX IF NOT EXISTS idx_tx_family_transfer
+                ON Transactions(shared_group_id) WHERE family_transfer IS NOT NULL;
+            """, nil, nil, nil)
     }
 
     /// How a repeating allocation repeats (`RepeatRule`, see `AllocationRepeat`). NULL: a one-month
@@ -7193,6 +7202,9 @@ class DBHelper {
                                      // Private family sharing (`FamilyParts`).
                                      ("FamilyGroupMembers", "group_members", "access"),
                                      ("FamilyGroupMembers", "group_members", "place"),
+                                     // Money between a Personal and the group (`FamilyMoney`).
+                                     ("FamilyGroupMembers", "group_members", "family_notes"),
+                                     ("FamilyGroupMembers", "group_members", "family_share"),
                                      ("FamilyGroups", "groups", "part_view"),
                                      ("FamilyGroups", "groups", "family_visibility"),
                                      // Each phone's public signing key (`GroupDeviceKeys`).

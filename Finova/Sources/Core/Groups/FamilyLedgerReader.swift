@@ -14,7 +14,7 @@ enum FamilyLedgerReader {
     /// How far back and ahead a limited person's amounts are worked out.
     static let months = -6...12
 
-    private static func scope(_ groupId: String, _ account: String) -> LedgerScope { LedgerScope(groupId: groupId, localUid: account) }
+    private static func scope(_ groupId: String?, _ account: String) -> LedgerScope { LedgerScope(groupId: groupId, localUid: account) }
 
     static func uuids(groupId: String, db: DBHelper) -> [Int: String] {
         Dictionary(db.queryRows("SELECT id, uuid FROM Transactions WHERE shared_group_id = ?;", [groupId]).compactMap { row in
@@ -75,8 +75,47 @@ enum FamilyLedgerReader {
         return result
     }
 
+    /// A login's own Personal, for what they share with the owner (`FamilyShared`). Its main balance: wallets
+    /// in other currencies are not in it.
+    static func personal(account: String, withEntries: Bool, db: DBHelper = .shared, today: Date = Date()) -> [String: FamilyShared.Month] {
+        let calendar = Calendar.current, scope = scope(nil, account)
+        let offset = UserDefaults.standard.integer(forKey: "balanceOffset_\(account)")
+        let first = BalanceHistoryStart.anchor(uid: account, offset: offset, now: today, canDecide: LegacySyncState.canRunHydratedOnlyPasses)
+        let cash = cashByDay(groupId: nil, account: account, db: db, calendar: calendar)
+            .filter { BalanceHistoryStart.counts(transactionMonthAnchor: $0.day.monthAnchor, from: first) }
+        // Between wallets, a card bill and its payment: not income and not spending.
+        let skip = db.settledInstallmentIds().union(db.statementPaymentDebitIds()).union(db.walletTransferLegIds())
+        var rows: [String: [Transaction]] = [:]
+        for row in (try? db.getTransactions(in: scope)) ?? [] {
+            guard let id = row.id, !skip.contains(id), row.isCreditCardStatement != true,
+                  !((row.isRecurring == true || row.hasInstallments == true) && row.parentTransactionId == nil && row.amount == 0) else { continue }
+            rows[FamilyPartView.monthKey(Date(timeIntervalSince1970: TimeInterval(row.budgetMonthDate))), default: []].append(row)
+        }
+        var result: [String: FamilyShared.Month] = [:]
+        let start = calendar.dateInterval(of: .month, for: today)?.start ?? today
+        for step in -2...1 {
+            guard let month = calendar.date(byAdding: .month, value: step, to: start),
+                  let next = calendar.date(byAdding: .month, value: 1, to: month) else { continue }
+            let end = step == 0 ? calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: today)) ?? next : next
+            let mine = rows[FamilyPartView.monthKey(month)] ?? []
+            var value = FamilyShared.Month()
+            value.income = mine.filter { $0.type == .income }.reduce(0) { $0 + $1.amount }
+            value.expenses = mine.filter { $0.type == .expense }.reduce(0) { $0 + $1.amount }
+            value.balance = cash.prefix { $0.day < end }.reduce(offset) { $0 + $1.amount }
+            if withEntries {
+                // No more than one iCloud record holds.
+                value.entries = mine.sorted { $0.dateTimestamp > $1.dateTimestamp }.prefix(300).map { row in
+                    FamilyEntry(id: "\(row.id ?? 0)", title: row.title, categoryKey: row.category.key, amount: row.amount,
+                                isIncome: row.type == .income, authorId: account, date: row.date)
+                }
+            }
+            result[FamilyPartView.monthKey(month)] = value
+        }
+        return result
+    }
+
     /// What moves the balance, by day, oldest first: a card purchase only through its statement.
-    private static func cashByDay(groupId: String, account: String, db: DBHelper, calendar: Calendar) -> [(day: Date, amount: Int)] {
+    private static func cashByDay(groupId: String?, account: String, db: DBHelper, calendar: Calendar) -> [(day: Date, amount: Int)] {
         let scope = scope(groupId, account)
         var rows = ((try? db.getTransactions(in: scope)) ?? []).excludingEarlyPaidInstallments(settled: db.settledInstallmentIds())
             .filter { $0.creditCardId == nil || $0.isCreditCardStatement == true }

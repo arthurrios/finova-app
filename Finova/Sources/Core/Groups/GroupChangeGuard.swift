@@ -59,12 +59,18 @@ enum GroupWire {
     static let partView = "part_view"
     /// Group row: single expenses shown to or hidden from a person. Never in a part.
     static let visibility = "family_visibility"
+    /// Member row: money asked for and answers to money sent (`FamilyNotes`), written by the member.
+    static let notes = "family_notes"
+    /// Member row in a person's own part only: what they let the owner see of their Personal (`FamilyShared`).
+    static let share = "family_share"
+    /// Transaction: one side of a transfer between a Personal and the group (`FamilyTransferLink`).
+    static let transfer = "family_transfer"
     /// Fields that decide where a member's alerts go and which phone may ask for them. The cloud
     /// must prove the save: the member themself or the group's owner (`GroupChangeGuard`).
     static let addressFields: Set<String> = [pushTokens, deviceKeys]
 
     /// Fields of a member's own row that the member may change themself.
-    static let selfEditable: Set<String> = ["name", publishes, deviceIds, moveAccount, movedFor, pushTokens, deviceKeys, photo]
+    static let selfEditable: Set<String> = ["name", publishes, deviceIds, moveAccount, movedFor, pushTokens, deviceKeys, photo, notes]
 
     static func memberRowUuid(groupId: String, uid: String) -> String {
         DeterministicIdentity.v5("groupmember|\(groupId)|\(uid)")

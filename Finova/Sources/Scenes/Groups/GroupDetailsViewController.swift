@@ -13,12 +13,13 @@ import UIKit
 
 final class GroupDetailsViewController: UITableViewController {
 
-    private enum Section: Int, CaseIterable { case backgroundRefresh, members, settings, cloud, demo, danger }
-    private enum SettingsRow: Int, CaseIterable { case notify, reminders, transparent, copyPersonal, mergePersonal }
+    private enum Section: Int, CaseIterable { case backgroundRefresh, money, members, settings, cloud, demo, danger }
+    private enum SettingsRow: Int, CaseIterable { case notify, reminders, transparent, share, copyPersonal, mergePersonal }
 
     /// The rows shown: the starting copy only while the group can take it.
     private var settingsRows: [SettingsRow] {
-        [.notify, .reminders, .transparent] + (viewModel.canCopyPersonal ? [.copyPersonal] : []) + [.mergePersonal]
+        // An adult with their own money picks here what the owner sees of it.
+        [.notify, .reminders, viewModel.money.mayShare(groupId: viewModel.groupId) ? .share : .transparent] + (viewModel.canCopyPersonal ? [.copyPersonal] : []) + [.mergePersonal]
     }
 
     private let viewModel: GroupDetailsViewModel
@@ -83,11 +84,15 @@ final class GroupDetailsViewController: UITableViewController {
         headerSubtitle.text = viewModel.subtitle
         headerAvatar.configure(initials: GroupText.initials(viewModel.name), muted: false)
         renameButton.isHidden = !viewModel.isOwner
+        moneyRows = viewModel.moneyRows
         showsBackgroundRefreshWarning = BackgroundRefreshWarning.showsNow
         myAlertsCode = viewModel.myAlertsCode()
         tableView.reloadData()
         askAboutNextAlertsPhone()
     }
+
+    /// Read once per reload, so a tap is on the row that was drawn.
+    private var moneyRows: [GroupDetailsViewModel.MoneyRow] = []
 
     /// A View only member's phone waiting for the owner: the code it shows (members footer).
     private var myAlertsCode: String?
@@ -161,6 +166,7 @@ final class GroupDetailsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch Section(rawValue: section)! {
         case .backgroundRefresh: return showsBackgroundRefreshWarning ? 1 : 0
+        case .money: return moneyRows.count
         // The people as photos, then who left.
         case .members: return 1 + formerRows.count
         case .settings: return settingsRows.count
@@ -173,6 +179,7 @@ final class GroupDetailsViewController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
         case .backgroundRefresh: return nil
+        case .money: return moneyRows.isEmpty ? nil : "family.money.waiting".localized
         case .members: return "groupDetails.members.title".localized
         case .settings: return "groups.details.section.you".localized
         case .cloud: return viewModel.cloudRow == nil ? nil : "groups.move.section".localized
@@ -183,7 +190,7 @@ final class GroupDetailsViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch Section(rawValue: section)! {
-        case .settings: return "groups.transparent.footer".localized
+        case .settings: return settingsRows.contains(.share) ? nil : "groups.transparent.footer".localized
         case .cloud:
             switch viewModel.cloudRow {
             case .moveToDrive?: return "groups.move.footer".localized
@@ -218,6 +225,15 @@ final class GroupDetailsViewController: UITableViewController {
             let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
             BackgroundRefreshWarning.configure(cell)
             return cell
+        case .money:
+            let row = moneyRows[indexPath.row]
+            let image: String
+            switch row {
+            case .answer(.incoming): image = "tray.and.arrow.down"
+            case .answer(.asked), .answer(.askedToSee): image = "questionmark.circle"
+            case .mine: image = "hourglass"
+            }
+            return actionCell(indexPath, title: viewModel.moneyText(row), image: image, locked: false)
         case .members:
             guard indexPath.row > 0 else { return peopleCell(indexPath) }
             let cell = tableView.dequeueReusableCell(withIdentifier: GroupMemberCell.reuseId, for: indexPath) as! GroupMemberCell
@@ -230,6 +246,11 @@ final class GroupDetailsViewController: UITableViewController {
             }
             if settingsRow == .mergePersonal {
                 return actionCell(indexPath, title: "groups.merge.row".localized, image: "arrow.down.doc", locked: false)
+            }
+            if settingsRow == .share {
+                let level = viewModel.money.shared(groupId: viewModel.groupId).level
+                return actionCell(indexPath, title: "family.sharing.row".localized("family.sharing.\(level.rawValue)".localized),
+                                  image: "eye", locked: false)
             }
             let cell = tableView.dequeueReusableCell(withIdentifier: "switch", for: indexPath) as! GroupSwitchCell
             switch settingsRow {
@@ -247,7 +268,7 @@ final class GroupDetailsViewController: UITableViewController {
                                detail: available ? "groups.transparent.detail".localized : "groups.transparent.soon".localized,
                                isOn: viewModel.transparentModeOn, enabled: available, image: "eye")
                 cell.onChange = nil
-            case .copyPersonal, .mergePersonal:
+            case .share, .copyPersonal, .mergePersonal:
                 break
             }
             return cell
@@ -325,10 +346,36 @@ final class GroupDetailsViewController: UITableViewController {
     private func open(_ uid: String) {
         guard !busy, let row = viewModel.memberRows.first(where: { $0.uid == uid }), !row.isMe, !row.isOwner else { return }
         if case .denied(let denial) = viewModel.memberTapDecision(uid) {
+            // A Partner does not change what others see, but may send them money.
+            if let form = FamilyTransferViewController(service: viewModel.money, groupId: viewModel.groupId, person: uid),
+               viewModel.money.mayTake(from: viewModel.groupId) {
+                return WalletNavigator.present(form, from: self)
+            }
             GroupsUI.showDenied(denial, action: .editPermissions(memberUid: uid), group: viewModel.group, from: self)
             return
         }
         navigationController?.pushViewController(makePermissions(uid), animated: true)
+    }
+
+    private func open(_ row: GroupDetailsViewModel.MoneyRow) {
+        switch row {
+        case .answer(let item):
+            guard let screen = FamilyMoneyPrompt.screen(item, service: viewModel.money) else { return }
+            WalletNavigator.present(screen, from: self)
+        case .mine(let request):
+            let alert = UIAlertController(title: viewModel.moneyText(row), message: request.note, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "family.money.mine.keep".localized, style: .cancel))
+            alert.addAction(UIAlertAction(title: "family.money.mine.cancel".localized, style: .destructive) { [weak self] _ in
+                guard let self else { return }
+                do {
+                    try self.viewModel.money.cancel(request, groupId: self.viewModel.groupId)
+                    FamilyMoneyService.tellTheApp()
+                } catch {
+                    GroupsUI.showError(error, from: self)
+                }
+            })
+            present(alert, animated: true)
+        }
     }
 
     private func infoCell(_ indexPath: IndexPath, text: String, image: String) -> UITableViewCell {
@@ -367,6 +414,8 @@ final class GroupDetailsViewController: UITableViewController {
         switch Section(rawValue: indexPath.section)! {
         case .backgroundRefresh:
             BackgroundRefreshWarning.openSettings()
+        case .money:
+            open(moneyRows[indexPath.row])
         case .members:
             break  // the photos take their own taps
         case .settings:
@@ -375,6 +424,9 @@ final class GroupDetailsViewController: UITableViewController {
                 confirmCopyPersonal()
             } else if settingsRow == .mergePersonal {
                 confirmMerge()
+            } else if settingsRow == .share {
+                guard let screen = FamilyShareMoneyViewController(service: viewModel.money, groupId: viewModel.groupId) else { return }
+                WalletNavigator.present(screen, from: self)
             } else if settingsRow == .transparent, !GroupDetailsViewModel.transparentModeAvailable {
                 let alert = UIAlertController(title: "groups.transparent.title".localized,
                                               message: "groups.transparent.soonMessage".localized, preferredStyle: .alert)

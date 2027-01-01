@@ -164,6 +164,31 @@ final class GroupDetailsViewModel {
         group = GroupSpaceStore.load(groupId: groupId, db: db)
     }
 
+    /// Money between this group and the Personal accounts (`FamilyMoneyService`).
+    private(set) lazy var money = FamilyMoneyService(account: account, db: db)
+
+    /// "Waiting for you", then my own questions nobody answered yet.
+    enum MoneyRow: Equatable {
+        case answer(FamilyMoneyItem)
+        case mine(FamilyRequest)
+    }
+
+    var moneyRows: [MoneyRow] {
+        money.waiting(groupId: groupId).map(MoneyRow.answer)
+            + money.requests(groupId: groupId).filter { $0.state == .waiting }.map { .mine($0.request) }
+    }
+
+    func moneyText(_ row: MoneyRow) -> String {
+        func amount(_ value: Int) -> String { value.currencyString(in: group?.currency) }
+        switch row {
+        case .answer(.incoming(let transfer)):
+            return "family.money.row.incoming".localized(memberName(transfer.maker), amount(transfer.amount))
+        case .answer(.asked(let asked)): return "family.money.row.asked".localized(memberName(asked.uid), amount(asked.request.amount))
+        case .answer(.askedToSee): return "family.money.row.see".localized(group.map(GroupText.ownerName) ?? "")
+        case .mine(let request): return "family.money.row.mine".localized(amount(request.amount))
+        }
+    }
+
     var exists: Bool { group?.activeMember(account) != nil }
     var isOwner: Bool { group?.isOwner(account) ?? false }
 

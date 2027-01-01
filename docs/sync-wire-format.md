@@ -95,6 +95,7 @@ Travels: `title`, `category`, `type`, `amount`, `date`, `budget_month_date`, `is
 `repeat_rule`, `import_batch_uuid`, `fx_currency`, `fx_amount`, `fx_rate_micros`, `fx_rate_date`, `fx_locked_at`,
 `fx_entry_rate_micros`, `fx_entry_rate_date`, `fx_is_received`, `fx_rate_source`, `fx_fee_bps`,
 `fx_spread_micros`, `wallet_transfer_uuid`.
+`family_transfer` (text, only on money between a Personal and a family group): see `family-groups-build.md`.
 
 Local only, rebuilt from uuids: `credit_card_id`, `statement_id`, `parent_transaction_id`,
 `settled_by_transaction_id`, `cancelled_by_transaction_id`, `statement_payment_id`.

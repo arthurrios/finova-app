@@ -770,6 +770,11 @@ extension AppFlowController: TransactionDetailsFlowDelegate {
     }
 
     func navigateToStatementDetails(card: CreditCard, statement: CreditCardStatement) {
+        // A limited person has only their own purchases: a bill made of them would be wrong.
+        if FamilySpace.isLimited() {
+            navigationController?.pushViewController(FamilyCardViewController(card: card), animated: true)
+            return
+        }
         let viewController = viewControllersFactory.makeStatementDetailsViewController(
             flowDelegate: self, statement: statement, card: card)
         navigationController?.pushViewController(viewController, animated: true)

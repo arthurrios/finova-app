@@ -100,7 +100,7 @@ enum GroupPersonalMerge {
                 "split_of_tx_uuid", "statement_uuid", "credit_card_uuid", "credit_card_id"])
 
     private static let notCopied: Set<String> = ["id", "uuid", "shared_group_id", "user_id", "created_by_uid",
-                                                  "sync_status", "import_batch_uuid"]
+                                                  "sync_status", "import_batch_uuid", "family_transfer"]
 
     private struct Moved {
         /// group rowid → personal rowid, linked rows included.

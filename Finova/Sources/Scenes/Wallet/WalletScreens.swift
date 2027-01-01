@@ -386,9 +386,38 @@ final class BalancesViewController: WalletScreenViewController {
         WalletViews.label("wallet.balances.emptyTitle".localized, Fonts.textSMBold),
         WalletViews.label("wallet.balances.emptyBody".localized, Fonts.textSM, Colors.gray500, lines: 0),
       ]))
-      stack.addArrangedSubview(WalletViews.ghostButton(
-        "wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)))
+      let new = WalletViews.ghostButton("wallet.balances.newWallet".localized, target: self, action: #selector(newWallet))
+      if FamilyMoneyService.current?.groups.isEmpty == false {
+        // In a group there is always somewhere to move money to.
+        let buttons = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
+          WalletViews.ghostButton("wallet.screen.transfer".localized, target: self, action: #selector(transfer)), new,
+        ])
+        buttons.distribution = .fillEqually
+        stack.addArrangedSubview(buttons)
+      } else {
+        stack.addArrangedSubview(new)
+      }
     }
+    // People of the group who share their own money with the owner. Never in the total above.
+    if let linked = FamilyLinkedAccounts.card(
+      open: { [weak self] in self?.navigationController?.pushViewController($0, animated: true) },
+      total: { [weak self] in
+        let today = Self.readDate(projectionMonths: nil)
+        return self?.totalInMain(asOf: today) ?? TransactionLedgerService().balanceAsOf(today)
+      }) {
+      stack.addArrangedSubview(linked)
+    }
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    for name in [Notification.Name.familyGroupsChanged, .transactionDataChanged] {
+      NotificationCenter.default.addObserver(self, selector: #selector(familyMoneyChanged), name: name, object: nil)
+    }
+  }
+
+  @objc private func familyMoneyChanged() {
+    if ActiveSpace.shared.groupId != nil, viewIfLoaded?.window != nil { reload() }
   }
 
   /// "December 2026" in the phone's language.
@@ -509,7 +538,10 @@ final class BalancesViewController: WalletScreenViewController {
   }
 
   @objc private func transfer() {
-    guard let first = service.wallets().first else { return }
+    guard let first = service.wallets().first else {
+      FamilyTransferViewController.present(from: self) { [weak self] in self?.reload() }
+      return
+    }
     WalletNavigator.present(TransferFormViewController(from: .main, to: .wallet(first.uuid)), from: self)
   }
 }

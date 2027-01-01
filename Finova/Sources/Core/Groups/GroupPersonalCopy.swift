@@ -220,7 +220,7 @@ enum GroupPersonalCopy {
                              skipping: String? = nil) throws -> [Int: Int] {
         let columns = db.queryRows("PRAGMA table_info(\(table));", []).compactMap { $0["name"] as? String }
         let replaced = ["id", "uuid", "shared_group_id", "user_id", "created_by_uid",
-                        "sync_status", "import_batch_uuid", "wallet_transfer_uuid"]
+                        "sync_status", "import_batch_uuid", "wallet_transfer_uuid", "family_transfer"]
         let kept = columns.filter { !replaced.contains($0) && !$0.hasPrefix("ck_") }
         var filter = "s.shared_group_id IS NULL AND s.user_id = ?"
         if !includingDeleted, columns.contains("is_deleted") {

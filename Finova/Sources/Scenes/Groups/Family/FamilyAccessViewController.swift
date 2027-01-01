@@ -69,7 +69,7 @@ final class FamilyShareRow: UIStackView {
         case .helper: keys = ["addOnly", "hidden"]
         // A Partner with something turned off still starts from the whole allocation.
         case .partner: keys = ["full", "limit", "progress", "hidden"]
-        case .teen, .child: keys = ["limit", "progress", "hidden"]
+        case .independent, .teen, .child: keys = ["limit", "progress", "hidden"]
         }
         let chips = FamilyChips(titles: keys.map { "family.share.\($0)".localized })
         switch share {
@@ -148,7 +148,7 @@ final class FamilyAccessViewController: FamilyStackViewController {
     private func refresh(scrollToTop: Bool = false) {
         refreshCarousel()
         guard let person = store.plan.person(selected) else { return }
-        let chips = FamilyChips(titles: FamilyPreset.allCases.map(\.title))
+        let chips = FamilyChips(titles: FamilyPreset.allCases.map(\.title), perRow: 3)
         chips.select(person.access.flatMap { FamilyPreset.allCases.firstIndex(of: $0.preset) })
         chips.onSelect = { [weak self] index in
             self?.store.update { $0.setPreset(FamilyPreset.allCases[index], for: person.id) }
@@ -175,6 +175,13 @@ final class FamilyAccessViewController: FamilyStackViewController {
                                               color: Colors.accentText, background: Colors.lowMagenta))
             }
             sections += [FamilySharesEditor(store: store, personId: person.id) { [weak self] in self?.refreshCarousel() }]
+            if !store.cards.isEmpty {
+                sections += [GroupsUI.headerLabel("family.access.cards".localized), FamilyUI.card(store.cards.map { card in
+                    FamilyUI.switchRow(card.name, detail: "family.access.cards.detail".localized, isOn: access.usesCard(card.id)) { [weak self] on in
+                        self?.change { $0.setCard(card.id, on) }
+                    }
+                })]
+            }
         }
         sections += [GroupsUI.headerLabel("family.access.sees".localized), FamilyUI.card([
             toggle("family.access.balance", access.seesBalance) { $0.seesBalance = $1 },
@@ -204,12 +211,44 @@ final class FamilyAccessViewController: FamilyStackViewController {
         sections += [GroupsUI.headerLabel("family.access.does".localized), FamilyUI.card(does)]
         if !access.seesEverything { sections += alertSection(person, access) }
         if store.isReal {
-            sections.append(FamilyUI.card([actionRow("family.seeAs.row".localized(person.firstName), symbol: "eye") { [weak self] in
+            var rows = [actionRow("family.seeAs.row".localized(person.firstName), symbol: "eye") { [weak self] in
                 guard let self else { return }
                 self.present(FamilyDashboardViewController.screen(store: self.store, personId: person.id), animated: true)
-            }, removeRow(person)]))
+            }]
+            rows += moneyRows(person)
+            sections.append(FamilyUI.card(rows + [removeRow(person)]))
         }
         show(sections, scrollToTop: scrollToTop)
+    }
+
+    /// Money for this person, and the question to see an adult's own money. Both act at once, so the
+    /// question waits until the preset is saved.
+    private func moneyRows(_ person: FamilyPerson) -> [UIView] {
+        guard let group = store as? GroupFamilyStore else { return [] }
+        var rows: [UIView] = []
+        if group.money.mayTake(from: group.groupId) {
+            rows.append(actionRow("family.transfer.send".localized, symbol: "arrow.left.arrow.right") { [weak self] in
+                guard let self, let form = FamilyTransferViewController(service: group.money, groupId: group.groupId, person: person.id) else { return }
+                WalletNavigator.present(form, from: self)
+            })
+        }
+        switch group.question(to: person) {
+        case .canAsk?:
+            rows.append(actionRow("family.sharing.ask".localized(person.firstName), symbol: "questionmark.circle") { [weak self] in
+                guard let self else { return }
+                do {
+                    try group.askToSee(person)
+                    Haptics.play(.saved)
+                    self.refresh()
+                } catch {
+                    GroupsUI.showError(error, from: self)
+                }
+            })
+        case .asked?:
+            rows.append(FamilyUI.padded([FamilyUI.label("family.sharing.asked".localized(person.firstName), Fonts.textSM, Colors.gray500)]))
+        case nil: break
+        }
+        return rows
     }
 
     /// On or off for the person, then only the kinds that fit what they see.

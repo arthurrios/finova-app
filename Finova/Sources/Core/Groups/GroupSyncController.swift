@@ -618,6 +618,9 @@ final class GroupSyncController {
         if !bridge {
             GroupMemberPhotos.publishBeforeRun(profilePhoto(account), store: store, groupId: groupId, uid: account, db: db)
         }
+        let money = FamilyMoneyService(account: account, db: db)
+        // What this person lets the owner see of their Personal, as it is now.
+        if !bridge, wasHydrated { money.refreshShared(groupId: groupId) }
         // What limited people changed in their own parts comes first, so this run sends it on.
         let isFamilyOwner = !bridge && !target.isDrive && target.ownedHere && wasHydrated
         let fromParts = isFamilyOwner ? parts?.collect(groupId: groupId, account: account) ?? [] : []
@@ -756,6 +759,8 @@ final class GroupSyncController {
                 logWarning("[Groups] Category copies not added: \(error)")
             }
         }
+        // The other side of each transfer with someone's Personal, and money that was sent back.
+        if store.firstPullDone, !bridge, money.settle(groupId: groupId) { restamped = true }
         // Every limited person's part follows the group.
         let hasNews = !fromParts.isEmpty || restamped || !report.changed.isEmpty || report.pushedChanges > 0
         parts?.onSend = progressDepth > 0 ? { [onProgress] in onProgress?(.sending(sent: $0, total: $1)) } : nil

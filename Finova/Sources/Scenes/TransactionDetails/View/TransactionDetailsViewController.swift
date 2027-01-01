@@ -97,7 +97,21 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
   func didTapEdit() {
     if viewModel.walletCurrency == nil,
        !GroupLockedAction.ensure(.transactions, id: viewModel.transaction.id, delete: false, from: self) { return }
+    if let link = viewModel.familyTransfer { return editFamilyTransfer(link) }
     flowDelegate?.editTransaction(viewModel.transaction)
+  }
+
+  /// Both rows change together, so it opens its own sheet. Only who may change the group's row can.
+  private func editFamilyTransfer(_ link: FamilyTransferLink) {
+    guard let service = FamilyMoneyService.current, service.mayChange(link),
+      let form = FamilyTransferViewController(service: service, editing: link, onDone: { [weak self] in self?.refreshTransactionData() })
+    else {
+      let group = GroupSpaceStore.load(groupId: link.groupId, db: .shared)
+      return showConfirmation(
+        title: "groups.denied.title".localized,
+        message: "family.transfer.error.change".localized(group?.name ?? ""), okTitle: "alert.ok".localized, onOk: {})
+    }
+    WalletNavigator.present(form, from: self)
   }
 
   func didTapDelete() {
@@ -114,7 +128,9 @@ extension TransactionDetailsViewController: TransactionDetailsViewDelegate {
       // Handle simple transactions with basic confirmation
       showConfirmation(
         title: "transactionDetails.delete.title".localized,
-        message: "transactionDetails.delete.message".localized,
+        message: viewModel.familyTransfer.map { link in
+          "family.transfer.delete".localized(GroupSpaceStore.load(groupId: link.groupId, db: .shared)?.name ?? "")
+        } ?? "transactionDetails.delete.message".localized,
         okTitle: "alert.delete".localized,
         onOk: { [weak self] in
           self?.deleteTransaction()

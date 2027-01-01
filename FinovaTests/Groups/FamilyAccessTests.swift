@@ -410,4 +410,22 @@ final class FamilyAccessTests: XCTestCase {
                              FamilyAllocation(key: "school", name: "School", amount: 500)])
         XCTAssertEqual(plan.allocationsToSave().map(\.amount), [20_000, 500])
     }
+
+    // MARK: - An adult with their own money
+
+    /// A build that does not know the word "independent" must read a limited person, not lose the choice.
+    func testAnIndependentIsSavedAsALimitedPerson() throws {
+        var access = FamilyAccess(preset: .independent)
+        access.setCard("card-1", true)
+        let data = try JSONEncoder().encode(access)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(raw["preset"] as? String, "teen")
+        let back = try JSONDecoder().decode(FamilyAccess.self, from: data)
+        XCTAssertEqual(back, access)
+        XCTAssertEqual(back.preset, .independent)
+        XCTAssertFalse(back.seesEverything)
+        XCTAssertFalse(back.isCustom)
+        XCTAssertTrue(back.usesCard("card-1"))
+        XCTAssertFalse(back.usesCard("card-2"))
+    }
 }

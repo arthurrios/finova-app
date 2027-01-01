@@ -8,6 +8,13 @@
 
 import UIKit
 
+/// A card of the group the owner can let someone use.
+struct FamilyCardChoice: Equatable {
+    /// The card's uuid.
+    let id: String
+    let name: String
+}
+
 /// The group the family screens show and change.
 class FamilyStore {
     private(set) var plan: FamilyPlan
@@ -29,6 +36,7 @@ class FamilyStore {
     var changed: [FamilyPerson] { [] }
     func save() async throws {}
     func discard() {}
+    var cards: [FamilyCardChoice] { [FamilyCardChoice(id: "family-card", name: FamilyPreview.cardName)] }
     func photo(of person: FamilyPerson) -> UIImage? { FamilyPreview.photo(person.photoName) }
     /// Under a person's photo.
     func caption(of person: FamilyPerson) -> String { FamilyUI.presetName(person.access) }
@@ -94,6 +102,8 @@ enum FamilyPreview {
 
     private static var isPortuguese: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("pt") ?? false }
     private static func text(_ en: String, _ pt: String) -> String { isPortuguese ? pt : en }
+
+    static var cardName: String { text("Family card", "Cartão da família") }
 
     private static func minor(_ major: Int) -> Int {
         major * Int(pow(10, Double(CurrencyUtils.fractionDigits(for: AppConfig.currencyCode))))

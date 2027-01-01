@@ -229,4 +229,22 @@ while it is open, also one from another screen at the same moment (rare, accepte
   allocation details, tabs and balance alert read `FamilySpace`, never sums of the local rows.
 - Alerts (`FamilyAlerts`): the owner picks them per person (`access.alertNames`; missing: the usual ones), only
   the kinds that fit what the person sees. Their own phone makes them from their part; no push is sent to them.
-- No cards, wallets or group budgets for a limited person yet. Google Drive groups keep the switches.
+- No wallets or group budgets for a limited person yet. Google Drive groups keep the switches.
+- When access changes, the old zone of that person stays one day (`FamilyPartService.partStays`). Their phone
+  follows the group to its new zone, takes what was not sent with it, and keeps the group on the phone until
+  iCloud answers. A group that was lost is looked for during 14 days. Save waits until everything is sent
+  (at most 60 s).
+
+## An adult with their own money (2027-01-01, iCloud groups)
+
+- Preset "Independent": stored as `teen` with `hasOwnMoney`, so an older build still hides the same things.
+- Their own money stays in Personal. It crosses only by a transfer (`FamilyMoney`): two rows with the same
+  `transactions.family_transfer`, one in the group and one in Personal. The group's row counts; the other follows.
+  Each phone writes only its own Personal, so money from the group waits for the person's yes.
+- Only the owner and a Partner who sees everything take money out. Others ask (`group_members.family_notes`).
+- `group_members.family_share`: what the adult shows the owner (nothing, totals, everything). It stays in that
+  person's zone: the owner's phone reads it from its mirror and never copies it to `Group-<id>`, where the
+  Partners would read it. Never in the group's balance.
+- Shared card (`access.cards`): the person gets the card without its limit, and the dates of its statements. They see
+  their own purchases and installments (`FamilyCardViewController`), never the bill.
+- Needs the same currency on both sides. Android: not built.

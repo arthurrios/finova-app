@@ -402,6 +402,15 @@ final class AddTransactionModalView: UIView {
     axis: .horizontal, spacing: Metrics.spacing3, distribution: .fillEqually,
     arrangedSubviews: [incomeSelectorButton, expenseSelectorButton])
 
+  /// "Transfer" beside Income and Expense. Not in a wallet's form, and not when editing.
+  func addTransferChoice(delegate: TransactionTypeSelectorDelegate) {
+    guard !isEditMode, lockedWalletCurrency == nil, transactionButtonsStackView.arrangedSubviews.count == 2 else { return }
+    let selector = TransactionTypeSelector.transfer()
+    selector.delegate = delegate
+    transactionButtonsStackView.spacing = Metrics.spacing2
+    transactionButtonsStackView.addArrangedSubview(selector)
+  }
+
   private let headerTitleLabel: UILabel = {
     let label = UILabel()
     label.fontStyle = Fonts.titleXS

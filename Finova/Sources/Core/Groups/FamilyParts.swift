@@ -24,6 +24,8 @@ struct FamilyPartView: Equatable, Codable {
     /// By month ("2027-01": the phones may be in two time zones). Without expenses (they are rows), and with no amount used in the person's own
     /// limits (their phone adds up their own rows).
     var months: [String: FamilyMemberView] = [:]
+    /// This person's questions for money that got a no (`FamilyRequest.id`).
+    var refused: [String]?
 
     static func monthKey(_ date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month], from: date)
@@ -139,6 +141,8 @@ extension FamilyAccess {
                 result.set(.deleteAll, on: kind, true)
             }
         }
+        // A purchase can be the first one in a month of the card: that month's statement is made with it.
+        if !seesEverything, canAdd, cards?.isEmpty == false { result.set(.create, on: .cards, true) }
         return result
     }
 }
@@ -165,11 +169,21 @@ enum FamilyParts {
     /// or a series.
     private static let othersTransaction: Set<String> = [
         "title", "category", "type", "amount", "date", "budget_month_date", GroupWire.createdBy, syncDeletedField,
+        GroupWire.transfer,
     ]
-    /// What the person's own expense loses: they get no cards, statements or imports.
-    private static let ownTransactionDrops: Set<String> = [
-        "credit_card_uuid", "statement_uuid", "statement_payment_uuid", "import_batch_uuid",
+    /// A deleted transfer still says so to the person whose Personal has the other side.
+    private static let deletedTransfer: Set<String> = [GroupWire.createdBy, GroupWire.transfer, syncDeletedField]
+    /// A card the person may use. Never its limit.
+    private static let cardFields: Set<String> = [
+        "name", "last_four_digits", "card_brand", "closing_day", "due_day", "card_color", "created_at", GroupWire.createdBy, syncDeletedField,
     ]
+    /// A statement of that card: its dates only, so a purchase falls in the right month. Nothing paid or owed.
+    private static let statementFields: Set<String> = [
+        "credit_card_uuid", "closing_date", "due_date", "is_dates_overridden", "created_at", GroupWire.createdBy, syncDeletedField,
+    ]
+    /// What the person's own expense loses. The card and its month stay when the person may use that card.
+    private static let ownTransactionDrops: Set<String> = ["statement_payment_uuid", "import_batch_uuid"]
+    private static let cardLinks: Set<String> = ["credit_card_uuid", "statement_uuid"]
     private static let groupFields: Set<String> = ["name", "currency", GroupWire.ownerUid, "created_at", syncDeletedField]
     private static let memberFields: Set<String> = [
         GroupWire.uid, "name", GroupWire.role, GroupWire.deviceIds, GroupWire.isRemoved, "joined_at",
@@ -177,6 +191,7 @@ enum FamilyParts {
     ]
     private static let ownMemberFields = memberFields.union([
         GroupWire.permissions, GroupWire.publishes, GroupWire.cloudId, GroupWire.access, GroupWire.place,
+        GroupWire.notes,
     ])
 
     static func text(_ value: SyncValue?) -> String? {
@@ -230,15 +245,22 @@ enum FamilyParts {
         var part: [SyncRowKey: SyncRowState] = [:]
         var usedCategories = Set(access.sharedKeys)
 
-        for (key, row) in rows where key.table == "transactions" && !row.isDeleted {
+        for (key, row) in rows where key.table == "transactions" {
             let isOwn = text(row.values[GroupWire.createdBy]) == person.id
+            let transfer = FamilyText.read(FamilyTransferLink.self, text(row.values[GroupWire.transfer]))
+            if row.isDeleted {
+                if transfer?.person == person.id { part[key] = keeping(deletedTransfer, of: row) }
+                continue
+            }
             if isOwn {
                 // Their own always, also a template or a move of their own. Never a card statement.
                 guard !isOn(row.values["is_credit_card_statement"]), !isOn(row.values["is_statement_payment"]) else { continue }
-                part[key] = keeping(Set(row.values.keys).subtracting(ownTransactionDrops), of: row)
+                let drops = text(row.values["credit_card_uuid"]).map(access.usesCard) == true
+                    ? ownTransactionDrops : ownTransactionDrops.union(cardLinks)
+                part[key] = keeping(Set(row.values.keys).subtracting(drops), of: row)
             } else {
                 guard let entry = entry(key.id, row, visibility: visibility[key.id] ?? [:]),
-                      FamilyMemberView.sees(entry, person: person, access: access) else { continue }
+                      transfer?.person == person.id || FamilyMemberView.sees(entry, person: person, access: access) else { continue }
                 part[key] = keeping(othersTransaction, of: row)
             }
             if let category = text(row.values["category"]) { usedCategories.insert(category) }
@@ -263,8 +285,12 @@ enum FamilyParts {
                 guard text(row.values[GroupWire.createdBy]) == person.id
                         || text(row.values["key"]).map(usedCategories.contains) == true else { continue }
                 part[key] = row
+            case "credit_cards":
+                if access.usesCard(key.id) { part[key] = keeping(cardFields, of: row) }
+            case "credit_card_statements":
+                if text(row.values["credit_card_uuid"]).map(access.usesCard) == true { part[key] = keeping(statementFields, of: row) }
             default:
-                break  // no budgets, allocations, cards, statements or wallets
+                break  // no budgets, allocations or wallets
             }
         }
         return part
@@ -316,14 +342,25 @@ enum FamilyParts {
 
     private static let ownMemberEdits: Set<String> = [
         "name", GroupWire.deviceIds, GroupWire.photo, GroupWire.isRemoved, GroupWire.publishes,
+        GroupWire.notes,
     ]
 
     /// The person's changes for the group: only their own kind of rows and only newer fields. Everything
     /// that is left is then judged like any member's change (`GroupChangeGuard`).
-    static func inbound(_ change: SyncChange, memberRowId: String, local: SyncRowState?) -> SyncChange? {
+    static func inbound(_ change: SyncChange, memberRowId: String, local: SyncRowState?, access: FamilyAccess? = nil) -> SyncChange? {
         var allowed: Set<String>?
+        func uses(_ card: SyncValue?) -> Bool { text(card).map { access?.usesCard($0) == true } ?? true }
         switch change.table {
-        case "transactions", "categories", DeleteAct.wire: break
+        case "transactions":
+            // Taking money out of the group is for people who see everything.
+            if let link = FamilyText.read(FamilyTransferLink.self, text(change.values[GroupWire.transfer])), link.to != nil,
+               change.values[GroupWire.transfer] != local?.values[GroupWire.transfer] { return nil }
+            // A card they may not use: the expense comes without it, and the one it had stays.
+            if !uses(change.values["credit_card_uuid"]) { allowed = Set(change.values.keys).subtracting(cardLinks) }
+        case "categories", DeleteAct.wire: break
+        // A month of the card that only this person has bought in so far. Nobody else's statement changes.
+        case "credit_card_statements" where local == nil && text(change.values["credit_card_uuid"]) != nil
+            && uses(change.values["credit_card_uuid"]): allowed = statementFields
         case GroupWire.membersTable where change.id == memberRowId: allowed = ownMemberEdits
         default: return nil
         }

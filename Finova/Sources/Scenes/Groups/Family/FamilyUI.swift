@@ -163,16 +163,17 @@ final class FamilyPeopleCarousel: UIView {
     }
 }
 
-/// One choice out of a few, in the look of the permission chips.
+/// One choice out of a few, in the look of the permission chips. In rows of `perRow` when one is too narrow.
 final class FamilyChips: UIStackView {
     var onSelect: ((Int) -> Void)?
     private var buttons: [UIButton] = []
 
-    init(titles: [String]) {
+    init(titles: [String], perRow: Int? = nil) {
         super.init(frame: .zero)
-        axis = .horizontal
+        let perRow = perRow ?? max(1, titles.count)
+        axis = .vertical
         spacing = Metrics.spacing2
-        distribution = .fillEqually
+        var line = UIStackView()
         translatesAutoresizingMaskIntoConstraints = false
         for (index, title) in titles.enumerated() {
             var config = UIButton.Configuration.plain()
@@ -195,7 +196,11 @@ final class FamilyChips: UIStackView {
                 self?.onSelect?(index)
             }, for: .touchUpInside)
             buttons.append(button)
-            addArrangedSubview(button)
+            if index % perRow == 0 {
+                line = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, distribution: .fillEqually)
+                addArrangedSubview(line)
+            }
+            line.addArrangedSubview(button)
         }
         select(nil)
     }
@@ -325,6 +330,7 @@ extension FamilyPreset {
     var symbol: String {
         switch self {
         case .partner: return "person.2.fill"
+        case .independent: return "wallet.bifold.fill"
         case .teen: return "chart.pie.fill"
         case .child: return "dollarsign.circle.fill"
         case .helper: return "cart.fill"

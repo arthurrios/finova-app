@@ -27,13 +27,15 @@ final class FamilyPartInbox: SyncCloud {
     private let inner: SyncCloud
     private let zone: String
     private let memberRowId: String
+    private let access: FamilyAccess?
     private let store: SyncLocalStore
     private let db: DBHelper
 
-    init(inner: SyncCloud, zone: String, memberRowId: String, store: SyncLocalStore, db: DBHelper) {
+    init(inner: SyncCloud, zone: String, memberRowId: String, access: FamilyAccess?, store: SyncLocalStore, db: DBHelper) {
         self.inner = inner
         self.zone = zone
         self.memberRowId = memberRowId
+        self.access = access
         self.store = store
         self.db = db
     }
@@ -48,7 +50,7 @@ final class FamilyPartInbox: SyncCloud {
         try FamilyPartMirror.note(page.changes, removed: page.removed, zone: zone, db: db)
         let mine = page.changes.compactMap { change in
             FamilyParts.inbound(change, memberRowId: memberRowId,
-                                local: store.row(SyncRowKey(table: change.table, id: change.id)))
+                                local: store.row(SyncRowKey(table: change.table, id: change.id)), access: access)
         }
         return SyncPullPage(changes: mine, nextToken: page.nextToken, hasMore: page.hasMore)
     }
@@ -128,7 +130,7 @@ final class FamilyPartService {
         let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)
         if let local = store.currentLocalClock() { clock.observe(local) }
         let inbox = FamilyPartInbox(inner: zone, zone: target.zoneID.zoneName,
-                                    memberRowId: GroupWire.memberRowUuid(groupId: groupId, uid: member.uid), store: store, db: db)
+                                    memberRowId: GroupWire.memberRowUuid(groupId: groupId, uid: member.uid), access: member.access, store: store, db: db)
         let guarded = GroupGuardedCloud(inner: inbox, groupId: groupId, me: account, myCloudId: cloudIdentity(),
                                         zoneOwnerCloudId: target.cloudOwner, store: store, clock: clock,
                                         loadGroup: { [db] in GroupSpaceStore.load(groupId: groupId, db: db) })
@@ -221,7 +223,11 @@ final class FamilyPartService {
             try backend.createZone(target.zoneID)
             url = try backend.groupShareURL(zoneID: target.zoneID, title: GroupSpaceStore.load(groupId: groupId, db: db)?.name ?? "")
         }
-        let view = FamilyPartView.make(for: person(member), ledgers: ledgers).text
+        var amounts = FamilyPartView.make(for: person(member), ledgers: ledgers)
+        let asked = Set((FamilyGroupStore.notes(of: member.uid, groupId: groupId, db: db).requests ?? []).map(\.id))
+        let refused = asked.intersection(FamilyMoneyService.refused(groupId: groupId, db: db))
+        if !refused.isEmpty { amounts.refused = refused.sorted() }
+        let view = amounts.text
         try send(member, target: target, rows: rows, view: view, account: account)
         if isNew, let url {
             // Only now: the part is whole when their phone looks at it.

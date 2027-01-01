@@ -135,6 +135,27 @@ enum FamilyGroupStore {
                         [GroupWire.memberRowUuid(groupId: groupId, uid: uid)]) && db.lastChangeCount > 0
     }
 
+    /// One text column of a member's row (`GroupWire.notes`, `GroupWire.share`).
+    static func text(_ column: String, uid: String, groupId: String, db: DBHelper) -> String? {
+        db.queryRows("SELECT \(column) AS v FROM FamilyGroupMembers WHERE uuid = ?;",
+                     [GroupWire.memberRowUuid(groupId: groupId, uid: uid)]).first?["v"] as? String
+    }
+
+    /// Writes only a real change: the same text again must not make the sync send the row.
+    @discardableResult
+    static func setText(_ column: String, _ text: String, uid: String, groupId: String, db: DBHelper) -> Bool {
+        db.runStatement("UPDATE FamilyGroupMembers SET \(column) = ? WHERE uuid = ? AND IFNULL(\(column), '') <> ?;",
+                        [text, GroupWire.memberRowUuid(groupId: groupId, uid: uid), text])
+    }
+
+    static func notes(of uid: String, groupId: String, db: DBHelper) -> FamilyNotes {
+        FamilyText.read(FamilyNotes.self, text(GroupWire.notes, uid: uid, groupId: groupId, db: db)) ?? FamilyNotes()
+    }
+
+    static func setNotes(_ notes: FamilyNotes, uid: String, groupId: String, db: DBHelper) -> Bool {
+        FamilyText.write(notes).map { setText(GroupWire.notes, $0, uid: uid, groupId: groupId, db: db) } ?? false
+    }
+
     // MARK: - Single expenses
 
     static func visibility(groupId: String, db: DBHelper) -> [String: [String: Bool]] {

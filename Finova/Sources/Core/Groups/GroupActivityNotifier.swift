@@ -195,10 +195,11 @@ final class GroupActivityNotifier {
     func handle(_ run: GroupRunChanges) {
         // A limited person: what their own part says, then only the news they may see.
         checkFamily(groupId: run.groupId, account: run.account)
+        let money = tellMoney(groupId: run.groupId, account: run.account)
         guard !run.wasFirstPull, !run.changed.isEmpty,
               Self.isEnabled(groupId: run.groupId, account: run.account, defaults: defaults),
               let group = GroupSpaceStore.load(groupId: run.groupId, db: db) else { return }
-        var run = Self.withoutShown(run, shown: shownRows())
+        var run = Self.withoutShown(run, shown: shownRows().union(money))
         if let me = FamilyGroupStore.member(run.account, groupId: run.groupId, db: db), me.isLimited, !group.isOwner(run.account),
            let access = me.access {
             guard access.gets(.activity) else { return }
@@ -227,6 +228,14 @@ final class GroupActivityNotifier {
         let notices = FamilyAlertCheck.notices(groupId: groupId, account: account, db: db, now: now())
         guard !notices.isEmpty, Self.isEnabled(groupId: groupId, account: account, defaults: defaults) else { return }
         poster.post(notices)
+    }
+
+    /// Money that waits for this login (`FamilyMoneyInbox`). Returns the rows these alerts already told.
+    private func tellMoney(groupId: String, account: String) -> Set<String> {
+        let notices = FamilyMoneyAlerts.notices(groupId: groupId, account: account, db: db)
+        guard !notices.isEmpty, Self.isEnabled(groupId: groupId, account: account, defaults: defaults) else { return [] }
+        poster.post(notices)
+        return Set(notices.flatMap(\.rows))
     }
 
     /// The run without the rows the maker's encrypted notice already showed on this phone.

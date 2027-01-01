@@ -17,6 +17,8 @@ import Foundation
 enum FamilyPreset: String, CaseIterable, Codable {
     /// Sees and does everything.
     case partner
+    /// An adult with their own money in Personal. In the group, sees only what the owner picks.
+    case independent
     /// Own limit per allocation.
     case teen
     /// One simple limit: an allocation of their own.
@@ -45,7 +47,10 @@ enum FamilyEditScope: String, Codable, CaseIterable {
 }
 
 struct FamilyAccess: Equatable, Codable {
-    private(set) var preset: FamilyPreset
+    /// As it is saved. An Independent is saved as a Teen with `hasOwnMoney`: a build that does not know the
+    /// word must still read a limited person, and never take them for one who sees everything.
+    private var base: FamilyPreset
+    private var hasOwnMoney: Bool?
     var seesBalance = false
     var seesIncome = false
     var seesOthersExpenses = false
@@ -61,9 +66,22 @@ struct FamilyAccess: Equatable, Codable {
     /// `FamilyAlert` names the owner turned on (`FamilyAlerts`). Nil: the usual ones. Names, not the enum:
     /// one a later version adds must not make this app lose the whole choice.
     var alertNames: [String]?
+    /// Uuids of the group's cards this person may use. They see their own purchases, never the bill.
+    private(set) var cards: [String]?
+    /// When the owner asked to see this person's own money (`FamilyShared.answered`). Nil: never asked.
+    var askedToSee: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case base = "preset"
+        case hasOwnMoney, seesBalance, seesIncome, seesOthersExpenses, canAdd, edits, canInvite, canChangeAccess
+        case shares, simpleLimit, alertNames, cards, askedToSee
+    }
+
+    var preset: FamilyPreset { hasOwnMoney == true ? .independent : base }
 
     init(preset: FamilyPreset) {
-        self.preset = preset
+        base = preset == .independent ? .teen : preset
+        if preset == .independent { hasOwnMoney = true }
         if preset == .partner {
             seesBalance = true
             seesIncome = true
@@ -115,6 +133,14 @@ struct FamilyAccess: Equatable, Codable {
     var sharedKeys: [String] { shares.compactMap { $0.value == .hidden ? nil : $0.key } }
 
     mutating func setSimpleLimit(_ amount: Int?) { simpleLimit = amount.map { max(0, $0) } }
+
+    func usesCard(_ uuid: String) -> Bool { cards?.contains(uuid) == true }
+
+    mutating func setCard(_ uuid: String, _ on: Bool) {
+        var list = Set(cards ?? [])
+        if on { list.insert(uuid) } else { list.remove(uuid) }
+        cards = list.isEmpty ? nil : list.sorted()
+    }
 
     /// What the person may spend in the month, over all their limits. Nil when nobody set one.
     var totalLimit: Int? {

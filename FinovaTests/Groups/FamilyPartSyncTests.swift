@@ -218,7 +218,7 @@ final class FamilyPartSyncTests: XCTestCase {
         dad = Phone("0000000a", account: "acct-dad-\(UUID().uuidString)", user: "_dad", cloud: cloud)
         ana = Phone("0000000b", account: "acct-ana-\(UUID().uuidString)", user: "_ana", cloud: cloud)
         // Today's group: both hold all of it.
-        var family = FamilyGroup(id: group, name: "Casa", ownerUid: dad.account, ownerName: "Dad",
+        var family = FamilyGroup(id: group, name: "Casa", ownerUid: dad.account, ownerName: "Dad", currency: AppConfig.currencyCode,
                                  createdAt: Date(timeIntervalSince1970: 1_790_000_000))
         family.members[0].deviceIds = [dad.deviceId]
         family.members[0].cloudId = dad.user
@@ -815,5 +815,258 @@ final class FamilyPartSyncTests: XCTestCase {
             .ledger(in: Date()).entries.first { $0.id == market.id }?.visibility, [ana.account: false])
         store.remove(market.id)
         XCTAssertTrue(dad.titles(group).contains("Market"))
+    }
+
+    // MARK: - An adult with their own money
+
+    /// What this phone's screens do, with its own login.
+    private func money<T>(_ phone: Phone, _ body: (FamilyMoneyService) throws -> T) rethrows -> T {
+        UIDUserDefaultsManager.shared.currentUserUID = phone.account
+        return try body(FamilyMoneyService(account: phone.account, db: phone.db, space: space(phone)))
+    }
+
+    private func meet(_ times: Int = 2) { for _ in 0..<times { dad.sync(); ana.sync() }; dad.sync() }
+
+    private func independent(_ change: (inout FamilyAccess) -> Void = { _ in }) {
+        var access = FamilyAccess(preset: .independent)
+        change(&access)
+        limit(access)
+        XCTAssertEqual(ana.zone(group), partZone, "a limited person, in their own part")
+    }
+
+    /// Amounts of the live rows, income plus: the group's (`group`) or this phone's Personal (nil).
+    private func sums(_ phone: Phone, _ group: String?) -> Int {
+        phone.db.queryRows("SELECT amount, type FROM Transactions WHERE shared_group_id IS ? AND is_deleted = 0 AND family_transfer IS NOT NULL;",
+                           [group]).reduce(0) { $0 + (($1["type"] as? String) == "income" ? 1 : -1) * ($1["amount"] as? Int ?? 0) }
+    }
+
+    func testMoneySentFromPersonalIsTwoRowsThatStayTheSame() throws {
+        independent()
+        let link = try money(ana) { try $0.move(.personalToGroup, groupId: group, amount: 30_000, date: Date(), note: "Rent help") }
+        XCTAssertEqual(sums(ana, nil), -30_000)
+        XCTAssertEqual(sums(ana, group), 30_000)
+        meet()
+        XCTAssertEqual(sums(dad, group), 30_000)
+        XCTAssertEqual(sums(dad, nil), 0, "Dad's own money is not in it")
+        XCTAssertFalse(everyText(in: mainZone).contains(link.personalRow))
+
+        // Changed by Ana: both rows, and Dad's.
+        try money(ana) { try $0.change(link, amount: 25_000, date: Date(), note: nil) }
+        XCTAssertEqual(sums(ana, nil), -25_000)
+        meet()
+        XCTAssertEqual(sums(dad, group), 25_000)
+        // Changed by Dad: Ana's Personal follows.
+        try money(dad) { try $0.change(link, amount: 26_000, date: Date(), note: nil) }
+        meet()
+        XCTAssertEqual(sums(ana, nil), -26_000)
+        XCTAssertEqual(sums(ana, group), 26_000)
+        // Deleted by Dad: Ana has the money again.
+        let id = try XCTUnwrap(dad.value("SELECT id FROM Transactions WHERE uuid = ?;", [link.groupRow]) as? Int)
+        XCTAssertEqual(try money(dad) { try $0.alsoDelete([id]) }, [])
+        XCTAssertTrue(dad.db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE id = ?;", [id]))
+        meet()
+        XCTAssertEqual(sums(ana, nil), 0)
+        XCTAssertEqual(sums(ana, group), 0)
+    }
+
+    func testDeletingEitherSideTakesTheOtherWithIt() throws {
+        independent()
+        for personal in [true, false] {
+            let link = try money(ana) { try $0.move(.personalToGroup, groupId: group, amount: 5_000, date: Date(), note: nil) }
+            let id = try XCTUnwrap(ana.value("SELECT id FROM Transactions WHERE uuid = ?;", [personal ? link.personalRow : link.groupRow]) as? Int)
+            try money(ana) { _ in
+                let previous = ActiveSpace.shared
+                defer { ActiveSpace.shared = previous }
+                ActiveSpace.shared = space(ana)
+                try TransactionRepository(db: ana.db).deleteBatch(ids: [id])
+            }
+            XCTAssertEqual(sums(ana, nil), 0, "personal: \(personal)")
+            XCTAssertEqual(sums(ana, group), 0, "personal: \(personal)")
+            meet()
+            XCTAssertEqual(sums(dad, group), 0)
+        }
+    }
+
+    func testOnlyTheOwnerAndAPartnerTakeMoneyOutEveryoneElseAsks() throws {
+        independent()
+        XCTAssertThrowsError(try money(ana) { try $0.move(.groupTo(ana.account), groupId: group, amount: 100, date: Date(), note: nil) })
+        let request = try money(ana) { try $0.ask(groupId: group, amount: 12_000, date: Date(), note: "Books") }
+        XCTAssertEqual(money(ana) { $0.requests(groupId: group).map(\.state) }, [.waiting])
+        meet()
+        let asked = try XCTUnwrap(money(dad) { $0.asked(groupId: group) }.first)
+        XCTAssertEqual(asked.request, request)
+        XCTAssertEqual(asked.uid, ana.account)
+        XCTAssertEqual(money(ana) { $0.asked(groupId: group) }.count, 0, "they can not answer themselves")
+
+        try money(dad) { try $0.approve(asked) }
+        XCTAssertEqual(money(dad) { $0.asked(groupId: group) }, [])
+        XCTAssertEqual(sums(dad, group), -12_000)
+        meet()
+        XCTAssertEqual(money(ana) { $0.requests(groupId: group).map(\.state) }, [.sent])
+        // It waits for Ana: only their phone writes in their Personal.
+        XCTAssertEqual(money(ana) { $0.waiting(groupId: group) }, money(ana) { $0.incoming(groupId: group) }.map(FamilyMoneyItem.incoming))
+        XCTAssertEqual(sums(ana, nil), 0)
+        let coming = try XCTUnwrap(money(ana) { $0.incoming(groupId: group) }.first)
+        XCTAssertEqual(coming.amount, 12_000)
+        XCTAssertTrue(money(dad) { $0.isWaiting(coming.link) })
+        try money(ana) { try $0.answer(coming, add: true) }
+        XCTAssertEqual(sums(ana, nil), 12_000)
+        XCTAssertEqual(money(ana) { $0.incoming(groupId: group) }, [])
+        meet()
+        XCTAssertFalse(money(dad) { $0.isWaiting(coming.link) })
+        XCTAssertEqual(sums(dad, group), -12_000)
+    }
+
+    func testARefusedQuestionAndMoneySentBack() throws {
+        independent()
+        try money(ana) { _ = try $0.ask(groupId: group, amount: 90_000, date: Date(), note: nil) }
+        meet()
+        try money(dad) { try $0.refuse(try XCTUnwrap($0.asked(groupId: group).first)) }
+        XCTAssertEqual(money(dad) { $0.asked(groupId: group) }, [])
+        meet()
+        XCTAssertEqual(money(ana) { $0.requests(groupId: group).map(\.state) }, [.refused])
+
+        try money(dad) { _ = try $0.move(.groupTo(ana.account), groupId: group, amount: 7_000, date: Date(), note: nil) }
+        meet()
+        try money(ana) { try $0.answer(try XCTUnwrap($0.incoming(groupId: group).first), add: false) }
+        XCTAssertEqual(sums(ana, nil), 0)
+        meet()
+        XCTAssertEqual(sums(dad, group), 0, "back in the group")
+        XCTAssertEqual(sums(ana, group), 0)
+        XCTAssertEqual(money(ana) { $0.incoming(groupId: group) }, [])
+    }
+
+    func testOnlyTheOwnerSeesWhatAnAdultSharesAndItNeverEntersTheGroup() throws {
+        independent()
+        UIDUserDefaultsManager.shared.currentUserUID = ana.account
+        let id = try TransactionRepository(db: ana.db).insertTransactionAndGetId(
+            TransactionTestFixtures.makeTransactionModel(title: "Secret hobby", category: TransactionCategory.groceries.key, amount: 4_321, type: "expense"))
+        XCTAssertTrue(ana.db.runStatement("UPDATE Transactions SET shared_group_id = NULL, user_id = ?, date = ?, budget_month_date = ? WHERE id = ?;",
+                                          [ana.account, Int(Date().timeIntervalSince1970), Date().monthAnchor, id]))
+        meet()
+        XCTAssertFalse(everyText(in: partZone).contains("Secret hobby"), "nothing by default")
+        XCTAssertEqual(money(dad) { $0.sharedWithMe(groupId: group) }.count, 0)
+
+        let month = FamilyPartView.monthKey(Date())
+        try money(ana) { try $0.share(.totals, groupId: group) }
+        meet()
+        let totals = try XCTUnwrap(money(dad) { $0.sharedWithMe(groupId: group) }.first)
+        XCTAssertEqual(totals.person.uid, ana.account)
+        XCTAssertEqual(totals.shared.months?[month]?.expenses, 4_321)
+        XCTAssertFalse(everyText(in: partZone).contains("Secret hobby"), "totals only")
+
+        try money(ana) { try $0.share(.everything, groupId: group) }
+        meet()
+        XCTAssertEqual(money(dad) { $0.sharedWithMe(groupId: group) }.first?.shared.months?[month]?.entries?.map(\.title), ["Secret hobby"])
+        XCTAssertFalse(everyText(in: mainZone).contains("Secret hobby"), "the Partners read this zone")
+        XCTAssertFalse(cloud.zones[mainZone]!.rows.values.contains { FamilyParts.text($0.row.values[GroupWire.share]) != nil })
+
+        try money(ana) { try $0.share(.nothing, groupId: group) }
+        meet()
+        XCTAssertEqual(money(dad) { $0.sharedWithMe(groupId: group) }.count, 0)
+        XCTAssertFalse(everyText(in: partZone).contains("Secret hobby"))
+    }
+
+    func testTheOwnerAsksToSeeAndTheAnswerIsKept() throws {
+        independent()
+        try money(dad) { try $0.askToSee(ana.account, groupId: group) }
+        meet()
+        let asked = try XCTUnwrap(FamilyGroupStore.member(ana.account, groupId: group, db: ana.db)?.access?.askedToSee)
+        XCTAssertNotEqual(money(ana) { $0.shared(groupId: group).answered }, asked)
+        try money(ana) { try $0.share(.nothing, groupId: group) }
+        XCTAssertEqual(money(ana) { $0.shared(groupId: group).answered }, asked)
+    }
+
+    func testASharedCardShowsTheirOwnPurchasesAndInstallmentsOnly() throws {
+        // A card of the group's, with one purchase each.
+        UIDUserDefaultsManager.shared.currentUserUID = dad.account
+        XCTAssertTrue(dad.db.runStatement("""
+            INSERT INTO CreditCards (uuid, name, last_four_digits, card_brand, credit_limit, closing_day, due_day, created_at, updated_at,
+                                     user_id, created_by_uid, shared_group_id)
+            VALUES ('card-1', 'Family card', '1234', 'visa', 800000, 5, 12, 1, 1, ?, ?, ?);
+            """, [dad.account, dad.account, group]))
+        let card = try XCTUnwrap(dad.value("SELECT id FROM CreditCards WHERE uuid = 'card-1';") as? Int)
+        let dads = try dad.add("Dad's tools", 77_000, .groceries, group: group)
+        XCTAssertTrue(dad.db.runStatement("UPDATE Transactions SET credit_card_id = ?, credit_card_uuid = 'card-1' WHERE uuid = ?;", [card, dads]))
+        dad.sync()
+        ana.sync()
+        independent { $0.setCard("card-1", true) }
+        XCTAssertEqual(ana.value("SELECT name FROM CreditCards WHERE uuid = 'card-1';") as? String, "Family card")
+        XCTAssertFalse(everyText(in: partZone).contains("800000"), "no card limit")
+        XCTAssertFalse(everyText(in: partZone).contains("Dad's tools"))
+
+        let anas = try ana.add("Notebook", 60_000, .groceries, group: group)
+        let held = try XCTUnwrap(ana.value("SELECT id FROM CreditCards WHERE uuid = 'card-1';") as? Int)
+        XCTAssertTrue(ana.db.runStatement("UPDATE Transactions SET credit_card_id = ?, credit_card_uuid = 'card-1' WHERE uuid = ?;", [held, anas]))
+        meet()
+        XCTAssertEqual(dad.value("SELECT credit_card_uuid FROM Transactions WHERE uuid = ?;", [anas]) as? String, "card-1")
+
+        // The card is taken away again: their purchase stays, the card leaves their phone.
+        limit(FamilyAccess(preset: .independent))
+        XCTAssertNil(ana.value("SELECT uuid FROM CreditCards WHERE uuid = 'card-1' AND is_deleted = 0;"))
+        XCTAssertEqual(dad.value("SELECT credit_card_uuid FROM Transactions WHERE uuid = ?;", [anas]) as? String, "card-1")
+    }
+
+    // MARK: - What waits, its alerts, and a shared card
+
+    private func alerts(_ phone: Phone) -> [String] {
+        FamilyMoneyAlerts.notices(groupId: group, account: phone.account, db: phone.db).map(\.memberUid)
+    }
+
+    func testEachWaitingThingIsToldAndOpenedOnce() throws {
+        independent()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "family-money-\(UUID().uuidString)"))
+        XCTAssertEqual(alerts(dad), [])
+        XCTAssertEqual(alerts(ana), [])
+        try money(ana) { _ = try $0.ask(groupId: group, amount: 12_000, date: Date(), note: "Books") }
+        XCTAssertEqual(alerts(ana), [], "nothing about their own question")
+        meet()
+        XCTAssertEqual(alerts(dad), [ana.account])
+        XCTAssertEqual(alerts(dad), [], "once")
+        guard case .asked(let asked)? = money(dad, { $0.takeUnseen(defaults: defaults) }) else { return XCTFail("Dad's dashboard opens the question") }
+        XCTAssertNil(money(dad) { $0.takeUnseen(defaults: defaults) })
+        XCTAssertEqual(money(dad) { $0.waiting(groupId: group).count }, 1, "the group's screen still lists it")
+        try money(dad) { try $0.refuse(asked) }
+        meet()
+        XCTAssertEqual(alerts(ana), [dad.account], "it was not approved")
+        XCTAssertEqual(alerts(ana), [])
+
+        try money(dad) { _ = try $0.move(.groupTo(ana.account), groupId: group, amount: 7_000, date: Date(), note: nil) }
+        try money(dad) { try $0.askToSee(ana.account, groupId: group) }
+        meet()
+        XCTAssertEqual(alerts(ana), [dad.account, dad.account])
+        XCTAssertEqual(money(ana) { $0.waiting(groupId: group).count }, 2)
+        XCTAssertEqual(money(dad) { $0.moved(with: ana.account, groupId: group).map(\.amount) }, [7_000])
+        try money(ana) { try $0.share(.nothing, groupId: group) }
+        XCTAssertEqual(money(ana) { $0.waiting(groupId: group).count }, 1, "an answered question goes")
+    }
+
+    func testAPersonWithAlertsOffIsNotToldButStillSeesIt() throws {
+        independent { $0.alertNames = [] }
+        XCTAssertEqual(alerts(ana), [])
+        try money(dad) { _ = try $0.move(.groupTo(ana.account), groupId: group, amount: 7_000, date: Date(), note: nil) }
+        meet()
+        XCTAssertEqual(alerts(ana), [])
+        XCTAssertEqual(money(ana) { $0.waiting(groupId: group).count }, 1)
+    }
+
+    func testTheCardScreenCountsTheirPurchasesMonthByMonth() throws {
+        func row(_ id: Int, _ amount: Int, month: Int, by: String, card: Int? = 7, number: Int? = nil, type: TransactionType = .expense) -> Transaction {
+            let date = Calendar.current.date(byAdding: .month, value: month, to: Date())!
+            return Transaction(data: UITransactionData(
+                id: id, title: "Row \(id)", amount: amount, dateTimestamp: Int(date.timeIntervalSince1970), budgetMonthDate: date.monthAnchor,
+                isRecurring: nil, hasInstallments: number == nil ? nil : true, parentTransactionId: number == nil ? nil : 1,
+                installmentNumber: number, totalInstallments: number == nil ? nil : 10, originalAmount: nil, creditCardId: card,
+                createdByUid: by, category: .groceries, type: type))
+        }
+        let rows = [row(2, 10_000, month: 0, by: "ana", number: 4), row(3, 10_000, month: 1, by: "ana", number: 5),
+                    row(4, 2_500, month: 0, by: "ana"), row(5, 500, month: 0, by: "ana", type: .income),
+                    row(6, 99_000, month: 0, by: "dad"), row(7, 99_000, month: 0, by: "ana", card: 8), row(8, 99_000, month: -1, by: "ana")]
+        let use = FamilyCardUse.make(rows, cardId: 7, person: "ana")
+        XCTAssertEqual(use.current.total, 12_000)
+        XCTAssertEqual(Set(use.current.purchases.map(\.id)), [2, 4, 5])
+        XCTAssertEqual(use.current.purchases.first { $0.id == 2 }?.number, 4)
+        XCTAssertEqual(use.next.map(\.total), [10_000])
+        XCTAssertEqual(use.next.first?.purchases.first?.of, 10)
     }
 }

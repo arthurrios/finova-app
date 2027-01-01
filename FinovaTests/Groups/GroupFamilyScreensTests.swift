@@ -25,7 +25,8 @@ final class GroupFamilyScreensTests: XCTestCase {
         GroupOwnershipGate.ownerForTests = true
         path = FileManager.default.temporaryDirectory.appendingPathComponent("GroupFamily-\(UUID().uuidString).sqlite")
         db = DBHelper(path: path, syncDeviceId: "0000000c")
-        var family = FamilyGroup(id: group, name: "Casa", ownerUid: dad, ownerName: "Dad", createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        var family = FamilyGroup(id: group, name: "Casa", ownerUid: dad, ownerName: "Dad",
+                                 currency: AppConfig.currencyCode, createdAt: Date(timeIntervalSince1970: 1_790_000_000))
         family.members.append(GroupMember(uid: ana, name: "Ana Silva", joinedAt: Date(timeIntervalSince1970: 1_790_000_100), cloudId: "_ana"))
         XCTAssertTrue(GroupSpaceStore.save(family, db: db, account: dad, zoneOwner: CKCurrentUserDefaultName))
         for (title, category, amount, type) in [("Salary", TransactionCategory.salary, 912_345, "income"),
@@ -44,6 +45,7 @@ final class GroupFamilyScreensTests: XCTestCase {
     }
 
     override func tearDown() {
+        UIDUserDefaultsManager.shared.currentUserUID = nil
         GroupOwnershipGate.ownerForTests = nil
         window.isHidden = true
         window = nil
@@ -185,5 +187,122 @@ final class GroupFamilyScreensTests: XCTestCase {
         XCTAssertNil(limited.finalBalance)
         XCTAssertNil(limited.currentBalance)
         XCTAssertNil(limited.previousBalance)
+    }
+
+    // MARK: - An adult with their own money
+
+    private func money(_ account: String) -> FamilyMoneyService {
+        let space = ActiveSpace(db: db, defaults: UserDefaults(suiteName: "GroupFamilyScreens-\(UUID().uuidString)")!,
+                                account: { account }, isHydrated: { _, _ in true })
+        XCTAssertTrue(space.switchTo(.group(group)))
+        UIDUserDefaultsManager.shared.currentUserUID = account
+        return FamilyMoneyService(account: account, db: db, space: space)
+    }
+
+    private func makeAnaIndependent(_ change: (inout FamilyAccess) -> Void = { _ in }) {
+        var access = FamilyAccess(preset: .independent)
+        change(&access)
+        XCTAssertTrue(FamilyGroupStore.save(access, uid: ana, groupId: group, db: db))
+        GroupLocalStore.registerZone(.part(groupId: group, zoneName: "GroupPart-\(group)-TEST"), account: ana, db: db)
+    }
+
+    private func button(_ label: String) throws -> Button {
+        try XCTUnwrap(all(Button.self, in: window).first { $0.label == label }, "no \(label)")
+    }
+
+    private func assertTranslated(file: StaticString = #filePath, line: UInt = #line) {
+        let missing = texts(in: window).filter { $0.hasPrefix("family.") || $0.hasPrefix("groups.") || $0.hasPrefix("wallet.") }
+        XCTAssertEqual(missing, [], file: file, line: line)
+    }
+
+    private var transfers: [Int] {
+        db.queryRows("SELECT amount FROM Transactions WHERE family_transfer IS NOT NULL AND is_deleted = 0;", []).compactMap { $0["amount"] as? Int }
+    }
+
+    func testTheFormSendsForTheOwnerAndAsksForEveryoneElse() throws {
+        makeAnaIndependent()
+        let form = try XCTUnwrap(FamilyTransferViewController(service: money(dad), groupId: group))
+        show(form)
+        XCTAssertEqual(form.act, .take)
+        form.set(from: .personal, to: .group(group))
+        XCTAssertEqual(form.act, .give)
+        XCTAssertTrue(texts(in: window).contains("family.transfer.hint.give".localized("Casa")))
+        assertTranslated()
+
+        let hers = try XCTUnwrap(FamilyTransferViewController(service: money(ana), groupId: group))
+        show(hers)
+        XCTAssertEqual(hers.act, .give, "hers starts from her own money")
+        hers.set(from: .group(group), to: .personal)
+        settle()
+        XCTAssertEqual(hers.act, .ask)
+        try XCTUnwrap(all(Input.self, in: window).first).setCentsValue(5_000)
+        try button("family.transfer.ask".localized).sendActions(for: .touchUpInside)
+        XCTAssertEqual(transfers, [], "a question moves nothing")
+        XCTAssertEqual(money(ana).requests(groupId: group).map(\.request.amount), [5_000])
+    }
+
+    func testSendingToSomeoneWaitsForTheirAnswer() throws {
+        makeAnaIndependent()
+        let form = try XCTUnwrap(FamilyTransferViewController(service: money(dad), groupId: group, person: ana))
+        show(form)
+        XCTAssertEqual(form.act, .send(ana))
+        try XCTUnwrap(all(Input.self, in: window).first).setCentsValue(7_000)
+        try button("wallet.transfer.save".localized).sendActions(for: .touchUpInside)
+        XCTAssertEqual(transfers, [7_000], "only the group's row")
+
+        let service = money(ana)
+        let item = try XCTUnwrap(service.waiting(groupId: group).first)
+        show(try XCTUnwrap(FamilyMoneyPrompt.screen(item, service: service)))
+        XCTAssertTrue(texts(in: window).contains("family.money.incoming.title".localized("Casa")))
+        XCTAssertTrue(texts(in: window).contains(WalletText.money(7_000, AppConfig.currencyCode)))
+        assertTranslated()
+        try button("family.money.incoming.add".localized).sendActions(for: .touchUpInside)
+        XCTAssertEqual(transfers, [7_000, 7_000], "now in Personal too")
+        XCTAssertEqual(service.waiting(groupId: group), [])
+    }
+
+    func testTheGroupScreenListsWhatWaitsAndHowMuchIsShared() throws {
+        makeAnaIndependent()
+        _ = try money(dad).move(.groupTo(ana), groupId: group, amount: 7_000, date: Date(), note: nil)
+        _ = money(ana)
+        let model = GroupDetailsViewModel(groupId: group, account: ana, db: db, hydrated: { _, _ in true })
+        show(GroupsUI.sheet(GroupDetailsViewController(viewModel: model) { _ in UIViewController() }))
+        let found = texts(in: window)
+        let row = try XCTUnwrap(model.moneyRows.first)
+        XCTAssertTrue(found.contains(model.moneyText(row)), "\(found)")
+        XCTAssertTrue(found.contains("family.sharing.row".localized("family.sharing.nothing".localized)), "\(found)")
+        assertTranslated()
+    }
+
+    func testTheAdultChoosesWhatTheOwnerSees() throws {
+        makeAnaIndependent()
+        let service = money(ana)
+        let screen = try XCTUnwrap(FamilyShareMoneyViewController(service: service, groupId: group))
+        show(screen)
+        XCTAssertEqual(screen.level, .nothing)
+        assertTranslated()
+        XCTAssertNil(FamilyShareMoneyViewController(service: money(dad), groupId: group), "the owner has nothing to share")
+        try service.share(.totals, groupId: group)
+        XCTAssertEqual(try XCTUnwrap(FamilyShareMoneyViewController(service: service, groupId: group)).level, .totals)
+    }
+
+    /// The bill, the card's limit and the others' purchases are not on the page of a shared card.
+    func testASharedCardShowsOnlyTheirOwnPurchases() {
+        let card = CreditCard(id: 7, name: "Family card", lastFourDigits: "1234", cardBrand: .visa, closingDay: 5, dueDay: 12, creditLimit: nil,
+                              cardColor: .allCases[0], userId: dad, isDeleted: false, isDefault: false, createdAt: Date(), updatedAt: Date())
+        func row(_ id: Int, _ title: String, _ amount: Int, by: String) -> Transaction {
+            Transaction(data: UITransactionData(
+                id: id, title: title, amount: amount, dateTimestamp: Int(Date().timeIntervalSince1970), budgetMonthDate: Date().monthAnchor,
+                isRecurring: nil, hasInstallments: nil, parentTransactionId: nil, installmentNumber: nil, totalInstallments: nil,
+                originalAmount: nil, creditCardId: 7, createdByUid: by, category: .groceries, type: .expense))
+        }
+        show(FamilyCardViewController(card: card, account: ana) { [dad] in
+            [row(1, "Notebook", 60_000, by: "acct-ana"), row(2, "Dad's tools", 77_000, by: dad)]
+        })
+        let found = texts(in: window)
+        XCTAssertTrue(found.contains("Notebook"), "\(found)")
+        XCTAssertFalse(found.contains("Dad's tools"))
+        XCTAssertFalse(found.contains { $0.filter(\.isNumber).contains("137000") }, "no total of everyone")
+        assertTranslated()
     }
 }

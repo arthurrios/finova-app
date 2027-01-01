@@ -481,28 +481,8 @@ final class TransferFormViewController: WalletFormViewController {
     titleLabel.applyStyle()
     saveButton.setTitle("wallet.transfer.save".localized, for: .normal)
 
-    for box in [fromBox, toBox] {
-      box.contentHorizontalAlignment = .leading
-      box.titleLabel?.numberOfLines = 2
-      box.backgroundColor = Colors.gray200
-      box.layer.cornerRadius = CornerRadius.large
-      box.layer.borderWidth = 1
-      box.dynamicBorderColor = Colors.gray300
-      box.contentEdgeInsets = UIEdgeInsets(top: Metrics.spacing2, left: Metrics.spacing4, bottom: Metrics.spacing2, right: Metrics.spacing2)
-      box.heightAnchor.constraint(equalToConstant: Metrics.spacing15).isActive = true
-      box.showsMenuAsPrimaryAction = true
-    }
-    let swap = UIButton(type: .system)
-    swap.setImage(UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate), for: .normal)
-    swap.tintColor = Colors.gray700
-    swap.backgroundColor = Colors.sheetSurface
-    swap.layer.cornerRadius = CornerRadius.extraLarge
-    swap.layer.borderWidth = 1
-    swap.dynamicBorderColor = Colors.gray300
-    swap.accessibilityLabel = "wallet.transfer.swap".localized
-    swap.widthAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
-    swap.heightAnchor.constraint(equalToConstant: Metrics.spacing9).isActive = true
-    swap.addTarget(self, action: #selector(didTapSwap), for: .touchUpInside)
+    for box in [fromBox, toBox] { WalletViews.styleSide(box) }
+    let swap = WalletViews.swapButton(target: self, action: #selector(didTapSwap))
     swap.isHidden = editingEntry != nil
     let sides = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [fromBox, swap, toBox])
     sides.alignment = .center
@@ -573,13 +553,9 @@ final class TransferFormViewController: WalletFormViewController {
 
   private func configureSides() {
     for (box, side, caption) in [(fromBox, from, "wallet.transfer.from"), (toBox, to, "wallet.transfer.to")] {
-      let text = NSMutableAttributedString(
-        string: caption.localized + "\n",
-        attributes: [.font: Fonts.textXS.font, .foregroundColor: Colors.gray500])
-      text.append(NSAttributedString(
-        string: "\(name(of: side)) · \(ForeignCurrencyService.symbol(for: currency(of: side)))",
-        attributes: [.font: Fonts.textSMBold.font, .foregroundColor: Colors.gray700]))
-      box.setAttributedTitle(text, for: .normal)
+      WalletViews.setSide(
+        box, caption: caption.localized,
+        name: "\(name(of: side)) · \(ForeignCurrencyService.symbol(for: currency(of: side)))")
     }
     // The wallet side can be any wallet (two USD wallets: pick here). Not while editing.
     let wallets = service.wallets()
@@ -597,7 +573,18 @@ final class TransferFormViewController: WalletFormViewController {
           self.sentChanged()
         }
       })
-    if case .wallet = from { fromBox.menu = menu; toBox.menu = nil } else { toBox.menu = menu; fromBox.menu = nil }
+    // The main balance side also opens the form for money between Personal and a family group.
+    var other: UIMenu?
+    if editingEntry == nil, FamilyMoneyService.current?.groups.isEmpty == false {
+      other = UIMenu(children: [
+        UIAction(title: name(of: .main), state: .on) { _ in },
+        UIMenu(options: .displayInline, children: [UIAction(title: "family.transfer.family".localized) { [weak self] _ in
+          guard let form = FamilyTransferViewController() else { return }
+          self?.navigationController?.setViewControllers([form], animated: false)
+        }]),
+      ])
+    }
+    if case .wallet = from { fromBox.menu = menu; toBox.menu = other } else { toBox.menu = menu; fromBox.menu = other }
     sentInput.setCurrency(currency(of: from))
     receivedInput.setCurrency(currency(of: to))
     // This transfer's costs start from the wallet's own costs.

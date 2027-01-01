@@ -100,6 +100,7 @@ final class AddTransactionModalViewController: UIViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     startCustomKeyboardObservers()
+    if !isEditMode, FamilyMoneyService.current?.groups.isEmpty == false { contentView.addTransferChoice(delegate: self) }
   }
 
   override func viewWillDisappear(_ animated: Bool) {
@@ -608,7 +609,15 @@ extension AddTransactionModalViewController: AddTransactionModalViewDelegate,
     }
   }
 
+  /// This form closes and the transfer sheet takes its place.
+  private func openFamilyTransfer() {
+    guard let host = presentingViewController else { return }
+    view.endEditing(true)
+    dismiss(animated: true) { FamilyTransferViewController.present(from: host) }
+  }
+
   func transactionTypeSelectorDidSelect(_ selector: TransactionTypeSelector) {
+    if selector.isTransfer { return openFamilyTransfer() }
     defer { CoachMarkCenter.shared.post(.fieldFilled(.transactionType)) }
     if selector.variant == .selected {
       contentView.incomeSelectorButton.variant = .normal

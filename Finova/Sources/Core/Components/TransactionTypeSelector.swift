@@ -22,6 +22,8 @@ public class TransactionTypeSelector: UIView {
     }
     
     var transactionType: TransactionType = .income
+    /// The third choice, money between Personal and a family group: a door to its own sheet, never selected.
+    private(set) var isTransfer = false
     var variant: Variant = .normal {
         didSet {
             updateStyle()
@@ -68,6 +70,13 @@ public class TransactionTypeSelector: UIView {
         setupView()
     }
     
+    static func transfer() -> TransactionTypeSelector {
+        let selector = TransactionTypeSelector()
+        selector.isTransfer = true
+        selector.updateStyle()
+        return selector
+    }
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
@@ -105,6 +114,17 @@ public class TransactionTypeSelector: UIView {
     }
     
     private func updateStyle() {
+        if isTransfer {
+            containerView.backgroundColor = Colors.lowMagenta
+            containerView.layer.borderWidth = 1
+            containerView.dynamicBorderColor = Colors.mainMagenta
+            label.text = "family.transfer.type".localized
+            label.textColor = Colors.accentText
+            arrowUpImageView.image = UIImage(named: "lucide_arrowRightLeft")?.withRenderingMode(.alwaysTemplate)
+            arrowUpImageView.tintColor = Colors.accentText
+            arrowDownImageView.isHidden = true
+            return
+        }
         switch (transactionType, variant) {
         case (.income, .normal):
             containerView.backgroundColor = Colors.lightGreen

@@ -30,6 +30,10 @@ final class GroupFamilyStore: FamilyStore {
     }
 
     override var isReal: Bool { true }
+    override var cards: [FamilyCardChoice] { groupCards }
+    private var groupCards: [FamilyCardChoice] = []
+    /// What moves money for the login of this screen.
+    private(set) lazy var money = FamilyMoneyService(account: account, db: db)
     override var month: Date { Calendar.current.dateInterval(of: .month, for: Date())?.start ?? Date() }
 
     /// Reads the group again. Drops a draft.
@@ -45,6 +49,14 @@ final class GroupFamilyStore: FamilyStore {
         roles = Dictionary(group.activeMembers.map { ($0.uid, GroupText.roleLabel($0, in: group, db: db)) }) { first, _ in first }
         let zone = GroupLocalStore.zone(groupId: groupId, account: account, db: db)
         mayLimit = group.isOwner(account) && zone != nil && zone?.isDrive == false && zone?.ownedHere == true
+
+        groupCards = db.queryRows("""
+            SELECT uuid, name, last_four_digits FROM CreditCards
+             WHERE shared_group_id = ? AND IFNULL(is_deleted, 0) = 0 AND uuid IS NOT NULL ORDER BY name, uuid;
+            """, [groupId]).compactMap { row in
+            guard let uuid = row["uuid"] as? String, let name = row["name"] as? String else { return nil }
+            return FamilyCardChoice(id: uuid, name: [name, row["last_four_digits"] as? String].compactMap { $0 }.joined(separator: " · "))
+        }
 
         months = FamilyLedgerReader.ledgers(groupId: groupId, account: account, withBalance: true, db: db,
                                             visibility: FamilyGroupStore.visibility(groupId: groupId, db: db))
@@ -122,6 +134,28 @@ final class GroupFamilyStore: FamilyStore {
             months[key]?.entries[index].visibility[personId] = shown
         }
         super.setVisibility(shown, of: entryId, for: personId)
+        tellTheApp()
+    }
+
+    // MARK: - An adult's own money
+
+    enum Question: Equatable { case canAsk, asked }
+
+    /// Nil when there is nothing to ask: no own money, not saved yet, or they share already.
+    func question(to person: FamilyPerson) -> Question? {
+        guard mayLimit, let held = saved[person.id], held.preset == .independent, person.access?.preset == .independent,
+              !money.sharedWithMe(groupId: groupId).contains(where: { $0.person.uid == person.id }) else { return nil }
+        // After a month the owner may ask again.
+        if let time = held.askedToSee, Date().timeIntervalSince1970 - TimeInterval(time) < 30 * 24 * 3600 { return .asked }
+        return .canAsk
+    }
+
+    /// Saves only the question: what else was changed on the screen still waits for Save.
+    func askToSee(_ person: FamilyPerson) throws {
+        try money.askToSee(person.id, groupId: groupId)
+        let time = FamilyGroupStore.member(person.id, groupId: groupId, db: db)?.access?.askedToSee
+        saved[person.id]?.askedToSee = time
+        update { $0.updateAccess(of: person.id) { $0.askedToSee = time } }
         tellTheApp()
     }
 

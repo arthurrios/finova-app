@@ -41,7 +41,8 @@ enum SyncFieldClocks {
     /// is taken and no phone sends its own emptiness. Without this, two people who only updated erased
     /// each other's photo: the "keep a local value from before sync" rule kept the new empty column.
     static let lateFields: [String: Set<String>] = [
-        "group_members": ["photo", "access", "place"], "groups": ["part_view", "family_visibility"],
+        "group_members": ["photo", "access", "place", "family_notes", "family_share"],
+        "groups": ["part_view", "family_visibility"], "transactions": ["family_transfer"],
     ]
 
     /// Wire name of a local column.
@@ -61,7 +62,7 @@ enum SyncFieldClocks {
             "is_statement_payment", "business_day_rule", "unadjusted_date", "series_period",
             "repeat_rule", "import_batch_uuid", "fx_currency", "fx_amount", "fx_rate_micros", "fx_rate_date",
             "fx_locked_at", "fx_entry_rate_micros", "fx_entry_rate_date", "fx_is_received",
-            "fx_rate_source", "fx_fee_bps", "fx_spread_micros", "wallet_transfer_uuid", "is_deleted",
+            "fx_rate_source", "fx_fee_bps", "fx_spread_micros", "wallet_transfer_uuid", "family_transfer", "is_deleted",
         ]),
         SyncedTable(wire: "budgets", local: "Budgets", columns: [
             "month_date", "amount", "is_deleted",
@@ -121,7 +122,7 @@ enum SyncFieldClocks {
         SyncedTable(wire: "group_members", local: "FamilyGroupMembers", columns: [
             "uid", "name", "role", "permissions", "publishes", "device_ids", "cloud_id", "is_removed",
             "joined_at", "move_account", "moved_for", "push_tokens", "device_keys", "photo",
-            "access", "place", "is_deleted",
+            "access", "place", "family_notes", "family_share", "is_deleted",
         ]),
     ]
 
