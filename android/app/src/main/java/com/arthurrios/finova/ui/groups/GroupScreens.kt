@@ -67,6 +67,22 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.HourglassEmpty
+import androidx.compose.material.icons.outlined.MoveToInbox
+import androidx.compose.material.icons.outlined.Visibility
+import com.arthurrios.finova.data.groups.FamilyMoneyService
+import com.arthurrios.finova.domain.groups.FamilySettings
+import com.arthurrios.finova.domain.groups.FamilyMoneyItem
+import com.arthurrios.finova.domain.groups.FamilyRequest
+import com.arthurrios.finova.domain.groups.FamilyShared
+import com.arthurrios.finova.ui.family.FamilyFaceItem
+import com.arthurrios.finova.ui.family.FamilyPeople
+import com.arthurrios.finova.ui.family.GroupFamilyStore
+import com.arthurrios.finova.ui.family.familyMoney
+import com.arthurrios.finova.ui.family.presetName
+import com.arthurrios.finova.ui.family.title
+import com.arthurrios.finova.ui.wallets.WalletText
 import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.domain.groups.DriveGroupInvite
 import com.arthurrios.finova.domain.groups.FamilyGroup
@@ -314,11 +330,15 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
     val faces by produceState(GroupFaces.NONE, version) {
         value = withContext(Dispatchers.IO) { runCatching { groups.faces(groupId) }.getOrDefault(GroupFaces.NONE) }
     }
+    val family by produceState(GroupFamilyRows(), version) {
+        value = withContext(Dispatchers.IO) { runCatching { groupFamilyRows(context.appContainer, groupId, account) }.getOrDefault(GroupFamilyRows()) }
+    }
     val busy = remember { mutableStateOf(false) }
     val message = remember { mutableStateOf<GroupMessage?>(null) }
     val work = rememberGroupWork(busy, message)
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<DetailsDialog?>(null) }
+    var moneyDialog by remember { mutableStateOf<GroupMoneyDialog?>(null) }
     var alertsOn by remember(groupId) { mutableStateOf(groups.alertsOn(groupId, account)) }
     val (model, requests) = loaded ?: run {
         GroupPage(stringResource(R.string.groupDetails_header_title), onBack = onBack) {}
@@ -338,7 +358,13 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
     GroupDetailsContent(
         model = model, code = code, alertsOn = alertsOn, busy = busy.value, onBack = onBack,
         onAlerts = { on -> alertsOn = on; groups.setAlertsOn(groupId, account, on) },
-        onMember = { uid -> if (!locked(GroupAction.EditPermissions(uid))) onOpenMember(uid) },
+        onMember = { uid ->
+            // A Partner does not change what others see, but may send them money.
+            if (model.denied(GroupAction.EditPermissions(uid)) != null && family.mayTake) moneyDialog = GroupMoneyDialog.Send(uid)
+            else if (!locked(GroupAction.EditPermissions(uid))) { if (family.mayLimit) onOpenAccess(uid) else onOpenMember(uid) }
+        },
+        family = family,
+        onMoney = { moneyDialog = it },
         onInvite = { if (!locked(GroupAction.Invite)) dialog = DetailsDialog.Invite },
         onRename = { if (!locked(GroupAction.Rename)) dialog = DetailsDialog.Rename },
         onDelete = { if (!locked(GroupAction.DeleteGroup)) dialog = DetailsDialog.CopyFirst(DetailsDialog.Delete) },
@@ -353,6 +379,55 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
     )
     GroupDetailsDialogs(groupId, account, model, owner, requests, dialog, { dialog = it }, work, onBack)
     GroupMessageDialog(message)
+    when (val shown = moneyDialog) {
+        null -> {}
+        GroupMoneyDialog.Share -> com.arthurrios.finova.ui.family.FamilyShareMoneySheet(groupId) { moneyDialog = null }
+        is GroupMoneyDialog.Send -> com.arthurrios.finova.ui.family.FamilyTransferSheet(groupId, person = shown.uid) { moneyDialog = null }
+        is GroupMoneyDialog.Answer -> com.arthurrios.finova.ui.family.FamilyAnswerSheet(shown.item) { moneyDialog = null }
+        is GroupMoneyDialog.Mine -> AlertDialog(
+            onDismissRequest = { moneyDialog = null },
+            title = { Text(stringResource(R.string.family_money_row_mine, WalletText.money(shown.request.amount, model.group.currency))) },
+            text = shown.request.note?.let { { Text(it) } },
+            dismissButton = { TextButton(onClick = { moneyDialog = null }) { Text(stringResource(R.string.family_money_mine_keep)) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    moneyDialog = null
+                    work.run(owner) { context.appContainer.familyMoney(account) { cancel(shown.request, groupId) }?.let { throw it } }
+                }) { Text(stringResource(R.string.family_money_mine_cancel), color = FinovaColors.MainRed) }
+            },
+        )
+    }
+}
+
+/** What the family parts of the group screen read. */
+data class GroupFamilyRows(
+    /** What others wait for this login to answer. */
+    val waiting: List<FamilyMoneyItem> = emptyList(),
+    /** This login's own questions without an answer. */
+    val mine: List<FamilyRequest> = emptyList(),
+    /** What the owner sees of this login's own money. Null for someone who has none to share. */
+    val sharing: FamilyShared.Level? = null,
+    val mayTake: Boolean = false,
+    val mayLimit: Boolean = false,
+    /** The presets by person, under their photo. */
+    val access: Map<String, com.arthurrios.finova.domain.groups.FamilyAccess?> = emptyMap(),
+)
+
+sealed interface GroupMoneyDialog {
+    data class Answer(val item: FamilyMoneyItem) : GroupMoneyDialog
+    data class Mine(val request: FamilyRequest) : GroupMoneyDialog
+    data class Send(val uid: String) : GroupMoneyDialog
+    data object Share : GroupMoneyDialog
+}
+
+private fun groupFamilyRows(container: com.arthurrios.finova.AppContainer, groupId: String, account: String): GroupFamilyRows {
+    val money = container.groups.money(account)
+    return GroupFamilyRows(
+        waiting = money.waiting(groupId), mine = money.requests(groupId).filter { it.second == FamilyMoneyService.RequestState.WAITING }.map { it.first },
+        sharing = if (money.mayShare(groupId)) money.shared(groupId).level else null, mayTake = money.mayTake(groupId),
+        mayLimit = GroupFamilyStore.mayLimit(container, groupId, account),
+        access = FamilySettings(container.groups.local(account)).members(groupId).associate { it.uid to it.access },
+    )
 }
 
 /** The group screen body (also drawn by the screenshot tests). */
@@ -364,6 +439,7 @@ fun GroupDetailsContent(
     needsFiles: Boolean = false, onChooseFiles: () -> Unit = {},
     drive: GroupDriveRow = GroupDriveRow.None, onUpdateDrive: () -> Unit = {},
     faces: GroupFaces = GroupFaces.NONE,
+    family: GroupFamilyRows = GroupFamilyRows(), onMoney: (GroupMoneyDialog) -> Unit = {},
 ) {
     val owner = GroupText.ownerName(model.group)
     val subtitle = stringResource(
@@ -376,21 +452,47 @@ fun GroupDetailsContent(
         if (needsFiles) {
             GroupCard { ActionRow(stringResource(R.string.groups_files_row), Icons.Outlined.Checklist, onClick = onChooseFiles) }
         }
+        if (family.waiting.isNotEmpty() || family.mine.isNotEmpty()) {
+            GroupSectionTitle(stringResource(R.string.family_money_waiting))
+            GroupCard {
+                fun money(amount: Long) = WalletText.money(amount, model.group.currency)
+                fun name(uid: String?) = model.group.members.firstOrNull { it.uid == uid }?.name.orEmpty()
+                family.waiting.forEach { item ->
+                    val title = when (item) {
+                        is FamilyMoneyItem.Incoming -> stringResource(R.string.family_money_row_incoming, name(item.transfer.maker), money(item.transfer.amount))
+                        is FamilyMoneyItem.Asked -> stringResource(R.string.family_money_row_asked, name(item.uid), money(item.request.amount))
+                        is FamilyMoneyItem.AskedToSee -> stringResource(R.string.family_money_row_see, owner ?: stringResource(R.string.groups_denied_theOwner))
+                    }
+                    ActionRow(title, if (item is FamilyMoneyItem.Incoming) Icons.Outlined.MoveToInbox else Icons.AutoMirrored.Outlined.HelpOutline) { onMoney(GroupMoneyDialog.Answer(item)) }
+                }
+                family.mine.forEach { request ->
+                    ActionRow(stringResource(R.string.family_money_row_mine, money(request.amount)), Icons.Outlined.HourglassEmpty) { onMoney(GroupMoneyDialog.Mine(request)) }
+                }
+            }
+        }
         GroupSectionTitle(stringResource(R.string.groupDetails_members_title))
         GroupCard(Modifier.coachMarkTarget(CoachMarkTarget.GroupPeople)) {
-            model.memberRows.forEach { row ->
-                val name = row.name.ifEmpty { stringResource(R.string.groups_member_former) } +
-                    if (row.isMe) " " + stringResource(R.string.groups_details_youSuffix) else ""
+            FamilyPeople(
+                model.memberRows.filter { !it.isFormer }.map { row ->
+                    val access = family.access[row.uid]
+                    FamilyFaceItem(
+                        row.uid, if (row.isMe) stringResource(R.string.family_people_you) else row.name.substringBefore(' '),
+                        if (access != null && !row.isOwner) presetName(access) else text(row.role), faces.photo(row.uid),
+                    )
+                },
+                selected = null, onAdd = onInvite,
+            ) { uid -> model.memberRows.firstOrNull { it.uid == uid && !it.isMe && !it.isOwner }?.let { onMember(uid) } }
+            model.memberRows.filter { it.isFormer }.forEach { row ->
+                val name = row.name.ifEmpty { stringResource(R.string.groups_member_former) }
                 ListItem(
                     headlineContent = { Text(name, style = FinovaType.TextSMBold, color = if (row.isFormer) FinovaColors.Gray500 else FinovaColors.Gray700) },
                     supportingContent = { Text(text(row.role), style = FinovaType.TextXS, color = FinovaColors.Gray500) },
                     leadingContent = { GroupAvatar(row.initials, faded = row.isFormer, photo = faces.photo(row.uid)) },
                     colors = rowColors,
-                    modifier = if (row.isMe || row.isOwner || row.isFormer) Modifier else Modifier.clickable { onMember(row.uid) },
                 )
             }
-            ActionRow(stringResource(R.string.groups_details_invite), Icons.Outlined.PersonAdd, locked = model.denied(GroupAction.Invite) != null, onClick = onInvite)
         }
+        if (model.isOwner && model.memberRows.any { !it.isFormer && !it.isOwner }) GroupFooter(stringResource(R.string.family_details_footer))
         GroupFooter(stringResource(R.string.groups_members_photoNote))
         code?.let { GroupFooter(stringResource(R.string.groups_alerts_code_member, it)) }
 
@@ -408,7 +510,9 @@ fun GroupDetailsContent(
                 },
                 colors = rowColors,
             )
-            ListItem(
+            family.sharing?.let { level ->
+                ActionRow(stringResource(R.string.family_sharing_row, stringResource(level.title)), Icons.Outlined.Visibility) { onMoney(GroupMoneyDialog.Share) }
+            } ?: ListItem(
                 headlineContent = { Text(stringResource(R.string.groups_transparent_title), style = FinovaType.TextSMBold, color = FinovaColors.Gray500) },
                 supportingContent = { Text(stringResource(R.string.groups_transparent_soon), style = FinovaType.TextXS, color = FinovaColors.Gray500) },
                 trailingContent = { Switch(checked = false, onCheckedChange = null, enabled = false) },
@@ -422,7 +526,7 @@ fun GroupDetailsContent(
             }
             ActionRow(stringResource(R.string.groups_merge_row), Icons.Outlined.FileDownload, onClick = onMerge)
         }
-        GroupFooter(stringResource(R.string.groups_transparent_footer))
+        if (family.sharing == null) GroupFooter(stringResource(R.string.groups_transparent_footer))
 
         when (drive) {
             GroupDriveRow.None -> {}

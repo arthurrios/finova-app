@@ -34,10 +34,21 @@ import com.arthurrios.finova.ui.theme.Spacing
  * when the other one is chosen.
  */
 @Composable
-fun TransactionTypeSelector(selected: TransactionType?, onSelect: (TransactionType) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.S5)) {
+fun TransactionTypeSelector(selected: TransactionType?, onSelect: (TransactionType) -> Unit, modifier: Modifier = Modifier, onTransfer: (() -> Unit)? = null) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (onTransfer == null) Spacing.S5 else Spacing.S2)) {
         TypeButton(TransactionType.Income, selected, onSelect, Modifier.weight(1f))
         TypeButton(TransactionType.Expense, selected, onSelect, Modifier.weight(1f))
+        // Money between Personal and a family group: it opens its own sheet.
+        if (onTransfer != null) Row(
+            modifier = Modifier.weight(1f).height(Spacing.ButtonHeight).clip(RoundedCornerShape(CornerRadius.Large)).background(FinovaColors.LowMagenta)
+                .border(1.dp, FinovaColors.MainMagenta, RoundedCornerShape(CornerRadius.Large)).clickable(role = Role.Button, onClick = onTransfer),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.family_transfer_type), style = FinovaType.ButtonSM, color = FinovaColors.AccentText, maxLines = 1)
+            Spacer(Modifier.width(Spacing.S1))
+            Icon(painterResource(R.drawable.ic_lucide_arrow_right_left), contentDescription = null, tint = FinovaColors.AccentText, modifier = Modifier.size(14.dp))
+        }
     }
 }
 

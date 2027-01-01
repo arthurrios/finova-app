@@ -75,6 +75,8 @@ object Routes {
     const val DETAILS = "details/{id}"
     fun details(id: Long) = "details/$id"
     const val CARDS = "cards"
+    const val CARD_PURCHASES = "cards/{id}/purchases"
+    fun cardPurchases(id: Long) = "cards/$id/purchases"
     const val PROFILE = "profile"
     const val SETTINGS = "settings"
     const val CATEGORIES = "categories"
@@ -87,6 +89,10 @@ object Routes {
     fun group(id: String) = "group/$id"
     const val GROUP_MEMBER = "group/{id}/member/{uid}"
     fun groupMember(id: String, uid: String) = "group/$id/member/$uid"
+    const val LINKED_ACCOUNT = "group/{id}/linked/{uid}"
+    fun linkedAccount(id: String, uid: String) = "group/$id/linked/$uid"
+    const val FAMILY_TOGETHER = "group/{id}/together"
+    fun familyTogether(id: String) = "group/$id/together"
     const val GROUP_ACCESS = "group/{id}/access/{uid}"
     fun groupAccess(id: String, uid: String) = "group/$id/access/$uid"
     const val GROUP_JOIN = "groups/join"
@@ -223,6 +229,7 @@ fun FinovaNavHost(
     // 2.0: Home, Budgets, +, Wallets and Profile in a tab bar under the tab roots.
     val currentTab = FinovaTab.entries.firstOrNull { it.route == currentEntry?.destination?.route }
     var addRequests by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    var transferOverTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var addOverTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     // Family groups: someone who sees a part of the group has no whole budget or wallet to open.
     val limitedOwner by androidx.compose.runtime.produceState<String?>(null, openSpace, groupChanges) {
@@ -849,7 +856,22 @@ fun FinovaNavHost(
                 onBack = { navController.popBackStack() },
                 onAdd = { navController.navigate(Routes.cardForm()) },
                 onEdit = { navController.navigate(Routes.cardForm(it)) },
+                onPurchases = if (limitedOwner != null) { id -> navController.navigate(Routes.cardPurchases(id)) } else null,
+                onPart = { ensureWholeGroup() },
             )
+        }
+        composable(Routes.CARD_PURCHASES, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            com.arthurrios.finova.ui.family.FamilyCardScreen(
+                entry.arguments?.getLong("id") ?: 0, onOpen = { navController.navigate(Routes.details(it)) }, onBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.LINKED_ACCOUNT) { entry ->
+            com.arthurrios.finova.ui.family.FamilyLinkedAccountScreen(
+                entry.arguments?.getString("id").orEmpty(), entry.arguments?.getString("uid").orEmpty(), onBack = { navController.popBackStack() },
+            )
+        }
+        composable(Routes.FAMILY_TOGETHER) { entry ->
+            com.arthurrios.finova.ui.family.FamilyTogetherScreen(entry.arguments?.getString("id").orEmpty(), onBack = { navController.popBackStack() })
         }
         composable(
             Routes.CARD_FORM,
@@ -897,6 +919,7 @@ fun FinovaNavHost(
             addLocked = addLock != null,
         )
     }
+    if (transferOverTab) com.arthurrios.finova.ui.family.FamilyTransferSheet(appContext.appContainer.spaceNow().groupId) { transferOverTab = false }
     if (addOverTab) {
         // The dashboard sits under every tab, so its view model (made by the dashboard) is there.
         val dashboardEntry = androidx.compose.runtime.remember(currentEntry) { runCatching { navController.getBackStackEntry(Routes.DASHBOARD) }.getOrNull() }
@@ -912,6 +935,7 @@ fun FinovaNavHost(
                 com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
             )
             com.arthurrios.finova.ui.addtransaction.AddTransactionSheet(
+                onTransfer = { addOverTab = false; transferOverTab = true },
                 currencyCode = dashboardState.currencyCode,
                 defaultRule = dashboardState.defaultBusinessDayRule,
                 onSave = {

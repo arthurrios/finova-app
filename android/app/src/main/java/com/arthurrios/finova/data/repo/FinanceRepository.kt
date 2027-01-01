@@ -52,6 +52,8 @@ class FinanceRepository(
     val space: com.arthurrios.finova.data.db.DataSpace = com.arthurrios.finova.data.db.DataSpace.PERSONAL,
     /** Months [materializeRecurring] just made (their ids): a split series copies its parts to them. */
     private val onMonthsMade: suspend (List<Long>) -> Unit = {},
+    /** Money between Personal and a family group: a delete takes the other side with it. */
+    private val familyMoney: () -> com.arthurrios.finova.data.groups.FamilyMoneyService? = { null },
 ) {
     private val g get() = space.groupId
 
@@ -372,7 +374,18 @@ class FinanceRepository(
     private suspend fun deleteActed(transactionId: Long, option: SeriesDeleteOption): Unit = db.withTransaction {
         val rows = db.transactions().getAll(g).map { it.toDomain() }
         val target = rows.firstOrNull { it.id == transactionId } ?: return@withTransaction
-        remove(SeriesRules.deletion(target, option, rows))
+        val series = SeriesRules.deletion(target, option, rows)
+        val money = if (rows.any { it.id in series.deleteIds && it.familyTransfer != null }) familyMoney() else null
+        // Before anything goes: it refuses when the other side may not be deleted.
+        val otherSides = try {
+            money?.alsoDelete(series.deleteIds).orEmpty()
+        } catch (refused: com.arthurrios.finova.data.groups.FamilyMoneyService.MoneyException) {
+            // Shown by the same alert as every refused write.
+            val kind = com.arthurrios.finova.domain.groups.GroupAction.Delete(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, createdBy = null)
+            throw com.arthurrios.finova.data.db.GroupWriteDenied(kind, com.arthurrios.finova.domain.groups.GroupDenial.NO_PERMISSION, rows.firstNotNullOfOrNull { r -> r.takeIf { it.id in series.deleteIds }?.let { com.arthurrios.finova.domain.groups.FamilyTransferLink.read(it.familyTransfer) } }?.groupId.orEmpty())
+        }
+        remove(series)
+        if (otherSides.isNotEmpty()) money?.deleteRows(otherSides)
     }
 
     /** Carries out a delete, with everything that must go or change with it. Call inside a transaction. */

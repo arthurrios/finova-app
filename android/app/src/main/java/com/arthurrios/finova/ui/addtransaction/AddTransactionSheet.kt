@@ -167,6 +167,8 @@ fun AddTransactionSheet(
     canAllocate: ((TransactionCategory, YearMonth) -> Boolean)? = null,
     /** The category's later allocations a new one would change. */
     previewAllocation: suspend (AllocationRepeatRequest) -> AllocationRepeatPreview = { AllocationRepeatPreview() },
+    /** "Transfer" beside Income and Expense, for someone in a family group: this form closes and the other one opens. */
+    onTransfer: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focusManager = LocalFocusManager.current
@@ -502,6 +504,7 @@ fun AddTransactionSheet(
                     coachMarks?.post(CoachMarkEvent.FieldFilled(CoachMarkTarget.TransactionType))
                 },
                 modifier = Modifier.coachMarkTarget(CoachMarkTarget.TransactionType),
+                onTransfer = onTransfer?.takeIf { editing == null && com.arthurrios.finova.ui.family.rememberCanMoveMoney() },
             )
 
             AnimatedVisibility(visible = isExpense && allowForeignAndCards) {

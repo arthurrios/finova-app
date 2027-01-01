@@ -92,6 +92,7 @@ class AppContainer(private val context: Context) {
                     wallets.copySplitToNewMonths(ids, fx::cachedLatestMicros) { currency, day -> fx.cachedClose(currency, day.toString())?.rateMicros }
                 }.onFailure { android.util.Log.w("Wallet", "Split not copied to new months", it) }
             },
+            familyMoney = { groups.account()?.let(groups::money) },
         )
 
     /** "Budget follows income" (1.7.0): settings per account and the recompute. */
@@ -270,6 +271,7 @@ class AppContainer(private val context: Context) {
                     financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), cardRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), allocationRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL),
                     group = groups.coachMarkFact(),
                     canCreateGroup = entitlements.canOwnGroup,
+                    canAddInGroup = groups.canAddInGroup(),
                 )
             },
             currentUid = ::currentUid,

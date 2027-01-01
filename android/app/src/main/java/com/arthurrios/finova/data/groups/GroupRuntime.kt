@@ -320,16 +320,24 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     fun myName(): String = container.authRepository.currentUser()?.name ?: ""
 
     /**
-     * How this login stands with groups, for the guides. Limited is for the day a person can see only
-     * a part of a group on Android: say it here, and pass `canAddInGroup` with it.
+     * How this login stands with groups, for the guides. Limited: the group on screen is one this person
+     * sees only a part of.
      */
     suspend fun coachMarkFact(): com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val mine = account()
             val isMember = mine != null && runCatching { groups(mine).any { it.activeMember(mine) != null } }.getOrDefault(false)
-            if (isMember) com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact.Member
+            if (isLimited(container.spaceNow().groupId, mine)) com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact.Limited
+            else if (isMember) com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact.Member
             else com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact.None
         }
+
+    /** A limited person may add their own expenses to the group on screen. */
+    suspend fun canAddInGroup(): Boolean = withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val mine = account()
+        val groupId = container.spaceNow().groupId
+        mine != null && groupId != null && isLimited(groupId, mine) && money(mine).mayAdd(groupId)
+    }
 
     /** The Drive groups of [account] on this phone (any member state). */
     fun groups(account: String): List<com.arthurrios.finova.domain.groups.FamilyGroup> {

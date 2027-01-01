@@ -60,6 +60,9 @@ fun CreditCardsScreen(
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (Long) -> Unit,
+    /** A person who sees a part of the group: a tap shows their own purchases, and there is no new card. */
+    onPurchases: ((Long) -> Unit)? = null,
+    onPart: () -> Unit = {},
 ) {
     val cards by viewModel.list.collectAsState()
     val hidden by viewModel.valuesHidden.collectAsState()
@@ -73,6 +76,8 @@ fun CreditCardsScreen(
     fun ensureCard(id: Long, delete: Boolean, then: () -> Unit) = com.arthurrios.finova.ui.groups.GroupLocks.ensureRow(
         scope, container, cardKind, delete, owner = { currentDatabase().creditCards().ownerOf(id) }, then = then,
     )
+
+    val seesPart = onPurchases != null
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
@@ -92,10 +97,10 @@ fun CreditCardsScreen(
                     }
                     Spacer(Modifier.width(Spacing.S2))
                     IconButton(
-                        onClick = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) onAdd() },
+                        onClick = { if (seesPart) onPart() else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) onAdd() },
                         modifier = Modifier.coachMarkTarget(CoachMarkTarget.CreditCardsAdd),
                     ) {
-                        com.arthurrios.finova.ui.groups.LockBadged(locked = addLock != null) {
+                        com.arthurrios.finova.ui.groups.LockBadged(locked = seesPart || addLock != null) {
                             Icon(
                                 painterResource(R.drawable.ic_plus),
                                 contentDescription = stringResource(R.string.credit_cards_add),
@@ -122,8 +127,8 @@ fun CreditCardsScreen(
                             card = card,
                             currencyCode = viewModel.currencyCode,
                             valuesHidden = hidden,
-                            onClick = { ensureCard(card.id, delete = false) { onEdit(card.id) } },
-                            onLongClick = { ensureCard(card.id, delete = true) { pendingDelete = card } },
+                            onClick = { if (onPurchases != null) onPurchases(card.id) else ensureCard(card.id, delete = false) { onEdit(card.id) } },
+                            onLongClick = { if (seesPart) onPart() else ensureCard(card.id, delete = true) { pendingDelete = card } },
                         )
                     }
                 }

@@ -355,8 +355,13 @@ fun DashboardScreen(
         )
     }
 
+    // Money the group sent, or a question: it opens by itself once, when nothing else is open.
+    if (!showAddSheet && pendingDelete == null) com.arthurrios.finova.ui.family.FamilyMoneyPrompt()
+    var transferring by remember { mutableStateOf(false) }
+    if (transferring) com.arthurrios.finova.ui.family.FamilyTransferSheet(androidx.compose.ui.platform.LocalContext.current.appContainer.spaceNow().groupId) { transferring = false }
     if (showAddSheet) {
         AddTransactionSheet(
+            onTransfer = { showAddSheet = false; transferring = true },
             currencyCode = state.currencyCode,
             defaultRule = state.defaultBusinessDayRule,
             onSave = {
@@ -400,6 +405,7 @@ fun DashboardScreen(
         DeleteTransactionDialog(
             kind = row.seriesKind,
             oneDay = row.oneDay,
+            message = com.arthurrios.finova.ui.family.rememberFamilyTransfer(row.familyTransfer)?.let { androidx.compose.ui.res.stringResource(R.string.family_transfer_delete, it.groupName) },
             onDelete = { option ->
                 pendingDelete = null
                 actions.onDeleteTransaction(row, option)

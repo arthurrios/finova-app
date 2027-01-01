@@ -83,6 +83,8 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
             viewModel,
             onOpenMain = { selectTab(FinovaTab.Home) },
             onOpenWallet = { navController.navigate(Routes.wallet(it)) },
+            onOpenLinked = { id, uid -> navController.navigate(Routes.linkedAccount(id, uid)) },
+            onTogether = { navController.navigate(Routes.familyTogether(it)) },
             onNewWallet = {
                 // Subscriptions (2.0): extra wallets are Plus only.
                 val entitlements = appContext.appContainer.entitlements
