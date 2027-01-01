@@ -269,7 +269,16 @@ export function matches(t: Tx, f: Filter, planned: Record<string, number>) {
   if (f.repeats && !t.repeats) return false;
   if (f.installments && !t.installment && !t.whole) return false;
   if (f.unplanned && (t.cents > 0 || t.statement || t.transfer || t.cat in planned)) return false;
-  return !f.text || `${t.title} ${t.cat}`.toLowerCase().includes(f.text.toLowerCase());
+  return !f.text || bare(`${t.title} ${t.cat}`).includes(bare(f.text));
+}
+/** As people type it: "itau" finds "Itaú". */
+const bare = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+/** A search looks in every month. What is done or still due this month comes first, newest on top. `later`: the months
+    after this one, the next one on top, because a repeat has rows for years ahead. Filters count with each row's own plan. */
+export function search<T extends Tx>(rows: T[], f: Filter, today: string, plans: Data['allocations']): { now: T[]; later: T[] } {
+  const found = rows.filter((t) => matches(t, f, plans[budgetMonth(t)] ?? {})), this_ = monthOf(today);
+  return { now: found.filter((t) => monthOf(t.date) <= this_).reverse(), later: found.filter((t) => monthOf(t.date) > this_) };
 }
 
 let decimals = 2;

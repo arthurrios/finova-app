@@ -74,9 +74,11 @@ function App() {
   let title = NAV.find(([to]) => inside(path, to))?.[1] ?? (path === '/settings' ? 'Settings' : 'Not found');
   /** Everywhere that shows the money of a wallet. */
   const switches = s.data.wallets.length > 1 && (path === '/' || path === '/transactions' || inside(path, '/budgets') || !!wallet);
+  /** A search looks in every month, so no month is chosen. */
+  const searching = path === '/transactions' && !!text.trim();
   let sub = '', back = '', months = true, end: ReactNode = null, screen: ReactNode;
   if (path === '/') { sub = `${weekday(s.today)}, ${dateLabel(s.today)}`; screen = <Home />; }
-  else if (path === '/transactions') { sub = `${s.list.filter((t) => monthOf(t.date) === s.month).length} in ${monthName(s.month)}`; screen = <Transactions text={text} setText={setText} />; }
+  else if (path === '/transactions') { sub = searching ? 'Search in all months' : `${s.list.filter((t) => monthOf(t.date) === s.month).length} in ${monthName(s.month)}`; screen = <Transactions text={text} setText={setText} />; }
   else if (inside(path, '/budgets')) { sub = monthLabel(s.month); screen = <Budgets path={path} />; months = path !== '/budgets/history' && path !== '/budgets/monthly'; if (path === '/budgets' && s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'allocation' })}>New allocation</Button>; }
   else if (path === '/cards') { const n = s.data.cards.filter((c) => !c.gone).length; sub = `${n} credit ${n === 1 ? 'card' : 'cards'}`; months = false; screen = <Cards />; if (s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'card' })}>Add card</Button>; }
   else if (path.startsWith('/cards/')) { title = statement ? `${statement.card.name} Statement` : 'Statement'; sub = statement ? `Due ${dateLabel(statement.due)}` : ''; back = '/cards'; months = false; screen = <StatementScreen id={path.slice(7)} />; }
@@ -93,7 +95,7 @@ function App() {
       if (s.layer || adding || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
       const k = e.key.toLowerCase();
       if (k === 'n') { e.preventDefault(); s.open({ kind: 'tx' }); } else if (k === 'h') s.setHide(!s.hide);
-      else if (k === '/') { e.preventDefault(); search.current?.focus(); } else if (months && e.key === 'ArrowLeft') s.setMonth(addMonths(s.month, -1)); else if (months && e.key === 'ArrowRight') s.setMonth(addMonths(s.month, 1));
+      else if (k === '/') { e.preventDefault(); search.current?.focus(); } else if (searching) return; else if (months && e.key === 'ArrowLeft') s.setMonth(addMonths(s.month, -1)); else if (months && e.key === 'ArrowRight') s.setMonth(addMonths(s.month, 1));
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
@@ -115,9 +117,9 @@ function App() {
         </aside>
         <main className="main" ref={main}>
           <header className="top">{back && <IconButton label="Back" n="chevron-left" onClick={() => go(back)} />}<div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <p className="xs mut">{sub}</p>}</div>{s.real && s.places.length > 1 && <div className="hide-s"><PlaceButton /></div>}{switches && <div className="hide-s"><ViewButton here={wallet?.id} /></div>}{s.own ? <SaveNote /> : s.real ? <span className="test mine hide-m" title="Your data from Google Drive. Nothing can be changed here."><Icon n="eye" s={14} />Only viewing</span> : <span className="test hide-m" title="Nothing here is real"><Icon n="flask-conical" s={14} />Made-up data</span>}<span className="sp" />
-            {months && <div className="month"><IconButton label="Previous month" n="chevron-left" s={18} onClick={() => s.setMonth(addMonths(s.month, -1))} /><button type="button" className="b" style={{ padding: '0 4px', whiteSpace: 'nowrap' }} title="Go to this month" onClick={() => s.setMonth(monthOf(s.today))}>{monthLabel(s.month)}</button><IconButton label="Next month" n="chevron-right" s={18} onClick={() => s.setMonth(addMonths(s.month, 1))} /></div>}
+            {months && !searching && <div className="month"><IconButton label="Previous month" n="chevron-left" s={18} onClick={() => s.setMonth(addMonths(s.month, -1))} /><button type="button" className="b" style={{ padding: '0 4px', whiteSpace: 'nowrap' }} title="Go to this month" onClick={() => s.setMonth(monthOf(s.today))}>{monthLabel(s.month)}</button><IconButton label="Next month" n="chevron-right" s={18} onClick={() => s.setMonth(addMonths(s.month, 1))} /></div>}
             {end}
-            {months && <label className="in hide-s searchbox" style={{ height: 40, width: 200, fontSize: 14 }}><Icon n="search" s={18} /><span className="sr">Search transactions</span><input ref={search} type="search" placeholder="Search" style={{ fontSize: 14 }} value={text} onChange={(e) => { setText(e.target.value); if (path !== '/transactions') go('/transactions'); }} /></label>}
+            {months && <label className="in hide-s searchbox" style={{ height: 40, width: 200, fontSize: 14 }}><Icon n="search" s={18} /><span className="sr">Search transactions</span><input ref={search} type="search" placeholder="Search all months" style={{ fontSize: 14 }} value={text} onChange={(e) => { setText(e.target.value); if (path !== '/transactions') go('/transactions'); }} /></label>}
             <IconButton label={s.hide ? 'Show values' : 'Hide values'} n={s.hide ? 'eye-off' : 'eye'} onClick={() => s.setHide(!s.hide)} /></header>
           <div className="body" key={path.split('/').slice(0, path.startsWith('/budgets') ? 2 : 3).join('/')}>{switches && <div className="only-s"><ViewButton here={wallet?.id} /></div>}{screen}</div>
         </main>
