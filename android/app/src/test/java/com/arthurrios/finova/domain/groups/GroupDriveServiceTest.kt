@@ -212,6 +212,10 @@ open class GroupDriveServiceTest {
             val secret = bruno.addTransaction("Secret", group.id)
             bruno.sync(group.id)
             if (ownerSyncs) ana.sync(group.id)
+            // What he sees changes later. That says nothing about what he may write.
+            ana.local.clock.observe(bruno.local.clock.next())
+            ana.local.write(group.id, SyncRowKey(GroupWire.MEMBERS_TABLE, GroupWire.memberRowUuid(group.id, bruno.account)), mapOf(GroupWire.ACCESS to SyncValue.Text("{}")))
+            if (ownerSyncs) ana.sync(group.id)
             carla.service.join(DriveGroupInvite.parse(ana.service.invite(group.id, "carla@gmail.com", ana.account).url)!!, carla.account, "Carla")
             carla.sync(group.id)
             ana.sync(group.id)

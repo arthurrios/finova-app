@@ -270,7 +270,7 @@ same row. Nothing new is synced, and the guard did not change: a removed person'
   that was cut off starts over.
 - The first download of a group takes what was right when it was made. A field of a data row that today's rules
   refuse is accepted from a former member's device with a clock up to the clock of `is_removed`, and from an active
-  member's device with a clock up to the owner's last change of their `permissions` or `access`. An active member's
+  member's device with a clock up to the owner's last change of their `permissions` (not `access`: the guard does not judge by it). An active member's
   edit of a row whose maker is out follows today's rules, as if nobody had left. A new row's `created_by_uid` must
   still name who made it. Without that a phone that joins later missed rows and deletes, the app made those months
   again, and its copy replaced later edits for everyone. In a later read from the start this counts only for rows

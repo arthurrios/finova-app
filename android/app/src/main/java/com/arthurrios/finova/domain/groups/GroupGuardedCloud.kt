@@ -144,8 +144,8 @@ class GroupGuardedCloud(
         group.members.filter { it.isRemoved || isFirst }.mapNotNull { member ->
             val key = SyncRowKey(GroupWire.MEMBERS_TABLE, GroupWire.memberRowUuid(groupId, member.uid))
             val clocks = (working[key] ?: store.row(key))?.clocks.orEmpty()
-            val until = if (member.isRemoved) clocks[GroupWire.IS_REMOVED]
-            else listOfNotNull(clocks[GroupWire.PERMISSIONS], clocks[GroupWire.ACCESS]).maxOrNull()
+            // Only what the guard judges by: `access` says what a person sees, and changing that makes nothing right.
+            val until = clocks[if (member.isRemoved) GroupWire.IS_REMOVED else GroupWire.PERMISSIONS]
             until?.let { member.uid to it }
         }.toMap(),
     )
