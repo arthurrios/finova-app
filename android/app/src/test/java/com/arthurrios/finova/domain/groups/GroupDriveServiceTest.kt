@@ -201,6 +201,28 @@ open class GroupDriveServiceTest {
         assertEquals("every phone ends with the allowed value", "Groceries", bruno.title(group.id, groceries))
     }
 
+    /** What every phone refused is not history for a phone that joins later, before or after the owner put it back. */
+    @Test fun aRefusedChangeReachesNoNewPhone() {
+        for (ownerSyncs in listOf(true, false)) {
+            val (group, groceries) = casaWithMembers(bruno)
+            ana.service.updatePermissions(group.id, bruno.account, GroupPermissions.memberDefault.with(GroupDataAction.CREATE, GroupDataKind.TRANSACTIONS, false), ana.account)
+            bruno.sync(group.id)
+            bruno.local.clock.observe(ana.local.clock.next()) // the app's database does this at each pull
+            bruno.local.write(group.id, SyncRowKey("transactions", groceries), mapOf("title" to SyncValue.Text("Hacked")))
+            val secret = bruno.addTransaction("Secret", group.id)
+            bruno.sync(group.id)
+            if (ownerSyncs) ana.sync(group.id)
+            carla.service.join(DriveGroupInvite.parse(ana.service.invite(group.id, "carla@gmail.com", ana.account).url)!!, carla.account, "Carla")
+            carla.sync(group.id)
+            ana.sync(group.id)
+            carla.sync(group.id)
+            for (phone in listOf(ana, carla)) {
+                assertEquals("Groceries", phone.title(group.id, groceries))
+                assertNull("${phone.account}, owner synced first: $ownerSyncs", phone.title(group.id, secret))
+            }
+        }
+    }
+
     @Test fun groupRowsNotSavedByTheFolderOwnerAreRefused() {
         val group = ana.service.createGroup("Casa", "BRL", ana.account, "Ana")
         val folder = folderOf(ana, group.id)

@@ -715,6 +715,18 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         )
     }
 
+    private var rereadTries = 0
+
+    /**
+     * A group that still must be read again makes no months of a repeat ([com.arthurrios.finova.domain.groups.GroupReread]):
+     * try again by itself after 5 minutes, then later each time (at most about 5 hours).
+     */
+    internal fun retryReread(account: String) {
+        if (groups(account).none { hasHoles(it.id, account) }) { rereadTries = 0; return }
+        GroupPullWorker.enqueueLater(context, 5L shl rereadTries.coerceAtMost(6))
+        rereadTries += 1
+    }
+
     /** Runs every Drive group of this login soon (expedited when the system allows it). */
     fun requestPull(reason: String) = GroupPullWorker.enqueue(context, reason)
 
@@ -759,6 +771,7 @@ class GroupPullWorker(context: Context, params: WorkerParameters) : CoroutineWor
         groups.runStarted(account)
         try {
             groups.syncAll(account, inputData.getString(REASON))
+            groups.retryReread(account)
         } finally {
             groups.runEnded()
         }
@@ -779,6 +792,16 @@ class GroupPullWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
             return request.id
+        }
+
+        fun enqueueLater(context: Context, minutes: Long) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "$NAME-reread", ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<GroupKickWorker>()
+                    .setInitialDelay(minutes, java.util.concurrent.TimeUnit.MINUTES)
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .build(),
+            )
         }
 
         /** A group edit: one run a few seconds later, however many edits come in between. */

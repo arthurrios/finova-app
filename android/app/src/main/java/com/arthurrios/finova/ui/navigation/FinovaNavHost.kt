@@ -1,5 +1,6 @@
 package com.arthurrios.finova.ui.navigation
 
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.arthurrios.finova.domain.coachmarks.CoachMarkGuideId
@@ -227,6 +228,13 @@ fun FinovaNavHost(
     val spaces = appContext.appContainer.activeSpace()
     val openSpace by spaces.space.collectAsStateWithLifecycle()
     val groupChanges by appContext.appContainer.groups.changes.collectAsStateWithLifecycle()
+    // A group this person came back to opens by itself, only while the plain dashboard shows: a sheet, a dialog or
+    // a menu takes the window's focus, and other forms are screens of their own.
+    val hasFocus = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    val isTyping = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    LaunchedEffect(groupChanges, shownRoute, hasFocus, isTyping) {
+        if (shownRoute == Routes.DASHBOARD && navController.currentDestination?.route == Routes.DASHBOARD && hasFocus && !isTyping) spaces.openWaiting()
+    }
     val faces by androidx.compose.runtime.produceState(com.arthurrios.finova.ui.groups.GroupFaces.NONE, openSpace, groupChanges) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { appContext.appContainer.groups.faces(openSpace.groupId) }.getOrDefault(com.arthurrios.finova.ui.groups.GroupFaces.NONE)

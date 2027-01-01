@@ -96,6 +96,13 @@ sealed interface GroupChangeRefusal {
     data object UnverifiedDevice : GroupChangeRefusal
 }
 
+/**
+ * What a phone may take from before it had the group: for each member (uid), fields up to this clock were made
+ * under other rules than today's. A former member: when they left. An active one: when the owner last changed what
+ * they may do, only in the first download. What came later and is refused was refused on every phone.
+ */
+data class GroupHistory(val until: Map<String, HybridLogicalClock>)
+
 data class GroupChangeVerdict(
     /** The change with only the fields that may be merged. Null when nothing is left. */
     val accepted: SyncChange?,
@@ -128,11 +135,9 @@ object GroupChangeGuard {
      * @param local this phone's copy of the row, null when it has none.
      * @param saverCloudId the identity the cloud stamped on this save, when the transport has it.
      * @param savedByZoneOwner the cloud stamped this save with the group owner's identity.
-     * @param history set while this phone reads what happened before it had the group (the first download): when
-     *   each former member left (their uid, the clock of `is_removed`). A field of a data row that the rules of
-     *   today refuse is taken when it is from a phone of any member, a former one only up to that clock: it was
-     *   right when it was made. Else this phone would miss rows and deletes the others have, and the app would
-     *   make those months again for everyone.
+     * @param history set while this phone reads what happened before it had the group. A field of a data row that
+     *   the rules of today refuse is taken when it was right when it was made ([GroupHistory]). Else this phone
+     *   would miss rows and deletes the others have, and the app would make those months again for everyone.
      */
     fun check(
         change: SyncChange,
@@ -140,7 +145,7 @@ object GroupChangeGuard {
         group: FamilyGroup,
         saverCloudId: String?,
         savedByZoneOwner: Boolean = false,
-        history: Map<String, HybridLogicalClock>? = null,
+        history: GroupHistory? = null,
     ): GroupChangeVerdict {
         val newer = change.values.keys.filter { field ->
             val clock = change.clocks[field] ?: return@filter false
@@ -163,7 +168,7 @@ object GroupChangeGuard {
                 val author = device?.let { owners[it] }
                 val refusal = if (author == null) GroupChangeRefusal.UnknownDevice
                 else checkDataField(field, change, local, isNewRow, author, group, owners)
-                if (refusal == null || history != null && wasRight(field, change, isNewRow, group, history)) continue
+                if (refusal == null || history != null && wasRight(field, change, local, isNewRow, group, history)) continue
                 refused[field] = refusal
             }
             // A new row stands or falls with its maker field: without it no field is kept.
@@ -171,6 +176,10 @@ object GroupChangeGuard {
             if (isNewRow && makerRefusal != null) {
                 for (field in newer) if (refused[field] == null) refused[field] = makerRefusal
             }
+            // Only the maker is left of a new row: nothing is kept, or the same row read again would count as an edit
+            // of their own row, which they may do without the right to add.
+            val rest = refused.values.firstOrNull()
+            if (isNewRow && rest != null && newer.all { it == GroupWire.CREATED_BY || it in refused }) refused.putIfAbsent(GroupWire.CREATED_BY, rest)
         }
         return verdict(change, refused)
     }
@@ -361,14 +370,20 @@ object GroupChangeGuard {
     // ---- Helpers ---------------------------------------------------------------------------------
 
     /** See `history` of [check]. The maker of a row is still only who really made it. */
-    private fun wasRight(field: String, change: SyncChange, isNewRow: Boolean, group: FamilyGroup, leftAt: Map<String, HybridLogicalClock>): Boolean {
+    private fun wasRight(field: String, change: SyncChange, local: SyncRowState?, isNewRow: Boolean, group: FamilyGroup, history: GroupHistory): Boolean {
         if (change.table == GroupWire.GROUPS_TABLE) return false
         val clock = change.clocks[field] ?: return false
         if (field == GroupWire.CREATED_BY && !isNewRow) return false
-        return group.members.any { member ->
+        val before = history.until
+        val isOld = group.members.any { member ->
             clock.device in member.deviceIds && (field != GroupWire.CREATED_BY || text(change.values[field]) == member.uid) &&
-                (!member.isRemoved || leftAt[member.uid]?.let { clock <= it } == true)
+                before[member.uid]?.let { clock <= it } == true
         }
+        if (isOld) return true
+        // An active member's edit of a row whose maker is out: today's rules, as if nobody had left.
+        val author = deviceOwners(group)[clock.device] ?: return false
+        val everyone = group.members.filter { it.isRemoved }.flatMap { m -> m.deviceIds.map { it to m.uid } }.toMap() + deviceOwners(group)
+        return checkDataField(field, change, local, isNewRow, author, group, everyone) == null
     }
 
     /** Device id → member uid, for active members only. */

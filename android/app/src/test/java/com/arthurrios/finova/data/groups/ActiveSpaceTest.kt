@@ -46,13 +46,15 @@ class ActiveSpaceTest {
         val member = mutableSetOf<String>()
         val active = ActiveSpace("bruno", store, { it in member }, { { GroupRules.decide(it, "bruno", casa, true) } })
         active.openLater("G1")
-        active.recheck()
+        active.openWaiting()
         assertNull("the owner's phone did not answer yet", active.groupId)
         member += "G1"
         active.recheck()
+        assertNull("a sync never opens it: a personal entry may be half typed", active.groupId)
+        active.openWaiting()
         assertEquals("G1", active.groupId)
         active.switchTo(null)
-        active.recheck()
+        active.openWaiting()
         assertNull("only once", active.groupId)
     }
 

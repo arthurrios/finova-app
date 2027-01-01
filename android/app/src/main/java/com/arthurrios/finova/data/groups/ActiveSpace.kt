@@ -49,12 +49,17 @@ class ActiveSpace(
         return true
     }
 
-    /** A group this login came back to (`GroupMemberOut`): it opens by itself when the owner's phone says so. */
+    /** A group this login came back to (`GroupMemberOut`): it opens by itself when the owner's phone says so ([openWaiting]). */
     fun openLater(groupId: String) = store.set(laterKey, groupId)
+
+    /**
+     * Opens the group from [openLater] if this login is in it now. Only the dashboard calls this, with nothing open
+     * on it: a personal entry that is half typed must never be saved in a group, where others see it.
+     */
+    fun openWaiting(): Boolean = store.get(laterKey)?.let(::switchTo) ?: false
 
     /** A group changed (pulled, left, deleted, this login removed): fall back to personal if it is gone. */
     fun recheck() {
-        store.get(laterKey)?.let { if (switchTo(it)) return }
         val picked = store.get(key) ?: return
         if (!isActiveMember(picked)) {
             store.set(key, null)

@@ -139,12 +139,16 @@ class GroupGuardedCloud(
         return changes.sortedBy(::rank) // stable: equal ranks keep their order
     }
 
-    /** When each former member left, as this phone knows it now. */
-    private fun leftAt(group: FamilyGroup, working: Map<SyncRowKey, SyncRowState>): Map<String, HybridLogicalClock> =
-        group.members.filter { it.isRemoved }.mapNotNull { member ->
+    /** See [GroupHistory], as this phone knows the members now. */
+    private fun history(group: FamilyGroup, working: Map<SyncRowKey, SyncRowState>, isFirst: Boolean) = GroupHistory(
+        group.members.filter { it.isRemoved || isFirst }.mapNotNull { member ->
             val key = SyncRowKey(GroupWire.MEMBERS_TABLE, GroupWire.memberRowUuid(groupId, member.uid))
-            (working[key] ?: store.row(key))?.clocks?.get(GroupWire.IS_REMOVED)?.let { member.uid to it }
-        }.toMap()
+            val clocks = (working[key] ?: store.row(key))?.clocks.orEmpty()
+            val until = if (member.isRemoved) clocks[GroupWire.IS_REMOVED]
+            else listOfNotNull(clocks[GroupWire.PERMISSIONS], clocks[GroupWire.ACCESS]).maxOrNull()
+            until?.let { member.uid to it }
+        }.toMap(),
+    )
 
     private fun judge(changes: List<SyncChange>, fromStart: Boolean): List<SyncChange> {
         var group = loadGroup()
@@ -155,7 +159,7 @@ class GroupGuardedCloud(
         var refusedUnknown = false
         val back = mutableMapOf<SyncRowKey, Set<String>>()
         // Read once, when the group's own rows are done: they come first ([order]).
-        var left: Map<String, HybridLogicalClock>? = null
+        var past: GroupHistory? = null
 
         val ownerUid = group?.ownerUid ?: changes.firstOrNull {
             it.table == GroupWire.GROUPS_TABLE && it.id == groupId
@@ -172,10 +176,11 @@ class GroupGuardedCloud(
                 GroupChangeVerdict(change, emptyMap())
             } else if (known != null) {
                 // The first download, and in a later read from the start the rows this phone never had.
+                val isFirst = !store.firstPullDone && !hasRows
                 val isHistory = takesHistory && change.table != GroupWire.GROUPS_TABLE && change.table != GroupWire.MEMBERS_TABLE &&
-                    (!store.firstPullDone && !hasRows || fromStart && store.row(key) == null)
-                if (isHistory && left == null) left = leftAt(known, working)
-                check(change, local, known, left.takeIf { isHistory })
+                    (isFirst || fromStart && store.row(key) == null)
+                if (isHistory && past == null) past = history(known, working, isFirst)
+                check(change, local, known, past.takeIf { isHistory })
             } else {
                 val started = bootstrap(change)
                 if (started != null) {
@@ -262,7 +267,7 @@ class GroupGuardedCloud(
         )
     }
 
-    private fun check(change: SyncChange, local: SyncRowState?, group: FamilyGroup, history: Map<String, HybridLogicalClock>?): GroupChangeVerdict {
+    private fun check(change: SyncChange, local: SyncRowState?, group: FamilyGroup, history: GroupHistory?): GroupChangeVerdict {
         val saver = normalize(change.savedBy)
         val isNewMemberRow = change.table == GroupWire.MEMBERS_TABLE && (local?.values?.isEmpty() ?: true)
 

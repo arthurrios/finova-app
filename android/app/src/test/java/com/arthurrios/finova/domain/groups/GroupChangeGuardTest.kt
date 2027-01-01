@@ -136,7 +136,7 @@ class GroupChangeGuardTest {
     @Test fun whatWasRightBeforeIsTakenInTheFirstDownload() {
         val made = change("transactions", mapOf("title" to text("Bread"), GroupWire.CREATED_BY to text(cadu)), caduPhone)
         val deleted = change("transactions", mapOf(SYNC_DELETED_FIELD to bool(true)), caduPhone)
-        val left = mapOf(cadu to clock(ownerPhone))
+        val left = GroupHistory(mapOf(cadu to clock(ownerPhone)))
         val after = change("transactions", mapOf("title" to text("Later"), GroupWire.CREATED_BY to text(cadu)), caduPhone, "T2")
         fun first(change: SyncChange, local: SyncRowState? = null) = GroupChangeGuard.check(change, local, group(), null, history = left)
         assertTrue(first(made).isClean)
@@ -145,7 +145,17 @@ class GroupChangeGuardTest {
         assertTrue("a row of someone else that they deleted", first(deleted, localRow(owner)).isClean)
         assertNull(check(deleted, localRow(owner)).accepted)
         // Dani could edit every row once; now only their own.
-        assertTrue(first(change("transactions", mapOf("amount" to int(5)), daniPhone), localRow(owner)).isClean)
+        val old = change("transactions", mapOf("amount" to int(5)), daniPhone)
+        val limited = GroupHistory(left.until + (dani to clock(ownerPhone)))
+        assertTrue(GroupChangeGuard.check(old, localRow(owner), group(), null, history = limited).isClean)
+        val refused = change("transactions", mapOf("amount" to int(6)), daniPhone)
+        assertNull("after the limit", GroupChangeGuard.check(refused, localRow(owner), group(), null, history = limited).accepted)
+
+        // One record: Cadu's row with a later edit. Bia may edit every row, Dani may not.
+        fun merged(editor: String) = SyncChange("transactions", "T3", made.values + ("amount" to int(7)), made.clocks + ("amount" to clock(editor)), 1)
+        fun judged(change: SyncChange) = GroupChangeGuard.check(change, null, group(GroupPermissions.fullAccess), null, history = left)
+        assertTrue(judged(merged(biaPhone)).isClean)
+        assertEquals(setOf("amount"), judged(merged(daniPhone)).refused.keys)
 
         val forged = change("transactions", mapOf("title" to text("X"), GroupWire.CREATED_BY to text(cadu)), daniPhone)
         assertNull("the maker is who made it", first(forged).accepted)
