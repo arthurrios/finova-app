@@ -41,6 +41,21 @@ class ActiveSpaceTest {
         assertTrue(store.map.isEmpty())
     }
 
+    @Test fun aGroupTheyCameBackToOpensByItself() {
+        val store = MapStore()
+        val member = mutableSetOf<String>()
+        val active = ActiveSpace("bruno", store, { it in member }, { { GroupRules.decide(it, "bruno", casa, true) } })
+        active.openLater("G1")
+        active.recheck()
+        assertNull("the owner's phone did not answer yet", active.groupId)
+        member += "G1"
+        active.recheck()
+        assertEquals("G1", active.groupId)
+        active.switchTo(null)
+        active.recheck()
+        assertNull("only once", active.groupId)
+    }
+
     @Test fun signOutResetsTheActiveSpaceToPersonal() {
         val store = MapStore()
         val active = ActiveSpace("bruno", store, { true }, { { GroupRules.decide(it, "bruno", casa, true) } })

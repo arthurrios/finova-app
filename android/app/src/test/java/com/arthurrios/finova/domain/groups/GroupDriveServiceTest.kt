@@ -299,6 +299,117 @@ open class GroupDriveServiceTest {
         assertEquals(true, ana.local.load(group.id)?.members?.first { it.uid == bruno.account }?.isRemoved)
     }
 
+    /** One member row per person for the life of the group: a return must open the old one again, on every phone. */
+    private fun comesBack(phone: Phone, group: FamilyGroup) {
+        fun isRemoved(on: Phone) = on.local.load(group.id)?.members?.first { it.uid == bruno.account }?.isRemoved
+        val invite = ana.service.invite(group.id, "bruno@gmail.com", ana.account)
+        ana.sync(group.id)
+        assertEquals("invited, not in yet", true, isRemoved(ana))
+        assertEquals("the new invite stays open", "writer", drive.role("g-bruno", DriveSlotPlace.folderId(folderOf(ana, group.id))))
+        phone.service.join(DriveGroupInvite.parse(invite.url)!!, phone.account, "Bruno")
+        assertEquals("only the owner's phone opens the group again", true, isRemoved(phone))
+        carla.sync(group.id)
+        assertEquals(true, isRemoved(carla))
+        for (each in listOf(ana, carla, phone, ana, carla, phone)) each.sync(group.id)
+        for (each in listOf(ana, carla, phone)) {
+            val member = each.local.load(group.id)?.activeMember(bruno.account)
+            assertNotNull("${each.account} sees Bruno as a member again", member)
+            assertTrue(phone.local.deviceId in member!!.deviceIds)
+        }
+        assertEquals("writer", drive.role("g-bruno", DriveSlotPlace.folderId(folderOf(ana, group.id))))
+        val back = phone.addTransaction("Back", group.id)
+        phone.sync(group.id)
+        ana.sync(group.id)
+        carla.sync(group.id)
+        assertEquals("Back", ana.title(group.id, back))
+        assertEquals("Back", carla.title(group.id, back))
+        // Removed again: out again, and not let in by the older note.
+        ana.service.removeMember(group.id, bruno.account, ana.account)
+        for (each in listOf(ana, carla, ana)) each.sync(group.id)
+        assertEquals(true, isRemoved(ana))
+        assertNull(drive.role("g-bruno", DriveSlotPlace.folderId(folderOf(ana, group.id))))
+    }
+
+    /** Marked removed with no internet: still in the folder. Her phone may say what it wants, nothing opens. */
+    @Test fun aRemovedMemberCanNotLetThemselfIn() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        val out = ana.local.load(group.id)!!.activeMember(bruno.account)!!.copy(isRemoved = true)
+        ana.local.saveMember(out, group.id, ana.account)
+        GroupMemberOut.knock(group.id, bruno.account, bruno.account, bruno.local)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        assertEquals(true, ana.local.load(group.id)!!.members.first { it.uid == bruno.account }.isRemoved)
+        assertNull("taken out of the folder now", drive.role("g-bruno", DriveSlotPlace.folderId(folderOf(ana, group.id))))
+
+        // Invited again. A changed app writes "not removed" itself: only the owner's word counts.
+        val invite = ana.service.invite(group.id, "bruno@gmail.com", ana.account)
+        bruno.service.join(DriveGroupInvite.parse(invite.url)!!, bruno.account, "Bruno")
+        bruno.local.saveMember(out.copy(isRemoved = false), group.id, bruno.account)
+        bruno.sync(group.id)
+        carla.sync(group.id)
+        assertEquals(true, carla.local.load(group.id)!!.members.first { it.uid == bruno.account }.isRemoved)
+    }
+
+    /** Removed with no internet, then invited again before the next sync. */
+    @Test fun aNewInviteRightAfterAnOfflineRemovalWorks() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        ana.local.saveMember(ana.local.load(group.id)!!.activeMember(bruno.account)!!.copy(isRemoved = true), group.id, ana.account)
+        comesBack(bruno, group)
+    }
+
+    @Test fun aMemberWhoLeftComesBackWithANewInvite() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        bruno.service.leave(group.id, bruno.account)
+        ana.sync(group.id)
+        carla.sync(group.id)
+        comesBack(bruno, group)
+    }
+
+    @Test fun aRemovedMemberComesBackWithANewInvite() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        ana.service.removeMember(group.id, bruno.account, ana.account)
+        carla.sync(group.id)
+        bruno.sync(group.id)
+        comesBack(bruno, group)
+    }
+
+    @Test fun aMemberComesBackOnANewPhone() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        bruno.service.leave(group.id, bruno.account)
+        ana.sync(group.id)
+        carla.sync(group.id)
+        comesBack(Phone("000000b2", bruno.account, FakeDriveUser(drive, "g-bruno")), group)
+    }
+
+    /** A sync that waited, or starts in the middle of a leave, must not write the group on the phone again. */
+    @Test fun aSyncDuringALeaveBringsNothingBack() {
+        val (group, _) = casaWithMembers(bruno)
+        val target = bruno.local.zone(group.id, bruno.account)!!
+        var other: Thread? = null
+        val started = java.util.concurrent.CountDownLatch(1)
+        val hooked = object : DriveGroupBackend by bruno.google {
+            override fun myPermissionId(): String {
+                if (other == null) other = kotlin.concurrent.thread { started.countDown(); bruno.runner.run(target, bruno.account) }
+                started.await()
+                Thread.sleep(200) // time for that run, when nothing holds it
+                return bruno.google.myPermissionId()
+            }
+            override fun removePermission(folderId: String, permissionId: String) {
+                assertEquals("no run in the middle", Thread.State.BLOCKED, other!!.state)
+                bruno.google.removePermission(folderId, permissionId)
+            }
+        }
+        val service = GroupDriveService(bruno.local, { hooked }, bruno.keys, runGroup = bruno.runner::run, backup = { true }, canOwnGroups = { true })
+        service.leave(group.id, bruno.account)
+        // Still open in Google for a moment: the run must not even look.
+        drive.folders.values.single().access["g-bruno"] = "writer"
+        other!!.join()
+        assertEquals(0, bruno.groupRows(group.id))
+        bruno.runner.run(target, bruno.account)
+        assertEquals(0, bruno.groupRows(group.id))
+        assertNull(bruno.local.zone(group.id, bruno.account))
+    }
+
     @Test fun theOwnerCanNotLeave() {
         val (group, _) = casaWithMembers(bruno)
         assertTrue(runCatching { ana.service.leave(group.id, ana.account) }.exceptionOrNull() is GroupServiceException.NotAllowed)

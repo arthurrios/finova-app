@@ -1684,6 +1684,7 @@
     <string name="groups_join_subtitle">%s convidou você</string>
     <string name="groups_join_subtitle_noOwner">Você foi convidado para um grupo familiar</string>
     <string name="groups_join_title">Entrar em %s?</string>
+    <string name="groups_join_waiting">%1$s abre sozinho assim que o celular de %2$s ficar online.</string>
     <string name="groups_leave_confirm">Sair</string>
     <string name="groups_leave_footer">Sair remove o grupo deste celular depois de um backup. O que você lançou fica no grupo.</string>
     <string name="groups_leave_message">Sair de %s? O grupo sai deste celular (um backup é feito antes). Seus dados pessoais não são alterados.</string>

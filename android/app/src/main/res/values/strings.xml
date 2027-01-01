@@ -1681,6 +1681,7 @@
     <string name="groups_join_subtitle">%s invited you</string>
     <string name="groups_join_subtitle_noOwner">You were invited to a family group</string>
     <string name="groups_join_title">Join %s?</string>
+    <string name="groups_join_waiting">%1$s opens by itself as soon as %2$s\'s phone is online.</string>
     <string name="groups_leave_confirm">Leave</string>
     <string name="groups_leave_footer">Leaving removes the group from this phone after a backup. Your rows stay in the group.</string>
     <string name="groups_leave_message">Leave %s? The group leaves this phone (a backup is taken first). Your personal data is not touched.</string>

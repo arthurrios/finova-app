@@ -76,11 +76,14 @@ sealed interface JoinState {
     data object Invited : JoinState
     data class Joining(val downloaded: Int) : JoinState
     data class Failed(val message: Text) : JoinState
+    /** Back in a group this person left: it opens when the owner's phone answers. */
+    data object Waiting : JoinState
 }
 
 @Composable
 fun GroupJoinScreen(link: String, onClose: () -> Unit, onJoined: (String) -> Unit) {
-    val groups = LocalContext.current.appContainer.groups
+    val container = LocalContext.current.appContainer
+    val groups = container.groups
     val invite = remember(link) { DriveGroupInvite.parse(link) }
     val busy = remember { mutableStateOf(false) }
     val message = remember { mutableStateOf<GroupMessage?>(null) }
@@ -112,8 +115,14 @@ fun GroupJoinScreen(link: String, onClose: () -> Unit, onJoined: (String) -> Uni
                     withContext(Dispatchers.Main) { state = JoinState.Failed(GroupErrors.joinMessage(e)) }
                     return@run
                 }
+                val isIn = groups.local(account).load(invite.groupId)?.activeMember(account) != null
                 withContext(Dispatchers.Main) {
                     askAlerts()
+                    if (!isIn) {
+                        container.activeSpace().openLater(invite.groupId)
+                        state = JoinState.Waiting
+                        return@withContext
+                    }
                     onJoined(invite.groupId)
                 }
             }
@@ -128,6 +137,14 @@ fun GroupJoinScreen(link: String, onClose: () -> Unit, onJoined: (String) -> Uni
         },
     )
     GroupMessageDialog(message)
+    if (state == JoinState.Waiting) {
+        AlertDialog(
+            onDismissRequest = onClose,
+            title = { Text(stringResource(R.string.groups_join_done)) },
+            text = { Text(stringResource(R.string.groups_join_waiting, invite.groupName, invite.ownerName.ifEmpty { stringResource(R.string.groups_denied_theOwner) })) },
+            confirmButton = { TextButton(onClick = onClose) { Text(stringResource(android.R.string.ok)) } },
+        )
+    }
 }
 
 /** The join screen body (also drawn by the screenshot tests). */
@@ -155,7 +172,7 @@ fun GroupJoinContent(groupName: String, ownerName: String, state: JoinState, bus
                 style = FinovaType.TextSM, color = FinovaColors.Gray600,
             )
             is JoinState.Failed -> Text(text(now.message), style = FinovaType.TextSM, color = FinovaColors.MainRed)
-            JoinState.Invited -> {}
+            JoinState.Invited, JoinState.Waiting -> {}
         }
         Button(
             onClick = onJoin,

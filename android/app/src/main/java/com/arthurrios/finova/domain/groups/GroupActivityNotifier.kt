@@ -424,7 +424,11 @@ object GroupActivityNotifier {
                 rows.all { it.first == Kind.ADDED } -> Kind.ADDED
                 else -> Kind.EDITED
             }
-            val (_, row, before) = rows.firstOrNull { it.first == kind } ?: rows[0]
+            // A repeat changed from one month on also ends its older months, with the amount they had: tell a
+            // month with a new amount.
+            val told = rows.filter { it.first == kind }.sortedBy { int(it.second.values["month_date"]) ?: 0 }
+            val (_, row, before) = told.firstOrNull { (_, now, old) -> old != null && old.values["allocated_amount"] != now.values["allocated_amount"] }
+                ?: told.firstOrNull() ?: rows[0]
             val sentence = sentence(table, kind, row, before, maker, group, text, lookup) ?: continue
             val one = example(table, row, maker, sentence, kind, group, text, lookup)
             val label = if (rows.size > 1) text.format("groups.activity.example.recurring", one.label, rows.size.toString()) else one.label

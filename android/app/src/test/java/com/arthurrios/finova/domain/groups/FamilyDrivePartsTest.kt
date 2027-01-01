@@ -224,6 +224,71 @@ class FamilyDrivePartsTest {
         assertNull(mom.local.load(GROUP))
     }
 
+    /** The person leaves at every step of getting a limited role: nothing of the group stays or comes back. */
+    @Test fun aLimitedPersonWhoLeavesGetsNothingBack() {
+        for (step in 0..3) {
+            start(ana, mom)
+            limit(ana)
+            if (step >= 1) round(ana)
+            if (step >= 2) round(dad)
+            if (step >= 3) round(ana)
+            ana.service.leave(GROUP, ana.account)
+            repeat(3) {
+                round(ana, dad, mom)
+                assertNull("step $step", ana.local.load(GROUP))
+                assertNull("step $step", ana.zone)
+                assertTrue("step $step", ana.local.allRows(GROUP, ana.account).isEmpty())
+                ana.service.adoptListedFolders(ana.account)
+            }
+            assertNull("step $step", ana.zone)
+            assertEquals("step $step", true, dad.local.load(GROUP)!!.members.first { it.uid == ana.account }.isRemoved)
+            assertEquals("step $step: no part left", 0, drive.folders.values.count { it.isPart && !it.trashed })
+            dad.service.deleteGroup(GROUP, dad.account)
+            round(mom)
+        }
+    }
+
+    @Test fun aLimitedPersonWhoLeftComesBack() {
+        start(ana, mom)
+        limit(ana); round(ana, dad)
+        ana.service.leave(GROUP, ana.account)
+        round(dad, mom)
+        val invite = dad.service.invite(GROUP, "ana@gmail.com", dad.account)
+        ana.service.join(DriveGroupInvite.parse(invite.url)!!, ana.account, "ana")
+        round(dad, ana, dad, mom, ana)
+        assertNotNull(dad.local.load(GROUP)!!.activeMember(ana.account))
+        assertNotNull(mom.local.load(GROUP)!!.activeMember(ana.account))
+        assertTrue("limited still: their own part", ana.zone!!.isPart)
+        assertEquals(setOf("Groceries"), ana.titles())
+        ana.add("Bus")
+        round(ana, dad, mom)
+        assertTrue("Bus" in dad.titles() && "Bus" in mom.titles())
+        assertNull(drive.role("g-ana", DriveSlotPlace.folderId(dad.zone!!.driveFolderId!!)))
+    }
+
+    /** Seen on two iPhones, 2027-01-01: the part that waits its day brought the group back after "Leave". */
+    @Test fun leavingSoonAfterTeenLeavesThePartToo() {
+        start(ana, mom)
+        limit(ana); round(ana, dad)
+        limit(ana, FamilyAccess.of(FamilyPreset.PARTNER)); round(ana, dad)
+        val part = drive.folders.entries.single { it.value.isPart }
+        assertFalse(ana.zone!!.isPart)
+        assertEquals("the part still waits", "writer", drive.role("g-ana", part.key))
+        ana.service.leave(GROUP, ana.account)
+        assertTrue(drive.folders.keys.all { drive.role("g-ana", it) == null })
+        ana.sync()
+        assertNull(ana.zone)
+        assertEquals(setOf("Groceries", "Secret"), dad.titles())
+    }
+
+    /** They leave before their phone moved to the part: that one goes too. */
+    @Test fun leavingBeforeTheFirstPartLeavesItToo() {
+        start(ana, mom)
+        limit(ana)
+        ana.service.leave(GROUP, ana.account)
+        assertTrue(drive.folders.keys.all { drive.role("g-ana", it) == null })
+    }
+
     @Test fun theOwnersSecondPhoneKeepsThePartToo() {
         start(ana)
         limit(ana); round(ana, dad)

@@ -251,3 +251,20 @@ while it is open, also one from another screen at the same moment (rare, accepte
 - Shared card (`access.cards`): the person gets the card without its limit, and the dates of its statements. They see
   their own purchases and installments (`FamilyCardViewController`), never the bill.
 - Needs the same currency on both sides. Android: built for version 33.
+
+## A person who comes back (2027-01-01)
+
+There is one member row per person for the life of a group, so a person who left or was removed returns to the
+same row. Nothing new is synced, and the guard did not change: a removed person's own "not removed" is refused.
+
+- Only the owner's phone writes `is_removed` = false, and nothing else on the row: role, limits and name stay.
+- It notes, for itself only, that a removed person is really out of the iCloud share or the Drive folder:
+  `SyncState` key `group_member_out@<icloud|drive>:<groupId>:<cloudId>`. In again after that note = invited again.
+  In without the note = not out yet: taken out, and noted.
+- The returning phone adds its device id and sends `joined_at` again with a new clock and the same value. The
+  others refuse it; for the owner's phone it is the sign to look. Until then the join screen says the group opens
+  by itself.
+- Known limit: a person who returns with another Apple or Google account stays out.
+- Who leaves gives up every place of the group they can open, a limited person's part too.
+
+Code: `GroupMemberOut` (both apps).

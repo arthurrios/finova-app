@@ -30,6 +30,7 @@ class ActiveSpace(
     }
 
     private val key = KEY_PREFIX + account
+    private val laterKey = LATER_PREFIX + account
     private val _space = MutableStateFlow(resolve())
 
     /** The active space; screens that read data are rebuilt when it changes. */
@@ -43,12 +44,17 @@ class ActiveSpace(
     fun switchTo(groupId: String?): Boolean {
         if (groupId != null && !isActiveMember(groupId)) return false
         store.set(key, groupId)
+        store.set(laterKey, null)
         publish(groupId)
         return true
     }
 
+    /** A group this login came back to (`GroupMemberOut`): it opens by itself when the owner's phone says so. */
+    fun openLater(groupId: String) = store.set(laterKey, groupId)
+
     /** A group changed (pulled, left, deleted, this login removed): fall back to personal if it is gone. */
     fun recheck() {
+        store.get(laterKey)?.let { if (switchTo(it)) return }
         val picked = store.get(key) ?: return
         if (!isActiveMember(picked)) {
             store.set(key, null)
@@ -59,6 +65,7 @@ class ActiveSpace(
     /** Sign-out: forget the pick, back to personal. */
     fun reset() {
         store.set(key, null)
+        store.set(laterKey, null)
         publish(null)
     }
 
@@ -76,5 +83,6 @@ class ActiveSpace(
 
     companion object {
         const val KEY_PREFIX = "activeSpace_"
+        private const val LATER_PREFIX = "activeSpaceLater_"
     }
 }

@@ -205,6 +205,14 @@ class GroupBulkAlertTest {
         assertNull(body(delete)[0].body, body(delete)[0].headline)
     }
 
+    /** Seen 2027-01-01: 710 changed to 600 from a month on was told with the amount of an older month. */
+    @Test fun aRepeatChangedFromAMonthOnTellsTheNewAmount() {
+        val older = (1..3).map { Change("a$it", allocation(it, 71_000), allocation(it, 71_000) + ("end_date" to i(1)), table = "budget_allocations") }
+        val newer = (4..6).map { Change("f$it", allocation(it, 71_000), allocation(it, 60_000), table = "budget_allocations") }
+        val told = body(older + newer).single().body
+        assertTrue(told, "600" in told && "710" !in told)
+    }
+
     @Test fun aStatementPaymentIsTheStatementPaidAndThePaymentRow() {
         val statement = Change("s1", mapOf("credit_card_uuid" to t("c1"), "is_paid" to no()),
             mapOf("credit_card_uuid" to t("c1"), "is_paid" to yes()), table = "credit_card_statements")

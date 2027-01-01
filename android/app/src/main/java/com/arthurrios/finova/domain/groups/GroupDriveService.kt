@@ -221,7 +221,9 @@ class GroupDriveRunner(
     /** [bridge]: the older folder of a group that moved, kept in step by the owner's phone. */
     fun run(target: GroupZoneTarget, account: String, bridge: Boolean = false): SyncRunReport = synchronized(lock) {
         val current = local.zone(target.groupId, account)
-        // The group moved, or left this phone, while this run waited: the list it came from is old.
+        // The person left the group while this run waited: its rows must not come back.
+        if (!bridge && current == null) return SyncRunReport()
+        // The group moved while this run waited: the list it came from is old.
         if (!bridge && current != target && current?.isSlots == true && target.isOlderDrive) return SyncRunReport()
         val google = backend() ?: throw DriveSyncException("Google Drive is not connected", 401)
         val groupId = target.groupId
@@ -290,6 +292,16 @@ class GroupDriveRunner(
             restamped = runCatching { notices.prepare(target, account) }
                 .onFailure { log("Notice data not written: $it") }.getOrDefault(false) || restamped
         }
+        // Someone who was out of the group took a new invite. Before the parts: a limited person gets theirs again.
+        if (store.firstPullDone && !bridge && target.ownedHere) {
+            val rows = (report.changed + guarded.refusals.keys).filter { it.table == GroupWire.MEMBERS_TABLE }.map { it.id }.toSet()
+            val back = runCatching {
+                local.load(groupId)?.let { group ->
+                    GroupMemberOut.takeBack(rows, group, account, local) { google.permissions(target.driveFolderId.orEmpty()).map { it.id }.toSet() }
+                }
+            }.onFailure { log("A person's return waits: $it") }.getOrNull().orEmpty()
+            if (back.isNotEmpty()) { restamped = true; onApplied(back) }
+        }
         if (store.firstPullDone && !bridge) {
             val hasNews = fromParts.isNotEmpty() || restamped || report.changed.isNotEmpty() || report.pushedChanges > 0
             val step = runCatching { family.after(target, account, hasNews, report.changed) }
@@ -310,7 +322,8 @@ class GroupDriveRunner(
                 if (more.isNotEmpty()) local.restamp(key, more, clock)
             }
         }
-        if (target.ownedHere && report.changed.any { it.table == GroupWire.MEMBERS_TABLE }) {
+        // Also when someone was marked removed without Google (no internet then).
+        if (target.ownedHere && (report.changed.any { it.table == GroupWire.MEMBERS_TABLE } || !bridge && GroupMemberOut.isOwed(groupId, local))) {
             runCatching { onMembersChanged(groupId, account) }.onFailure { log("Folder access not updated: $it") }
         }
         if (report.changed.isNotEmpty()) {
@@ -434,6 +447,8 @@ class GroupDriveService(
         decide(GroupAction.Invite, account, group(groupId))
         val folder = target.driveFolderId ?: throw GroupServiceException.UnknownGroup()
         val trimmed = email.trim()
+        // A person removed while offline must be out first, or the new invite would look like the old access.
+        if (target.ownedHere && GroupMemberOut.isOwed(groupId, local)) applyFolderPermissions(groupId, account)
         if (trimmed.isNotEmpty()) backend().share(folder, trimmed, DriveShareRole.WRITER)
         return inviteLink(groupId, account)
     }
@@ -455,7 +470,8 @@ class GroupDriveService(
      * Joins from an invite link: Google must show the folder to this account, and its owner must be
      * the one the link names. Then a full pull, then this login's member row (`cloud_id` = this
      * Google account: the join proof other phones check against Google's owner stamp), then a send.
-     * A second phone of a member only adds its id.
+     * A second phone of a member only adds its id. A person who was in the group before waits for the
+     * owner's phone ([GroupMemberOut]): until then they are not an active member here.
      */
     fun join(invite: DriveGroupInvite, account: String, memberName: String): SyncRunReport {
         val backend = backend()
@@ -491,10 +507,11 @@ class GroupDriveService(
 
         val existing = local.loadMembers(invite.groupId).firstOrNull { it.uid == account }
         val member = existing ?: GroupMember.create(uid = account, name = memberName, cloudId = cloudId)
-        if (existing == null || local.deviceId !in member.deviceIds) {
+        if (existing == null || local.deviceId !in member.deviceIds || member.isRemoved) {
             if (!local.saveMember(member.copy(deviceIds = member.deviceIds + local.deviceId), invite.groupId, account)) {
                 throw GroupServiceException.WriteFailed("own member row")
             }
+            if (member.isRemoved) GroupMemberOut.knock(invite.groupId, account, account, local)
             runCatching { runGroup(target, account) }.onFailure { log("Member row send waits: $it") }
         }
         keys.load(invite.groupId)?.currentKey?.let { relay.joinGroup(invite.groupId, GroupDriveCrypto.joinSecret(it)) }
@@ -754,6 +771,8 @@ class GroupDriveService(
             val permission = byId[cloudId] ?: continue
             if (permission.role == "owner") continue
             if (member.isRemoved) {
+                // Was out, and has the folder again: invited again. The run opens the group when they join.
+                if (GroupMemberOut.isOut(cloudId, groupId, local)) continue
                 backend.removePermission(folder, cloudId)
                 removed += member
                 continue
@@ -761,6 +780,7 @@ class GroupDriveService(
             val wanted = if (member.isViewOnly) DriveShareRole.READER else DriveShareRole.WRITER
             if (permission.role != wanted.wire) backend.setRole(folder, cloudId, wanted)
         }
+        GroupMemberOut.note(group, local)
         if (removed.isEmpty()) return
         val older = olderFolders(groupId)
         for (place in older) for (id in removed.mapNotNull { it.cloudId }) {
@@ -827,9 +847,10 @@ class GroupDriveService(
 
     /**
      * A member leaves: marks their member row removed (sent if Google answers), gives up the folder
-     * access, then removes the group from this device (backup first, no tombstones).
+     * access, then removes the group from this device (backup first, no tombstones). No other run may
+     * start in between: it would write the rows again after they went.
      */
-    fun leave(groupId: String, account: String) {
+    fun leave(groupId: String, account: String): Unit = GroupDriveRunner.exclusive {
         val target = target(groupId, account)
         val group = group(groupId)
         decide(GroupAction.Leave, account, group)
@@ -845,7 +866,8 @@ class GroupDriveService(
             val me = backend.myPermissionId()
             val older = olderFolders(groupId)
             backend.removePermission(folder, me)
-            for (place in older) runCatching { backend.removePermission(place, me) }
+            for (place in older + parts?.leftPlaces(target, account).orEmpty()) runCatching { backend.removePermission(place, me) }
+            parts?.forgetLeftPlaces(groupId)
         }
         relay.leaveGroup(groupId)
         webAccess?.remove(groupId, account)
@@ -858,7 +880,7 @@ class GroupDriveService(
      * Owner only: deletes the group for everyone (the folder goes to the owner's Drive trash).
      * Members' phones see the folder go and remove the group locally.
      */
-    fun deleteGroup(groupId: String, account: String) {
+    fun deleteGroup(groupId: String, account: String): Unit = GroupDriveRunner.exclusive {
         val target = target(groupId, account)
         decide(GroupAction.DeleteGroup, account, group(groupId))
         val folder = target.driveFolderId
@@ -911,7 +933,7 @@ class GroupDriveService(
      * After the account is gone: an owned Drive group is trashed; a joined one is left (member row
      * marked "Former member", Transparent copies tombstoned, folder access given up).
      */
-    fun finish(exit: GroupExit, account: String) {
+    fun finish(exit: GroupExit, account: String): Unit = GroupDriveRunner.exclusive {
         // First, before any cloud step can fail (offline).
         if (exit.deletes) notices.deleteOwner(exit.groupId)
         val backend = backend()

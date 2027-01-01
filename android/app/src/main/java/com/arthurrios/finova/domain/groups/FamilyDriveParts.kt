@@ -467,12 +467,24 @@ class FamilyDriveParts(
         keys.remove(groupId)
         keys.save(chain.held, groupId)
         local.registerZone(next, account)
+        old.driveFolderId?.let { local.setState("$LEFT$groupId:${folder(it)}", it) }
+        local.setState("$LEFT$groupId:${folder(invite.folderId)}", null)
         GroupCopying.start(local, groupId, account)
         run(next)
         if (putBack(next, account)) run(next)
         log("[Family] ${groupId.take(8)}: this phone now uses ${if (next.isPart) "its own part" else "the whole group"}")
         return true
     }
+
+    /**
+     * The other places of the group this person's Google account may still open: the ones this phone moved away
+     * from (a part stays a day for their other phones), and the one it did not move to yet. Who leaves gives
+     * them all up.
+     */
+    fun leftPlaces(target: GroupZoneTarget, account: String): List<String> =
+        local.stateKeys("$LEFT${target.groupId}:").mapNotNull(local::state) + listOfNotNull(next(target, account)?.folderId)
+
+    fun forgetLeftPlaces(groupId: String) = local.stateKeys("$LEFT$groupId:").forEach { local.setState(it, null) }
 
     private class MemoryKeys(var held: GroupKeyChain) : GroupKeyStore {
         override fun load(groupId: String): GroupKeyChain = held
@@ -579,6 +591,7 @@ class FamilyDriveParts(
 
     companion object {
         const val PART = "family_drive_part:"
+        private const val LEFT = "family_left_place:"
         private const val SHARED = "family_drive_shared:"
         /** The tables a part can hold, apart from the group and its people. */
         private val PART_TABLES = setOf(
