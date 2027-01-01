@@ -94,7 +94,7 @@ export function allWallets(data: Data, today: string, skip: ReadonlySet<string> 
     for (const [k, c] of seen) if (k === '') budgets[m] = c; else (allocations[m] ??= {})[k] = c;
   }
   return {
-    data: { ...data, txs, closed, budgets, allocations, about: {}, purses: undefined, wallets: [{ ...main, opening: used.reduce((a, w) => a + into(w.opening, w.currency), 0) }] },
+    data: { ...data, txs, early: data.early?.filter((t) => shown(t.wallet)).map((t) => ({ ...t, wallet: main.id, at: open.get(t.wallet)!.name, cents: into(t.cents, open.get(t.wallet)!.currency) })), closed, budgets, allocations, about: {}, purses: undefined, wallets: [{ ...main, opening: used.reduce((a, w) => a + into(w.opening, w.currency), 0) }] },
     leftOut: [...leftOut], loose, about: used.some((w) => w.currency !== main.currency) || purses.some((p) => p.currency !== main.currency && !!rate(p.currency) && (p.wallet ? !skip.has(p.wallet) : !gone(p.currency))),
   };
 }

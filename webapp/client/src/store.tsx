@@ -8,13 +8,14 @@ import { sample, todayIso } from './sample';
 import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import * as write from './write';
+import { firstOpen, moveTo, withOwners, without } from './accounts';
 import { ALL, allWallets } from './all';
 import { MAIN, putPlan, type PlanSet } from './split';
 
 export interface Me { id?: string; name: string; email: string; features: string[] }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'card' } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'card' } | { kind: 'account'; card: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string }
 
 const KEY = 'nituva-test-data-1';
@@ -31,7 +32,7 @@ function load(today: string): Data {
 export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void; /** Opens the page of an invite link. Missing when this person may not join on the web. */ join?: (i: Invite) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
-const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'pay', 'transfer', 'wallet', 'invite', 'new'];
+const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'account', 'pay', 'transfer', 'wallet', 'invite', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
   const real = source.real, saver = real?.saver;
@@ -85,7 +86,7 @@ function useStoreValue(me: Me, source: Source) {
       return;
     }
     const before = latest.current;
-    put(edit(before));
+    put(withOwners(edit(before)));
     setToast({ text, undo: () => { put(before); setToast(null); } });
   }, [real, saver, today]);
 
@@ -152,7 +153,15 @@ function useStoreValue(me: Me, source: Source) {
     addWallet(w: write.WalletForm) { change(`${w.name} was added`, (d) => ({ ...d, wallets: [...d.wallets, { id: crypto.randomUUID(), name: w.name, currency: w.currency, opening: w.opening }] }), (g) => write.addWallet(g, w)); },
     editWallet(id: string, to: { name: string; opening: number }) { change('Saved', (d) => ({ ...d, wallets: d.wallets.map((w) => (w.id === id ? { ...w, ...to } : w)) }), (g) => write.editWallet(g, id, to)); },
     nameMain(name: string) { change('Saved', (d) => ({ ...d, wallets: d.wallets.map((w) => (w.main ? { ...w, name: name || 'Main' } : w)) }), () => write.nameMain(name)); },
-    deleteWallet(id: string, name: string) { change(`${name} was deleted`, (d) => { const moves = new Set(d.txs.filter((t) => t.wallet === id && t.move).map((t) => t.move)); return { ...d, wallets: d.wallets.filter((w) => w.id !== id), txs: d.txs.filter((t) => t.wallet !== id && !(t.move && moves.has(t.move))) }; }, (g) => write.deleteWallet(g, id)); },
+    deleteWallet(id: string, name: string) {
+      const d = latest.current, cards = d.cards.filter((c) => c.accounts?.includes(id)).map((c) => ({ id: c.id, accounts: without(c.accounts, id, firstOpen(d, c, today).closing) })), moves = new Set(d.txs.filter((t) => t.wallet === id && t.move).map((t) => t.move));
+      change(`${name} was deleted`, (x) => ({ ...x, cards: x.cards.map((c) => { const to = cards.find((y) => y.id === c.id); return to ? { ...c, accounts: to.accounts ?? undefined } : c; }), wallets: x.wallets.filter((w) => w.id !== id), txs: x.txs.filter((t) => t.card || (t.wallet !== id && !(t.move && moves.has(t.move)))) }), (g) => write.deleteWallet(g, id, cards));
+    },
+    /** The card goes to another wallet from its first open statement. */
+    moveCard(id: string, wallet: string) {
+      const d = latest.current, card = d.cards.find((c) => c.id === id)!, to = d.wallets.find((w) => w.id === wallet)!, accounts = moveTo(card.accounts, to.main ? 'main' : to.id, firstOpen(d, card, today).closing);
+      change(`${card.name} now belongs to ${to.name}`, (x) => ({ ...x, cards: x.cards.map((c) => (c.id === id ? { ...c, accounts: accounts ?? undefined } : c)) }), () => write.setAccounts(id, accounts));
+    },
     async takeBack() {
       if (!saver || !real) return;
       try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency, saver.member?.group).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }

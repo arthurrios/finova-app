@@ -1,5 +1,6 @@
 // Turns the synced tables of the phone apps into what the web screens read. Only reading: each rule
 // says which Swift file it follows, so the web and the phone show the same numbers.
+import { ownerOf } from './accounts';
 import type { Row, Tables } from './drive';
 import { asksFrom, familyFrom, isWaiting, linkFrom, repeatText, type Ask, type Person } from './family';
 import { iso, ledger, monthOf, type Card, type Data, type Month, type Purse, type Tx, type Wallet } from './model';
@@ -55,7 +56,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   // Statements first: a deleted card whose statements have purchases still counts (CreditCardService.deletedCards).
   const list = rows('credit_card_statements').map(([id, r]) => ({ id, card: str(r.credit_card_uuid), closing: day(r.closing_date), due: day(r.due_date), isPaid: yes(r.is_paid), paidOn: r.paid_date ? day(r.paid_date) : undefined }));
   const cards: Card[] = rows('credit_cards').sort(([, a], [, b]) => num(b.is_default) - num(a.is_default) || num(a.created_at) - num(b.created_at))
-    .map(([id, r]) => ({ id, name: str(r.name), last4: str(r.last_four_digits), brand: BRAND[str(r.card_brand)] ?? '', color: str(r.card_color), closes: num(r.closing_day), due: num(r.due_day), limit: num(r.credit_limit), main: yes(r.is_default) || undefined }));
+    .map(([id, r]) => ({ id, name: str(r.name), last4: str(r.last_four_digits), brand: BRAND[str(r.card_brand)] ?? '', color: str(r.card_color), closes: num(r.closing_day), due: num(r.due_day), limit: num(r.credit_limit), main: yes(r.is_default) || undefined, ...(str(r.accounts) ? { accounts: str(r.accounts) } : {}) }));
   for (const s of list) if (s.card && !cards.some((c) => c.id === s.card)) cards.push({ id: s.card, name: 'Deleted Card', last4: '', brand: '', color: 'black', closes: 1, due: 1, limit: 0, gone: true });
 
   const family = group ? familyFrom(tables, group, cat, (id) => cards.find((c) => c.id === id && !c.gone)?.name) : undefined;
@@ -114,6 +115,20 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   const mainName = (group ? '' : str(tables.settings?.get(SETTING.mainName)?.value).trim()) || 'Main';
   const wallets: Wallet[] = [{ id: MAIN, name: mainName, currency, opening: 0, main: true }, ...rows('wallets').filter(([, r]) => !yes(r.is_archived)).sort(([, a], [, b]) => num(a.sort_order) - num(b.sort_order) || num(a.created_at) - num(b.created_at))
     .map(([id, r]) => ({ id, name: str(r.name), currency: str(r.currency).toUpperCase(), opening: num(r.opening_balance_minor) }))];
+  // Whose each card row is. A payment or an early payment has no card of its own, so it follows the statement it is for.
+  const archived = rows('wallets').filter(([, r]) => yes(r.is_archived) && str(r.currency).toUpperCase() === currency).map(([id]) => id), whole = { wallets, archived };
+  if (cards.some((c) => c.accounts)) {
+    const all = [...txs, ...early], byId = new Map(list.map((s) => [s.id, s])), paying = new Map<string, string>(), settling = new Map<string, { closing: string; owner: string }>();
+    for (const t of all) {
+      if (!t.card) continue;
+      const st = byId.get(t.stmt ?? str(tables.transactions.get(t.id)?.statement_uuid)), r = tables.transactions.get(t.id)!;
+      t.wallet = ownerOf(whole, cards.find((c) => c.id === t.card)?.accounts, st && monthOf(st.closing));
+      if (str(r.statement_payment_uuid)) paying.set(str(r.statement_payment_uuid), t.wallet);
+      const by = str(r.settled_by_transaction_uuid);
+      if (by && st && st.closing < (settling.get(by)?.closing ?? '9')) settling.set(by, { closing: st.closing, owner: t.wallet });
+    }
+    for (const t of all) if (!t.card) t.wallet = paying.get(t.id) ?? settling.get(t.id)?.owner ?? t.wallet;
+  }
   const name = new Map(rows('wallets').map(([id, r]) => [id, str(r.name)]));
   const sender = new Map<string, string>();
   for (const [, r] of entries) if (str(r.kind) === 'transfer_out') sender.set(str(r.transfer_uuid), name.get(str(r.wallet_uuid)) ?? '');
@@ -147,6 +162,8 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
     if (rate > 0 && num(r.date) >= (rated[w.currency] ?? 0)) { rated[w.currency] = num(r.date); rates[w.currency] = rate / 1e6; }
   }
 
+  for (const t of txs) if (t.cents < 0 && !t.transfer && archived.includes(t.wallet)) closed.push({ ...t, was: { cents: t.cents, cur: currency } });
+
   const budgets: Data['budgets'] = {}, allocations: Data['allocations'] = {}, about: NonNullable<Data['about']> = {};
   for (const [, r] of rows('budgets')) budgets[monthFrom(r.month_date)] = num(r.amount);
   for (const [, r] of rows('budget_allocations')) { const m = (allocations[monthFrom(r.month_date)] ??= {}), c = cat(r.category_key); m[c] = (m[c] ?? 0) + num(r.allocated_amount);
@@ -160,7 +177,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
 
   const out = group ? '' : str(tables.settings?.get(SETTING.walletsOut)?.value);
   const preset = group ? '' : str(tables.settings?.get(SETTING.walletSplit)?.value);
-  const data: Data = { ...(preset ? { preset } : {}), ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
+  const data: Data = { ...(archived.length ? { archived } : {}), ...(preset ? { preset } : {}), ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
   // The balance starts from the adjusted amount and, on older accounts, only counts from a fixed month (BalanceHistoryStart).
   const start = group ? 0 : tables.settings?.get(SETTING.start)?.value;
   const from = typeof start === 'number' && start > 0 ? monthFrom(start) : '';

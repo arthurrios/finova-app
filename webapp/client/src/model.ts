@@ -3,6 +3,8 @@
 
 import type { Link, Log } from './family';
 
+import { ownerOf } from './accounts';
+
 export type Month = string; // YYYY-MM
 export interface Tx {
   id: string; date: string; title: string; cat: string;
@@ -55,7 +57,7 @@ export interface Tx {
   /** Received in another currency. `cents` is always in the wallet's own. */
   fx?: { cur: string; cents: number; rate?: number; /** The value was typed, so no rate changes it. */ typed: boolean };
 }
-export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean; /** Deleted, but its statements still count. */ gone?: boolean }
+export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean; /** Whose it is, from which statement on (accounts.ts). None: the main wallet's. */ accounts?: string; /** Deleted, but its statements still count. */ gone?: boolean }
 export interface Wallet { id: string; name: string; currency: string; opening: number; main?: boolean }
 /** A plan that is not Main's: the one that wallets of a currency share (WalletBudgets.swift), a wallet's own, or the total for every wallet together. */
 export interface Purse { /** Of its money. */ currency: string; /** One wallet's own plan. */ wallet?: string; /** For all wallets together. */ total?: boolean; /** The month an amount was set. It holds until the next one. */ budgets: Record<Month, number>; plans: { month: Month; cat: string; cents: number; /** Holds from its month on. */ on: boolean; /** Another repeat, made on a phone. */ every?: string }[] }
@@ -67,6 +69,8 @@ export interface Data {
   purses?: Purse[];
   /** Wallets that the person took out of "All wallets". */
   out?: string[];
+  /** Closed wallets. A card can still have statements of one. */
+  archived?: string[];
   /** The ready-made split for every new total (presets.ts). */
   preset?: string;
   /** Spending of archived wallets: it still counts in the budget of its currency, and nowhere else. */
@@ -112,6 +116,10 @@ export interface Statement { id: string; card: Card; closing: string; due: strin
 export function statementDates(card: Card, date: string) {
   const month = monthOf(date);
   const closingMonth = dayOf(date) < Math.min(card.closes, daysIn(month)) ? month : addMonths(month, 1);
+  return datesOf(card, closingMonth);
+}
+/** The days of the statement that closes in a month. */
+export function datesOf(card: Card, closingMonth: Month) {
   const closing = dayIn(closingMonth, card.closes);
   const dueMonth = card.due > dayOf(closing) ? closingMonth : addMonths(closingMonth, 1);
   return { closing, due: dayIn(dueMonth, card.due) };
@@ -161,10 +169,9 @@ export function statements(data: Data, today: string): Statement[] {
 export function ledger(data: Data, wallet: string, today: string): (Tx & { after: number })[] {
   const w = data.wallets.find((x) => x.id === wallet)!;
   const rows = data.txs.filter((t) => t.wallet === wallet && !t.card);
-  if (w.main) {
-    for (const s of statements(data, today)) {
-      if (s.charged) rows.push({ id: `st:${s.id}`, statement: s.id, date: s.payday, title: `${s.card.name} Statement`, cat: 'Credit Card', cents: -s.charged, wallet });
-    }
+  // A statement leaves the wallet that its card belonged to.
+  for (const s of statements(data, today)) {
+    if (s.charged && ownerOf(data, s.card.accounts, monthOf(s.closing)) === wallet) rows.push({ id: `st:${s.id}`, statement: s.id, date: s.payday, title: `${s.card.name} Statement`, cat: 'Credit Card', cents: -s.charged, wallet });
   }
   rows.sort((a, b) => a.date.localeCompare(b.date));
   let after = w.opening;
@@ -181,8 +188,12 @@ export function listed(data: Data, wallet: string, today: string): (Tx & { after
     if (t.wallet !== wallet) continue;
     if (t.card && t.installment && t.series) { const g = groups.get(t.series); if (g) g.push(t); else groups.set(t.series, [t]); } else rows.push(t);
   }
+  // A purchase in parts shows where it began, also when its card went to another wallet on the way.
+  const began = new Map<string, number>();
+  for (const t of [...data.txs, ...(data.early ?? [])]) if (t.card && t.installment && t.series) began.set(t.series, Math.min(t.installment[0], began.get(t.series) ?? Infinity));
   for (const [series, parts] of groups) {
     const first = parts.reduce((a, t) => (t.installment![0] < a.installment![0] ? t : a));
+    if (first.installment![0] !== began.get(series)) continue;
     const { installment, stmt: _stmt, month: _month, early: _early, ...rest } = first;
     rows.push({ ...rest, id: `whole:${series}`, whole: installment![1], date: first.purchase?.date ?? first.date, cents: first.purchase?.cents || parts.reduce((a, t) => a + t.cents, 0) });
   }

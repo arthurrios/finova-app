@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { firstOpen, moveTo, ownerOf, without } from './accounts';
 import { allWallets, partsOf } from './all';
 import { ledger, listed, matches, NO_FILTER, plan, sumListed, type Data, type Tx } from './model';
 
@@ -91,5 +92,43 @@ describe('a total, and a part for each wallet', () => {
     const rows = (out: string) => january(allWallets(s, today, new Set([out])).data).map((t) => [t.title, t.cents, Math.round(t.after), !!t.transfer]);
     expect(rows('n')).toEqual([['Salary', 500000, 654000, false]]);
     expect(rows('main')).toEqual([['Salary', 300000, 404000, false]]);
+  });
+});
+
+// The "cards" and "cardMoves" of sample.json: each card belongs to one wallet, from one statement on.
+describe('a card of a wallet', () => {
+  const buy = T('v', 'main', '2027-01-11', 'Market', 'Groceries', -25000, { card: 'v', stmt: 's2' }), gift = T('g', 'main', '2026-12-20', 'Gift', 'Shopping', -10000, { card: 'v', stmt: 's1' });
+  const S = (id: string, card: string, closing: string, due: string) => ({ id, card, closing, due, isPaid: false });
+  const card = (accounts: string | null, rows: Tx[] = [buy], out: string[] = []) => {
+    const s = sample(), v = { id: 'v', name: 'Nubank Visa', last4: '2222', brand: 'Visa', color: 'purple', closes: 3, due: 10, limit: 0, ...(accounts ? { accounts } : {}) };
+    s.cards.push(v);
+    s.statements = [S('s0', 'c', '2027-01-31', '2027-02-10'), S('s1', 'v', '2027-01-03', '2027-01-10'), S('s2', 'v', '2027-02-03', '2027-02-10')];
+    const closing = { s1: '2027-01', s2: '2027-02' } as Record<string, string>;
+    s.txs = [...s.txs.map((t) => (t.card ? { ...t, stmt: 's0' } : t)), ...rows.map((t) => ({ ...t, wallet: ownerOf(s, v.accounts, closing[t.stmt ?? 's2']), ...(t.transfer && !t.card ? { stmt: undefined } : {}) }))];
+    const at = (d: Data, w: string, day: string) => Math.round(ledger(d, w, today).filter((t) => t.date <= day).at(-1)?.after ?? d.wallets.find((x) => x.id === w)!.opening);
+    const d = allWallets(s, today, new Set(out)).data, p = plan(d, '2027-01', 'main'), g = p.allocations.find((a) => a.cat === 'Groceries')!;
+    return { s, v, all: ['2027-01-15', '2027-01-31', '2027-02-10'].map((x) => at(d, 'main', x)), each: ['main', 'n', 'b', 'w'].map((w) => at(s, w, '2027-02-10')), used: Math.round(p.used), per: ['main', 'n', 'b'].map((w) => plan(s, '2027-01', w).used), groceries: [Math.round(g.planned), Math.round(g.used)] };
+  };
+  const nubank = { all: [868200, 718200, 663200], each: [460000, 110000, 50000, 8000].map((x, i) => (i === 3 ? 10000 - 2000 : x)), used: 340800, per: [240000, 70000, 20000], groceries: [130000, 140800] };
+  it('counts in its wallet: purchases, and the statement on its day', () => expect(card('000000=n')).toMatchObject(nubank));
+  it('with no wallet, or one that is unknown, it is of the main one', () => {
+    for (const a of [null, '000000=not-a-wallet']) expect(card(a)).toMatchObject({ ...nubank, each: [435000, 135000, 50000, 8000], per: [265000, 45000, 20000] });
+  });
+  it('a card that moved leaves its earlier statement where it was', () => expect(card('202702=n', [gift, buy])).toMatchObject({ ...nubank, all: [858200, 708200, 653200], each: [450000, 110000, 50000, 8000] }));
+  it('a payment leaves that wallet on its day, and is not spending', () => {
+    const paid = T('p', 'n', '2027-01-14', 'Payment', 'Credit Card', -10000, { transfer: true, stmt: 's2' }), got = T('q', 'n', '2027-01-14', 'Payment', 'Credit Card', 10000, { card: 'v', stmt: 's2', transfer: true, unlisted: 'received' });
+    expect(card('000000=n', [buy, paid, got])).toMatchObject({ ...nubank, all: [858200, 708200, 663200] });
+  });
+  it('goes with its wallet when that one is left out, and counts nowhere when its wallet was deleted', () => {
+    expect(card('000000=n', [buy], ['n'])).toMatchObject({ all: [733200, 583200, 553200], used: 270800 });
+    expect(card('000000=none')).toMatchObject({ all: [868200, 718200, 688200], each: [460000, 135000, 50000, 8000], used: 315800, per: [240000, 45000, 20000], groceries: [130000, 115800] });
+  });
+  it('moves from the statement after the last one that is due, paid or has a payment', () => {
+    const { s, v } = card(null, [gift, buy]);
+    expect(firstOpen(s, v, today)).toEqual({ closing: '2027-02', due: '2027-02-10' });
+    expect(firstOpen({ ...s, statements: s.statements!.map((x) => (x.id === 's2' ? { ...x, isPaid: true, paidOn: '2027-01-14' } : x)) }, v, today).closing).toBe('2027-03');
+    expect(firstOpen({ ...s, txs: [], statements: [] }, v, today).closing).toBe('2027-02');
+    expect([moveTo(undefined, 'n', '2027-02'), moveTo('202702=n', 'b', '2027-04'), moveTo('202702=n', 'main', '2027-02'), moveTo('000000=n', 'main', '2027-02'), without('000000=n', 'n', '2027-02'), without('202702=b', 'n', '2027-03')])
+      .toEqual(['202702=n', '202702=n,202704=b', null, '000000=n,202702=main', '000000=none,202702=main', '202702=b']);
   });
 });

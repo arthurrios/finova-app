@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Row, Tables } from './drive';
 import { allWallets, planned } from './all';
-import { ledger } from './model';
+import { firstOpen, moveTo, without } from './accounts';
+import { ledger, listed, plan, statements } from './model';
 import { digits, realData } from './real';
-import { addTx, addWallet, AHEAD, deleteTxs, deleteWallet, editWallet, leaveOut, nameMain, planKey, reverse, setBudget, setPlanAllocation, setPlanBudget, transfer, transferBetween, type Change, type Ground } from './write';
+import { addCard, addTx, addWallet, AHEAD, deleteTxs, deleteWallet, editWallet, leaveOut, nameMain, planKey, pay, reverse, setAccounts, setBudget, setPlanAllocation, setPlanBudget, transfer, transferBetween, type Change, type Ground } from './write';
 
 const today = '2027-01-10';
 const ground = (tables: Tables): Ground => ({ tables, space: 'login1', today, keyOf: (c) => c.toLowerCase() });
@@ -114,5 +115,61 @@ describe('wallets on the web', () => {
     for (const c of back) { const r = was[c.t].get(c.id)!; c.v = { ...r, ...c.v }; }
     put(t, back);
     expect([now(t, 'main'), now(t, ids[0])]).toEqual([-7000, 56500]);
+  });
+});
+
+describe('a card that belongs to a wallet', () => {
+  const CARD = { id: '', name: 'Nubank Visa', last4: '1234', brand: 'Visa', color: 'purple', closes: 3, due: 10, limit: 0 }, feb = '2027-02-10', read = (t: Tables) => realData(t, 'BRL').data;
+  function withCard(accounts = true) {
+    const { t, ids } = two();
+    put(t, addCard(ground(t), { ...CARD, ...(accounts ? { accounts: `000000=${ids[0]}` } : {}) }));
+    return { t, n: ids[0], card: [...t.credit_cards.keys()][0] };
+  }
+  const buy = (t: Tables, card: string, wallet: string, more = {}) => put(t, addTx(ground(t), { title: 'Market', cat: 'Groceries', cents: -25000, date: '2027-01-05', mode: 'once', parts: 1, card, wallet, ...more }));
+  const used = (t: Tables, ...w: string[]) => w.map((x) => plan(read(t), '2027-01', x).used);
+  it('a purchase on it is the wallet’s, chosen in that wallet or in the main one', () => {
+    for (const from of ['main', 'its own']) {
+      const { t, n, card } = withCard();
+      buy(t, card, from === 'main' ? 'main' : n);
+      expect([t.transactions.size, t.wallet_entries?.size ?? 0]).toEqual([1, 0]);
+      expect([now(t, n), now(t, n, feb), now(t, 'main', feb), ...used(t, n, 'main')]).toEqual([50000, 25000, 0, 25000, 0]);
+      expect(listed(read(t), n, today).map((x) => x.title)).toEqual(['Market', 'Nubank Visa Statement']);
+      expect(ledger(allWallets(read(t), today).data, 'main', today).at(-1)!.cents).toBe(-25000);
+    }
+  });
+  it('a payment before the due day, and parts paid early, follow the statement they are for', () => {
+    const { t, n, card } = withCard();
+    buy(t, card, n);
+    const st = statements(read(t), today)[0], row = [...t.transactions.values()][0];
+    t.transactions.set('p', { title: 'Payment', amount: 10000, type: 'expense', category: 'creditCard', date: row.date, budget_month_date: row.budget_month_date, is_statement_payment: true });
+    t.transactions.set('q', { ...row, title: 'Payment', amount: 10000, type: 'income', statement_payment_uuid: 'p' });
+    expect([now(t, n), now(t, n, feb), now(t, 'main', feb), ...used(t, n, 'main')]).toEqual([40000, 25000, 0, 25000, 0]);
+    expect(firstOpen(read(t), read(t).cards[0], today).closing).toBe('2027-03');
+    t.transactions.delete('p'); t.transactions.delete('q');
+    t.transactions.set('e', { title: 'Paid early', amount: 24000, type: 'expense', category: 'groceries', date: row.date, budget_month_date: row.budget_month_date, is_early_payment: true });
+    t.transactions.set([...t.transactions.keys()][0], { ...row, settled_by_transaction_uuid: 'e' });
+    expect([now(t, n, feb), now(t, 'main', feb)]).toEqual([26000, 0]);
+    put(t, pay(st.id, 25000, today));
+  });
+  it('moves with its open statement, and the move can be taken back', () => {
+    const { t, n, card } = withCard(false);
+    buy(t, card, 'main', { date: '2026-12-20' }); buy(t, card, 'main');
+    const c = read(t).cards[0], move = setAccounts(card, moveTo(c.accounts, n, firstOpen(read(t), c, today).closing)), back = reverse(t, move);
+    expect(move[0].v.accounts).toBe(`202702=${n}`);
+    put(t, move); expect([now(t, 'main', feb), now(t, n, feb)]).toEqual([-25000, 25000]);
+    put(t, back); expect([now(t, 'main', feb), now(t, n, feb)]).toEqual([-50000, 50000]);
+  });
+  it('when its wallet is deleted the past leaves the totals, and the open statement is the main one’s', () => {
+    const { t, n, card } = withCard();
+    buy(t, card, n, { date: '2026-12-20' }); buy(t, card, n);
+    const d = read(t), c = d.cards[0];
+    put(t, deleteWallet(ground(t), n, [{ id: card, accounts: without(c.accounts, n, firstOpen(d, c, today).closing) }]));
+    expect(read(t).cards[0].accounts).toBe('000000=none,202702=main');
+    expect([now(t, 'main'), now(t, 'main', feb), statements(read(t), today).length]).toEqual([0, -25000, 2]);
+  });
+  it('an archived wallet keeps what its card paid for, outside the balance', () => {
+    const { t, n, card } = withCard();
+    buy(t, card, n); put(t, [{ t: 'wallets', id: n, v: { is_archived: true } } as Change]);
+    expect([now(t, 'main', feb), ...used(t, 'main'), read(t).closed?.length]).toEqual([0, 0, 1]);
   });
 });

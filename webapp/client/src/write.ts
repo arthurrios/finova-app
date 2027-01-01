@@ -95,8 +95,9 @@ function walletSeries(g: Ground, n: NewTx, wallet: string): Change[] {
 
 export function addTx(g: Ground, n: NewTx): Change[] {
   const out: Change[] = [], first = monthOf(n.date), cents = Math.abs(n.cents);
-  if (n.wallet && n.wallet !== 'main' && n.mode !== 'once') return walletSeries(g, n, n.wallet);
-  if (n.wallet && n.wallet !== 'main') return [make('wallet_entries', fresh(), { wallet_uuid: n.wallet, kind: n.cents > 0 ? 'income' : 'expense', amount_minor: cents, date: dayValue(n.date), title: n.title, category: g.keyOf(n.cat), created_at: seconds() })];
+  if (n.wallet && n.wallet !== 'main' && !n.card && n.mode !== 'once') return walletSeries(g, n, n.wallet);
+  // A purchase on a card is a row of the card. The card says whose it is.
+  if (n.wallet && n.wallet !== 'main' && !n.card) return [make('wallet_entries', fresh(), { wallet_uuid: n.wallet, kind: n.cents > 0 ? 'income' : 'expense', amount_minor: cents, date: dayValue(n.date), title: n.title, category: g.keyOf(n.cat), created_at: seconds() })];
   const same: Row = { title: n.title, category: g.keyOf(n.cat), type: n.cents > 0 ? 'income' : 'expense', business_day_rule: 'exact' };
   const when = (date: string): Row => ({ date: dayValue(date), budget_month_date: monthValue(monthOf(date)), unadjusted_date: dayValue(date), series_period: monthValue(monthOf(date)) });
   if (n.mode === 'installments') {
@@ -256,8 +257,9 @@ export function setPlanAllocation(g: Ground, plan: string, m: Month, cat: string
 export function addCard(g: Ground, c: Card): Change[] {
   const others = [...(g.tables.credit_cards ?? [])], main = !!c.main || !others.length;
   return [...(main ? others.filter(([, r]) => yes(r.is_default)).map(([id]) => change('credit_cards', id, { is_default: false })) : []),
-    make('credit_cards', fresh(), { name: c.name, last_four_digits: c.last4, card_brand: c.brand.toLowerCase() || 'other', closing_day: c.closes, due_day: c.due, credit_limit: c.limit || null, card_color: c.color, is_default: main, created_at: seconds() })];
+    make('credit_cards', fresh(), { name: c.name, last_four_digits: c.last4, card_brand: c.brand.toLowerCase() || 'other', closing_day: c.closes, due_day: c.due, credit_limit: c.limit || null, card_color: c.color, ...(c.accounts ? { accounts: c.accounts } : {}), is_default: main, created_at: seconds() })];
 }
+export const setAccounts = (id: string, accounts: string | null): Change[] => [change('credit_cards', id, { accounts })];
 export const pay = (id: string, cents: number, date: string): Change[] => [change('credit_card_statements', id, { is_paid: true, paid_amount: cents, paid_date: dayValue(date) })];
 export const unpay = (id: string): Change[] => [change('credit_card_statements', id, { is_paid: false, paid_amount: null, paid_date: null })];
 
@@ -291,10 +293,11 @@ export function editWallet(g: Ground, id: string, to: { name: string; opening: n
   return r && Object.keys(v).length ? [change('wallets', id, v)] : [];
 }
 /** The wallet, all that is in it, and both sides of its transfers: the other side goes back as if they never happened. */
-export function deleteWallet(g: Ground, id: string): Change[] {
+/** `cards`: what its cards say afterwards (accounts.without). */
+export function deleteWallet(g: Ground, id: string, cards: { id: string; accounts: string | null }[] = []): Change[] {
   const ids = [...(g.tables.wallet_entries ?? [])].filter(([, r]) => str(r.wallet_uuid) === id).map(([k]) => k);
   const own = ['currency_budgets', 'currency_budget_allocations'].flatMap((t) => [...(g.tables[t] ?? [])].filter(([, r]) => str(r.currency) === `wallet:${id}`).map(([k]) => gone(t, k)));
-  return [...deleteTxs(g, ids, false), ...own, gone('wallets', id)];
+  return [...deleteTxs(g, ids, false), ...own, ...cards.flatMap((c) => setAccounts(c.id, c.accounts)), gone('wallets', id)];
 }
 /** The main balance has no row of its own, so its name is a setting. Empty: "Main" again. */
 export const nameMain = (name: string): Change[] => [make('settings', SETTING.mainName, { value: name.trim().slice(0, 40) })];
