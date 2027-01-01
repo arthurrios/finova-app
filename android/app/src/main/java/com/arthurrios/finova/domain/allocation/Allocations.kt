@@ -77,12 +77,16 @@ enum class AllocationEditScope { ThisOnly, ThisAndLater, Through, All }
 /** Pure ports of BudgetAllocationService and BudgetAllocationRepository. */
 object Allocations {
 
+    /** An expense a budget counts. */
+    fun isSpending(row: Transaction): Boolean =
+        row.type == TransactionType.Expense && !row.isSettledEarly && !row.isCreditCardStatement && !row.isStatementPayment && !row.isWalletTransfer
+
     /**
      * Spending per category in a month: expenses counted in that budget month, card purchases
      * included, installments paid early left out (calculateUsageByCategory).
      */
     fun usage(rows: List<Transaction>, month: YearMonth): Map<TransactionCategory, Long> =
-        rows.filter { it.budgetMonth == month && it.type == TransactionType.Expense && !it.isSettledEarly && !it.isCreditCardStatement && !it.isStatementPayment && !it.isWalletTransfer }
+        rows.filter { it.budgetMonth == month && isSpending(it) }
             .groupBy { it.category }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
 
@@ -156,6 +160,10 @@ object Allocations {
     }
 
     private fun outstandingCard(cardRows: List<CardRow>, month: YearMonth): Long = cardBySettlement(cardRows, month).sumOf { it.second }
+
+    /** [outstandingCard] by the month its statement falls due, oldest first; null (on no bill) last. */
+    fun cardBySettlement(rows: List<Transaction>, statements: List<CreditCardStatement>, month: YearMonth): List<Pair<YearMonth?, Long>> =
+        cardBySettlement(cardRows(rows, statements), month)
 
     /** The same money by the month its statement falls due, oldest first; null (on no bill) last. */
     private fun cardBySettlement(cardRows: List<CardRow>, month: YearMonth): List<Pair<YearMonth?, Long>> =

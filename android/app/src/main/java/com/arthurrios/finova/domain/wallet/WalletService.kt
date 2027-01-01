@@ -108,7 +108,10 @@ class WalletService(
 
     suspend fun setArchived(uuid: String, archived: Boolean) {
         val current = wallet(uuid) ?: throw WalletException(WalletException.Reason.NotFound)
-        store.upsertWallet(current.copy(isArchived = archived))
+        store.inTransaction {
+            store.upsertWallet(current.copy(isArchived = archived))
+            if (archived) releaseCards(uuid, isDeleted = false)
+        }
         changed()
     }
 
@@ -126,6 +129,7 @@ class WalletService(
             deleteTransfersNow(transfers)
             store.upsertEntries(store.entries().filter { it.walletUuid == uuid && !it.isDeleted }.map { it.copy(isDeleted = true) })
             store.upsertWallet(current.copy(isDeleted = true))
+            releaseCards(uuid, isDeleted = true)
             // Its own plan goes with it. The total for all wallets and a shared plan stay.
             val own = PlanKey.wallet(uuid)
             store.currencyBudgets().filter { it.currency == own && !it.isDeleted }.forEach { store.upsertCurrencyBudget(it.copy(isDeleted = true)) }
@@ -146,7 +150,7 @@ class WalletService(
     /** Opening balance + every live entry up to [asOf] (inclusive). Null counts every entry. */
     suspend fun balance(walletUuid: String, asOf: LocalDate? = null): Long {
         val wallet = wallet(walletUuid) ?: return 0
-        return WalletMath.balance(wallet, store.entries(), asOf)
+        return WalletMath.balance(wallet, store.entries() + cards().cash(walletUuid), asOf)
     }
 
     data class CurrencyBalance(val currency: String, val totalMinor: Long, val wallets: List<Wallet>)
@@ -154,8 +158,9 @@ class WalletService(
     /** One row per wallet currency; wallets of one currency are summed (the Balances screen). */
     suspend fun balancesByCurrency(asOf: LocalDate? = null): List<CurrencyBalance> {
         val all = store.entries()
+        val cards = cards()
         return wallets().groupBy { it.currency }.map { (code, list) ->
-            CurrencyBalance(code, list.sumOf { WalletMath.balance(it, all, asOf) }, list)
+            CurrencyBalance(code, list.sumOf { WalletMath.balance(it, all + cards.cash(it.uuid), asOf) }, list)
         }
     }
 
@@ -176,7 +181,56 @@ class WalletService(
 
     /** Which plan each wallet follows, from the rows stored now. */
     suspend fun plans(): WalletPlans =
-        WalletPlans(store.wallets(), store.entries(), store.currencyBudgets(), store.currencyAllocations(), store::followSettings)
+        WalletPlans(store.wallets(), store.entries(), store.currencyBudgets(), store.currencyAllocations(), store::followSettings, cards())
+
+    // ---- Cards that belong to a wallet -----------------------------------------------------------
+
+    /** The wallets' card rows. Empty while every card is the main account's. */
+    suspend fun cards(): WalletCards {
+        val cards = store.creditCards()
+        if (cards.all { it.accounts.isNullOrEmpty() }) return WalletCards.Empty
+        return WalletCards.of(cards, store.cardStatements(), store.cardRows(), store.wallets(), mainCurrency)
+    }
+
+    /** A wallet's list: its entries and its cards' rows, newest first. */
+    suspend fun listEntries(walletUuid: String): List<WalletEntry> {
+        val cards = cards().listed(walletUuid)
+        return if (cards.isEmpty()) entries(walletUuid) else (entries(walletUuid) + cards).sortedByDescending { it.date }
+    }
+
+    /** The wallets a card can belong to: open ones in the main currency (card amounts are in it). */
+    suspend fun cardWallets(): List<Wallet> = wallets().filter { it.currency == mainCurrency }
+
+    /** The account the next purchases of each card go to: a wallet that can hold one, or [AllWallets.MAIN]. */
+    suspend fun cardAccounts(): Map<Long, String> {
+        val open = cardWallets().map { it.uuid }.toSet()
+        return store.creditCards().associate { card -> card.id to CardAccountHistory.parse(card.accounts).current.let { if (it in open) it else AllWallets.MAIN } }
+    }
+
+    /** From which statement a card would move, and the day it is due (null: no such statement yet). */
+    suspend fun firstOpenStatement(cardId: Long): Pair<YearMonth, LocalDate?>? =
+        store.creditCards().firstOrNull { it.id == cardId }?.let { CardAccounts.firstOpenStatement(it, store.cardStatements(), store.cardRows(), today()) }
+
+    /**
+     * Gives a card to an account. A new card belongs to it from the start; one that was in use takes
+     * along what is not due and not paid, and leaves the rest where it was.
+     */
+    suspend fun setCardAccount(cardId: Long, account: String, isNew: Boolean = false) {
+        val card = store.creditCards().firstOrNull { it.id == cardId } ?: return
+        val history = CardAccountHistory.parse(card.accounts)
+        if (history.current == account) return
+        store.setCardAccounts(cardId, history.move(account, if (isNew) null else firstOpenStatement(cardId)?.first).text)
+        changed()
+    }
+
+    /** The cards of a wallet that closes. [isDeleted]: its past goes with it. */
+    private suspend fun releaseCards(walletUuid: String, isDeleted: Boolean) {
+        for (card in store.creditCards().filter { walletUuid in it.accounts.orEmpty() }) {
+            val from = firstOpenStatement(card.id)?.first ?: continue
+            val past = if (isDeleted) CardAccountHistory.NONE else null
+            store.setCardAccounts(card.id, CardAccountHistory.parse(card.accounts).leave(walletUuid, from, past).text)
+        }
+    }
 
     /** The currency a plan's money is in ([PlanKey]). */
     suspend fun planCurrency(key: String): String = plans().currency(key, mainCurrency) ?: mainCurrency

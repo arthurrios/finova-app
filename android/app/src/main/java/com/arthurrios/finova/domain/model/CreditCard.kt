@@ -18,6 +18,8 @@ data class CreditCard(
     val isDeleted: Boolean = false,
     /** Identity on every device; carried so an edit never clears it. */
     val uuid: String? = null,
+    /** Which account it belongs to, by statement (`CardAccountHistory`). Null: always the main one. */
+    val accounts: String? = null,
 )
 
 /** Same cases and order as iOS; unknown keys read as [Other]. */

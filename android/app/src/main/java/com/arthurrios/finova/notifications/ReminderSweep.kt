@@ -35,7 +35,8 @@ class ReminderSweep(private val context: Context, private val container: AppCont
         val notifier = FinovaNotifier(context)
         if (!notifier.hasShownReminders()) return 0
         val repo = container.financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL)
-        val rows = repo.ledgerRows.first()
+        val rows = repo.everyRow.first()
+        val mainRows = repo.ledgerRows.first()
         val statements = repo.statements.first()
         val cards = repo.allCards.first()
         val offset = repo.balanceOffset.first()
@@ -43,7 +44,7 @@ class ReminderSweep(private val context: Context, private val container: AppCont
         val remindersOff = personalRemindersOff(container)
         val groups = groupReminders(container)
         notifier.reconcile(container.settings.currencyCode) { day ->
-            NotificationPlanner.plan(day, rows, statements, cards, offset, prefs, forSweep = true, personalRemindersOff = remindersOff, groups = groups)
+            NotificationPlanner.plan(day, rows, statements, cards, offset, prefs, forSweep = true, balanceRows = mainRows, personalRemindersOff = remindersOff, groups = groups)
         }.also { if (it > 0) Log.i(TAG, "Reminder sweep fixed $it reminder(s)") }
     }
 
@@ -93,7 +94,7 @@ class ReminderSweep(private val context: Context, private val container: AppCont
                 .map { group ->
                     NotificationPlanner.GroupReminders(
                         group.id, group.currency.takeIf { !it.equals(appCurrency, ignoreCase = true) },
-                        container.financeRepository(com.arthurrios.finova.data.db.DataSpace(group.id, account)).ledgerRows.first(),
+                        container.financeRepository(com.arthurrios.finova.data.db.DataSpace(group.id, account)).everyRow.first(),
                     )
                 }
         }.onFailure { Log.w(TAG, "Group reminders not read", it) }.getOrDefault(emptyList())

@@ -8,6 +8,8 @@ import com.arthurrios.finova.domain.groups.GroupChangeLog
 import com.arthurrios.finova.domain.importer.DeterministicIdentity
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.series.RepeatRule
+import com.arthurrios.finova.domain.wallet.CardAccountHistory
+import com.arthurrios.finova.domain.wallet.PlanKey
 import java.time.YearMonth
 import java.util.UUID
 
@@ -112,7 +114,7 @@ private val idLinks = listOf(
 
 /** Columns that name another row. */
 private val linkColumns = idLinks.map { it.second }.toSet() +
-    setOf("wallet_uuid", "transfer_uuid", "wallet_transfer_uuid", "series_uuid", "credit_card_uuid", "statement_uuid")
+    setOf("wallet_uuid", "transfer_uuid", "wallet_transfer_uuid", "series_uuid", "credit_card_uuid", "statement_uuid", "accounts")
 
 /** Never copied as they are: each copy gets its own. */
 private val ownColumns = setOf("id", "uuid", "shared_group_id", "created_by_uid", "sync_status", "family_transfer")
@@ -165,6 +167,22 @@ private fun relink(sql: CopySql, moved: Map<String, CopiedRows>, transfers: Muta
         new("series_uuid", old("series_uuid")?.let { entries[it] ?: transfer("series:$it") })
         new("credit_card_uuid", old("credit_card_uuid")?.let(cards::get))
         new("statement_uuid", old("statement_uuid")?.let(statements::get))
+    }
+    // A card names the copies of the wallets it belongs to.
+    for ((from, to) in moved.getValue("credit_cards").added) {
+        val accounts = sql.text("credit_cards", "accounts", from) ?: continue
+        sql.set("credit_cards", "accounts", CardAccountHistory.parse(accounts).rename(wallets).text, to)
+    }
+    // And so does a wallet's own plan. One whose wallet did not come along is deleted, and so is a
+    // month the wallet already has there, deleted or not (one row per month and plan).
+    for (table in listOf("currency_budgets", "currency_budget_allocations")) for (to in moved.getValue(table).added.values) {
+        val wallet = PlanKey.walletUuid(sql.text(table, "currency", to) ?: continue) ?: continue
+        val key = wallets[wallet]?.let(PlanKey::wallet)
+        val isTaken = key != null && table == "currency_budgets" && sql.exists(
+            "SELECT 1 FROM $table a JOIN $table b ON b.rowid <> a.rowid AND b.month = a.month AND b.shared_group_id IS a.shared_group_id " +
+                "WHERE a.rowid = ? AND b.currency = ?", to, key,
+        )
+        if (key == null || isTaken) sql.set(table, "is_deleted", 1L, to) else sql.set(table, "currency", key, to)
     }
     // A repeat names its months after its group: the copy is a repeat of its own, or both would give
     // their new months the same uuid.

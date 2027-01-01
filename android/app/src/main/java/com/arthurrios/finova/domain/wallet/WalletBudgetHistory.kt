@@ -81,13 +81,13 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
     }
 
     /**
-     * The next months, from the same figures the wallet's budget card shows. Wallets have no cards,
-     * so nothing is deferred and no statement falls due. The balance is every wallet of the currency
+     * The next months, from the same figures the wallet's budget card shows. The balance is every wallet of the currency
      * at the month's last day, future entries included.
      */
     suspend fun forecast(today: LocalDate): BudgetForecast {
         val current = YearMonth.from(today)
         val commitments = commitments(today, current.plusMonths(BudgetForecast.MONTHS_AHEAD.toLong()))
+        val plans = wallets.plans()
         return BudgetForecast((1..BudgetForecast.MONTHS_AHEAD).map { offset ->
             val month = current.plusMonths(offset.toLong())
             val lines = wallets.categoryLines(currency, month)
@@ -99,7 +99,9 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
                 month, wallets.budgetAmount(currency, month) ?: 0, allocations.sumOf { it.allocated }, outside.sumOf { it.spent },
             )
             BudgetForecastMonth.of(
-                month, allocations, summary, outside, closingBalance(month), deferredCardSpending = 0, statementsDue = 0,
+                month, allocations, summary, outside, closingBalance(month),
+                deferredCardSpending = commitments[month]?.outstandingCard ?: 0,
+                statementsDue = plans.cards.bills(plans.followers(currency, month).map { it.uuid }, month),
                 reservedPlan = commitments[month]?.reservedPlan,
             )
         })
@@ -110,19 +112,21 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
     /**
      * What the currency's plan takes off its balance, for every month from the current one through
      * [through]: like the main account, a month ahead carries the plans of the months before it.
-     * Wallets have no cards. No entry for a closed month.
+     * The wallets' own cards count as in the main account. No entry for a closed month.
      */
     suspend fun commitments(today: LocalDate, through: YearMonth): Map<YearMonth, BalanceCommitment> {
         val rows = wallets.allocationRows(currency)
-        val entries = wallets.currencyEntries(currency)
+        val plans = wallets.plans()
+        val entries = plans.entries(currency)
+        val followers = plans.followers(currency, YearMonth.from(today)).map { it.uuid }
         val plan = Allocations.PlanSoFar()
         val out = linkedMapOf<YearMonth, BalanceCommitment>()
         var month = YearMonth.from(today)
         while (month <= through) {
             plan.add(month, WalletMath.categoryLines(month, rows, entries).filter { it.allocated > 0 }.map {
                 BudgetAllocation(0, month, WalletMath.category(it.categoryKey, false), it.allocated, true, null, it.used)
-            })
-            out[month] = plan.commitment()
+            }, plans.cards.bills(followers, month))
+            out[month] = plan.commitment(plans.cards.owed(followers, month))
             month = month.plusMonths(1)
         }
         return out

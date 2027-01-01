@@ -18,13 +18,16 @@ import com.arthurrios.finova.domain.sync.SyncJson
  * moves into its column. Nothing is stamped: the triggers are built again after the migrations.
  */
 object Migration15To16 : Migration(15, 16) {
-    private class Column(val local: String, val wire: String, val name: String)
+    internal class Column(val local: String, val wire: String, val name: String)
 
     private val columns = listOf(Column("transactions", "transactions", "family_transfer")) +
         listOf("access", "place", "family_notes", "family_share").map { Column("FamilyGroupMembers", "group_members", it) } +
         listOf("part_view", "family_visibility", "also_in").map { Column("FamilyGroups", "groups", it) }
 
-    override fun migrate(db: SupportSQLiteDatabase) {
+    override fun migrate(db: SupportSQLiteDatabase) = addText(db, columns)
+
+    /** Adds nullable text [columns], with the values that waited for them. */
+    internal fun addText(db: SupportSQLiteDatabase, columns: List<Column>) {
         for (column in columns) {
             if (!Migration9To10.hasColumn(db, column.local, column.name)) {
                 db.execSQL("ALTER TABLE `${column.local}` ADD COLUMN `${column.name}` TEXT")

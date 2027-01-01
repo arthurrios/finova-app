@@ -2,6 +2,10 @@ package com.arthurrios.finova.domain.wallet
 
 import com.arthurrios.finova.domain.allocation.AllocationRow
 import com.arthurrios.finova.domain.allocation.Allocations
+import com.arthurrios.finova.domain.card.StatementBook
+import com.arthurrios.finova.domain.model.Budget
+import com.arthurrios.finova.domain.model.CreditCard
+import com.arthurrios.finova.domain.model.CreditCardStatement
 import com.arthurrios.finova.domain.model.Transaction
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
@@ -256,5 +260,152 @@ class AllWalletsTest {
         // A budget two wallets share gets both their shares.
         assertEquals(listOf(25_001L, 50_000L, 25_000L), WalletSplit.parts(WalletSplit.Equal, listOf(account("main"), account("a", "b"), account("c")), 100_001, "BRL"))
         for (bad in listOf("percent:main=101", "percent:a=0", "percent:", "one:", "half", "percent:a=60,b=50")) assertEquals(bad, WalletSplit.None, WalletSplit.parse(bad))
+    }
+
+    // ---- Cards that belong to a wallet ----
+
+    private val purchases = mapOf("Shopping" to TransactionCategory.fromKey("shopping"))
+
+    private fun statementId(card: Long, due: LocalDate): Long =
+        store.statements.firstOrNull { it.creditCardId == card && it.dueDate == due }?.id
+            ?: (store.statements.size + 1L).also { store.statements += CreditCardStatement(it, card, due.minusDays(7), due) }
+
+    private suspend fun buildCards(case: Map<String, Any?>) {
+        build()
+        val dinner = store.main.indexOfFirst { it.title == "Dinner" }
+        store.cards += CreditCard(id = 1, name = "Main card", lastFourDigits = "1111", closingDay = 3, dueDay = 10)
+        store.main[dinner] = store.main[dinner].copy(statementId = statementId(1, LocalDate.of(2027, 2, 10)))
+        val card = map(case["card"])
+        val accounts = (card["accounts"] as String?)?.replace("nubank", uuids.getValue("nubank"))
+        store.cards += CreditCard(id = 2, name = card["card"] as String, lastFourDigits = "2222", closingDay = 3, dueDay = 10, accounts = accounts)
+        for (row in list(case["rows"]).map(::map)) {
+            val date = LocalDate.parse(row["date"] as String)
+            val cents = -long(row["cents"])
+            if (row["payment"] == true) {
+                val debit = store.insertMainRow(Transaction(
+                    title = "Payment", category = TransactionCategory.CreditCard, type = TransactionType.Expense, amount = cents, date = date,
+                    budgetMonth = YearMonth.from(date), isStatementPayment = true,
+                ))
+                store.insertMainRow(Transaction(
+                    title = "Payment", category = TransactionCategory.CreditCard, type = TransactionType.Income, amount = cents, date = date,
+                    budgetMonth = YearMonth.of(2027, 2), creditCardId = 2, statementId = statementId(2, LocalDate.of(2027, 2, 10)), statementPaymentId = debit,
+                ))
+            } else store.insertMainRow(Transaction(
+                title = row["title"] as String, category = (categories + purchases).getValue(row["cat"] as String), type = TransactionType.Expense,
+                amount = cents, date = date, budgetMonth = YearMonth.from(date), creditCardId = 2,
+                statementId = statementId(2, LocalDate.parse(row["statementDue"] as String)),
+            ))
+        }
+    }
+
+    /** What the main account reads, as `FinanceRepository.ledgerRows` makes it. */
+    private fun ledger(): List<Transaction> {
+        val every = store.main + StatementBook.statementRows(store.cards, store.statements, store.main)
+        return CardAccounts.of(store.cards, store.statements, every, store.walletRows, "BRL").mainRows(every)
+    }
+
+    private fun mainMonths() = MainMonths(
+        ledger(), mainOpening, listOf(Budget(january, long(map(sample["main"])["budget"]))), mainPlan, store.statements, today,
+    )
+
+    @Test fun everyCardCaseOfTheSample() {
+        for (case in list(sample["cards"]).map(::map)) AllWalletsTest().runCardCase(case)
+    }
+
+    private fun runCardCase(case: Map<String, Any?>) = runBlocking {
+        buildCards(case)
+        val name = case["name"] as String
+        val expected = map(case["expected"])
+        val all = all(list(case["out"]).map { uuids.getValue(it as String) }.toSet())
+        val main = mainMonths()
+        val month = all.month(january, main::month)
+        for ((day, value) in map(expected["balance"])) {
+            val date = LocalDate.parse(day)
+            assertEquals("$name: $day", long(value), all.balance(main.balance(date), date).minor)
+        }
+        for ((id, value) in map(expected["balancePerWalletOnFeb10"])) {
+            val date = LocalDate.of(2027, 2, 10)
+            assertEquals("$name: $id", long(value), if (id == "main") main.balance(date) else service.balance(uuids.getValue(id), date))
+        }
+        assertEquals("$name: used", long(expected["used"]), month.used.minor)
+        for ((id, value) in map(expected["usedPerAccount"])) {
+            val used = if (id == "main") main.month(january).used else WalletMath.usage(service.plans().budgetEntriesOf(uuids.getValue(id)), january).values.sum()
+            assertEquals("$name: used $id", long(value), used)
+        }
+        expected["Groceries"]?.let { v -> assertEquals(name, long(map(v)["planned"]) to long(map(v)["used"]), month.line("Groceries").let { it.allocated to it.used }) }
+        // What the cards owe after January is the same whoever they belong to.
+        if (case["out"] == null && "none" !in (map(case["card"])["accounts"] as String?).orEmpty()) {
+            val owed = store.main.filter { it.creditCardId != null && it.date > LocalDate.of(2027, 1, 1) }.sumOf { -it.signedAmount }
+            assertEquals("$name: owed", owed, month.commitment!!.outstandingCard)
+        }
+    }
+
+    @Test fun aWalletsCardShowsInItsListOnce() = runBlocking {
+        buildCards(map(list(sample["cards"]).first()))
+        val nubank = uuids.getValue("nubank")
+        val mine = service.listEntries(nubank).mapNotNull { it.card }
+        assertEquals(listOf(CardEntry.Kind.Statement, CardEntry.Kind.Purchase), mine.map { it.kind })
+        assertTrue(mainMonths().rows(january).none { it.creditCardId == 2L })
+        val rows = all().rows(january, mainMonths().rows(january)) { true }
+        assertEquals(1, rows.count { it is AllWallets.Row.Entry && it.entry.card?.kind == CardEntry.Kind.Purchase })
+        // Deleted: its past goes with it, and the open bill is the main account's again.
+        service.deleteWallet(nubank)
+        assertEquals("000000=none,202702=main", store.cards.last().accounts)
+        assertTrue(mainMonths().rows(january).any { it.creditCardId == 2L })
+    }
+
+    @Test fun anInstallmentPurchaseIsOneRowAndCountsMonthByMonth() = runBlocking {
+        build()
+        val nubank = uuids.getValue("nubank")
+        store.cards += CreditCard(id = 2, name = "Visa", lastFourDigits = "2222", closingDay = 3, dueDay = 10)
+        service.setCardAccount(2, nubank, isNew = true)
+        fun row(parent: Long?, n: Int?, amount: Long, month: Int) = Transaction(
+            title = "Laptop", category = TransactionCategory.Groceries, type = TransactionType.Expense, amount = amount, date = LocalDate.of(2027, month, 10),
+            budgetMonth = YearMonth.of(2027, month), creditCardId = 2, parentTransactionId = parent, hasInstallments = parent == null, installmentNumber = n,
+            totalInstallments = n?.let { 3 }, originalAmount = 30_000, statementId = n?.let { statementId(2, LocalDate.of(2027, month, 10)) },
+        )
+        val parent = store.insertMainRow(row(null, null, 0, 1).copy(date = LocalDate.of(2027, 1, 5)))
+        for (n in 1..3) store.insertMainRow(row(parent, n, 10_000, n + 1))
+        val listed = service.listEntries(nubank).filter { it.card?.kind == CardEntry.Kind.Purchase }
+        assertEquals(listOf(30_000L to january), listed.map { it.amountMinor to it.monthAnchor })
+        for (month in 2..4) assertEquals(10_000L, WalletMath.usage(service.plans().budgetEntriesOf(nubank), YearMonth.of(2027, month)).values.sum())
+        // An early payment of the last two leaves Nubank that day, and their bills are gone.
+        val before = service.balance(nubank, LocalDate.of(2027, 1, 31))
+        val debit = store.insertMainRow(Transaction(
+            title = "Early", category = TransactionCategory.Groceries, type = TransactionType.Expense, amount = 19_000, date = LocalDate.of(2027, 1, 14),
+            budgetMonth = january, isEarlyPayment = true,
+        ))
+        store.main.replaceAll { if (it.installmentNumber in 2..3) it.copy(settledByTransactionId = debit) else it }
+        assertEquals(before - 19_000, service.balance(nubank, LocalDate.of(2027, 1, 31)))
+        assertEquals(before - 29_000, service.balance(nubank, LocalDate.of(2027, 6, 1)))
+        assertTrue(ledger().none { it.title == "Early" || it.title == "Laptop" })
+    }
+
+    @Test fun everyCardMoveOfTheSample() {
+        for (move in list(sample["cardMoves"]).map(::map)) {
+            val open = (move["firstOpenClosing"] as String).toInt().let { YearMonth.of(it / 100, it % 100) }
+            val before = CardAccountHistory.parse(move["before"] as String?)
+            val after = (move["deleted"] as String?)?.let { before.leave(it, open, CardAccountHistory.NONE) } ?: before.move(move["to"] as String, open)
+            assertEquals(move["after"], after.text)
+        }
+        assertEquals("000000=a,202702=main", CardAccountHistory.parse("000000=a").leave("a", YearMonth.of(2027, 2), null).text)
+        assertEquals("000000=x", CardAccountHistory.parse("000000=a,202703=b").rename(mapOf("a" to "x", "b" to "x")).text)
+        assertNull(CardAccountHistory.parse("202702=a").rename(emptyMap()).text)
+    }
+
+    @Test fun aCardMovesFromTheFirstBillNotDueAndNotPaid() {
+        val card = CreditCard(id = 2, name = "Visa", lastFourDigits = "2222", closingDay = 3, dueDay = 10)
+        fun bill(id: Long, due: LocalDate, paid: Boolean = false) = CreditCardStatement(id, 2, due.minusDays(7), due, isPaid = paid)
+        val january10 = bill(1, LocalDate.of(2027, 1, 10))
+        val february10 = bill(2, LocalDate.of(2027, 2, 10))
+        fun first(vararg bills: CreditCardStatement, rows: List<Transaction> = emptyList()) = CardAccounts.firstOpenStatement(card, bills.toList(), rows, today)
+        assertEquals(YearMonth.of(2027, 2) to null, first())
+        assertEquals(YearMonth.of(2027, 2) to february10.dueDate, first(february10, january10))
+        assertEquals(YearMonth.of(2027, 3) to null, first(january10, february10.copy(isPaid = true)))
+        val credit = Transaction(
+            title = "p", category = TransactionCategory.CreditCard, type = TransactionType.Income, amount = 1, date = today, budgetMonth = january,
+            creditCardId = 2, statementId = 2, statementPaymentId = 9,
+        )
+        assertEquals(YearMonth.of(2027, 3) to null, first(january10, february10, rows = listOf(credit)))
     }
 }

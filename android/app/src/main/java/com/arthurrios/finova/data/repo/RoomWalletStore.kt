@@ -115,6 +115,13 @@ class RoomWalletStore(
 
     override suspend fun insertMainRow(row: Transaction): Long = database().transactions().insert(row.toEntity(), space())
     override suspend fun mainRows(): List<Transaction> = database().transactions().getAll(g).map { it.toDomain() }
+
+    override suspend fun creditCards() = database().creditCards().getAll(g).map { it.toModel() }
+    override suspend fun cardStatements() = database().statements().getAll(g).map { it.toModel() }
+    /** As the main account reads them: without a repeat's own month when that month was deleted. */
+    override suspend fun cardRows(): List<Transaction> = FinanceRepository(database(), space = space()).storedRows()
+    override suspend fun setCardAccounts(cardId: Long, accounts: String?) = database().creditCards().setAccounts(cardId, accounts, space())
+
     override suspend fun deleteMainRows(ids: List<Long>) = database().transactions().deleteByIds(ids, space())
     override suspend fun setMainRowAmount(id: Long, amount: Long) = database().transactions().setAmount(id, amount, space())
 

@@ -36,6 +36,7 @@ object SyncFieldClocks {
         "group_members" to setOf("photo", "access", "place", "family_notes", "family_share"),
         "groups" to setOf("part_view", "family_visibility"),
         "transactions" to setOf("family_transfer"),
+        "credit_cards" to setOf("accounts"),
     )
 
     /** [values] without the late fields this phone never heard of. */
@@ -73,7 +74,7 @@ object SyncFieldClocks {
         Table("budgets", "budgets", mapOf("month" to "month_date", "amount" to "amount", "is_deleted" to DELETED_FIELD)),
         Table(
             "credit_cards", "credit_cards",
-            same("name", "last_four_digits", "card_brand", "closing_day", "due_day", "credit_limit", "card_color", "is_default", "created_at") +
+            same("name", "last_four_digits", "card_brand", "closing_day", "due_day", "credit_limit", "card_color", "is_default", "created_at", "accounts") +
                 mapOf("is_deleted" to DELETED_FIELD),
         ),
         Table(

@@ -14,6 +14,9 @@ interface WalletDao {
     @Query("SELECT * FROM wallets WHERE shared_group_id IS :space")
     suspend fun wallets(space: String?): List<WalletEntity>
 
+    @Query("SELECT * FROM wallets WHERE shared_group_id IS :space")
+    fun observeWallets(space: String?): kotlinx.coroutines.flow.Flow<List<WalletEntity>>
+
     @Upsert
     suspend fun upsertWallet(entity: WalletEntity)
 

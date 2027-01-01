@@ -161,7 +161,7 @@ class GroupFamilyStore private constructor(
                     roles = group.activeMembers.associate { it.uid to GroupText.roleLabel(it, group) },
                     cards = container.financeRepository(space).allCards.first().filter { !it.isDeleted && it.uuid != null }
                         .map { it.uuid!! to listOf(it.name, it.lastFourDigits).filter(String::isNotEmpty).joinToString(" · ") },
-                    faces = groups.faces(groupId), rows = container.financeRepository(space).ledgerRows.first(),
+                    faces = groups.faces(groupId), rows = container.financeRepository(space).everyRow.first(),
                     mayLimit = mayLimit(container, groupId, account), mayTake = money.mayTake(groupId),
                     sharing = money.sharedWithMe(groupId).filter { it.second.level != FamilyShared.Level.NOTHING }.map { it.first.uid }.toSet(),
                 ),

@@ -162,6 +162,8 @@ data class CreditCardEntity(
     @ColumnInfo(name = "shared_group_id") val sharedGroupId: String? = null,
     /** Who made the row (iOS `created_by_uid`). Travels in a group space only (`GroupChangeGuard`). */
     @ColumnInfo(name = "created_by_uid") val createdByUid: String? = null,
+    /** Which account the card belongs to, by statement (`CardAccountHistory`, version 17). Null: the main one. */
+    val accounts: String? = null,
 )
 
 /**

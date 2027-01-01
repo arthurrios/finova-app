@@ -9,6 +9,8 @@ class InMemoryWalletStore : WalletStore {
     val budgetRows = mutableListOf<CurrencyBudgetRow>()
     val allocationRows = mutableListOf<CurrencyAllocationRow>()
     val main = mutableListOf<Transaction>()
+    val cards = mutableListOf<com.arthurrios.finova.domain.model.CreditCard>()
+    val statements = mutableListOf<com.arthurrios.finova.domain.model.CreditCardStatement>()
     val follow = mutableMapOf<String, WalletFollowSettings>()
     private var nextId = 1L
     private var depth = 0
@@ -65,6 +67,10 @@ class InMemoryWalletStore : WalletStore {
         main += row.copy(id = id)
         return id
     }
+
+    override suspend fun creditCards() = cards.toList()
+    override suspend fun cardStatements() = statements.toList()
+    override suspend fun setCardAccounts(cardId: Long, accounts: String?) = cards.replaceAll { if (it.id == cardId) it.copy(accounts = accounts) else it }
 
     override suspend fun mainRows() = main.toList()
     override suspend fun deleteMainRows(ids: List<Long>) { main.removeAll { it.id in ids } }

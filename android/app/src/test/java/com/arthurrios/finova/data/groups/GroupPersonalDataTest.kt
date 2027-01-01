@@ -29,7 +29,7 @@ class GroupPersonalDataTest {
     @Suppress("UNCHECKED_CAST")
     private val entities: List<Map<String, Any?>> by lazy {
         val dir = listOf("schemas", "app/schemas").map { File(it, "com.arthurrios.finova.data.db.FinovaDatabase") }.first { it.exists() }
-        ((SyncJson.parse(File(dir, "14.json").readText()) as Map<String, Any?>)["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
+        ((SyncJson.parse(File(dir, "17.json").readText()) as Map<String, Any?>)["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -100,6 +100,23 @@ class GroupPersonalDataTest {
         assertEquals(listOf("head", group, group, 1L, group, 1L, me), row.drop(1))
         assertEquals(DeterministicIdentity.budget("", group, YearMonth.of(2026, 12)), sql.one("SELECT uuid FROM budgets WHERE shared_group_id = ?", group))
         assertEquals(1L, sql.one("SELECT COUNT(*) FROM recurring_exclusions e JOIN transactions t ON t.id = e.parent_id WHERE t.shared_group_id = ?", group))
+    }
+
+    @Test fun `a wallet's card and its own plan follow the copied wallet`() {
+        insert("wallets", "p-w", "currency" to "BRL")
+        insert("credit_cards", "p-card", "accounts" to "000000=p-w,202702=gone")
+        insert("currency_budgets", "p-own", "month" to month, "currency" to "wallet:p-w", "amount" to 5)
+        insert("currency_budgets", "p-lost", "month" to month, "currency" to "wallet:gone", "amount" to 6)
+        insert("currency_budget_allocations", "p-oa", "month" to month, "currency" to "wallet:p-w")
+        insert("currency_budgets", "p-all", "month" to month, "currency" to "all", "amount" to 7)
+        copy()
+        val wallet = sql.one("SELECT uuid FROM wallets WHERE shared_group_id = ?", group)
+        assertEquals("000000=$wallet,202702=main", sql.one("SELECT accounts FROM credit_cards WHERE shared_group_id = ?", group))
+        assertEquals(
+            listOf(listOf("all", 7L), listOf("wallet:$wallet", 5L)),
+            sql.rows("SELECT currency, amount FROM currency_budgets WHERE shared_group_id = ? AND is_deleted = 0 ORDER BY currency", group),
+        )
+        assertEquals("wallet:$wallet", sql.one("SELECT currency FROM currency_budget_allocations WHERE shared_group_id = ?", group))
     }
 
     @Test fun `every copy is stamped for sync`() {

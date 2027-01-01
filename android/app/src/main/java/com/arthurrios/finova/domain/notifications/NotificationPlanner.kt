@@ -108,6 +108,8 @@ object NotificationPlanner {
         personalRemindersOff: Boolean = false,
         /** The family groups of this login with their own "Reminders" switch on. Only their rows: cards and balance stay Personal. */
         groups: List<GroupReminders> = emptyList(),
+        /** The main account's rows, for its balance: [rows] without the cards that belong to a wallet. */
+        balanceRows: List<Transaction> = rows,
     ): List<PlannedNotification> {
         if (prefs.allDisabled) return emptyList()
         val stored = listed(rows)
@@ -155,7 +157,7 @@ object NotificationPlanner {
         if (prefs.negativeBalance) {
             // Warn the morning before the first day in the next 30 that ends negative, as iOS does.
             val firstNegative = (1..30).map { today.plusDays(it.toLong()) }
-                .firstOrNull { LedgerCalculator.balanceOn(rows, balanceOffset, it) < 0 }
+                .firstOrNull { LedgerCalculator.balanceOn(balanceRows, balanceOffset, it) < 0 }
             if (firstNegative == today.plusDays(1)) {
                 planned += PlannedNotification.NegativeBalanceTomorrow("negative_balance_$firstNegative", firstNegative)
             }

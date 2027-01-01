@@ -111,6 +111,8 @@ data class WalletEntry(
     val createdAt: Long = 0,
     /** Family groups: who added it. Read only, the store sets it on a write. */
     val createdByUid: String? = null,
+    /** Set on a row of one of the wallet's cards (`WalletCards`): it is no row of `wallet_entries`. */
+    val card: CardEntry? = null,
 ) {
     /** The value in the main currency was typed by the user, so no rate replaces it. */
     val hasFinalValue: Boolean
@@ -129,9 +131,10 @@ data class WalletEntry(
 
     /**
      * The month the entry counts in: a series row in the month it was scheduled for (a business-day
-     * shift can move its date into the next month), any other row in its date's month.
+     * shift can move its date into the next month), a card purchase in its budget month, any other row
+     * in its date's month.
      */
-    val monthAnchor: YearMonth get() = series?.period ?: YearMonth.from(date)
+    val monthAnchor: YearMonth get() = card?.month ?: series?.period ?: YearMonth.from(date)
 
     val isTransfer: Boolean get() = transferUuid != null
 }

@@ -28,6 +28,7 @@ class WalletPlans(
     budgets: List<CurrencyBudgetRow>,
     allocations: List<CurrencyAllocationRow>,
     private val follow: (String) -> WalletFollowSettings = { WalletFollowSettings() },
+    val cards: WalletCards = WalletCards.Empty,
 ) {
     /** Archived ones too: their spending still counts. */
     val wallets: List<Wallet> = wallets.filter { !it.isDeleted }
@@ -37,7 +38,14 @@ class WalletPlans(
     private val allocationsByKey = allocations.filter { !it.isDeleted }.groupBy { it.currency }
     private val owns = mutableMapOf<Pair<String, YearMonth>, Boolean>()
 
+    /** A wallet's own rows, without its cards'. */
     fun entriesOf(walletUuid: String): List<WalletEntry> = entriesByWallet[walletUuid].orEmpty()
+
+    /** What counts in a wallet's budget: its own rows and what was bought on its cards. */
+    fun budgetEntriesOf(walletUuid: String): List<WalletEntry> = entriesOf(walletUuid) + cards.spending(walletUuid)
+
+    /** What moves a wallet's balance: its own rows, and its cards' statements and payments. */
+    fun cashEntriesOf(walletUuid: String): List<WalletEntry> = entriesOf(walletUuid) + cards.cash(walletUuid)
 
     fun hasOwnPlan(walletUuid: String, month: YearMonth): Boolean = owns.getOrPut(walletUuid to month) {
         val key = PlanKey.wallet(walletUuid)
@@ -74,7 +82,7 @@ class WalletPlans(
         val own = PlanKey.walletUuid(key)
         val members = if (own != null) listOfNotNull(byUuid[own]) else wallets.filter { it.currency == key }
         return members.filter { shown == null || shown(it) }.flatMap { wallet ->
-            if (own != null) entriesOf(wallet.uuid) else entriesOf(wallet.uuid).filter { !hasOwnPlan(wallet.uuid, it.monthAnchor) }
+            if (own != null) budgetEntriesOf(wallet.uuid) else budgetEntriesOf(wallet.uuid).filter { !hasOwnPlan(wallet.uuid, it.monthAnchor) }
         }.sortedWith(compareBy<WalletEntry> { it.date }.thenBy { it.createdAt })
     }
 
@@ -111,7 +119,7 @@ class WalletPlans(
         for (wallet in wallets.filter { it.isArchived }) {
             val key = keyOf(wallet, month)
             if (key in open) continue
-            val spent = entriesOf(wallet.uuid).filter { it.kind == WalletEntryKind.Expense }
+            val spent = budgetEntriesOf(wallet.uuid).filter { it.kind == WalletEntryKind.Expense }
             val counts = if (PlanKey.isShared(key)) budgetsByKey[key].orEmpty().any { it.amount > 0 } || spent.any { it.monthAnchor >= month }
             else spent.any { it.monthAnchor == month }
             if (counts) open += key

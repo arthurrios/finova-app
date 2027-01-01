@@ -38,6 +38,12 @@ class FamilyMigrationTest {
         for ((table, columns) in columns(16)) assertEquals(table, columns, tableColumns(table))
     }
 
+    @Test fun aCardGetsItsAccount() {
+        build(16)
+        Migration16To17.migrate(sql.db)
+        for ((table, columns) in columns(17)) assertEquals(table, columns, tableColumns(table))
+    }
+
     @Test fun waitingValuesMoveIntoTheirColumns() {
         build(15)
         sql.exec("INSERT INTO FamilyGroupMembers (uuid, uid) VALUES ('M-1', 'ana'), ('M-2', 'bia')")

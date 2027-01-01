@@ -86,12 +86,23 @@ class FinanceRepository(
     val allCards: Flow<List<CreditCard>> = db.creditCards().observeAll(g).map { rows -> rows.map { it.toModel() } }
 
     /**
-     * What the ledger and the dashboard list read: the stored rows plus one synthetic row per card
-     * statement, dated on its due date (iOS adds them in TransactionLedgerService).
+     * The stored rows plus one synthetic row per card statement, dated on its due date (iOS adds them
+     * in TransactionLedgerService). Every account's cards: see [ledgerRows] for the main account's.
      */
-    val ledgerRows: Flow<List<Transaction>> = combine(transactions, statements, allCards) { rows, stmts, cards ->
+    val everyRow: Flow<List<Transaction>> = combine(transactions, statements, allCards) { rows, stmts, cards ->
         rows + StatementBook.statementRows(cards, stmts, rows)
     }
+
+    /**
+     * What the main account's balance, budget and lists read: [everyRow] without the purchases,
+     * statements and payments of a card that belongs to a wallet (`CardAccounts`).
+     */
+    val ledgerRows: Flow<List<Transaction>> = combine(everyRow, statements, allCards, db.wallets().observeWallets(g)) { rows, stmts, cards, wallets ->
+        com.arthurrios.finova.domain.wallet.CardAccounts.of(cards, stmts, rows, wallets.map { it.toDomain() }, appCurrency()).mainRows(rows)
+    }
+
+    /** [ledgerRows] without the statement rows: what the main account's categories count. */
+    val mainRows: Flow<List<Transaction>> = ledgerRows.map { rows -> rows.filterNot { it.isCreditCardStatement } }
 
     val budgets: Flow<List<Budget>> = db.budgets().observeAll(g).map { rows -> rows.map { it.toDomain() } }
 

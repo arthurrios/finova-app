@@ -35,7 +35,8 @@ class CardRepository(
             cards.insert(card.toEntity(), space)
         } else {
             val stored = cards.getById(card.id, g) ?: return@withTransaction card.id
-            cards.update(card.toEntity(createdAt = stored.createdAt), space)
+            // Its account changes only with `WalletService.setCardAccount`.
+            cards.update(card.copy(accounts = stored.accounts).toEntity(createdAt = stored.createdAt), space)
             card.id
         }
     }
@@ -56,6 +57,7 @@ internal fun CreditCardEntity.toModel() = CreditCard(
     isDefault = isDefault,
     isDeleted = isDeleted,
     uuid = uuid,
+    accounts = accounts,
 )
 
 internal fun CreditCard.toEntity(createdAt: Long = System.currentTimeMillis()) = CreditCardEntity(
@@ -72,6 +74,7 @@ internal fun CreditCard.toEntity(createdAt: Long = System.currentTimeMillis()) =
     createdAt = createdAt,
     updatedAt = System.currentTimeMillis(),
     uuid = uuid.takeIf { id != 0L },
+    accounts = accounts,
 )
 
 internal fun CreditCardStatement.toEntity() = StatementEntity(

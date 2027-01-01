@@ -82,6 +82,12 @@ interface WalletStore {
     /** Sets a main row's amount in place (sync sends only that field). */
     suspend fun setMainRowAmount(id: Long, amount: Long)
 
+    /** The cards of the space, deleted ones too, their statements, and the rows they are read with. */
+    suspend fun creditCards(): List<com.arthurrios.finova.domain.model.CreditCard> = emptyList()
+    suspend fun cardStatements(): List<com.arthurrios.finova.domain.model.CreditCardStatement> = emptyList()
+    suspend fun cardRows(): List<Transaction> = mainRows()
+    suspend fun setCardAccounts(cardId: Long, accounts: String?) {}
+
     fun followSettings(currency: String): WalletFollowSettings
     fun setFollowSettings(currency: String, settings: WalletFollowSettings)
 }

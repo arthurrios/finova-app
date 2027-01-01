@@ -69,7 +69,7 @@ class AllWallets(
     /** The balance at the end of [day], with the main account's balance then. */
     fun balance(mainBalance: Long, day: LocalDate): Total = sum(
         (if (showsMain) listOf(Money(main, mainBalance)) else emptyList()) +
-            open.filter(::shows).map { Money(it.currency, WalletMath.balance(it, plans.entriesOf(it.uuid), day)) },
+            open.filter(::shows).map { Money(it.currency, WalletMath.balance(it, plans.cashEntriesOf(it.uuid), day)) },
         ::todayRate,
     )
 
@@ -175,9 +175,13 @@ class AllWallets(
         return Month(
             used, limit.takeIf { limitLine.full > 0 || it.missing.isNotEmpty() }, limitLine, lines,
             commitment(month, mainMonth),
-            if (!showsMain) 0 else own.commitment?.outstandingCard ?: own.deferredCardSpending,
+            (if (!showsMain) 0 else own.commitment?.outstandingCard ?: own.deferredCardSpending) +
+                if (month < rates.current) plans.cards.deferred(cardWallets, month) else plans.cards.owed(cardWallets, month).sumOf { it.second },
         )
     }
+
+    /** The wallets shown, for what their cards owe. */
+    private val cardWallets: List<String> get() = open.filter(::shows).map { it.uuid }
 
     private fun lines(month: YearMonth, own: MainMonth, keys: List<String>): List<Line> {
         val rate = { code: String -> rate(code, month) }
@@ -196,7 +200,7 @@ class AllWallets(
             .sortedWith(compareByDescending<Line> { it.allocated }.thenByDescending { it.used }.thenBy { it.category?.key })
     }
 
-    /** What the plans still hold back, from every budget, from this month through [month]. Cards are the main account's. */
+    /** What the plans still hold back, from every budget, from this month through [month], and what the cards still owe. */
     private fun commitment(month: YearMonth, mainMonth: (YearMonth) -> MainMonth?): BalanceCommitment? {
         if (month < rates.current) return null
         val last = (if (showsMain) mainMonth(month)?.commitment else null)
@@ -215,12 +219,17 @@ class AllWallets(
             for (line in lines(at, own, plans.keys(at))) {
                 val isCard = line.category == TransactionCategory.CreditCard
                 val shown = line.parts.filter { it.isShown }
-                val others = shown.filter { it.key != MAIN }.sumOf { maxOf(0, (it.allocatedMain ?: 0) - (it.usedMain ?: 0)) }
+                // A wallet's bills take from its Credit Card plan, as the main account's do. Only main-currency wallets have cards.
+                val othersLeft = shown.filter { it.key != MAIN }.map { part ->
+                    val left = maxOf(0, (part.allocatedMain ?: 0) - (part.usedMain ?: 0))
+                    left to if (isCard) minOf(left, plans.cards.bills(part.wallets.filter(::shows).map { it.uuid }, at)) else 0
+                }
+                val others = othersLeft.sumOf { (left, billed) -> left - billed }
                 val mine = shown.firstOrNull { it.key == MAIN }
                 // A bill already paid or due takes from the main account's Credit Card plan, without being spending.
                 val mineHeld = if (isCard) mainCardsHere else maxOf(0, (mine?.allocatedMain ?: 0) - (mine?.usedMain ?: 0))
                 val change = if (line.typed > 0) {
-                    val billed = if (isCard && mine != null) maxOf(0, mine.allocated - mine.used - mineHeld) else 0
+                    val billed = othersLeft.sumOf { it.second } + if (isCard && mine != null) maxOf(0, mine.allocated - mine.used - mineHeld) else 0
                     maxOf(0, line.allocated - line.used - billed) - mineHeld
                 } else others
                 held += change
@@ -230,9 +239,11 @@ class AllWallets(
             if (held != 0L) byMonth += at to held
             at = at.plusMonths(1)
         }
+        val owed = (last?.cardBySettlement.orEmpty() + plans.cards.owed(cardWallets, month)).groupBy { it.first }
+            .map { (settles, list) -> settles to list.sumOf { it.second } }.filter { it.second != 0L }.sortedWith(compareBy(nullsLast()) { it.first })
         return BalanceCommitment(
-            outstandingCard = last?.outstandingCard ?: 0, reservedPlan = byMonth.sumOf { it.second }, planByMonth = byMonth,
-            cardBySettlement = last?.cardBySettlement.orEmpty(), creditCardPlan = creditCard,
+            outstandingCard = owed.sumOf { it.second }, reservedPlan = byMonth.sumOf { it.second }, planByMonth = byMonth,
+            cardBySettlement = owed, creditCardPlan = creditCard,
         )
     }
 
@@ -252,7 +263,7 @@ class AllWallets(
         return listOf(everyone.part(MAIN, main, mine.first, mine.second, month)) + keys.map { (key, wallets) ->
             val isNew = PlanKey.walletUuid(key) != null && !plans.hasOwnPlan(wallets.first().uuid, month)
             // A wallet about to get its own plan brings its spending of the month with it.
-            val entries = if (isNew) plans.entriesOf(wallets.first().uuid) else plans.entries(key)
+            val entries = if (isNew) plans.budgetEntriesOf(wallets.first().uuid) else plans.entries(key)
             val usage = WalletMath.usage(entries, month)
             val line = if (category == null) null else plans.lines(key, month).firstOrNull { it.categoryKey == category.key }
             everyone.part(
@@ -329,6 +340,7 @@ class AllWallets(
                 else -> join(uuid)
             }
         }
+        for (wallet in open.filter(::shows)) for (entry in plans.cards.listed(wallet.uuid)) if (entry.monthAnchor == month) rows += Row.Entry(entry, wallet)
         // A stable order inside one day: as read (the main account first).
         return rows.sortedByDescending { it.date }
     }

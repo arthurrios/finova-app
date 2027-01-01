@@ -35,7 +35,8 @@ class DailyNotificationWorker(context: Context, params: WorkerParameters) : Coro
         val today = LocalDate.now()
         val planned = NotificationPlanner.plan(
             today = today,
-            rows = repo.ledgerRows.first(),
+            rows = repo.everyRow.first(),
+            balanceRows = repo.ledgerRows.first(),
             statements = repo.statements.first(),
             cards = repo.allCards.first(),
             balanceOffset = repo.balanceOffset.first(),

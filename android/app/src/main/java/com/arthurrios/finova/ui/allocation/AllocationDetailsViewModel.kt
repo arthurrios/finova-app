@@ -97,7 +97,7 @@ class AllocationDetailsViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AllocationDetailsUiState(category, month, currencyCode = w.currency))
     } ?:
-        combine(repository.transactions, allocations.all, repository.budgets, valuesHidden, family) { rows, allocationRows, budgets, hidden, part ->
+        combine(repository.mainRows, allocations.all, repository.budgets, valuesHidden, family) { rows, allocationRows, budgets, hidden, part ->
             if (part != null) return@combine limited(part, rows, hidden)
             val allocation = Allocations.withUsage(allocationRows, rows, month).firstOrNull { it.category == category }
             val gone = hadAllocation && allocation == null

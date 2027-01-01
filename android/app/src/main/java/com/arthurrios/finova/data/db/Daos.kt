@@ -286,6 +286,14 @@ interface CreditCardDao {
         softDeleteRow(id, now)
     }
 
+    suspend fun setAccounts(id: Long, accounts: String?, space: DataSpace, now: Long = System.currentTimeMillis()) {
+        space.requireRow(ownerOf(id), GroupDataKind.CARDS, delete = false)
+        setAccountsOf(id, accounts, now)
+    }
+
+    @Query("UPDATE credit_cards SET accounts = :accounts, updated_at = :now WHERE id = :id")
+    suspend fun setAccountsOf(id: Long, accounts: String?, now: Long)
+
     @Query("UPDATE credit_cards SET is_deleted = 1, is_default = 0, updated_at = :now WHERE id = :id")
     suspend fun softDeleteRow(id: Long, now: Long)
 }
