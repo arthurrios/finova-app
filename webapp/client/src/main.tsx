@@ -39,7 +39,7 @@ function App() {
   let title = NAV.find(([to]) => inside(path, to))?.[1] ?? (path === '/settings' ? 'Settings' : 'Not found');
   let sub = '', back = '', months = true, end: ReactNode = null, screen: ReactNode;
   if (path === '/') { sub = `${weekday(s.today)}, ${dateLabel(s.today)}`; screen = <Home />; }
-  else if (path === '/transactions') { sub = `${s.rows.filter((t) => monthOf(t.date) === s.month).length} in ${monthName(s.month)}`; screen = <Transactions text={text} setText={setText} />; }
+  else if (path === '/transactions') { sub = `${s.list.filter((t) => monthOf(t.date) === s.month).length} in ${monthName(s.month)}`; screen = <Transactions text={text} setText={setText} />; }
   else if (inside(path, '/budgets')) { sub = monthLabel(s.month); screen = <Budgets path={path} />; months = path !== '/budgets/history' && path !== '/budgets/monthly'; if (path === '/budgets' && !s.real) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'allocation' })}>New allocation</Button>; }
   else if (path === '/cards') { const n = s.data.cards.filter((c) => !c.gone).length; sub = `${n} credit ${n === 1 ? 'card' : 'cards'}`; months = false; screen = <Cards />; if (!s.real) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'card' })}>Add card</Button>; }
   else if (path.startsWith('/cards/')) { title = statement ? `${statement.card.name} Statement` : 'Statement'; sub = statement ? `Due ${dateLabel(statement.due)}` : ''; back = '/cards'; months = false; screen = <StatementScreen id={path.slice(7)} />; }

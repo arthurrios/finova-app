@@ -1,7 +1,7 @@
 // One function per screen.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AllocationRow, CardFace, catIcon, look, openRow, TxRow, useTagOf, MonthCard, BudgetCard } from './parts';
-import { addMonths, dateLabel, dayOf, ledger, matches, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, type Filter, type Month } from './model';
+import { addMonths, dateLabel, dayOf, ledger, listed, matches, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, sumListed, type Filter, type Month } from './model';
 import { go } from './router';
 import { CATEGORIES } from './sample';
 import { useStore } from './store';
@@ -15,12 +15,19 @@ function useHistory(last: Month, count: number) {
   return useMemo(() => Array.from({ length: count }, (_, k) => addMonths(last, k - count + 1)).map((m) => { const p = planOf(data, m, main.id); return { m, used: p.spent, budget: p.budget }; }), [data, main.id, last, count]);
 }
 
+/** Which data this is and how recent, where it can not be missed. */
+function CopyNote() {
+  const { real } = useStore();
+  if (!real) return null;
+  return <div className={`bn lines ${real.missing ? 'a' : ''}`}><span className={real.missing ? 'am' : 'acc'}><Icon n="cloud" /></span><span className="sp"><b>Your Personal data{real.sentAt && `, last sent by a phone ${clock(new Date(real.sentAt))}`}</b><span className="mut" style={{ display: 'block' }}>{real.missing ? 'Some newer changes have not fully arrived in Google Drive yet, so numbers may be old. ' : ''}Family groups are not here yet. To compare, choose Personal on your phone.</span></span></div>;
+}
+
 export function Home() {
   const s = useStore();
   const [show, setShow] = useState<'next' | 'done' | 'all'>('next');
   const [tag, setTag] = useState<string | null>(null);
   const tagOf = useTagOf();
-  const inMonth = s.rows.filter((t) => monthOf(t.date) === s.month);
+  const inMonth = s.list.filter((t) => monthOf(t.date) === s.month);
   const list = show === 'all' ? [...inMonth].reverse() : show === 'done' ? inMonth.filter((t) => t.date <= s.today).reverse() : inMonth.filter((t) => t.date > s.today);
   const sums = new Map<string, { name: string; color: string; sum: number }>();
   for (const a of s.plan.allocations) { const t = tagOf(a.cat); const e = sums.get(t.id) ?? { name: t.name, color: t.color, sum: 0 }; e.sum += a.planned; sums.set(t.id, e); }
@@ -28,6 +35,7 @@ export function Home() {
   const history = useHistory(addMonths(monthOf(s.today), -1), 6).filter((h) => h.budget);
   const good = history.filter((h) => h.used <= h.budget).length, used = history.map((h) => h.used), top = Math.max(...used, 1);
   return <>
+    {s.real && <CopyNote />}
     <div className="cols hm"><MonthCard /><BudgetCard /></div>
     <div className="cols">
       <Panel title="Transactions" n={inMonth.length} end={<Link to="/transactions">See all</Link>}>
@@ -54,16 +62,16 @@ export function Transactions({ text, setText }: { text: string; setText: (t: str
   const [picked, setPicked] = useState<Set<string>>(new Set());
   useEffect(() => setPicked(new Set()), [s.month]);
   const planned = s.data.allocations[s.month] ?? {};
-  const all = s.rows.filter((t) => monthOf(t.date) === s.month);
+  const all = s.list.filter((t) => monthOf(t.date) === s.month);
   const full = { ...filter, text };
   const list = all.filter((t) => matches(t, full, planned));
   if (!oldest) list.reverse();
-  const real = all.filter((t) => !t.transfer);
-  const sum = (x: typeof all) => x.reduce((a, t) => a + t.cents, 0);
+  const real = s.rows.filter((t) => monthOf(t.date) === s.month && !t.transfer);
+  const sum = sumListed;
   const end = [...s.rows].reverse().find((t) => monthOf(t.date) <= s.month)?.after ?? s.main.opening;
   const active = [filter.type !== 'all', filter.cat, filter.method !== 'all', filter.repeats, filter.installments, filter.unplanned].filter(Boolean).length;
   const filtered = active > 0 || !!text;
-  const can = s.real ? [] : list.filter((t) => !t.statement && !t.transfer);
+  const can = s.real ? [] : list.filter((t) => !t.statement && !t.transfer && !t.whole);
   const chosen = list.filter((t) => picked.has(t.id));
   const toggle = (id: string, on: boolean) => setPicked((p) => { const n = new Set(p); if (on) n.add(id); else n.delete(id); return n; });
   const set = (f: Partial<Filter>) => setFilter((x) => ({ ...x, ...f }));
@@ -88,9 +96,9 @@ export function Transactions({ text, setText }: { text: string; setText: (t: str
     </div>
     {!list.length ? <div className="card"><Empty>{filtered ? 'Nothing matches these filters.' : `No transactions in ${monthName(s.month)} yet.`}</Empty></div> : <>
       <div className="card scr hide-s" style={{ flex: 'none' }}><table className="tb" style={{ minWidth: 720 }}><thead><tr><th style={{ width: s.real ? 12 : 40 }}>{!s.real && <Check label="Select all" on={can.length > 0 && can.every((t) => picked.has(t.id))} onChange={(on) => setPicked(new Set(on ? can.map((t) => t.id) : []))} />}</th><th scope="col" style={{ width: 88 }}>Day</th><th scope="col">Transaction</th><th scope="col" className="hide-m">Category</th><th scope="col" className="r">Amount</th>{!filtered && <th scope="col" className="r">Balance after</th>}</tr></thead>
-        <tbody>{list.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{!s.real && !t.statement && !t.transfer && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}>{monthShort(s.month)} {dayOf(t.date)}</td>
-          <td><div className="row"><Box {...look(t.cat, t.transfer)} off={t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned)} /><button type="button" className="b" style={{ textAlign: 'left' }}>{t.title}</button>{t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}</div></td>
-          <td className="mut hide-m">{t.transfer ? 'Transfer' : t.cat}{t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned) && <span className="xs"> (no allocation)</span>}</td><td className="r"><span className="row g8" style={{ justifyContent: 'flex-end' }}><Money c={t.cents} /><Arrow up={t.cents > 0} /></span></td>{!filtered && <td className="r mut"><Money c={t.after} className="n" sign /></td>}</tr>)}</tbody></table></div>
+        <tbody>{list.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{!s.real && !t.statement && !t.transfer && !t.whole && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}>{monthShort(s.month)} {dayOf(t.date)}</td>
+          <td><div className="row"><Box {...look(t.cat, t.transfer)} off={t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned)} /><button type="button" className="b" style={{ textAlign: 'left' }}>{t.title}</button>{t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}</div></td>
+          <td className="mut hide-m">{t.transfer ? 'Transfer' : t.cat}{t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned) && <span className="xs"> (no allocation)</span>}</td><td className="r"><span className="row g8" style={{ justifyContent: 'flex-end' }}><Money c={t.cents} /><Arrow up={t.cents > 0} /></span></td>{!filtered && <td className="r mut">{t.card ? <span className="xs">On the card</span> : <Money c={t.after} className="n" sign />}</td>}</tr>)}</tbody></table></div>
       <div className="card only-s" style={{ flexDirection: 'column', flex: 'none' }}>{list.map((t) => <TxRow key={t.id} t={t} />)}</div></>}
   </>;
 }
@@ -199,7 +207,7 @@ export function WalletScreen({ id }: { id: string }) {
   const now = useNow(), inMain = useInMain();
   const w = s.data.wallets.find((y) => y.id === id);
   if (!w) return <div className="card"><Empty>This wallet does not exist.</Empty></div>;
-  const rows = ledger(s.data, id, s.today).filter((t) => t.date <= s.today).reverse().slice(0, 40);
+  const rows = listed(s.data, id, s.today).filter((t) => t.date <= s.today).reverse().slice(0, 40);
   return <div className="cols ml"><div className="col g20"><section className="dk" style={{ paddingBottom: 24 }}><div className="mut">Balance today</div><div className="t-lg"><Money roll c={now(id)} cur={w.currency} sign /></div>{w.currency !== s.main.currency && inMain(now(id), w.currency) != null && <div className="mut v n">≈ {cash(inMain(now(id), w.currency)!)}</div>}</section><div className="card"><Facts rows={[['Currency', `${currencyName(w.currency)} (${w.currency})`], ['Opening balance', <Money c={w.opening} cur={w.currency} />]]} /></div></div>
     <Panel title="Latest transactions" n={rows.length}>{rows.map((t) => <TxRow key={t.id} t={t} full cur={w.currency} />)}</Panel></div>;
 }

@@ -2,7 +2,7 @@
 process.env.TZ = 'America/Sao_Paulo';
 import { describe, expect, it } from 'vitest';
 import { DriveError, findSpaces, merge, readSpace, spacesOf, type Value } from './drive';
-import { dailyBalance, ledger, plan, statements } from './model';
+import { dailyBalance, ledger, listed, plan, statements, sumListed } from './model';
 import { monthFrom, realData } from './real';
 
 const clock = (ms: number, device = 'aaaaaaaa') => `${String(ms).padStart(16, '0')}-0000-${device}`;
@@ -89,6 +89,28 @@ describe('the same numbers as the phone', () => {
   it('installments: the empty head is skipped, and one paid early is not counted twice', () => {
     const { data } = read([tx('2026-12-01', 'Phone', 0, { id: 'H', has_installments: true, total_installments: 3 }), tx('2026-12-01', 'Phone', 100, { parent_transaction_uuid: 'H', installment_number: 1, total_installments: 3 }), tx('2027-01-01', 'Phone', 100, { parent_transaction_uuid: 'H', installment_number: 2, total_installments: 3, settled_by_transaction_uuid: 'P' })]);
     expect(data.txs.map((t) => t.installment)).toEqual([[1, 3]]);
+  });
+  it('a split income shows once with what stayed, its parts are not rows, and the balance is the same', () => {
+    const part = (id: string) => line('wallet_entries', `e${id}`, { wallet_uuid: 'W', date: at('2026-12-05'), kind: 'transfer_in', amount_minor: 50, transfer_uuid: id, split_of_tx_uuid: 'I' });
+    const { data } = read([line('wallets', 'W', { name: 'Abroad', currency: 'USD' }), part('M1'), part('M2'), tx('2026-12-05', 'To Abroad', 300, { wallet_transfer_uuid: 'M1' }), tx('2026-12-05', 'To Abroad', 200, { wallet_transfer_uuid: 'M2' }), tx('2026-12-05', 'Pay', 1000, { id: 'I', type: 'income' }), tx('2026-12-06', 'Food', 100), tx('2026-12-07', 'To Abroad', 40, { wallet_transfer_uuid: 'alone' })]);
+    expect(listed(data, 'main', TODAY).map((t) => [t.title, t.cents, t.after])).toEqual([['Pay', 500, 500], ['Food', -100, 400], ['To Abroad', -40, 360]]);
+    expect(ledger(data, 'main', TODAY).at(-1)!.after).toBe(360);
+  });
+  it('a card purchase in installments shows once, on its day, at full value; the first row of a repeat is not listed but counts', () => {
+    const child = (k: number, more = {}) => tx(`2026-${10 + k}-10`, 'Sofa', 100, { parent_transaction_uuid: 'H', installment_number: k, total_installments: 2, ...on(`S${k}`), ...more });
+    const { data } = read([card, statement('S1', '2026-12-04', '2026-12-13'), statement('S2', '2027-01-04', '2027-01-13'), tx('2026-11-03', 'Sofa', 0, { id: 'H', has_installments: true, original_amount: 200, credit_card_uuid: 'C' }), child(1), child(2), tx('2026-12-01', 'Rent', 70, { is_recurring: true })]);
+    const rows = listed(data, 'main', TODAY);
+    expect(rows.map((t) => [t.date, t.title, t.cents, t.whole])).toEqual([['2026-11-03', 'Sofa', -200, 2], ['2026-12-13', 'Blue Statement', -100, undefined], ['2027-01-13', 'Blue Statement', -100, undefined]]);
+    expect([rows.at(-1)!.after, sumListed(rows), sumListed(rows.slice(0, 1))]).toEqual([-270, -200, -200]);
+  });
+  it('paying a statement lowers it, and only the payment shows, not the card side', () => {
+    const { data } = read([card, statement('S', '2026-12-04', '2026-12-13'), tx('2026-11-20', 'Shoes', 300, on('S')), tx('2026-12-06', 'Payment received', 250, { type: 'income', statement_payment_uuid: 'P', ...on('S') }), tx('2026-12-06', 'Statement payment', 250, { id: 'P', is_statement_payment: true })]);
+    expect(listed(data, 'main', TODAY).map((t) => [t.title, t.cents, t.after])).toEqual([['Shoes', -300, 0], ['Statement payment', -250, -250], ['Blue Statement', -50, -300]]);
+  });
+  it('an installment paid early is listed but never counted', () => {
+    const { data } = read([tx('2026-12-01', 'Phone', 100, { parent_transaction_uuid: 'H', installment_number: 1, total_installments: 2, settled_by_transaction_uuid: 'P' }), tx('2026-12-02', 'Paid', 90, { id: 'P' })]);
+    const rows = listed(data, 'main', TODAY);
+    expect([rows.map((t) => [t.title, t.after]), sumListed(rows)]).toEqual([[['Phone', 0], ['Paid', -90]], -90]);
   });
   it('spending leaves out transfers and statement payments, and the plan uses the budget month', () => {
     const { data } = read([line('budgets', 'B', { month_date: month('2026-12'), amount: 9000 }), line('budget_allocations', 'A', { month_date: month('2026-12'), category_key: 'market', allocated_amount: 4000 }), tx('2026-12-02', 'Food', 100), tx('2026-12-02', 'To Wise', 200, { wallet_transfer_uuid: 'W' }), tx('2026-12-02', 'Card bill', 400, { is_statement_payment: true }), tx('2026-11-30', 'Moved', 800, { budget_month_date: month('2026-12') })]);

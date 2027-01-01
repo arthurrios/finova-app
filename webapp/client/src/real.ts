@@ -55,17 +55,24 @@ export function realData(tables: Tables, guess: string): Real {
     .map(([id, r]) => ({ id, name: str(r.name), last4: str(r.last_four_digits), brand: BRAND[str(r.card_brand)] ?? '', color: str(r.card_color), closes: num(r.closing_day), due: num(r.due_day), limit: num(r.credit_limit), main: yes(r.is_default) || undefined }));
   for (const s of list) if (s.card && !cards.some((c) => c.id === s.card)) cards.push({ id: s.card, name: 'Deleted Card', last4: '', brand: '', color: 'black', closes: 1, due: 1, limit: 0, gone: true });
 
-  const txs: Tx[] = [];
+  // A part of a split income is an ordinary transfer whose wallet side names the income (WalletSplit.splitLegTransactionIds).
+  const splitOf = new Map<string, string>(), sent = new Map<string, number>();
+  for (const [, r] of rows('wallet_entries')) if (str(r.split_of_tx_uuid) && str(r.transfer_uuid)) splitOf.set(str(r.transfer_uuid), str(r.split_of_tx_uuid));
+  for (const [, r] of rows('transactions')) { const income = splitOf.get(str(r.wallet_transfer_uuid)); if (income) sent.set(income, (sent.get(income) ?? 0) + num(r.amount)); }
+
+  const txs: Tx[] = [], early: Tx[] = [];
   for (const [id, r] of rows('transactions')) {
     const parent = str(r.parent_transaction_uuid), rule = str(r.repeat_rule), installments = yes(r.has_installments), repeats = yes(r.is_recurring);
     if (yes(r.is_credit_card_statement)) continue;
     // The head of an installment plan is a template worth zero. An installment paid early was paid by its own debit.
-    if ((installments && !parent) || str(r.settled_by_transaction_uuid)) continue;
+    if (installments && !parent) continue;
     const date = day(r.date), month = r.budget_month_date == null ? monthOf(date) : monthFrom(r.budget_month_date);
     const n = num(r.installment_number), of = num(r.total_installments), part = n > 0 && of > 0;
     const card = str(r.credit_card_uuid) || undefined;
-    txs.push({
-      id, date, title: str(r.title), cat: cat(r.category), cents: str(r.type).toLowerCase() === 'income' ? num(r.amount) : -num(r.amount), wallet: MAIN, card,
+    const sign = str(r.type).toLowerCase() === 'income' ? 1 : -1, head = tables.transactions.get(parent), full = num(head?.original_amount) || num(r.original_amount), paidEarly = !!str(r.settled_by_transaction_uuid);
+    const unlisted = repeats && !parent ? 'head' as const : card && str(r.statement_payment_uuid) ? 'received' as const : splitOf.has(str(r.wallet_transfer_uuid)) ? 'leg' as const : undefined;
+    (paidEarly ? early : txs).push({
+      id, date, title: str(r.title), cat: cat(r.category), cents: sign * num(r.amount), wallet: MAIN, card,
       ...(month !== monthOf(date) ? { month } : {}),
       // The first month of a repeat is not on a statement either (DBHelper.statementRowFilter).
       ...(card && !(repeats && !parent) && str(r.statement_uuid) ? { stmt: str(r.statement_uuid) } : {}),
@@ -73,6 +80,8 @@ export function realData(tables: Tables, guess: string): Real {
       ...(parent || repeats || rule ? { series: rule ? rule.split('|')[1] : parent || id } : {}),
       // Left out of spending, kept in the balance: wallet transfers and the debits that pay a statement.
       ...(str(r.wallet_transfer_uuid) || yes(r.is_statement_payment) ? { transfer: true } : {}),
+      ...(unlisted ? { unlisted } : {}), ...(sign > 0 && sent.get(id) ? { sent: sent.get(id) } : {}), ...(paidEarly ? { early: true } : {}),
+      ...(card && part && parent && (head || full) ? { purchase: { date: head ? day(head.date) : date, cents: full ? sign * full : 0 } } : {}),
     });
   }
 
@@ -111,7 +120,7 @@ export function realData(tables: Tables, guess: string): Real {
   for (const [, r] of rows('budgets')) budgets[monthFrom(r.month_date)] = num(r.amount);
   for (const [, r] of rows('budget_allocations')) { const m = (allocations[monthFrom(r.month_date)] ??= {}), c = cat(r.category_key); m[c] = (m[c] ?? 0) + num(r.allocated_amount); }
 
-  const data: Data = { txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates };
+  const data: Data = { txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early };
   // The balance starts from the adjusted amount and, on older accounts, only counts from a fixed month (BalanceHistoryStart).
   const start = tables.settings?.get(SETTING.start)?.value;
   const from = typeof start === 'number' && start > 0 ? monthFrom(start) : '';

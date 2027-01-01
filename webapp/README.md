@@ -28,7 +28,7 @@ First time: `bash webapp/online.sh` in Google Cloud Shell, signed in as the proj
 
 Later, from THIS folder, never from the root: `firebase deploy --only functions:web,hosting --project mybudget-9ac94`.
 
-## Approve button (no terminal), NOT turned on yet
+## Approve button (no terminal)
 
 A push to the branch `web-test` makes Google Cloud Build hold a version. Arthur taps Approve on [the builds page](https://console.cloud.google.com/cloud-build/builds?project=mybudget-9ac94), then `deploy.sh` tests it, puts it on the test site and checks it. Each push to `web-test` needs Arthur's yes too.
 
@@ -39,6 +39,8 @@ Setup, once: connect this repo on [the repositories page](https://console.cloud.
 People with `drive` in their `features` get a first page that connects Google Drive. The browser asks Google for the `drive.appdata` permission (Nituva's own hidden folder, the one the phone apps sync with), downloads the change files and merges them in memory. Nothing goes to our server, nothing is stored, and there is no code that writes to Drive.
 
 - `client/src/drive.ts` lists, downloads and merges (`docs/sync-wire-format.md`). `client/src/real.ts` turns the tables into what the screens read and names the Swift rule behind each step. `client/src/google.ts` opens Google's window.
+- Lists use `listed` in `model.ts` (the phone's `MonthList.swift` and `WalletSplit.swift` rules); balances use `ledger`. Never mix them: a row can count without being listed, and a card purchase is listed without counting.
+- Only the Personal space is in Drive here. An iCloud family group started from Personal is a one-time copy, so its numbers drift apart from Personal. Home says which data is open and when a phone last sent it.
 - The key lasts about an hour and is gone after a reload, so the person connects again.
 - Not read yet: family groups, allocation tags (they do not sync), budgets in other currencies, exchange rates (the total uses the rate of the latest transfer).
 - Picking another Google account in the window makes a Firebase login for that account. It does not let that account in: the list decides.

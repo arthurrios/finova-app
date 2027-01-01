@@ -104,7 +104,7 @@ export function TxRow({ t, full, cur }: { t: Tx; full?: boolean; cur?: string })
     <button type="button" className="li" onClick={() => openRow(t, open)}>
       <Box {...look(t.cat, t.transfer)} off={off} />
       <span className="tx"><b>{t.title}</b><span className="xs mut">{full ? dateLabel(t.date) : dayOf(t.date)}{count ? ` · ${count} transactions` : ''}</span></span>
-      {t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}
+      {t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}
       <Money c={t.cents} cur={cur} /><Arrow up={t.cents > 0} />
     </button>
   );
@@ -175,24 +175,24 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
 export function TxDetails({ id }: { id: string }) {
   const s = useStore();
   const [asking, setAsking] = useState(false);
-  const t = s.data.txs.find((x) => x.id === id);
+  const t = s.data.txs.find((x) => x.id === id) ?? s.list.find((x) => x.id === id);
   if (!t) return null;
   const wallet = s.data.wallets.find((w) => w.id === t.wallet)!;
   const card = s.data.cards.find((c) => c.id === t.card);
-  const due = t.stmt ? s.statements.find((x) => x.id === t.stmt)?.due : card && !s.real ? statementDates(card, t.date).due : '';
+  const due = t.stmt ? s.statements.find((x) => x.id === t.stmt)?.due : card && !s.real && !t.whole ? statementDates(card, t.date).due : '';
   const a = budgetMonth(t) === s.month && wallet.main ? s.plan.allocations.find((x) => x.cat === t.cat) : undefined;
-  const list = s.rows.filter((r) => monthOf(r.date) === monthOf(t.date) && !r.statement).map((r) => r.id).reverse();
+  const list = s.list.filter((r) => monthOf(r.date) === monthOf(t.date) && !r.statement).map((r) => r.id).reverse();
   const at = list.indexOf(id);
   const jump = (k: number) => (at >= 0 && list[at + k] ? () => s.open({ kind: 'details', id: list[at + k] }) : undefined);
-  const later = t.series ? s.data.txs.filter((x) => x.series === t.series && x.date >= t.date) : [];
+  const later = t.series ? s.data.txs.filter((x) => x.series === t.series && (t.whole || x.date >= t.date)) : [];
   const remove = (ids: string[], text: string) => { s.deleteTxs(ids, text); s.close(); };
   return (
     <Drawer title="Transaction Details" onClose={s.close} step={[jump(-1), jump(1)]}
       foot={s.real ? undefined : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button><span className="sp" /><Button look="sm r" onClick={() => remove([t.id], `“${t.title}” was deleted`)}>Only this one</Button><Button look="sm r" onClick={() => remove(later.map((x) => x.id), `${later.length} transactions were deleted`)}>This and later</Button></>
-        : <><Button look="sm r" icon="trash-2" onClick={() => (later.length > 1 ? setAsking(true) : remove([t.id], `“${t.title}” was deleted`))}>Delete</Button><span className="sp" />{!t.transfer && <Button look="sm" icon="pencil" onClick={() => s.open({ kind: 'tx', edit: t })}>Edit</Button>}</>}>
-      <div className="row"><Box big {...look(t.cat, t.transfer)} /><div className="sp"><b className="t-md">{t.title}</b><p className="mut">{t.transfer ? 'Transfer' : t.cat}</p></div><span className="pill">{t.installment ? 'Installments' : t.repeats ? 'Recurring' : 'Normal'}</span></div>
+        : <><Button look="sm r" icon="trash-2" onClick={() => (t.whole ? remove(later.map((x) => x.id), `“${t.title}” was deleted`) : later.length > 1 ? setAsking(true) : remove([t.id], `“${t.title}” was deleted`))}>Delete</Button><span className="sp" />{!t.transfer && !t.whole && <Button look="sm" icon="pencil" onClick={() => s.open({ kind: 'tx', edit: t })}>Edit</Button>}</>}>
+      <div className="row"><Box big {...look(t.cat, t.transfer)} /><div className="sp"><b className="t-md">{t.title}</b><p className="mut">{t.transfer ? 'Transfer' : t.cat}</p></div><span className="pill">{t.installment || t.whole ? 'Installments' : t.repeats ? 'Recurring' : 'Normal'}</span></div>
       <div className="t-lg row g8"><Money roll c={t.cents} cur={wallet.currency} /><Arrow up={t.cents > 0} s={20} /></div>
-      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Date', dateLabel(t.date)], ['Type', t.transfer ? 'Transfer' : t.cents > 0 ? 'Income' : 'Expense'], ['Payment method', card ? card.name : 'Cash / Debit'], ...(t.installment ? [['Installment', `${t.installment[0]} of ${t.installment[1]}`] as [string, string]] : []), ...(due ? [['Statement due', dateLabel(due)] as [string, string]] : []), ['Wallet', `${wallet.name} · ${wallet.currency}`]]} /></div>
+      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Date', dateLabel(t.date)], ['Type', t.transfer ? 'Transfer' : t.cents > 0 ? 'Income' : 'Expense'], ['Payment method', card ? card.name : 'Cash / Debit'], ...(t.installment ? [['Installment', `${t.installment[0]} of ${t.installment[1]}`] as [string, string]] : []), ...(t.whole ? [['Installments', `${t.whole}x`] as [string, string]] : []), ...(t.early ? [['Status', 'Paid early, not counted again'] as [string, string]] : []), ...(t.sent ? [['Sent to other wallets', cash(t.sent)], ['Stayed here', cash(Math.max(0, t.cents - t.sent))]] as [string, string][] : []), ...(due ? [['Statement due', dateLabel(due)] as [string, string]] : []), ['Wallet', `${wallet.name} · ${wallet.currency}`]]} /></div>
       {a && t.cents < 0 && <button type="button" className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface)' }} onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><span className="row"><b className="sp">{a.cat} allocation</b><span className="v">{cash(a.planned - a.used)} {a.used > a.planned ? 'over' : 'left'}</span></span><Bar part={a.planned ? a.used / a.planned : 2} /><span className="xs mut v n">{cash(a.used)} of {cash(a.planned)} used in {monthName(s.month)}</span></button>}
     </Drawer>
   );

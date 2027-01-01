@@ -1,7 +1,7 @@
 // What the app knows while it is open: made-up data, kept only in this tab, or the person's real data,
 // kept only in memory and never changed.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { addMonths, dayIn, dayOf, ledger, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx } from './model';
+import { addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx } from './model';
 import type { Opened } from './door';
 import { sample, todayIso } from './sample';
 
@@ -57,7 +57,7 @@ function useStoreValue(me: Me, source: Source) {
 
   const derived = useMemo(() => {
     const main = data.wallets.find((w) => w.main)!;
-    return { main, rows: ledger(data, main.id, today), statements: statements(data, today) };
+    return { main, /** What moves the balance. */ rows: ledger(data, main.id, today), /** What the lists show. */ list: listed(data, main.id, today), statements: statements(data, today) };
   }, [data, today]);
   const monthPlan = useMemo(() => plan(data, month, derived.main.id), [data, month, derived.main.id]);
 

@@ -22,6 +22,16 @@ export interface Tx {
   stmt?: string;
   /** Real data: where the money of a transfer came from. */
   from?: string;
+  /** Counts in the balance, but is not a row of the list: see `listed`. */
+  unlisted?: 'head' | 'leg' | 'received';
+  /** An income split between wallets: what went out of the main one. */
+  sent?: number;
+  /** Card installments: the day and the full value of the whole purchase. */
+  purchase?: { date: string; cents: number };
+  /** A whole card purchase shown as one row, with its number of installments. Worked out, never stored. */
+  whole?: number;
+  /** An installment that was paid early: shown, never counted. */
+  early?: boolean;
 }
 export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean; /** Deleted, but its statements still count. */ gone?: boolean }
 export interface Wallet { id: string; name: string; currency: string; opening: number; main?: boolean }
@@ -36,6 +46,8 @@ export interface Data {
   statements?: { id: string; card: string; closing: string; due: string; isPaid: boolean; paidOn?: string }[];
   /** What one unit of another currency is worth in the main one. */
   rates: Record<string, number>;
+  /** Real data: installments paid early. Only for the lists. */
+  early?: Tx[];
 }
 export const budgetMonth = (t: Tx): Month => t.month ?? monthOf(t.date);
 
@@ -124,6 +136,36 @@ export function ledger(data: Data, wallet: string, today: string): (Tx & { after
   return rows.map((t) => ({ ...t, after: (after += t.cents) }));
 }
 
+/** The rows a person sees, with the same rules as MonthList.swift and WalletSplit.swift on the phone. The balance never
+    reads this list. A card purchase shows once, on its day and at its full value, and moves no balance. An income split
+    between wallets shows only what stayed. */
+export function listed(data: Data, wallet: string, today: string): (Tx & { after: number })[] {
+  const w = data.wallets.find((x) => x.id === wallet)!;
+  const rows: Tx[] = ledger(data, wallet, today), groups = new Map<string, Tx[]>();
+  for (const t of [...data.txs.filter((t) => t.card), ...(data.early ?? [])]) {
+    if (t.wallet !== wallet) continue;
+    if (t.card && t.installment && t.series) { const g = groups.get(t.series); if (g) g.push(t); else groups.set(t.series, [t]); } else rows.push(t);
+  }
+  for (const [series, parts] of groups) {
+    const first = parts.reduce((a, t) => (t.installment![0] < a.installment![0] ? t : a));
+    const { installment, stmt: _stmt, month: _month, early: _early, ...rest } = first;
+    rows.push({ ...rest, id: `whole:${series}`, whole: installment![1], date: first.purchase?.date ?? first.date, cents: first.purchase?.cents || parts.reduce((a, t) => a + t.cents, 0) });
+  }
+  // A split income first and its parts right after it, so the balance next to each row is right.
+  const order = (t: Tx) => (t.sent ? 0 : t.unlisted === 'leg' ? 1 : 2);
+  rows.sort((a, b) => a.date.localeCompare(b.date) || order(a) - order(b));
+  let after = w.opening;
+  const out: (Tx & { after: number })[] = [];
+  for (const t of rows) {
+    if (!t.card && !t.early) after += t.cents;
+    if (!t.unlisted) out.push({ ...t, cents: t.sent ? Math.max(0, t.cents - t.sent) : t.cents, after: after - (t.sent ?? 0) });
+  }
+  return out;
+}
+
+/** Adds up listed rows. A statement already holds its purchases, so they never count together. */
+export const sumListed = (rows: Tx[]) => { const bills = rows.some((t) => t.statement); return rows.reduce((a, t) => (t.early || (bills && t.card) ? a : a + t.cents), 0); };
+
 /** The balance at the end of each day of a month. */
 export function dailyBalance(rows: { date: string; after: number }[], opening: number, month: Month): number[] {
   const out: number[] = [];
@@ -165,7 +207,7 @@ export function matches(t: Tx, f: Filter, planned: Record<string, number>) {
   if (f.method === 'cash' && (t.card || t.statement)) return false;
   if (f.method === 'card' && !t.card && !t.statement) return false;
   if (f.repeats && !t.repeats) return false;
-  if (f.installments && !t.installment) return false;
+  if (f.installments && !t.installment && !t.whole) return false;
   if (f.unplanned && (t.cents > 0 || t.statement || t.transfer || t.cat in planned)) return false;
   return !f.text || `${t.title} ${t.cat}`.toLowerCase().includes(f.text.toLowerCase());
 }

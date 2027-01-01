@@ -58,7 +58,8 @@ export function Door({ me, onOpen, onSample }: { me: Me; onOpen: (r: Opened) => 
     const token = await g.askGoogle(me.email);
     setBusy('Looking for your data…');
     const spaces = await findSpaces(token);
-    const mine = spaces.find((s) => s.id === me.id) ?? (spaces.length === 1 ? spaces[0] : undefined);
+    // The newest login comes first. Another one that is newer than this login may be the one the phone uses now, so ask.
+    const mine = spaces.length === 1 || spaces[0]?.id === me.id ? spaces[0] : undefined;
     if (!spaces.length) throw 'empty';
     if (mine) return open(mine, token);
     setBusy('');
@@ -75,7 +76,7 @@ export function Door({ me, onOpen, onSample }: { me: Me; onOpen: (r: Opened) => 
         <li><Icon n="cloud" />Nituva can open only its own folder, not your other files.</li>
       </ul>
       {error && <div className={`bn lines ${error === 'empty' || error === 'waiting' ? 'm' : 'a'}`} role="alert"><span className={error === 'empty' || error === 'waiting' ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}
-      {choice && !busy ? <><p className="b">This Drive has more than one Nituva login. Which one do you want to open?</p>{choice.spaces.map((s, k) => <button key={s.id} type="button" className="opt" onClick={() => run(() => open(s, choice.token))}><span><b style={{ display: 'block' }}>Login {k + 1}</b><span className="xs mut">{s.last ? `Last change sent ${when(s.last)}` : 'No date'}</span></span></button>)}</>
+      {choice && !busy ? <><p className="b">This Drive has more than one Nituva login. Which one do you want to open?</p>{choice.spaces.map((s, k) => <button key={s.id} type="button" className="opt" onClick={() => run(() => open(s, choice.token))}><span><b style={{ display: 'block' }}>Login {k + 1}{s.id === me.id ? ' (this one)' : ''}</b><span className="xs mut">{s.last ? `Last change sent ${when(s.last)}` : 'No date'}</span></span></button>)}</>
         : busy ? <div role="status"><div className="row"><span className="b">{busy}</span><span className="sp" />{part > 0 && <span className="mut">{Math.round(part * 100)}%</span>}</div><div className={`bar ${part ? '' : 'idle'}`} style={{ marginTop: 10 }}><i style={{ width: part ? `${part * 100}%` : '35%' }} /></div></div>
           : <Button look="w" icon="cloud" onClick={connect} disabled={!ready && !error}>Connect Google Drive</Button>}
       {!busy && <Button look="w q" onClick={onSample}>Use made-up data</Button>}
