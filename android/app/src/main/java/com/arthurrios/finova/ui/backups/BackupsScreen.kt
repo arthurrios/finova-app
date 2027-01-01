@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.text.format.DateUtils
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,15 +73,20 @@ fun BackupsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var backups by remember { mutableStateOf<List<BackupInfo>?>(null) }
     var pending by remember { mutableStateOf(false) }
+    var pendingName by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<BackupInfo?>(null) }
     var confirmRestore by remember { mutableStateOf<BackupInfo?>(null) }
+    var confirmDelete by remember { mutableStateOf<List<BackupInfo>>(emptyList()) }
+    // Names picked while choosing several backups to delete. Null when not choosing.
+    var picked by remember { mutableStateOf<Set<String>?>(null) }
     var message by remember { mutableStateOf<Pair<String?, String>?>(null) }
 
     fun reload() = scope.launch {
         val service = container.backupService()
         backups = withContext(Dispatchers.IO) { service.list() }
         pending = service.hasPendingRestore
+        pendingName = service.pendingRestoreName
     }
 
     fun run(work: suspend () -> Unit) = scope.launch {
@@ -92,6 +100,7 @@ fun BackupsScreen(onBack: () -> Unit) {
     val failedText = stringResource(R.string.backups_failed)
     val importFailed = stringResource(R.string.backups_import_failed)
     val importNewer = stringResource(R.string.backups_import_newer)
+    val deleteFailed = stringResource(R.string.backups_delete_failed)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) run {
@@ -102,6 +111,8 @@ fun BackupsScreen(onBack: () -> Unit) {
             }
         }
     }
+
+    BackHandler(enabled = picked != null) { picked = null }
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
@@ -118,7 +129,7 @@ fun BackupsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(Spacing.S3),
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(Spacing.S4),
         ) {
-            Card(onClick = if (busy) null else ({
+            Card(onClick = if (busy || picked != null) null else ({
                 run {
                     val ok = withContext(Dispatchers.IO) { runCatching { container.createBackup() }.isSuccess }
                     message = if (ok) savedTitle to "" else null to failedText
@@ -135,18 +146,47 @@ fun BackupsScreen(onBack: () -> Unit) {
                     Text(stringResource(R.string.backups_pending_cancel), style = FinovaType.TitleSM, color = FinovaColors.MainRed)
                 }
             }
-            Text(
-                stringResource(R.string.backups_section_list).uppercase(),
-                style = FinovaType.TextXS,
-                color = FinovaColors.Gray500,
-                modifier = Modifier.padding(start = Spacing.S2, top = Spacing.S2),
-            )
             val list = backups
+            // The backup waiting to be restored can not be deleted until that restore is cancelled.
+            val deletable = list.orEmpty().filter { it.file.name != pendingName }
+            val choosing = picked
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(
+                    stringResource(R.string.backups_section_list).uppercase(),
+                    style = FinovaType.TextXS,
+                    color = FinovaColors.Gray500,
+                    modifier = Modifier.weight(1f).padding(start = Spacing.S2),
+                )
+                if (choosing != null) {
+                    TextButton(onClick = { picked = deletable.map { it.file.name }.toSet() }) {
+                        Text(stringResource(R.string.early_select_all), color = FinovaColors.MainMagenta)
+                    }
+                    TextButton(onClick = { picked = null }) { Text(stringResource(R.string.alert_cancel), color = FinovaColors.MainMagenta) }
+                } else if (deletable.isNotEmpty()) {
+                    TextButton(onClick = { picked = emptySet() }, enabled = !busy) {
+                        Text(stringResource(R.string.backups_action_select), color = FinovaColors.MainMagenta)
+                    }
+                }
+            }
             when {
                 list == null -> Unit
                 list.isEmpty() -> Text(stringResource(R.string.backups_empty), style = FinovaType.TextSM, color = FinovaColors.Gray500, modifier = Modifier.padding(start = Spacing.S2))
                 else -> list.forEach { backup ->
-                    Card(onClick = { selected = backup }) {
+                    val name = backup.file.name
+                    val canDelete = name != pendingName
+                    val toggle = { picked = picked?.let { if (name in it) it - name else it + name } }
+                    Card(onClick = when {
+                        choosing == null -> ({ selected = backup })
+                        canDelete -> toggle
+                        else -> null
+                    }) {
+                        if (choosing != null && canDelete) {
+                            Checkbox(
+                                checked = name in choosing,
+                                onCheckedChange = { toggle() },
+                                colors = CheckboxDefaults.colors(checkedColor = FinovaColors.MainMagenta),
+                            )
+                        }
                         Column(Modifier.weight(1f).padding(vertical = Spacing.S3)) {
                             Text(reasonLabel(backup.tag), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
                             Text(detailLine(context, backup), style = FinovaType.TextXS, color = FinovaColors.Gray500)
@@ -155,6 +195,19 @@ fun BackupsScreen(onBack: () -> Unit) {
                 }
             }
             Text(stringResource(R.string.backups_footer), style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.padding(horizontal = Spacing.S2))
+        }
+        picked?.let { names ->
+            TextButton(
+                onClick = { confirmDelete = backups.orEmpty().filter { it.file.name in names } },
+                enabled = names.isNotEmpty() && !busy,
+                modifier = Modifier.fillMaxWidth().background(FinovaColors.Gray100).navigationBarsPadding().heightIn(min = 56.dp),
+            ) {
+                Text(
+                    if (names.isEmpty()) stringResource(R.string.alert_delete) else stringResource(R.string.backups_delete_selected, names.size),
+                    style = FinovaType.TitleSM,
+                    color = if (names.isEmpty()) FinovaColors.Gray500 else FinovaColors.MainRed,
+                )
+            }
         }
     }
 
@@ -169,8 +222,40 @@ fun BackupsScreen(onBack: () -> Unit) {
                 }
             },
             dismissButton = {
+                if (backup.file.name != pendingName) {
+                    TextButton(onClick = { selected = null; confirmDelete = listOf(backup) }) {
+                        Text(stringResource(R.string.alert_delete), color = FinovaColors.MainRed)
+                    }
+                }
                 TextButton(onClick = { selected = null; share(context, backup) }) { Text(stringResource(R.string.backups_action_share)) }
             },
+        )
+    }
+
+    confirmDelete.takeIf { it.isNotEmpty() }?.let { chosen ->
+        val only = chosen.singleOrNull()
+        val automatic = chosen.any { it.tag != BackupNaming.MANUAL && it.tag != BackupNaming.IMPORTED }
+        val text = listOfNotNull(
+            only?.let { reasonLabel(it.tag) + " · " + detailLine(context, it) },
+            if (automatic) stringResource(R.string.backups_delete_automatic) else null,
+            stringResource(R.string.backups_delete_message),
+        ).joinToString("\n\n")
+        AlertDialog(
+            onDismissRequest = { confirmDelete = emptyList() },
+            title = { Text(if (only != null) stringResource(R.string.backups_delete_title_one) else stringResource(R.string.backups_delete_title_many, chosen.size)) },
+            text = { Text(text) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = emptyList()
+                    picked = null
+                    run {
+                        val service = container.backupService()
+                        val allGone = withContext(Dispatchers.IO) { chosen.map { service.delete(it.file) }.all { it } }
+                        if (!allGone) message = null to deleteFailed
+                    }
+                }) { Text(stringResource(R.string.alert_delete), color = FinovaColors.MainRed) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = emptyList() }) { Text(stringResource(R.string.alert_cancel)) } },
         )
     }
 

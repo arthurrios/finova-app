@@ -99,6 +99,26 @@ class BackupServiceDeviceTest {
         assertEquals("tags-now", tagPrefs.getString("allocationTagBook_v1_$uid", null))
     }
 
+    @Test fun deleteRemovesTheBackupAndItsTagsButNotTheOneWaitingToRestore() {
+        insert(3)
+        val old = service.createBackup(db())
+        val kept = service.createBackup(db())
+
+        assertTrue(service.delete(old.file))
+        assertEquals(listOf(kept.file), service.list().map { it.file })
+        assertFalse(File(service.directory, old.file.nameWithoutExtension + ".json").exists())
+        assertTrue(File(service.directory, kept.file.nameWithoutExtension + ".json").exists())
+
+        service.stageRestore(kept.file)
+        assertFalse(service.delete(kept.file))
+        assertTrue(kept.file.exists())
+        service.cancelPendingRestore()
+        assertTrue(service.delete(kept.file))
+
+        assertFalse(service.delete(context.getDatabasePath(FinovaDatabase.fileName(uid))))
+        assertEquals(3, liveCount())
+    }
+
     @Test fun aMarkerThatPointsOutsideTheFolderChangesNothing() {
         insert(4)
         provider.close()
