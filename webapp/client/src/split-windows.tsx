@@ -5,15 +5,19 @@ import { addMonths, monthName, monthOf, parseMoney, type Data, type Month } from
 import { CategorySelect, look } from './parts';
 import { go } from './router';
 import { CATEGORIES } from './sample';
-import { MAIN, makeRoom, mostOf, open, setTotal, slide, slotsOf, stepOf, sumOf, typePart, type PlanEdit, type Slot, type Split } from './split';
+import { MAIN, makeRoom, mostOf, open, setTotal, slide, slotsOf, stepOf, sumOf, typePart, type PlanEdit, type PlanSet, type Slot, type Split } from './split';
+import { accounts, fill, follows, NONE, percentOf, percents, read, setPercent, text as asText, type Preset } from './presets';
 import { useStore } from './store';
-import { Bar, Box, Button, cash, decimalsOf, Empty, Field, Icon, Modal, Money, Panel, plain, Seg, Select, sign } from './ui';
+import { Bar, Box, Button, cash, decimalsOf, Empty, Field, Icon, Modal, Money, Panel, plain, Seg, Select, sign, Switch } from './ui';
+import { AHEAD, planKey, type Later } from './write';
 
 const money = (c: number, cur?: string) => (c ? plain(c, cur) : '');
 const Dot = ({ color }: { color: string }) => <span className="dot" style={{ background: color }} />;
 function useSlots(m: Month, cat: string) { const { data } = useStore(); return useMemo(() => slotsOf(data, m, cat, sign), [data, m, cat]); }
 const useFree = (taken: string[]) => Object.keys(CATEGORIES).filter((c) => !taken.includes(c) && c !== 'Salary' && c !== 'Credit Card');
-const Repeat = ({ m, on, set }: { m: Month; on: boolean; set: (v: boolean) => void }) => <Select label="Repeat" value={on ? 'on' : 'once'} onChange={(v) => set(v === 'on')} options={[['on', 'Every month'], ['once', `Only ${monthName(m)}`]]} />;
+/** `own`: a repeat that was made on a phone and that this page can only keep. */
+const Repeat = ({ m, on, set, own }: { m: Month; on: Later; set: (v: Later) => void; own?: string }) => <Select label="Repeat" value={on === 'keep' ? 'keep' : on ? 'on' : 'once'} onChange={(v) => set(v === 'keep' || v === 'on' ? v === 'keep' ? 'keep' : true : false)} options={[...(own ? [['keep', own] as [string, string]] : []), ['on', 'Every month'], ['once', `Only ${monthName(m)}`]]} />;
+const ownRepeat = (d: Data, m: Month, cat: string, key?: string) => d.purses?.filter((p) => !key || planKey(p) === key).flatMap((p) => p.plans).find((x) => x.month === m && x.cat === cat && x.every && x.every !== 'Every month')?.every ?? [!key || key === MAIN ? d.about?.[m]?.[cat]?.every : undefined].find((x) => x && x !== 'Every month');
 /** Any plan that has an amount here and also in the next month goes on. */
 const goesOn = (data: Data, m: Month, cat: string, key?: string) => { const n = slotsOf(data, addMonths(m, 1), cat, sign); return key ? n.slots.some((x) => x.key === key && x.cents > 0) : n.typed > 0 || n.slots.some((x) => x.cents > 0); };
 
@@ -22,57 +26,103 @@ export function SplitWindow({ cat: given, month }: { cat?: string; month?: Month
   const s = useStore(), free = useFree(Object.keys(s.seen.allocations[month ?? s.month] ?? {})), [cat, setCat] = useState(given ?? free[0] ?? '');
   return <SplitForm key={cat} cat={cat} m={month ?? s.month} pick={given == null ? <CategorySelect value={cat} onChange={setCat} skip={Object.keys(CATEGORIES).filter((c) => !free.includes(c))} /> : null} />;
 }
+const WAYS: [Preset['kind'], string][] = [['none', 'Don’t split'], ['one', 'All in one wallet'], ['equal', 'Equal parts'], ['percent', 'By percentage']];
+const wayName = (p: Preset) => WAYS.find(([k]) => k === p.kind)![1];
+
+/** Amounts set earlier that are split as `old` says, from this month on, with the parts that `to` gives them. */
+function followers(data: Data, now: Month, skip: string, old: Preset, to: Preset): PlanSet[] {
+  const total = data.purses?.find((p) => p.total), cats = ['', ...new Set(total?.plans.map((x) => x.cat))];
+  return cats.flatMap((cat) => {
+    if (cat === skip) return [];
+    const at = (m: Month) => slotsOf(data, m, cat, sign), { slots, fixed, typed } = at(now), like = (x: ReturnType<typeof at>) => x.typed > 0 && follows(old, x.slots, x.slots.map((y) => y.cents), x.typed - x.fixed);
+    if (!typed || !like({ slots, fixed, typed })) return [];
+    // Another total or another split later on: that one is left alone, and so this amount is too.
+    const next = at(addMonths(now, 1)), later = next.typed > 0;
+    if (later) for (let k = 1; k <= AHEAD; k++) { const x = at(addMonths(now, k)); if (x.typed !== typed || !like(x)) return []; }
+    const parts = fill(to, slots, typed - fixed), edits = slots.flatMap((x, i) => (parts[i] === x.cents ? [] : [{ key: x.key, cents: parts[i] }]));
+    return edits.length ? [{ m: now, cat, edits, later }] : [];
+  });
+}
+
 function SplitForm({ cat, m, pick }: { cat: string; m: Month; pick: React.ReactNode }) {
   const s = useStore(), { slots, fixed, typed } = useSlots(m, cat), [first] = useState(() => open(typed, slots, fixed));
+  const known = slots.flatMap(accounts), saved = read(s.preset, known), savedText = asText(saved), parted = slots.some((x) => x.cents), had = typed > 0 || parted, mine = ownRepeat(s.data, m, cat);
   const [now, setNow] = useState<Split>(first), [text, setText] = useState<{ i: number; v: string } | null>(null), [over, setOver] = useState<{ i: number; cents: number } | null>(null);
-  const had = typed > 0 || slots.some((x) => x.cents), [split, setSplit] = useState(slots.some((x) => x.cents)), [later, setLater] = useState(() => !had || goesOn(s.data, m, cat)), [tried, setTried] = useState(false), told = useRef(0);
-  const sum = sumOf(now, slots, fixed), T = now.total, rest = Math.max(0, (T ?? sum) - sum), unit = 10 ** decimalsOf(s.main.currency), none = !T && !sum;
+  // How it is split. Null: somebody moved the parts.
+  const [way, setWay] = useState<Preset | null>(() => (!had ? saved : !parted ? NONE : [saved, { kind: 'equal' } as Preset].find((p) => p.kind !== 'none' && follows(p, slots, first.parts, (first.total ?? 0) - fixed)) ?? null));
+  const [every, setEvery] = useState<boolean | null>(null), always = every ?? (!!way && asText(way) === savedText);
+  const [split, setSplit] = useState(parted), [later, setLater] = useState<Later>(() => (mine ? 'keep' : !had || goesOn(s.data, m, cat))), [tried, setTried] = useState(false), [asking, setAsking] = useState<{ sets: PlanSet[]; more: PlanSet[]; preset: string } | null>(null), told = useRef(0);
+  const sum = sumOf(now, slots, fixed), T = now.total, rest = Math.max(0, (T ?? sum) - sum), unit = 10 ** decimalsOf(s.main.currency), none = !T && !sum, percent = way?.kind === 'percent' ? way : null;
+
+  const choose = (p: Preset, total = T ?? (sum || null)) => { setWay(p); setOver(null); setText(null); setNow({ total, parts: fill(p, slots, Math.max(0, (total ?? 0) - fixed)) }); };
+  const start = (kind: Preset['kind']) => { setEvery(null); choose(kind === 'one' ? (saved.kind === 'one' ? saved : { kind, id: MAIN }) : kind === 'percent' ? (saved.kind === 'percent' ? saved : { kind, of: percents(slots, now.parts, T ?? sum) }) : { kind }); };
+  const byHand = () => { setWay(null); setEvery(null); };
+  const toPercent = (x: Slot, n: number) => { choose({ kind: 'percent', of: setPercent(percent!.of, x, n) }); };
 
   /** What is being typed becomes an amount when the person leaves the field. -1 is the total. */
-  const settle = (): { next: Split; cut: boolean } => {
-    if (!text) return { next: now, cut: false };
+  const settle = (): { next: Split; cut: boolean; way: Preset | null } => {
+    if (!text) return { next: now, cut: false, way };
     setText(null);
-    if (text.i < 0) { const next = setTotal(now, slots, fixed, parseMoney(text.v)); setNow(next); setOver(null); return { next, cut: false }; }
-    const r = typePart(now, slots, fixed, text.i, parseMoney(text.v, decimalsOf(slots[text.i].currency)) ?? 0);
-    setNow(r.split); setOver(r.over == null ? null : { i: text.i, cents: r.over });
-    if (r.over != null) told.current = Date.now();
-    return { next: r.split, cut: r.over != null };
+    if (text.i < 0) {
+      const cents = parseMoney(text.v), next = way ? { total: cents ? Math.max(cents, Math.round(fixed)) : null, parts: fill(way, slots, Math.max(0, (cents ?? 0) - fixed)) } : setTotal(now, slots, fixed, cents);
+      setNow(next); setOver(null); return { next, cut: false, way };
+    }
+    const x = slots[text.i];
+    if (percent) { const p: Preset = { kind: 'percent', of: setPercent(percent.of, x, Number(text.v.replace(/[^\d]/g, '')) || 0) }, next = { total: T, parts: fill(p, slots, Math.max(0, (T ?? 0) - fixed)) }; if (asText(p) !== asText(percent)) { setWay(p); setNow(next); } return { next, cut: false, way: p }; }
+    const cents = parseMoney(text.v, decimalsOf(x.currency)) ?? 0;
+    if (cents === now.parts[text.i]) return { next: now, cut: false, way };
+    const q = typePart(now, slots, fixed, text.i, cents);
+    byHand(); setNow(q.split); setOver(q.over == null ? null : { i: text.i, cents: q.over });
+    if (q.over != null) told.current = Date.now();
+    return { next: q.split, cut: q.over != null, way: null };
   };
   const save = () => {
-    const { next, cut } = settle();
+    const { next, cut, way: how } = settle();
     setTried(true);
     // An amount that was just cut is shown first, and saved only on the next press.
     if (cut || Date.now() - told.current < 600) return;
     if (!had && !next.total && !sumOf(next, slots, fixed)) return;
     const edits: PlanEdit[] = slots.flatMap((x, i) => (next.parts[i] === x.cents ? [] : [{ key: x.key, cents: next.parts[i] }]));
     if ((next.total ?? 0) !== typed && (edits.length || next.total !== first.total)) edits.unshift({ key: 'all', cents: next.total ?? 0 });
-    s.setPlans(m, cat, edits, later); s.close();
+    const sets: PlanSet[] = [{ m, cat, edits, later }], mineText = how ? asText(how) : null, on = how !== way ? mineText === savedText : always;
+    const preset = mineText == null ? undefined : on && mineText !== savedText ? mineText : !on && mineText === savedText && mineText ? '' : undefined;
+    if (preset) { const more = followers(s.data, monthOf(s.today), cat, saved, how!); if (more.length) return setAsking({ sets, more, preset }); }
+    s.setPlans(sets, preset); s.close();
   };
-  const clear = () => { s.setPlans(m, cat, [...(typed ? [{ key: 'all', cents: 0 }] : []), ...slots.filter((x) => x.cents).map((x) => ({ key: x.key, cents: 0 }))], later); s.close(); };
-  const field = (i: number, value: number, cur?: string) => ({ inputMode: 'decimal' as const, autoComplete: 'off', value: text?.i === i ? text.v : money(value, cur), onChange: (e: React.ChangeEvent<HTMLInputElement>) => setText({ i, v: e.target.value }), onFocus: (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select(), onBlur: () => { settle(); } });
+  const clear = () => { s.setPlans([{ m, cat, edits: [...(typed ? [{ key: 'all', cents: 0 }] : []), ...slots.filter((x) => x.cents).map((x) => ({ key: x.key, cents: 0 }))], later }]); s.close(); };
+  const field = (i: number, value: string) => ({ inputMode: 'decimal' as const, autoComplete: 'off', value: text?.i === i ? text.v : value, onChange: (e: React.ChangeEvent<HTMLInputElement>) => setText({ i, v: e.target.value }), onFocus: (e: React.FocusEvent<HTMLInputElement>) => e.currentTarget.select(), onBlur: () => { settle(); } });
+  const title = `${pick ? 'New allocation' : cat || `${monthName(m)} budget`} · All wallets`;
+  if (asking) {
+    const n = asking.more.length, done = (all: boolean) => { s.setPlans([...asking.sets, ...(all ? asking.more : [])], asking.preset); s.close(); };
+    return <Modal key="ask" title={`Split the ${n === 1 ? 'amount' : `${n} amounts`} you already set too?`} width={440} onClose={s.close} onSubmit={() => done(true)} foot={<><Button look="sm q" onClick={() => done(false)}>Only new amounts</Button><Button look="sm" submit>From {monthName(monthOf(s.today))} on</Button></>}><p>{n === 1 ? 'It gets' : 'They get'} the same split: {wayName(way!).toLowerCase()}. Past months and splits that you made by hand stay as they are.</p></Modal>;
+  }
   return (
-    <Modal title={`${pick ? 'New allocation' : cat || `${monthName(m)} budget`} · All wallets`} onClose={s.close} onSubmit={save} foot={<>{had && cat && <><Button look="sm r" icon="trash-2" onClick={clear}>Delete</Button><span className="sp" /></>}<Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
+    <Modal title={title} onClose={s.close} onSubmit={save} foot={<>{had && cat && <><Button look="sm r" icon="trash-2" onClick={clear}>Delete</Button><span className="sp" /></>}<Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
       {pick}
-      <Field label="Total for all wallets" error={tried && !had && none && !text ? 'Write an amount above zero' : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} {...field(-1, T ?? 0)} placeholder={sum ? plain(sum) : '0.00'} />}</Field>
+      <Field label="Total for all wallets" error={tried && !had && none && !text ? 'Write an amount above zero' : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} {...field(-1, money(T ?? 0))} placeholder={sum ? plain(sum) : '0.00'} />}</Field>
       {T == null && sum > 0 && <p className="xs mut">No total of its own, so it is the sum of the parts.</p>}
-      {!split ? <button type="button" className="card li" style={{ background: 'var(--surface)' }} onClick={() => { settle(); setSplit(true); }}><span className="tx"><b>Split between wallets</b><span className="xs mut">Optional. You can do it later.</span></span><Icon n="chevron-down" s={18} /></button> : <div className="spl">
-        <div className="spl-line" aria-hidden>{slots.map((x, i) => now.parts[i] * x.rate > 0 && <i key={x.key} style={{ flexGrow: now.parts[i] * x.rate, background: x.color }} />)}{fixed > 0 && <i style={{ flexGrow: fixed, background: 'var(--g400)' }} />}{(rest > 0.5 || !sum) && <i style={{ flexGrow: rest || 1 }} />}</div>
+      {!split ? <button type="button" className="card li" style={{ background: 'var(--surface)' }} onClick={() => { settle(); setSplit(true); }}><span className="tx"><b>{way && way.kind !== 'none' ? `Split: ${wayName(way).toLowerCase()}` : 'Split between wallets'}</b><span className="xs mut">{way && way.kind !== 'none' ? 'Open to change it for this amount.' : 'Optional. You can do it later.'}</span></span><Icon n="chevron-down" s={18} /></button> : <div className="spl">
+        <div className="fld"><span>How to split it</span><div className="spl-ways" role="group" aria-label="How to split it">{WAYS.map(([k, name]) => <button key={k} type="button" className={`chip ${way?.kind === k ? 'on' : ''}`} aria-pressed={way?.kind === k} onClick={() => start(k)}>{name}</button>)}</div></div>
+        {way?.kind === 'one' && <div className="row g8 wrap" role="group" aria-label="Which wallet" style={{ marginTop: 8 }}>{slots.map((x) => { const on = accounts(x).includes(way.id); return <button key={x.key} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} disabled={!x.rate} onClick={() => { choose({ kind: 'one', id: accounts(x)[0] }); }}>{x.name}</button>; })}</div>}
+        {way && !(way.kind === 'none' && !savedText) && <div className="row" style={{ marginTop: 12 }}><div className="sp"><b>Split every amount like this</b><p className="xs mut">{always ? 'New amounts start with this split.' : `Now: ${wayName(saved).toLowerCase()}.`}</p></div><Switch label="Split every amount like this" on={always} onChange={setEvery} /></div>}
+        <div className="spl-line" aria-hidden style={{ marginTop: 16 }}>{slots.map((x, i) => now.parts[i] * x.rate > 0 && <i key={x.key} style={{ flexGrow: now.parts[i] * x.rate, background: x.color }} />)}{fixed > 0 && <i style={{ flexGrow: fixed, background: 'var(--g400)' }} />}{(rest > 0.5 || !sum) && <i style={{ flexGrow: rest || 1 }} />}</div>
         <div className="row b" style={{ margin: '8px 0 4px' }}><span className="sp">Not in a wallet yet</span><span aria-live="polite"><Money c={rest} /></span></div>
         {fixed > 0 && <p className="xs mut">{cash(fixed)} belongs to archived wallets.</p>}
         {slots.map((x, i) => {
-          const most = mostOf(now, slots, fixed, i), v = now.parts[i] * x.rate, at = (c: number) => (T ? Math.min(1, c / T) : 0), pos = (p: number) => `calc(13px + (100% - 26px) * ${p})`, full = v >= most - 0.5, cur = x.currency;
-          const move = (c: number) => { setOver(null); setText(null); setNow((o) => slide(o, slots, fixed, i, c, unit)); };
-          const own = (c: number) => cash(x.rate ? Math.floor(c / x.rate + 1e-6) : c, cur);
-          return <div className="spl-w" key={x.key}><div className="row g8"><Dot color={x.color} /><span className="sp"><b>{x.name}</b>{x.wallets.every((w) => s.skipped.has(w)) && <span className="xs mut" style={{ display: 'block' }}>Not in this view</span>}</span><span className="in" style={{ width: 148, height: 40, flex: 'none' }}><span className="mut">{sign(cur)}</span><input {...field(i, now.parts[i], cur)} className="v" aria-label={`Part of ${x.name}`} placeholder="No part" /></span></div>
-            {T != null && x.rate > 0 && <input type="range" className="spl-r" aria-label={x.name} aria-valuetext={`${cash(now.parts[i], cur)}, ${full ? 'all that was left' : `up to ${own(most)}`}`} min={0} max={T} step="any" value={v} style={{ '--c': x.color, '--p': v ? pos(at(v)) : '0px', '--m': most >= T - 0.5 ? '100%' : pos(at(most)) } as React.CSSProperties}
-              onChange={(e) => move(Number(e.target.value))} onKeyDown={(e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key]; if (d) { e.preventDefault(); move(v + d * stepOf(T, unit)); } }} />}
-            <div className="row xs mut v n"><span className="sp">{cat ? 'Spent' : 'Used'} {cash(x.used, cur)}</span>{T != null && x.rate > 0 ? <span>{full ? (most > 0.5 ? 'All that was left' : 'Nothing left') : `Up to ${own(most)}`}</span> : T != null && !x.rate && <span>No rate yet, so it is not in the sum</span>}</div>
+          const cur = x.currency, pc = percent ? percentOf(percent.of, x) : 0, free = percent ? 100 - Object.values(percent.of).reduce((a, b) => a + b, 0) + pc : 0;
+          const most = percent ? free : mostOf(now, slots, fixed, i), v = percent ? pc : now.parts[i] * x.rate, max = percent ? 100 : T, full = v >= most - 0.5, slides = max != null && x.rate > 0;
+          const at = (c: number) => (max ? Math.min(1, c / max) : 0), pos = (p: number) => `calc(13px + (100% - 26px) * ${p})`;
+          const own = (c: number) => (percent ? `${c}%` : cash(x.rate ? Math.floor(c / x.rate + 1e-6) : c, cur));
+          const move = (c: number) => { if (percent) return toPercent(x, c); byHand(); setOver(null); setText(null); setNow((o) => slide(o, slots, fixed, i, c, unit)); };
+          return <div className="spl-w" key={x.key}><div className="row g8"><Dot color={x.color} /><span className="sp"><b>{x.name}</b>{x.wallets.every((w) => s.skipped.has(w)) && <span className="xs mut" style={{ display: 'block' }}>Not in this view</span>}</span><span className="in" style={{ width: percent ? 88 : 148, height: 40, flex: 'none' }}>{!percent && <span className="mut">{sign(cur)}</span>}<input {...field(i, percent ? String(pc || '') : money(now.parts[i], cur))} className="v" aria-label={percent ? `Percent of ${x.name}` : `Part of ${x.name}`} placeholder={percent ? '0' : 'No part'} />{percent && <span className="mut">%</span>}</span></div>
+            {slides && <input type="range" className="spl-r" aria-label={x.name} aria-valuetext={`${own(percent ? pc : v)}, ${full ? 'all that was left' : `up to ${own(most)}`}`} min={0} max={max} step="any" value={v} style={{ '--c': x.color, '--p': v ? pos(at(v)) : '0px', '--m': most >= max - 0.5 ? '100%' : pos(at(most)) } as React.CSSProperties}
+              onChange={(e) => move(Number(e.target.value))} onKeyDown={(e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[e.key]; if (d) { e.preventDefault(); move(v + d * (percent ? 1 : stepOf(max, unit))); } }} />}
+            <div className="row xs mut v n"><span className="sp">{percent && T ? `${cash(now.parts[i], cur)} · ` : ''}{cat ? 'Spent' : 'Used'} {cash(x.used, cur)}</span>{slides ? <span>{full ? (most > 0.5 ? 'All that was left' : 'Nothing left') : `Up to ${own(most)}`}</span> : max != null && <span>No rate yet, so it is not in the sum</span>}</div>
             {over?.i === i && <p className="xs" role="alert" style={{ marginTop: 6 }}>Only {own(most)} fits. <button type="button" className="lk" onClick={() => { setNow(makeRoom(now, slots, fixed, i, over.cents)); setOver(null); }}>Make the total {cash(makeRoom(now, slots, fixed, i, over.cents).total!)}</button></p>}</div>;
         })}
-        {T == null && <p className="xs mut">Write a total to use sliders.</p>}
+        {T == null && !percent && <p className="xs mut">Write a total to use sliders.</p>}
       </div>}
-      <Repeat m={m} on={later} set={setLater} />
-      {!cat && later && <p className="xs mut">The part of {s.main.name} is for {monthName(m)} only. The total and the other wallets go on.</p>}
+      <Repeat m={m} on={later} set={setLater} own={mine} />
     </Modal>
   );
 }
@@ -102,13 +152,13 @@ export function WalletPlan({ id }: { id: string }) {
 export function PartWindow({ wallet, cat: given }: { wallet: string; cat?: string }) {
   const s = useStore(), m = monthOf(s.today), w = s.data.wallets.find((x) => x.id === wallet)!, free = useFree([...(partsOf(s.data, m).find((p) => p.wallets.includes(wallet))?.cats.keys() ?? [])]);
   const [cat, setCat] = useState(given ?? free[0] ?? ''), slot = useSlots(m, cat).slots.find((x) => x.wallets.includes(wallet))!, many = slot.wallets.length > 1, cur = w.currency;
-  const [who, setWho] = useState<'all' | 'one'>(given != null && slot.cents ? 'all' : 'one'), [value, setValue] = useState(given != null ? money(slot.cents, cur) : ''), [tried, setTried] = useState(false), cents = parseMoney(value, decimalsOf(cur)), had = given != null && slot.cents > 0, [later, setLater] = useState(() => !had || goesOn(s.data, m, cat, slot.key));
-  const write = (c: number) => { s.setPlans(m, cat, [{ key: many && who === 'one' ? `wallet:${wallet}` : slot.key, cents: c }], later); s.close(); };
+  const [who, setWho] = useState<'all' | 'one'>(given != null && slot.cents ? 'all' : 'one'), [value, setValue] = useState(given != null ? money(slot.cents, cur) : ''), [tried, setTried] = useState(false), cents = parseMoney(value, decimalsOf(cur)), had = given != null && slot.cents > 0, mine = had ? ownRepeat(s.data, m, cat, slot.key) : undefined, [later, setLater] = useState<Later>(() => (mine ? 'keep' : !had || goesOn(s.data, m, cat, slot.key)));
+  const write = (c: number) => { s.setPlans([{ m, cat, edits: [{ key: many && who === 'one' ? `wallet:${wallet}` : slot.key, cents: c }], later }]); s.close(); };
   return <Modal title={`${given == null ? 'New allocation' : cat || `${monthName(m)} limit`} · ${w.name}`} width={440} onClose={s.close} onSubmit={() => { setTried(true); if (cents) write(cents); }} foot={<>{had && (!many || who === 'all') && <><Button look="sm r" icon="trash-2" onClick={() => write(0)}>Delete</Button><span className="sp" /></>}<Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
     {given == null && <CategorySelect value={cat} onChange={setCat} skip={Object.keys(CATEGORIES).filter((c) => !free.includes(c))} />}
     {many && <><Seg label="Who it is for" value={who} onChange={setWho} options={[['one', `Only ${w.name}`], ['all', slot.name]]} />{who === 'one' && <p className="xs mut">{w.name} then has its own budget, and leaves the one of {slot.name}.</p>}</>}
     <Field label="Amount" error={tried && !cents ? 'Write an amount above zero' : ''} lead={<span className="mut">{sign(cur)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder="0.00" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
-    <Repeat m={m} on={later} set={setLater} />
+    <Repeat m={m} on={later} set={setLater} own={mine} />
     <p className="xs mut">Spent this month: <span className="v n">{cash(many && who === 'one' ? slotsOf({ ...s.data, purses: [] }, m, cat, sign).slots.find((x) => x.wallets.includes(wallet))!.used : slot.used, cur)}</span>. In “All wallets” this is a part of the total.</p>
   </Modal>;
 }

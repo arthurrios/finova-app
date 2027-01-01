@@ -213,7 +213,13 @@ export function setAllocation(g: Ground, m: Month, cat: string, cents: number | 
   return out;
 }
 
-export function setBudget(g: Ground, m: Month, cents: number): Change[] {
+/** Main has a row for each month. `later`: also the next months, as far as a repeat is made, in place of what they had. */
+export function setBudget(g: Ground, m: Month, cents: number, later = false): Change[] {
+  if (later) {
+    const now = monthOf(g.today), has = [...(g.tables.budgets ?? [])].map(([, r]) => monthFrom(r.month_date)).filter((k) => k > m), months = new Set(has);
+    if (cents) for (let k = addMonths(m, 1); k <= addMonths(m > now ? m : now, AHEAD); k = addMonths(k, 1)) months.add(k);
+    return [m, ...[...months].sort()].flatMap((k) => setBudget(g, k, cents));
+  }
   const old = [...(g.tables.budgets ?? [])].find(([, r]) => monthFrom(r.month_date) === m);
   return [old ? change('budgets', old[0], { amount: cents }) : make('budgets', derived(`budget|${g.space}|${g.group ?? ''}|${yyyymm(m)}`), { month_date: monthValue(m), amount: cents })];
 }
@@ -221,20 +227,25 @@ export function setBudget(g: Ground, m: Month, cents: number): Change[] {
 /** Where a plan that is not Main's is kept: the total ("all"), a wallet's own ("wallet:<id>"), or what a currency shares. */
 export const planKey = (p: { currency: string; wallet?: string; total?: boolean }) => (p.total ? 'all' : p.wallet ? `wallet:${p.wallet}` : p.currency);
 
-/** From this month on, until another amount is set. 0 ends it. WalletBudgets.setBudget. `later` false: only this month, so the next one gets what it had. */
+/** From this month on, in place of what later months had. 0 ends it. `later` false: only this month, so the next one gets what it had. */
 export function setPlanBudget(g: Ground, plan: string, m: Month, cents: number, later = true): Change[] {
   const rows = [...(g.tables.currency_budgets ?? [])].filter(([, r]) => str(r.currency) === plan), old = rows.find(([, r]) => monthFrom(r.month_date) === m), next = addMonths(m, 1);
   if (!later && !rows.some(([, r]) => monthFrom(r.month_date) === next)) {
     const before = rows.filter(([, r]) => monthFrom(r.month_date) <= m).sort(([, a], [, b]) => monthFrom(a.month_date).localeCompare(monthFrom(b.month_date))).at(-1);
-    return [...setPlanBudget(g, plan, m, cents), ...setPlanBudget(g, plan, next, num(before?.[1].amount))];
+    return [m, next].flatMap((k, i) => setPlanBudget({ ...g, tables: { ...g.tables, currency_budgets: new Map(rows.filter(([, r]) => monthFrom(r.month_date) <= k)) } }, plan, k, i ? num(before?.[1].amount) : cents));
   }
-  return [old ? change('currency_budgets', old[0], { amount: cents }) : make('currency_budgets', derived(`currencybudget|${g.group ? `group:${g.group}` : g.space}|${plan}|${yyyymm(m)}`), { currency: plan, month_date: monthValue(m), amount: cents, created_at: seconds() })];
+  return [...(later ? rows.filter(([, r]) => monthFrom(r.month_date) > m).map(([id]) => gone('currency_budgets', id)) : []), old ? change('currency_budgets', old[0], { amount: cents }) : make('currency_budgets', derived(`currencybudget|${g.group ? `group:${g.group}` : g.space}|${plan}|${yyyymm(m)}`), { currency: plan, month_date: monthValue(m), amount: cents, created_at: seconds() })];
 }
 
 /** `cents` null takes it away. `later`: one row that goes on from this month. If not, a row for this month only, which wins over one that goes on. */
-export function setPlanAllocation(g: Ground, plan: string, m: Month, cat: string, cents: number | null, later: boolean): Change[] {
+/** How far a change goes. "keep": with the repeat that the amount already has. */
+export type Later = boolean | 'keep';
+export function setPlanAllocation(g: Ground, plan: string, m: Month, cat: string, cents: number | null, how: Later): Change[] {
   const key = g.keyOf(cat), T = 'currency_budget_allocations', on = (r: Row) => r.is_recurring == null || yes(r.is_recurring);
   const all = [...(g.tables[T] ?? [])].filter(([, r]) => str(r.currency) === plan && str(r.category_key).replace(/^category\./, '') === key).map(([id, r]) => ({ id, r, m: monthFrom(r.month_date) }));
+  const rule = (r: Row) => str(r.repeat_rule).split('|')[1], mine = how === 'keep' && all.find((a) => a.m === m && rule(a.r));
+  if (mine) return all.filter((a) => a.m >= m && rule(a.r) === rule(mine.r)).map((a) => (cents == null ? gone(T, a.id) : change(T, a.id, { allocated_amount: cents })));
+  const later = how === 'keep' ? all.some((a) => a.m <= m && on(a.r)) : how;
   const here = all.filter((a) => a.m === m && on(a.r) === later), out = all.filter((a) => later && (a.m > m || (a.m === m && !on(a.r)))).map((a) => gone(T, a.id));
   // Taken away while an earlier row still goes on: a zero stops it. Nothing goes on: the row can go.
   const goesOn = all.some((a) => on(a.r) && (later ? a.m < m : a.m <= m));
@@ -290,6 +301,9 @@ export const nameMain = (name: string): Change[] => [make('settings', SETTING.ma
 
 /** Which wallets "All wallets" leaves out. It goes along to the person's phones. */
 export const leaveOut = (ids: string[]): Change[] => [make('settings', SETTING.walletsOut, { value: ids.join(',') })];
+
+/** The ready-made split for every new total. */
+export const keepPreset = (text: string): Change[] => [make('settings', SETTING.walletSplit, { value: text })];
 
 /** What takes a list of changes back. A row that was made is deleted, a field that changed gets its old value. */
 export const reverse = (tables: Tables, changes: Change[]): Change[] => changes.map(({ t, id, v }) => {

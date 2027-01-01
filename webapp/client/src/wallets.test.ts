@@ -3,7 +3,7 @@ import type { Row, Tables } from './drive';
 import { allWallets, planned } from './all';
 import { ledger } from './model';
 import { digits, realData } from './real';
-import { addTx, addWallet, AHEAD, deleteTxs, deleteWallet, editWallet, leaveOut, nameMain, planKey, reverse, setPlanAllocation, setPlanBudget, transfer, transferBetween, type Change, type Ground } from './write';
+import { addTx, addWallet, AHEAD, deleteTxs, deleteWallet, editWallet, leaveOut, nameMain, planKey, reverse, setBudget, setPlanAllocation, setPlanBudget, transfer, transferBetween, type Change, type Ground } from './write';
 
 const today = '2027-01-10';
 const ground = (tables: Tables): Ground => ({ tables, space: 'login1', today, keyOf: (c) => c.toLowerCase() });
@@ -48,6 +48,13 @@ describe('wallets on the web', () => {
     put(t, setPlanBudget(ground(t), own, '2027-01', 50)); put(t, setPlanAllocation(ground(t), own, '2027-01', 'Meals', 20, true));
     expect(at(own, '2027-04')).toEqual([50, 20]);
     put(t, setPlanBudget(ground(t), own, '2027-02', 80, false)); expect(['2027-01', '2027-02', '2027-03', '2027-06'].map((m) => at(own, m)[0])).toEqual([50, 80, 50, 50]);
+    put(t, setPlanBudget(ground(t), own, '2027-01', 90)); expect(['2027-01', '2027-02', '2027-06'].map((m) => at(own, m)[0])).toEqual([90, 90, 90]);
+    put(t, setPlanBudget(ground(t), own, '2027-01', 50));
+    // Main's limit: a row for each month, as far as other repeats go.
+    const main = () => realData(t, 'BRL').data.budgets;
+    put(t, setBudget(ground(t), '2026-12', 7)); put(t, setBudget(ground(t), '2027-04', 9)); put(t, setBudget(ground(t), '2027-01', 300, true));
+    expect([Object.keys(main()).length, main()['2026-12'], main()['2027-01'], main()['2027-04'], main()['2030-01']]).toEqual([AHEAD + 2, 7, 300, 300, 300]);
+    put(t, setBudget(ground(t), '2027-02', 400)); expect([main()['2027-02'], main()['2027-03']]).toEqual([400, 300]);
     // A deleted wallet takes its plan along. The total stays.
     put(t, deleteWallet(ground(t), ids[1]));
     expect([at(own, '2027-01'), at('all', '2027-01')]).toEqual([[0, 0], [950, 100]]);

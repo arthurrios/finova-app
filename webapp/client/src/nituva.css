@@ -210,3 +210,4 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 @media (prefers-reduced-motion:reduce){.spl-line i{transition:none}}
 .li .tx .spl-h{display:flex;align-items:baseline;gap:8px}.li .tx .spl-h b{flex:1;min-width:0}.spl-w input::placeholder{font-weight:400}
 .li .tx .spl-h .mut{display:inline}
+.spl-ways{display:grid;grid-template-columns:1fr 1fr;gap:8px}.spl-ways .chip{justify-content:center;min-width:0}.spl .chip[aria-pressed=true]{background:var(--lowmag);border-color:var(--mag);color:var(--accent);font-weight:700}

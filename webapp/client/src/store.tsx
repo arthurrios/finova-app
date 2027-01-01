@@ -9,7 +9,7 @@ import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import * as write from './write';
 import { ALL, allWallets } from './all';
-import { MAIN, putPlan, type PlanEdit } from './split';
+import { MAIN, putPlan, type PlanSet } from './split';
 
 export interface Me { id?: string; name: string; email: string; features: string[] }
 export type Layer =
@@ -52,6 +52,8 @@ function useStoreValue(me: Me, source: Source) {
   const shared = can && real?.place.kind !== 'group';
   const [local, chooseSkip] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-skip`) ?? '[]') as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } });
   const keepSkip = useCallback((v: string[]) => { localStorage.setItem(`${viewKey}-skip`, JSON.stringify(v)); chooseSkip(v); }, [viewKey]);
+  const [localPreset, choosePreset] = useState(() => localStorage.getItem(`${viewKey}-split`) ?? '');
+  const keepPreset = useCallback((v: string) => { localStorage.setItem(`${viewKey}-split`, v); choosePreset(v); }, [viewKey]);
   const skip = useMemo(() => (shared ? data.out ?? [] : local), [shared, data.out, local]);
   const [hide, setHide] = useState(() => localStorage.getItem('hide') === '1');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') ?? 'system');
@@ -125,9 +127,11 @@ function useStoreValue(me: Me, source: Source) {
       }, (g) => write.setAllocation(g, m, cat, cents, later));
     },
     setBudget(m: Month, cents: number) { change('Saved', (d) => ({ ...d, budgets: { ...d.budgets, [m]: cents } }), (g) => write.setBudget(g, m, cents)); },
-    /** The total and the parts in one step, so one Undo takes all of it back. `cat` "": the limit of the month. */
-    setPlans(m: Month, cat: string, edits: PlanEdit[], later: boolean) {
-      if (edits.length) change('Saved', (d) => edits.reduce((x, e) => putPlan(x, m, cat, e, later), d), (g) => edits.flatMap(({ key, cents }) => (key === MAIN ? (cat ? write.setAllocation(g, m, cat, cents || null, later) : write.setBudget(g, m, cents)) : cat ? write.setPlanAllocation(g, key, m, cat, cents || null, later) : write.setPlanBudget(g, key, m, cents, later))));
+    /** Totals and parts in one step, so one Undo takes all of it back. `cat` "": the limit of the month. `preset`: also the split for every new total. */
+    setPlans(sets: PlanSet[], preset?: string) {
+      if (preset != null && !shared) keepPreset(preset);
+      const own = preset != null && shared;
+      if (own || sets.some((x) => x.edits.length)) change('Saved', (d) => sets.reduce((x, { m, cat, edits, later }) => edits.reduce((y, e) => putPlan(y, m, cat, e, !!later), x), own ? { ...d, preset } : d), (g) => [...(own ? write.keepPreset(preset) : []), ...sets.flatMap(({ m, cat, edits, later }) => edits.flatMap(({ key, cents }) => (key === MAIN ? (cat ? write.setAllocation(g, m, cat, cents || null, !!later) : write.setBudget(g, m, cents, !!later)) : cat ? write.setPlanAllocation(g, key, m, cat, cents || null, later) : write.setPlanBudget(g, key, m, cents, !!later))))]);
     },
     setTag(id: string, cats: string[]) { change('Saved', (d) => ({ ...d, tags: d.tags.map((t) => ({ ...t, cats: t.id === id ? cats : t.cats.filter((c) => !cats.includes(c)) })) }), () => []); },
     addCard(card: Card) { change(`${card.name} was added`, (d) => ({ ...d, cards: [...(card.main ? d.cards.map((c) => ({ ...c, main: false })) : d.cards), card] }), (g) => write.addCard(g, card)); },
@@ -154,7 +158,7 @@ function useStoreValue(me: Me, source: Source) {
       try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency, saver.member?.group).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
     },
     reset() { change('Made-up data is back to the start', () => sample(today), () => []); },
-  }), [change, first, today, saver, real, shared, keepSkip]);
+  }), [change, first, today, saver, real, shared, keepSkip, keepPreset]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const leave = source.leave && (async (close: boolean) => {
@@ -164,7 +168,7 @@ function useStoreValue(me: Me, source: Source) {
   });
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
-  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, skipShared: shared, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

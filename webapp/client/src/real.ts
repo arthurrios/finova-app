@@ -7,7 +7,7 @@ import { iso, ledger, monthOf, type Card, type Data, type Month, type Purse, typ
 export interface Real { data: Data; currency: string; /** False: no device saved it, so it is a guess. */ currencyKnown: boolean; categories: { name: string; icon: string; tint?: number; /** What the phone calls it in its rows. */ key?: string }[]; counts: { transactions: number; cards: number; wallets: number }; /** A family group: its people, the owner first. */ people: Person[]; /** Who asks for money and waits for an answer. */ asks: Ask[] }
 
 /** DeterministicIdentity.v5("setting|<name>"): the same on every phone. */
-export const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC', mainName: '1BAB99CE-90BD-599A-A6CE-E496BD3E5ADF', walletsOut: '38579733-0FA1-5D5D-A1B4-E8DCB6676482' };
+export const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC', mainName: '1BAB99CE-90BD-599A-A6CE-E496BD3E5ADF', walletsOut: '38579733-0FA1-5D5D-A1B4-E8DCB6676482', walletSplit: '98CB51AB-4861-51C0-97C1-8E9E8E4CD191' };
 /** BuiltInCategory, in its order. */
 const BUILT_IN = ['market', 'meals', 'gifts', 'salary', 'utilities', 'entertainment', 'transportation', 'healthcare', 'subscriptions', 'education', 'travel', 'groceries', 'insurance', 'savings', 'investments', 'taxes', 'loans', 'donations', 'miscellaneous', 'clothing', 'personalCare', 'homeMaintenance', 'communication', 'fitness', 'transfer', 'bankSlip', 'creditCard'];
 const BRAND: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', elo: 'Elo', hipercard: 'Hipercard', other: '' };
@@ -156,10 +156,11 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
 
   for (const [, r] of rows('currency_budgets')) purse(r.currency).budgets[monthFrom(r.month_date)] = num(r.amount);
   // Newest last, so it wins over an older one for the same month.
-  for (const [, r] of rows('currency_budget_allocations').sort(([, a], [, b]) => num(a.created_at) - num(b.created_at))) purse(r.currency).plans.push({ month: monthFrom(r.month_date), cat: cat(r.category_key), cents: num(r.allocated_amount), on: r.is_recurring == null || yes(r.is_recurring) });
+  for (const [, r] of rows('currency_budget_allocations').sort(([, a], [, b]) => num(a.created_at) - num(b.created_at))) purse(r.currency).plans.push({ month: monthFrom(r.month_date), cat: cat(r.category_key), cents: num(r.allocated_amount), on: r.is_recurring == null || yes(r.is_recurring), ...(str(r.repeat_rule) ? { every: repeatText(str(r.repeat_rule), `${monthFrom(r.month_date)}-01`, false) } : {}) });
 
   const out = group ? '' : str(tables.settings?.get(SETTING.walletsOut)?.value);
-  const data: Data = { ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
+  const preset = group ? '' : str(tables.settings?.get(SETTING.walletSplit)?.value);
+  const data: Data = { ...(preset ? { preset } : {}), ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
   // The balance starts from the adjusted amount and, on older accounts, only counts from a fixed month (BalanceHistoryStart).
   const start = group ? 0 : tables.settings?.get(SETTING.start)?.value;
   const from = typeof start === 'number' && start > 0 ? monthFrom(start) : '';

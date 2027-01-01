@@ -3,7 +3,7 @@
 import { partsOf, planned } from './all';
 import { addMonths, budgetMonth, monthOf, type Data, type Month, type Purse } from './model';
 import { digits } from './real';
-import { planKey } from './write';
+import { AHEAD, planKey, type Later } from './write';
 
 /** One plan that can be given a part. `cat` is "" for the limit of the month. Money in `currency`. */
 export interface Slot { /** "main", or where the plan is kept (planKey). */ key: string; name: string; currency: string; wallets: string[]; shared?: boolean; cents: number; used: number; /** Cents of the main currency for one of this one's. 0: not known. */ rate: number; color: string }
@@ -61,16 +61,18 @@ export function slide(s: Split, slots: Slot[], fixed: number, i: number, main: n
 }
 
 export interface PlanEdit { key: string; cents: number }
+/** Amounts of one month and category, and how far they go. */
+export interface PlanSet { m: Month; cat: string; edits: PlanEdit[]; later: Later }
 /** The same change on made-up data. Real data goes through write.ts. */
 export function putPlan(d: Data, m: Month, cat: string, { key, cents }: PlanEdit, later: boolean): Data {
   if (key === MAIN) {
-    if (!cat) return { ...d, budgets: { ...d.budgets, [m]: cents } };
+    if (!cat) { const budgets = { ...d.budgets, [m]: cents }; if (later) for (const k of [...Object.keys(budgets), ...(cents ? Array.from({ length: AHEAD }, (_, n) => addMonths(m, n + 1)) : [])]) if (k > m) budgets[k] = cents; return { ...d, budgets }; }
     const allocations = { ...d.allocations, [m]: d.allocations[m] ?? {} };
     for (const k of Object.keys(allocations)) if (k === m || (later && k > m)) { const { [cat]: _old, ...rest } = allocations[k]; allocations[k] = cents ? { ...rest, [cat]: cents } : rest; }
     return { ...d, allocations };
   }
   const id = key.startsWith('wallet:') ? key.slice(7) : undefined, all = d.purses ?? [], main = d.wallets.find((w) => w.main)!;
   const p: Purse = all.find((x) => planKey(x) === key) ?? { currency: id ? d.wallets.find((w) => w.id === id)!.currency : key === 'all' ? main.currency : key, ...(id ? { wallet: id } : key === 'all' ? { total: true } : {}), budgets: {}, plans: [] };
-  const next: Purse = cat ? { ...p, plans: [...p.plans.filter((x) => x.cat !== cat || (later ? x.month < m : x.month !== m || x.on)), { month: m, cat, cents, on: later }] } : { ...p, budgets: { ...(later ? {} : { [addMonths(m, 1)]: planned(p, m).budget }), ...p.budgets, [m]: cents } };
+  const next: Purse = cat ? { ...p, plans: [...p.plans.filter((x) => x.cat !== cat || (later ? x.month < m : x.month !== m || x.on)), { month: m, cat, cents, on: later }] } : { ...p, budgets: { ...(later ? Object.fromEntries(Object.entries(p.budgets).filter(([k]) => k < m)) : { [addMonths(m, 1)]: planned(p, m).budget, ...p.budgets }), [m]: cents } };
   return { ...d, purses: [...all.filter((x) => planKey(x) !== key), next] };
 }
