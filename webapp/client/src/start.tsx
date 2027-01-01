@@ -1,11 +1,8 @@
 // The first page of someone who has no data yet: the two things Nituva needs to begin.
 import { useState } from 'react';
 import { digits } from './real';
-import { Button, currencyName, Field, Icon, Mark, Select, Seg, sign } from './ui';
+import { Button, CURRENCIES, currencyName, Field, Icon, Mark, Select, Seg, sign } from './ui';
 import { parseMoney } from './model';
-
-/** ForeignCurrencyService.allCurrencies on the phone, the usual ones first. */
-const CURRENCIES = ['BRL', 'USD', 'EUR', 'GBP', 'AUD', 'BGN', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'JPY', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR'];
 
 export function Start({ guess, error, onStart, onBack }: { guess: string; error: string; onStart: (currency: string, cents: number) => void; onBack: () => void }) {
   const [currency, setCurrency] = useState(guess);

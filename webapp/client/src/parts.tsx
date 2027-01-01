@@ -6,7 +6,7 @@ import { divided, seesAll, type Link, type Log, type Person } from './family';
 import { useTween } from './motion';
 import { FREE, hover, pin, sliceAt, tagKey, usePick, useUnpin, type Slice } from './pick';
 import { useStore } from './store';
-import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, cash, currencyIcon, decimalsOf, plain, Roll, round, Seg, Select, short, sign, Switch } from './ui';
+import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, cash, CURRENCIES, currencyName, decimalsOf, plain, Roll, round, Seg, Select, short, sign, Switch } from './ui';
 import { go } from './router';
 
 export const catIcon = (cat: string) => CATEGORIES[cat] ?? 'Tag';
@@ -17,13 +17,13 @@ export const useTagOf = () => { const { data } = useStore(); return (cat: string
 const DarkTitle = ({ month }: { month: string }) => <h2 className="b" style={{ textTransform: 'uppercase' }}>{monthShort(month)} <span className="mut xs">/ {month.slice(0, 4)}</span></h2>;
 
 export function MonthCard() {
-  const { rows, main, month, today, plan } = useStore();
+  const { rows, start, month, today, plan, about } = useStore();
   const total = daysIn(month);
   const now = monthOf(today) === month ? dayOf(today) : month < monthOf(today) ? total : 0;
   const [picked, setPicked] = useState<{ month: string; day: number } | null>(null);
   // The current month opens on today, like the phone. Other months open on their last day.
   const day = picked?.month === month ? picked.day : startDay(month, today);
-  const days = dailyBalance(rows, main.opening, month);
+  const days = dailyBalance(rows, start, month);
   const drawn = useTween(days);
   const lo = Math.min(...drawn), hi = Math.max(...drawn), room = (hi - lo) * 0.12 || 1000;
   const x = (d: number) => ((d - 1) / (total - 1)) * 1000;
@@ -34,7 +34,7 @@ export function MonthCard() {
   return (
     <section className="dk" aria-label={`${monthName(month)} balance`}>
       <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={() => go('/budgets/monthly')} /></div><hr />
-      <div className="row wrap"><div><div className="mut">Balance on the {ordinal(day)}</div><div className="t-lg"><Money roll c={days[day - 1]} sign /></div></div><span className="sp" />
+      <div className="row wrap"><div><div className="mut">Balance on the {ordinal(day)}</div><div className="t-lg">{about && '≈ '}<Money roll c={days[day - 1]} sign /></div></div><span className="sp" />
         <div className="hide-s row g16">{now > 0 && now < total && <div style={{ textAlign: 'right' }}><div className="mut xs">Today, {monthShort(month)} {now}</div><Money roll c={days[now - 1]} sign /></div>}<div style={{ textAlign: 'right' }}><div className="mut xs">End of month</div><Money roll c={days[total - 1]} sign /></div></div></div>
       <div style={{ position: 'relative', height: 130, margin: '18px 12px 6px', flex: '1 0 130px' }}>
         <svg className="reveal" width="100%" height="100%" viewBox="0 0 1000 120" preserveAspectRatio="none" role="img" aria-label={`Balance for each day of ${monthName(month)}`} style={{ overflow: 'visible' }}>
@@ -66,10 +66,10 @@ function arc(a0: number, a1: number, r0: number, r1: number, inset = 2) {
   return `M${p(r1, a0 + d0)}A${r1} ${r1} 0 ${big} 1 ${p(r1, a1 - d0)}L${p(r0, a1 - d1)}A${r0} ${r0} 0 ${big} 0 ${p(r0, a0 + d1)}Z`;
 }
 export function BudgetCard() {
-  const { plan, month, rows, main, data, open, can } = useStore();
+  const { plan, month, rows, start, data, open, can, all } = useStore();
   const pick = usePick(), ring = useRef<SVGSVGElement>(null);
   useUnpin();
-  const days = dailyBalance(rows, main.opening, month);
+  const days = dailyBalance(rows, start, month);
   const end = days[days.length - 1];
   const left = plan.allocations.reduce((a, x) => a + Math.max(0, x.planned - x.used), 0);
   const whole = Math.max(plan.budget, plan.allocated, 1), turn = 2 * Math.PI, most = plan.allocations[0]?.planned ?? 1;
@@ -120,7 +120,7 @@ export function BudgetCard() {
       </div>
       <div className="row" style={{ marginTop: 'auto', paddingTop: 16 }}><div><div className="mut xs">{plan.unallocated < 0 ? 'Over the budget' : 'Unallocated'}</div><Money roll c={plan.unallocated} /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">Used</div><Money roll c={plan.used} /></div></div>
       <Bar edge part={plan.budget ? plan.used / plan.budget : 0} />
-      {can && !plan.budget && <div style={{ marginTop: 16 }} data-coach="set-budget"><Button look="w sm" onClick={() => go('/budgets/monthly')}>Set a budget for {monthName(month)}</Button></div>}
+      {can && !all && !plan.budget && <div style={{ marginTop: 16 }} data-coach="set-budget"><Button look="w sm" onClick={() => go('/budgets/monthly')}>Set a budget for {monthName(month)}</Button></div>}
     </section>
   );
 }
@@ -176,13 +176,15 @@ export function TxRow({ t, full, cur }: { t: Tx; full?: boolean; cur?: string })
   return (
     <button type="button" className="li" onClick={() => openRow(t, open)}>
       <Box {...look(t.cat, t.transfer)} off={off} />
-      <span className="tx"><b>{t.title}</b><span className="xs mut by"><By t={t} /><span>{full ? dateLabel(t.date) : dayOf(t.date)}{count ? ` · ${count} transactions` : ''}</span></span></span>
+      <span className="tx"><b>{t.title}</b><span className="xs mut by"><By t={t} /><span>{full ? dateLabel(t.date) : dayOf(t.date)}{t.at ? ` · ${t.at}` : ''}{count ? ` · ${count} transactions` : ''}</span></span></span>
       {t.fx && <span className="xs mut v n hide-s" title={`Received in ${t.fx.cur}`}>{cash(t.fx.cents, t.fx.cur)}</span>}
       {t.repeats && <span className="mut" title={t.every ?? 'Repeats'}><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}
-      <Money c={t.cents} cur={cur} /><Arrow up={t.cents > 0} />
+      <Amount t={t} cur={cur} />
     </button>
   );
 }
+/** In its own currency. A transfer inside "All wallets" is neither in nor out. */
+export const Amount = ({ t, cur }: { t: Tx; cur?: string }) => <><Money c={t.was?.cents ?? t.cents} cur={t.was?.cur ?? cur} />{t.joined ? <span className="mut" style={{ display: 'inline-flex' }}><Icon n="arrow-right-left" s={14} /></span> : <Arrow up={t.cents > 0} />}</>;
 export function AllocationRow({ a }: { a: Allocation }) {
   const s = useStore(), { open } = s;
   const tag = useTagOf()(a.cat);
@@ -244,11 +246,11 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
         <Field label={mode === 'installments' ? 'Total value' : 'Value'} error={tried ? errors.value : ''} lead={<span className="mut">{sign(cur)}</span>}>{(p) => <input {...p} disabled={rated} title={rated ? 'Its value follows an exchange rate. Change it on your phone.' : undefined} inputMode="decimal" placeholder="0.00" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
         {!fixed && <Field label={mode === 'once' ? 'Date' : 'Initial date'} error={tried ? errors.date : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>}</div>
       <CategorySelect value={cat} onChange={setCat} income={income} />
-      {!edit && s.own && s.data.wallets.length > 1 && !card && mode === 'once' && <Select label="Wallet" value={wallet} onChange={setWallet} options={s.data.wallets.map((w) => [w.id, `${w.name} (${w.currency})`])} />}
+      {!edit && s.data.wallets.length > 1 && <Select label="Wallet" value={wallet} onChange={(w) => { setWallet(w); setCard(''); }} options={s.data.wallets.map((w) => [w.id, `${w.name} (${w.currency})`])} />}
       {!income && !fixed && !away && cards.length > 0 && <><div className="fld"><span>Payment Method</span><div className="row" style={{ alignItems: 'stretch' }}><Option title="Cash / Debit" sub="Affects balance immediately" on={!card} onClick={() => setCard('')} /><Option title="Credit Card" sub="Goes to card statement" on={!!card} onClick={() => setCard((cards.find((c) => c.main) ?? cards[0]).id)} /></div></div>
         {card && <div><Select label="Card" value={card} onChange={setCard} options={cards.map((c) => [c.id, `${c.name} ****${c.last4}`])} />{dates && <p className="xs mut" style={{ marginTop: 6 }}>Goes to the statement due {dateLabel(dates.due)}</p>}</div>}</>}
-      {!edit && !away && <div className="fld"><span>Transaction mode</span><Seg label="Transaction mode" value={mode} onChange={setMode} options={income ? [['once', 'Normal'], ['monthly', 'Every month']] : [['once', 'Normal'], ['monthly', 'Every month'], ['installments', 'Installments']]} /></div>}
-      {!edit && mode === 'installments' && <Select label="Number of Installments" value={parts} onChange={setParts} options={Array.from({ length: 23 }, (_, k) => [String(k + 2), `${k + 2} × ${cash((cents ?? 0) / (k + 2))}`])} />}
+      {!edit && <div className="fld"><span>Transaction mode</span><Seg label="Transaction mode" value={mode} onChange={setMode} options={income ? [['once', 'Normal'], ['monthly', 'Every month']] : [['once', 'Normal'], ['monthly', 'Every month'], ['installments', 'Installments']]} /></div>}
+      {!edit && mode === 'installments' && <Select label="Number of Installments" value={parts} onChange={setParts} options={Array.from({ length: 23 }, (_, k) => [String(k + 2), `${k + 2} × ${cash((cents ?? 0) / (k + 2), cur)}`])} />}
     </Modal>
   );
 }
@@ -320,21 +322,22 @@ export function AllocationDetails({ cat }: { cat: string }) {
   const at = order.indexOf(cat);
   const a = s.plan.allocations[at];
   if (!a) return null;
-  const goesOn = Object.entries(s.data.allocations).some(([m, x]) => m > s.month && cat in x);
+  const goesOn = Object.entries(s.seen.allocations).some(([m, x]) => m > s.month && cat in x);
   const remove = (later: boolean) => { s.setAllocation(s.month, cat, null, later); s.close(); };
-  const txs = s.data.txs.filter((t) => t.cat === cat && t.cents < 0 && !t.transfer && t.wallet === s.main.id);
+  const txs = [...s.seen.txs, ...(s.seen.closed ?? [])].filter((t) => t.cat === cat && t.cents < 0 && !t.transfer && t.wallet === s.main.id);
   const spent = (m: string) => txs.filter((t) => budgetMonth(t) === m).reduce((x, t) => x - t.cents, 0);
-  const history = Array.from({ length: 6 }, (_, k) => addMonths(s.month, k - 5)).map((m) => ({ m, used: spent(m), planned: s.data.allocations[m]?.[cat] ?? 0 }));
+  const history = Array.from({ length: 6 }, (_, k) => addMonths(s.month, k - 5)).map((m) => ({ m, used: spent(m), planned: s.seen.allocations[m]?.[cat] ?? 0 }));
   const top = Math.max(...history.map((h) => h.used), 1);
   const jump = (k: number) => (order[at + k] ? () => s.open({ kind: 'allocationDetails', cat: order[at + k] }) : undefined);
   const mine = txs.filter((t) => budgetMonth(t) === s.month).sort((x, y) => y.date.localeCompare(x.date));
   const part = a.planned ? a.used / a.planned : 2;
-  const about = s.data.about?.[s.month]?.[cat], { people, all } = usePeople(), parts = all ? divided(s.data, people, s.month, cat) : [];
+  const about = s.seen.about?.[s.month]?.[cat], { people, all } = usePeople(), parts = all ? divided(s.data, people, s.month, cat) : [];
   return (
-    <Drawer title={`${cat} Budget`} onClose={s.close} step={[jump(-1), jump(1)]} foot={!s.can ? undefined : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button><span className="sp" /><Button look="sm r" onClick={() => remove(false)}>Only this month</Button><Button look="sm r" onClick={() => remove(true)}>This and later</Button></> : <><Button look="sm r" icon="trash-2" onClick={() => (goesOn ? setAsking(true) : remove(false))}>Delete</Button><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'allocation', cat })}>Edit Allocation</Button></>}>
+    <Drawer title={`${cat} Budget`} onClose={s.close} step={[jump(-1), jump(1)]} foot={!s.can || s.all ? undefined : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button><span className="sp" /><Button look="sm r" onClick={() => remove(false)}>Only this month</Button><Button look="sm r" onClick={() => remove(true)}>This and later</Button></> : <><Button look="sm r" icon="trash-2" onClick={() => (goesOn ? setAsking(true) : remove(false))}>Delete</Button><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'allocation', cat })}>Edit Allocation</Button></>}>
       <div className="row"><Box big {...look(cat)} /><div className="sp"><b className="t-md">{cat}</b>{s.data.tags.length > 0 && <div className="row mut" style={{ gap: 6 }}><span className="dot" style={{ background: tag.color }} />{tag.name}</div>}{about?.every && <div className="row mut" style={{ gap: 6 }}><Icon n="reload" s={14} />{about.every}</div>}</div>{part >= 0.75 && <span className={`pill ${part > 1 ? 'r' : 'a'}`}>{part > 1 ? 'Over' : 'Near'}</span>}</div>
       <div><div className="mut xs">{a.used > a.planned ? 'Over by' : 'Remaining'}</div><div className="t-lg"><Money c={a.planned - a.used} /></div></div>
       <div><Bar part={part} /><div className="row xs mut" style={{ marginTop: 6 }}><span className="v n">Used {cash(a.used)}</span><span className="sp" /><span className="v n">Allocated {cash(a.planned)}</span></div></div>
+      {s.all && <p className="mut">This adds up every wallet. To change what {s.main.name} plans, show only {s.main.name}.</p>}
       {parts.length > 0 && <div style={{ flex: 'none' }}><Panel title="Divided between people">{parts.map((x) => <div className="li" key={x.person?.id ?? 'rest'}>{x.person ? <Face p={x.person} s={40} /> : <Box n="users" off />}<span className="tx"><b>{x.person?.first ?? 'Everyone else'}</b><span className="xs mut v n">{cash(x.used)} / {cash(x.limit)}</span></span><Money c={x.limit - x.used} /><Arrow up={x.limit >= x.used} /></div>)}</Panel></div>}
       <div style={{ flex: 'none' }}><Panel title="Transactions" n={mine.length}>{mine.length ? mine.map((t) => <TxRow key={t.id} t={t} />) : <p className="mut pad">Nothing spent yet.</p>}</Panel></div>
       <div style={{ flex: 'none' }}><Panel title="Last months"><div className="pad" style={{ display: 'flex', gap: 12 }}>{history.map((h) => <div key={h.m} style={{ flex: 1, textAlign: 'center' }} title={`${cash(h.used)}`}><div style={{ height: 72, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max((h.used / top) * 100, 2)}%`, borderRadius: '4px 4px 0 0', background: h.used > h.planned ? 'var(--red)' : 'var(--mag)' }} /></div><span className="xs mut">{monthShort(h.m)}</span></div>)}</div></Panel></div>
@@ -387,26 +390,56 @@ export function PayWindow({ id }: { id: string }) {
 
 export function TransferWindow() {
   const s = useStore();
-  const others = s.data.wallets.filter((w) => !w.main);
-  const [other, setOther] = useState(others[0]?.id ?? '');
-  const [out, setOut] = useState(true);
+  const all = s.data.wallets;
+  const [[a1, b1], setSides] = useState([s.main.id, all.find((w) => !w.main)?.id ?? '']);
   const [sent, setSent] = useState('');
   const [got, setGot] = useState('');
   const [date, setDate] = useState(s.today);
   const [tried, setTried] = useState(false);
-  const wallet = others.find((w) => w.id === other);
-  if (!wallet) return null;
-  const from = out ? s.main : wallet, to = out ? wallet : s.main;
+  const from = all.find((w) => w.id === a1), to = all.find((w) => w.id === b1);
+  if (!from || !to) return null;
+  // Choosing the wallet of the other side swaps them.
+  const pick = (k: 0 | 1, id: string) => setSides(k === 0 ? [id, id === b1 ? a1 : b1] : [id === a1 ? b1 : a1, id]);
   const a = parseMoney(sent, decimalsOf(from.currency)), b = from.currency === to.currency ? a : parseMoney(got, decimalsOf(to.currency));
-  const [mine, theirs] = out ? [a, b] : [b, a], rate = mine && theirs ? mine / 10 ** decimalsOf(s.main.currency) / (theirs / 10 ** decimalsOf(wallet.currency)) : 0;
+  // The rate reads best as the main currency for one of the other.
+  const back = to.currency === s.main.currency, [one, many] = back ? [from, to] : [to, from], rate = a && b ? (back ? b : a) / 10 ** decimalsOf(many.currency) / ((back ? a : b) / 10 ** decimalsOf(one.currency)) : 0;
   const save = () => { setTried(true); if (!a || !b || !date) return; s.transfer(from.id, to.id, a, b, date); s.close(); };
-  const side = (label: string, w: typeof from, l: string, v: string, set: (t: string) => void, bad: boolean, hide = false) => <div className="card" style={{ flex: '1 1 200px', padding: 16, background: 'var(--surface)', display: 'flex', flexDirection: 'column', gap: 12 }}><span className="xs mut">{label}</span><div className="row g8"><Box n={currencyIcon(w.currency)} /><b>{w.name} · {w.currency}</b></div>{!hide && <Field label={l} error={bad ? 'Write an amount' : ''} lead={<span className="mut">{sign(w.currency)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder="0.00" value={v} onChange={(e) => set(e.target.value)} autoComplete="off" />}</Field>}</div>;
+  const side = (label: string, w: typeof from, l: string, v: string, set: (t: string) => void, bad: boolean, hide = false) => <div className="card" style={{ flex: '1 1 200px', padding: 16, background: 'var(--surface)', display: 'flex', flexDirection: 'column', gap: 12 }}><Select label={label} value={w.id} onChange={(id) => pick(label === 'From' ? 0 : 1, id)} options={all.map((x) => [x.id, `${x.name} (${x.currency})`])} />{!hide && <Field label={l} error={bad ? 'Write an amount' : ''} lead={<span className="mut">{sign(w.currency)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder="0.00" value={v} onChange={(e) => set(e.target.value)} autoComplete="off" />}</Field>}</div>;
   return (
-    <Modal title="New transfer" sub={`Between ${s.main.name} and another of your wallets`} width={640} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Transfer</Button></>}>
-      {others.length > 1 && <Select label="Other wallet" value={other} onChange={setOther} options={others.map((w) => [w.id, `${w.name} (${w.currency})`])} />}
-      <div className="row wrap" style={{ alignItems: 'stretch' }}>{side('From', from, 'You send', sent, setSent, tried && !a)}<div style={{ alignSelf: 'center' }}><IconButton label="Swap wallets" n="arrow-right-left" on onClick={() => setOut(!out)} /></div>{side('To', to, 'You receive', got, setGot, tried && !b, from.currency === to.currency)}</div>
+    <Modal title="New transfer" sub="Between two of your wallets" width={640} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Transfer</Button></>}>
+      <div className="row wrap" style={{ alignItems: 'stretch' }}>{side('From', from, 'You send', sent, setSent, tried && !a)}<div style={{ alignSelf: 'center' }}><IconButton label="Swap wallets" n="arrow-right-left" on onClick={() => setSides([b1, a1])} /></div>{side('To', to, 'You receive', got, setGot, tried && !b, from.currency === to.currency)}</div>
       <Field label="Date">{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
-      {from.currency !== to.currency && <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Rate used', rate ? `${sign(wallet.currency)}1 = ${sign()}${rate.toFixed(4)}` : 'Type both amounts']]} /></div>}
+      {from.currency !== to.currency && <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Rate used', rate ? `${sign(one.currency)}1 = ${sign(many.currency)}${rate.toFixed(4)}` : 'Type both amounts']]} /></div>}
+    </Modal>
+  );
+}
+
+/** A new wallet, or the name and opening amount of one. The main balance only has a name. */
+export function WalletWindow({ id }: { id?: string }) {
+  const s = useStore(), old = s.data.wallets.find((w) => w.id === id), top = !!old?.main;
+  const [name, setName] = useState(old && !(top && old.name === 'Main') ? old.name : '');
+  const [currency, setCurrency] = useState(old?.currency ?? s.main.currency);
+  const [value, setValue] = useState(old?.opening ? plain(old.opening, old.currency) : '');
+  const [side, setSide] = useState<'have' | 'owe'>(old && old.opening < 0 ? 'owe' : 'have');
+  const [date, setDate] = useState(s.today);
+  const [tried, setTried] = useState(false);
+  const empty = !value.trim() || /^[0.,\s]+$/.test(value), cents = empty ? 0 : parseMoney(value, decimalsOf(currency)), opening = cents == null ? null : side === 'owe' ? -cents : cents;
+  const same = s.data.wallets.some((w) => w.id !== id && w.name.toLowerCase() === name.trim().toLowerCase());
+  const bad = { name: !name.trim() && !top ? 'Write a name' : same ? 'Another wallet has this name' : '', value: opening == null ? 'Write an amount, or leave it empty for zero' : '' };
+  const save = () => {
+    setTried(true);
+    if (bad.name || (!top && (bad.value || !date))) return;
+    if (top) s.nameMain(name.trim()); else if (old) s.editWallet(old.id, { name: name.trim(), opening: opening! }); else s.addWallet({ name: name.trim(), currency, opening: opening!, date });
+    s.close();
+  };
+  return (
+    <Modal title={old ? 'Edit wallet' : 'New wallet'} sub={old ? undefined : 'One for each bank works well. “All wallets” adds them up.'} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
+      <Field label="Wallet name" error={tried ? bad.name : ''}>{(p) => <input {...p} maxLength={40} placeholder="Nubank" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field>
+      {top ? <p className="mut">This is your main wallet. Give it the name of a bank, or leave it empty to call it Main.</p> : <>
+        {!old && <Select label="Currency" value={currency} onChange={setCurrency} options={[s.main.currency, ...CURRENCIES.filter((c) => c !== s.main.currency)].map((c) => [c, `${currencyName(c)} (${c})`])} />}
+        <div className="row" style={{ alignItems: 'flex-start' }}><Field label="Opening balance" error={tried ? bad.value : ''} lead={<span className="mut">{sign(currency)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder="0.00" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>{!old && <Field label="On this day" error={tried && !date ? 'Choose a date' : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>}</div>
+        <Seg label="Above or below zero" value={side} onChange={setSide} options={[['have', 'I have this'], ['owe', 'I am below zero']]} />
+        <p className="xs mut">What was in it before the first transaction you add here. Do not add money that {s.main.name} already counts.</p></>}
     </Modal>
   );
 }

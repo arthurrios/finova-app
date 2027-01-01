@@ -24,6 +24,12 @@ export interface Tx {
   stmt?: string;
   /** Real data: where the money of a transfer came from. */
   from?: string;
+  /** The same on both sides of a transfer between the person's own wallets. */
+  move?: string;
+  /** All wallets: the wallet it is in, and its amount there when that is another currency. Worked out, never stored. */
+  at?: string; was?: { cents: number; cur: string };
+  /** All wallets: a transfer shown as one row. It is neither money in nor money out. */
+  joined?: boolean;
   /** Counts in the balance, but is not a row of the list: see `listed`. */
   unlisted?: 'head' | 'leg' | 'received';
   /** An income split between wallets: what went out of the main one. */
@@ -49,11 +55,16 @@ export interface Tx {
 }
 export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean; /** Deleted, but its statements still count. */ gone?: boolean }
 export interface Wallet { id: string; name: string; currency: string; opening: number; main?: boolean }
+/** The budget that all wallets of one currency share, apart from Main's (WalletBudgets.swift). */
+export interface Purse { currency: string; /** The month an amount was set. It holds until the next one. */ budgets: Record<Month, number>; plans: { month: Month; cat: string; cents: number; /** Holds from its month on. */ on: boolean }[] }
 export interface Tag { id: string; name: string; color: string; cats: string[] }
 export interface Data {
   txs: Tx[]; cards: Card[]; wallets: Wallet[]; tags: Tag[];
   budgets: Record<Month, number>;
   allocations: Record<Month, Record<string, number>>;
+  purses?: Purse[];
+  /** Spending of archived wallets: it still counts in the budget of its currency, and nowhere else. */
+  closed?: Tx[];
   /** Statement id to the day it was, or will be, paid. */
   paid: Record<string, string>;
   /** Real data: the statements as the phone stored them, so their dates are not worked out again. */
@@ -182,7 +193,7 @@ export function listed(data: Data, wallet: string, today: string): (Tx & { after
 }
 
 /** Adds up listed rows. A statement already holds its purchases, so they never count together. */
-export const sumListed = (rows: Tx[]) => { const bills = rows.some((t) => t.statement); return rows.reduce((a, t) => (t.early || (bills && t.card) ? a : a + t.cents), 0); };
+export const sumListed = (rows: Tx[]) => { const bills = rows.some((t) => t.statement); return rows.reduce((a, t) => (t.early || t.joined || (bills && t.card) ? a : a + t.cents), 0); };
 
 /** The balance at the end of each day of a month. */
 export function dailyBalance(rows: { date: string; after: number }[], opening: number, month: Month): number[] {
@@ -202,7 +213,7 @@ export interface Allocation { cat: string; planned: number; used: number }
 export function plan(data: Data, month: Month, wallet: string) {
   const spent: Record<string, number> = {};
   let used = 0;
-  for (const t of data.txs) {
+  for (const t of data.closed ? [...data.txs, ...data.closed] : data.txs) {
     if (t.cents >= 0 || t.transfer || t.wallet !== wallet) continue;
     if (monthOf(t.date) === month) used -= t.cents;
     if (budgetMonth(t) === month) spent[t.cat] = (spent[t.cat] ?? 0) - t.cents;
@@ -232,6 +243,7 @@ export function missing(data: Data, month: Month, today: string, wallet: string)
 export interface Filter { type: 'all' | 'income' | 'expense'; cat: string; method: 'all' | 'cash' | 'card'; repeats: boolean; installments: boolean; unplanned: boolean; text: string }
 export const NO_FILTER: Filter = { type: 'all', cat: '', method: 'all', repeats: false, installments: false, unplanned: false, text: '' };
 export function matches(t: Tx, f: Filter, planned: Record<string, number>) {
+  if (f.type !== 'all' && t.joined) return false;
   if (f.type === 'income' && t.cents <= 0) return false;
   if (f.type === 'expense' && t.cents >= 0) return false;
   if (f.cat && t.cat !== f.cat) return false;

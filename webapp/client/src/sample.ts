@@ -69,10 +69,10 @@ export function sample(today: string): Data {
   });
   const eur = { wallet: 'wise' };
   const last = addMonths(now, -1);
-  add(addMonths(now, -2), 28, 'Main to Wise', 'Travel', -97290, { transfer: true });
-  add(addMonths(now, -2), 28, 'From Main', 'Travel', 90000, { ...eur, transfer: true });
-  add(last, 26, 'Main to Wise', 'Travel', -49726, { transfer: true });
-  add(last, 26, 'From Main', 'Travel', 46000, { ...eur, transfer: true });
+  add(addMonths(now, -2), 28, 'Main to Wise', 'Travel', -97290, { transfer: true, move: 'a' });
+  add(addMonths(now, -2), 28, 'From Main', 'Travel', 90000, { ...eur, transfer: true, move: 'a' });
+  add(last, 26, 'Main to Wise', 'Travel', -49726, { transfer: true, move: 'b' });
+  add(last, 26, 'From Main', 'Travel', 46000, { ...eur, transfer: true, move: 'b' });
   add(last, 27, 'Museum tickets', 'Entertainment', -8200, eur);
   add(last, 28, 'Padaria Alvalade', 'Meals', -1800, eur);
   add(last, 28, 'Metro card', 'Transportation', -4150, eur);

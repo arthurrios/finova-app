@@ -79,8 +79,23 @@ const cardOf = (g: Ground, id: string) => { const r = g.tables.credit_cards?.get
 const statementOn = (g: Ground, card: string, date: string, out: Change[]) => statement(g, card, monthOf(statementDates(cardOf(g, card), date).closing), out);
 const onCard = (card: string, st: string): Row => ({ credit_card_uuid: card, statement_uuid: st, is_credit_card_statement: false });
 
+/** A repeat or installments in a wallet that is not the main one (WalletSeries.swift). The first row's id names the series. */
+function walletSeries(g: Ground, n: NewTx, wallet: string): Change[] {
+  const first = monthOf(n.date), now = monthOf(g.today), cents = Math.abs(n.cents), head = fresh(), parts = n.mode === 'installments' ? n.parts : 0, each = parts ? Math.floor(cents / parts) : cents;
+  const end = parts ? addMonths(first, parts - 1) : addMonths(first > now ? first : now, AHEAD), out: Change[] = [];
+  for (let m = first, k = 1; m <= end; m = addMonths(m, 1), k++) {
+    const date = dayValue(dayIn(m, dayOf(n.date)));
+    out.push(make('wallet_entries', k === 1 ? head : derived(parts ? `walletinstallment|${head}|${k}` : `walletinstance|${head}|${yyyymm(m)}`), {
+      wallet_uuid: wallet, kind: n.cents > 0 ? 'income' : 'expense', amount_minor: parts && k === 1 ? cents - each * (parts - 1) : each, date, title: n.title, category: g.keyOf(n.cat), created_at: seconds(),
+      series_uuid: head, series_kind: parts ? 'installments' : 'recurring', series_period: monthValue(m), business_day_rule: 'exact', unadjusted_date: date, ...(parts ? { installment_number: k, total_installments: parts, original_amount_minor: cents } : {}),
+    }));
+  }
+  return out;
+}
+
 export function addTx(g: Ground, n: NewTx): Change[] {
   const out: Change[] = [], first = monthOf(n.date), cents = Math.abs(n.cents);
+  if (n.wallet && n.wallet !== 'main' && n.mode !== 'once') return walletSeries(g, n, n.wallet);
   if (n.wallet && n.wallet !== 'main') return [make('wallet_entries', fresh(), { wallet_uuid: n.wallet, kind: n.cents > 0 ? 'income' : 'expense', amount_minor: cents, date: dayValue(n.date), title: n.title, category: g.keyOf(n.cat), created_at: seconds() })];
   const same: Row = { title: n.title, category: g.keyOf(n.cat), type: n.cents > 0 ? 'income' : 'expense', business_day_rule: 'exact' };
   const when = (date: string): Row => ({ date: dayValue(date), budget_month_date: monthValue(monthOf(date)), unadjusted_date: dayValue(date), series_period: monthValue(monthOf(date)) });
@@ -151,6 +166,11 @@ export function deleteTxs(g: Ground, ids: string[], stop: boolean): Change[] {
   const moves = new Set(ids.map((id) => str(all.get(id)?.wallet_transfer_uuid) || str(entries.get(id)?.transfer_uuid)).filter(Boolean));
   const del = new Set([...ids.filter((id) => all.has(id)), ...[...all].filter(([, r]) => moves.has(str(r.wallet_transfer_uuid))).map(([id]) => id)]);
   const out = [...new Set([...ids.filter((id) => entries.has(id)), ...[...entries].filter(([, r]) => moves.has(str(r.transfer_uuid))).map(([id]) => id)])].map((id) => gone('wallet_entries', id));
+  // The phone fills a repeat again unless the whole series says where it ended.
+  if (stop) for (const series of new Set(ids.map((id) => entries.get(id)).filter((r) => str(r?.series_kind) === 'recurring').map((r) => str(r!.series_uuid)))) {
+    const last = addMonths(ids.map((id) => entries.get(id)).filter((r) => str(r?.series_uuid) === series).map((r) => monthFrom(r!.series_period)).sort()[0], -1);
+    for (const [id, r] of entries) if (str(r.series_uuid) === series) { const same = out.find((c) => c.id === id); if (same) same.v.series_end_period = monthValue(last); else out.push(change('wallet_entries', id, { series_end_period: monthValue(last) })); }
+  }
   const ruleOf = (id: string) => str(all.get(id)?.repeat_rule), groupOf = (id: string) => ruleOf(id).split('|')[1] ?? '';
   const ending = new Set(stop ? [...del].map(groupOf).filter(Boolean) : []);
   // A row that leaves its rule is removed for good. One that keeps it means "not this month", so the phone never makes it again.
@@ -214,6 +234,34 @@ export function transfer(main: string, wallet: { id: string; name: string; curre
     make('wallet_entries', fresh(), { wallet_uuid: wallet.id, kind: out ? 'transfer_in' : 'transfer_out', amount_minor: walletCents, date: dayValue(date), transfer_uuid: id, counter_currency: main, counter_amount_minor: mainCents, rate_micros: Math.round((mainCents / walletCents) * 1e6 * 10 ** (digits(wallet.currency) - digits(main))), market_rate_micros: same ? 1e6 : null, created_at: seconds() }),
   ];
 }
+
+/** Between two wallets that are not the main one: an entry on each side, and no ordinary row. */
+export function transferBetween(main: string, from: { id: string; currency: string }, to: { id: string; currency: string }, sent: number, got: number, date: string, digits: (cur: string) => number): Change[] {
+  const id = fresh(), side = (w: typeof from, kind: string, cents: number, o: typeof from, theirs: number) => make('wallet_entries', fresh(), {
+    wallet_uuid: w.id, kind, amount_minor: cents, date: dayValue(date), transfer_uuid: id, counter_currency: o.currency, counter_amount_minor: theirs, created_at: seconds(),
+    // The main currency for one of this wallet's: known only when one of the two is the main one.
+    rate_micros: o.currency === main && w.currency !== main ? Math.round((theirs / cents) * 1e6 * 10 ** (digits(w.currency) - digits(main))) : w.currency === main && o.currency !== main ? Math.round((cents / theirs) * 1e6 * 10 ** (digits(o.currency) - digits(main))) : w.currency === main ? 1e6 : null,
+  });
+  return [side(from, 'transfer_out', sent, to, got), side(to, 'transfer_in', got, from, sent)];
+}
+
+export interface WalletForm { name: string; currency: string; /** What was in it on `date`. Below zero is possible. */ opening: number; date: string }
+/** WalletService.createWallet. */
+export const addWallet = (g: Ground, w: WalletForm): Change[] => [make('wallets', fresh(), {
+  name: w.name.trim(), currency: w.currency, opening_balance_minor: w.opening, opening_date: dayValue(w.date), sort_order: g.tables.wallets?.size ?? 0, is_archived: false,
+  cost_spread_micros: 0, cost_fee_bps: 0, cost_iof_bps: null, cost_fixed_fee_minor: 0, cost_fixed_fee_currency: w.currency, created_at: seconds(),
+})];
+export function editWallet(g: Ground, id: string, to: { name: string; opening: number }): Change[] {
+  const r = g.tables.wallets?.get(id), v: Row = { ...(str(r?.name) === to.name.trim() ? {} : { name: to.name.trim() }), ...(num(r?.opening_balance_minor) === to.opening ? {} : { opening_balance_minor: to.opening }) };
+  return r && Object.keys(v).length ? [change('wallets', id, v)] : [];
+}
+/** The wallet, all that is in it, and both sides of its transfers: the other side goes back as if they never happened. */
+export function deleteWallet(g: Ground, id: string): Change[] {
+  const ids = [...(g.tables.wallet_entries ?? [])].filter(([, r]) => str(r.wallet_uuid) === id).map(([k]) => k);
+  return [...deleteTxs(g, ids, false), gone('wallets', id)];
+}
+/** The main balance has no row of its own, so its name is a setting. Empty: "Main" again. */
+export const nameMain = (name: string): Change[] => [make('settings', SETTING.mainName, { value: name.trim().slice(0, 40) })];
 
 /** What takes a list of changes back. A row that was made is deleted, a field that changed gets its old value. */
 export const reverse = (tables: Tables, changes: Change[]): Change[] => changes.map(({ t, id, v }) => {

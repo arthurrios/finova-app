@@ -36,6 +36,8 @@ export const cash = (cents: number, cur = base) => sign(cur) + plain(cents, cur)
 /** An amount of another currency in the main one. */
 export const convert = (cents: number, from: string, rate: number) => Math.round((cents / 10 ** money(from).digits) * rate * 10 ** money(base).digits);
 export const currencyName = (cur: string) => { try { return new Intl.DisplayNames('en', { type: 'currency' }).of(cur) ?? cur; } catch { return cur; } };
+/** ForeignCurrencyService.allCurrencies on the phone, the usual ones first. */
+export const CURRENCIES = ['BRL', 'USD', 'EUR', 'GBP', 'AUD', 'BGN', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'JPY', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR'];
 export const currencyIcon = (cur: string) => (cur === 'USD' ? 'Dollar' : cur === 'EUR' ? 'Euro' : 'wallet');
 /** An amount with the small currency sign. A balance below zero keeps its minus. */
 /** A number whose digits roll to the new value, as the phone app does. Each digit keeps its place from the right. */
