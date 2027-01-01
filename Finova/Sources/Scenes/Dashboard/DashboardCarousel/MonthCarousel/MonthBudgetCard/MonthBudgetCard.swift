@@ -40,15 +40,33 @@ class MonthBudgetCard: UIView {
     var showsAdjustBalance = true {
         didSet { applyAdjustAffordanceVisibility() }
     }
-    /// A limited family member's card: what they can still spend out of their own limits, and never a
-    /// balance (`FamilyMemberView`). No day slider, no chart, no allocations face.
-    var showsFamilyLimit = false {
+    /// A family member's card when it is not the whole group's (`FamilyCard`). Nil: the usual card.
+    /// Every kind but `.balance` drops the balances it is given and never reads a ledger.
+    var memberKind: FamilyCard.Kind? {
         didSet {
-            guard showsFamilyLimit != oldValue else { return }
-            budgetViewToggleButton.isHidden = showsFamilyLimit
-            limitBudgetTextLabel.text = (showsFamilyLimit ? "family.card.limit" : "monthCard.limitBudget").localized
+            guard memberKind != oldValue else { return }
+            configIcon.isHidden = memberKind != nil
+            limitBudgetTextLabel.text =
+                (memberKind == nil || memberKind == .groupLimit ? "monthCard.limitBudget" : "family.card.limit").localized
+            if hidesBalance { hideDaySlider() }
             applyAdjustAffordanceVisibility()
         }
+    }
+    private var hidesBalance: Bool { memberKind != nil && memberKind != .balance }
+
+    /// The data this card may keep: no balances when the member may not see them.
+    private func allowed(_ data: MonthBudgetCardType) -> MonthBudgetCardType {
+        guard hidesBalance else { return data }
+        var data = data
+        data.finalBalance = nil
+        data.currentBalance = nil
+        data.previousBalance = nil
+        return data
+    }
+
+    /// The big number shows with a budget. A family member's card always has one.
+    private func showsHeadline(_ data: MonthBudgetCardType?) -> Bool {
+        memberKind != nil || (data?.budgetLimit ?? 0) > 0
     }
     private var budgetDate: Date?
     
@@ -464,6 +482,7 @@ class MonthBudgetCard: UIView {
     }
     
     func configure(data: MonthBudgetCardType) {
+        let data = allowed(data)
         budgetDate = data.date
         currentMonthData = data
         monthLabel.text = data.month
@@ -477,7 +496,7 @@ class MonthBudgetCard: UIView {
         usedBudgetValueLabel.text = money(data.usedValue)
 
         // Setup day slider only if budget is set
-        if data.budgetLimit != nil && data.budgetLimit! > 0 {
+        if showsHeadline(data) {
             setupDaySliderForMonth(data: data)
         } else {
             hideDaySlider()
@@ -533,6 +552,7 @@ class MonthBudgetCard: UIView {
             limitBudgetValueLabel.isHidden = true
             progressBar.isHidden = true
             infinitySymbol.isHidden = false
+            guard memberKind == nil else { return }
             defineBudgetButton.isHidden = false
             availableBudgetValueLabel.isHidden = true
             
@@ -568,7 +588,7 @@ class MonthBudgetCard: UIView {
         logDebug("updateAvailableBudgetDisplay called with displayMode = \(displayMode)")
         guard let data = currentMonthData else { return }
 
-        if data.budgetLimit != nil && data.budgetLimit! > 0 {
+        if showsHeadline(data) {
             // Budget is set - show budget information
             availableBudgetValueLabel.isHidden = false
             availableBudgetValueWithToggleContainer.isHidden = false
@@ -581,7 +601,7 @@ class MonthBudgetCard: UIView {
 
             switch displayMode {
             case .final:
-                displayValue = data.finalBalance ?? (data.budgetLimit! - data.usedValue)
+                displayValue = data.finalBalance ?? ((data.budgetLimit ?? 0) - data.usedValue)
                 // Use day-specific format for final balance (last day of month)
                 var calendar = Calendar(identifier: .gregorian)
                 calendar.timeZone = TimeZone.current
@@ -601,10 +621,7 @@ class MonthBudgetCard: UIView {
                 textKey = formatBalanceOnDayString(for: day)
             }
 
-            if let left = familyLeft(data) {
-                displayValue = left
-                textKey = left < 0 ? "family.card.over" : "family.card.left"
-            }
+            if let headline = memberHeadline(data) { (displayValue, textKey) = headline }
 
             // Use animated SwiftUI view for all months
             // The SwiftUI AnimatedNumberLabel cannot render bullets, so the plain label stands in
@@ -863,7 +880,7 @@ class MonthBudgetCard: UIView {
 
     @objc
     private func handleBalanceLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, showsAdjustBalance, !showsFamilyLimit, ActiveSpace.shared.canAdjustBalance else { return }
+        guard gesture.state == .began, showsAdjustBalance, memberKind == nil, ActiveSpace.shared.canAdjustBalance else { return }
 
         // A press that starts on the pencil belongs to the button: it opens the menu on its own,
         // and without this the same press would also fire the modal behind it.
@@ -984,7 +1001,7 @@ class MonthBudgetCard: UIView {
     /// Reads the month's end-of-day balances and hands them to the chart. Today and the month's last
     /// day take the card's own figures, so the dot sits exactly on the number shown above it.
     private func loadDailyBalances() {
-        guard let data = currentMonthData else { return }
+        guard !hidesBalance, let data = currentMonthData else { return }
         chartLoadToken += 1
         let token = chartLoadToken
         var calendar = Calendar(identifier: .gregorian)
@@ -1065,7 +1082,7 @@ class MonthBudgetCard: UIView {
     /// stayed gone until the card was reconfigured by a month swipe. A single predicate cannot
     /// forget its else-branch.
     private func applyToggleVisibility() {
-        let hasBudget = (currentMonthData?.budgetLimit ?? 0) > 0
+        let hasBudget = showsHeadline(currentMonthData)
         // Filtering replaces the balance with a filtered sum, and there is nowhere sensible to put
         // the toggle beside it — so it moves to the header rather than disappearing.
         let showsBalanceToggle = hasBudget && !isFilterActive
@@ -1082,9 +1099,9 @@ class MonthBudgetCard: UIView {
     /// shows a filtered sum rather than a balance, and reconciling against that figure would write
     /// a nonsense offset.
     private func applyAdjustAffordanceVisibility() {
-        let hasBudget = (currentMonthData?.budgetLimit ?? 0) > 0
+        let hasBudget = showsHeadline(currentMonthData)
         // In a group only the owner adjusts the balance.
-        let shows = hasBudget && !isFilterActive && showsAdjustBalance && !showsFamilyLimit && ActiveSpace.shared.canAdjustBalance
+        let shows = hasBudget && !isFilterActive && showsAdjustBalance && memberKind == nil && ActiveSpace.shared.canAdjustBalance
 
         adjustBalanceButton.isHidden = !shows
         adjustBalanceButtonWidth?.constant = shows ? Metrics.hideValuesButtonSize : 0
@@ -1155,7 +1172,7 @@ class MonthBudgetCard: UIView {
     private func updateAvailableBudgetDisplayWithVisibility() {
         guard let data = currentMonthData else { return }
 
-        if data.budgetLimit != nil && data.budgetLimit! > 0 {
+        if showsHeadline(data) {
             // Budget is set - show budget information
             availableBudgetValueLabel.isHidden = false
             availableBudgetValueWithToggleContainer.isHidden = false
@@ -1168,7 +1185,7 @@ class MonthBudgetCard: UIView {
             
             switch displayMode {
             case .final:
-                displayValue = data.finalBalance ?? (data.budgetLimit! - data.usedValue)
+                displayValue = data.finalBalance ?? ((data.budgetLimit ?? 0) - data.usedValue)
                 // Use day-specific format for final balance (last day of month)
                 var calendar = Calendar(identifier: .gregorian)
                 calendar.timeZone = TimeZone.current
@@ -1188,10 +1205,7 @@ class MonthBudgetCard: UIView {
                 textKey = formatBalanceOnDayString(for: day)
             }
             
-            if let left = familyLeft(data) {
-                displayValue = left
-                textKey = left < 0 ? "family.card.over" : "family.card.left"
-            }
+            if let headline = memberHeadline(data) { (displayValue, textKey) = headline }
             availableBudgetTextLabel.text = textKey.localized
 
             // Use animated SwiftUI view for all months
@@ -1216,9 +1230,15 @@ class MonthBudgetCard: UIView {
         }
     }
     
-    /// What is left of the limits, for a limited family member's card only.
-    private func familyLeft(_ data: MonthBudgetCardType) -> Int? {
-        showsFamilyLimit ? (data.budgetLimit ?? 0) - data.usedValue : nil
+    /// The number and caption of a family member's card that shows no balance.
+    private func memberHeadline(_ data: MonthBudgetCardType) -> (value: Int, textKey: String)? {
+        let left = (data.budgetLimit ?? 0) - data.usedValue
+        switch memberKind {
+        case nil, .balance: return nil
+        case .ownLimit: return (left, left < 0 ? "family.card.over" : "family.card.left")
+        case .groupLimit: return (left, left < 0 ? "family.card.groupOver" : "family.card.groupLeft")
+        case .spent: return (data.usedValue, "family.card.spent")
+        }
     }
 
     private func formatBalanceOnDayString(for day: Int) -> String {
@@ -1229,7 +1249,7 @@ class MonthBudgetCard: UIView {
 
     private func setupDaySliderForMonth(data: MonthBudgetCardType) {
         guard let slider = daySlider else { return }
-        guard !showsFamilyLimit else {
+        guard !hidesBalance else {
             hideDaySlider()
             return
         }
@@ -1407,7 +1427,7 @@ class MonthBudgetCard: UIView {
     }
     
     private func calculateBalanceForDay(_ day: Int) -> Int {
-        guard let data = currentMonthData else {
+        guard !hidesBalance, let data = currentMonthData else {
             return 0
         }
 
@@ -1455,6 +1475,7 @@ class MonthBudgetCard: UIView {
     
     /// Refreshes the card data with smooth animations
     func refresh(with data: MonthBudgetCardType) {
+        let data = allowed(data)
         logDebug("refresh called with budgetLimit: \(data.budgetLimit ?? 0)")
         currentMonthData = data
         budgetDate = data.date
@@ -1481,7 +1502,7 @@ class MonthBudgetCard: UIView {
         applyToggleVisibility()
 
         // Setup day slider only if budget is set
-        if data.budgetLimit != nil && data.budgetLimit! > 0 {
+        if showsHeadline(data) {
             
             // Check if day slider exists and is configured (not just visible in view hierarchy)
             if let slider = daySlider, slider.superview != nil {
@@ -1565,7 +1586,7 @@ class MonthBudgetCard: UIView {
         case .daySpecific(let day):
             targetValue = calculateBalanceForDay(day)
         }
-        if let left = familyLeft(data) { targetValue = left }
+        if let headline = memberHeadline(data) { targetValue = headline.value }
         
         // Add a subtle scale animation to draw attention to the changing value
         UIView.animate(
@@ -1593,7 +1614,7 @@ class MonthBudgetCard: UIView {
         currentDisplayValue = value
         
         // Update the text label based on current display mode
-        let textKey: String
+        var textKey: String
         switch displayMode {
         case .final:
             // Use day-specific format for final balance (last day of month)
@@ -1613,13 +1634,14 @@ class MonthBudgetCard: UIView {
         }
         
         // Check if budget is set for this specific cell before showing labels
-        guard let data = currentMonthData, data.budgetLimit != nil && data.budgetLimit! > 0 else {
+        guard let data = currentMonthData, showsHeadline(data) else {
             availableBudgetTextLabelContainer.isHidden = true
             availableBudgetValueLabel.isHidden = true
             availableBudgetValueWithToggleContainer.isHidden = true
             animatedNumberContainer?.isHidden = true
             return
         }
+        if let headline = memberHeadline(data) { textKey = headline.textKey }
         availableBudgetTextLabel.text = textKey.localized
         
         // Update only the animated SwiftUI view without touching the text label

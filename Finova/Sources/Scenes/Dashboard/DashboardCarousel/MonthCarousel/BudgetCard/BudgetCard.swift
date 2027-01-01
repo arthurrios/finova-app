@@ -34,6 +34,15 @@ final class BudgetCard: UIView {
     var onProjectionTapped: (() -> Void)?
     /// A foreign wallet's currency. Nil = the main currency.
     var currencyCode: String?
+    /// A family member who does not manage the budget: no gear and nothing to define.
+    var isMemberCard = false {
+        didSet {
+            guard isMemberCard != oldValue else { return }
+            configButton.isHidden = isMemberCard
+            defineBudgetButton.isHidden = isMemberCard
+            noBudgetLabel.text = (isMemberCard ? "family.card.noLimits" : "budget.noBudget.message").localized
+        }
+    }
     private let gradientLayer = Colors.gradientBlack
     private var chartHostingController: UIViewController?
     private var currentMonthAnchor: Int = 0

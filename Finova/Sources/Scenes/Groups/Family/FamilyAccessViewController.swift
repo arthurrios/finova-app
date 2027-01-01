@@ -32,7 +32,7 @@ final class FamilySharesEditor: UIStackView {
         } else {
             addArrangedSubview(FamilyUI.card(store.plan.allocations.map { allocation in
                 FamilyShareRow(title: FamilyUI.allocationTitle(key: allocation.key, name: allocation.name, detail: nil),
-                               share: access.share(allocation.key), isHelper: access.preset == .helper) { [weak self] share in
+                               share: access.share(allocation.key), preset: access.preset) { [weak self] share in
                     self?.change { $0.setShare(share, for: allocation.key) }
                 }
             }))
@@ -47,9 +47,10 @@ final class FamilySharesEditor: UIStackView {
     }
 }
 
-/// A title, the choices (Own limit, Progress, Hidden; for a helper Can add, Hidden) and the limit.
+/// A title, the choices (Own limit, Progress, Hidden; a Helper has Can add, Hidden; a Partner also has
+/// Full) and the limit.
 final class FamilyShareRow: UIStackView {
-    init(title: UIView, share: FamilyShare, isHelper: Bool, onChange: @escaping (FamilyShare) -> Void) {
+    init(title: UIView, share: FamilyShare, preset: FamilyPreset, onChange: @escaping (FamilyShare) -> Void) {
         super.init(frame: .zero)
         axis = .vertical
         spacing = Metrics.spacing3
@@ -62,13 +63,20 @@ final class FamilyShareRow: UIStackView {
             limit = amount
             onChange(.ownLimit(amount ?? 0))
         }
-        let keys = isHelper ? ["addOnly", "hidden"] : ["limit", "progress", "hidden"]
+        let keys: [String]
+        switch preset {
+        case .helper: keys = ["addOnly", "hidden"]
+        // A Partner with something turned off still starts from the whole allocation.
+        case .partner: keys = ["full", "limit", "progress", "hidden"]
+        case .teen, .child: keys = ["limit", "progress", "hidden"]
+        }
         let chips = FamilyChips(titles: keys.map { "family.share.\($0)".localized })
         switch share {
         case .ownLimit: chips.select(keys.firstIndex(of: "limit"))
         case .progress: chips.select(keys.firstIndex(of: "progress"))
         case .addOnly: chips.select(keys.firstIndex(of: "addOnly"))
         case .hidden: chips.select(keys.firstIndex(of: "hidden"))
+        case .full: chips.select(keys.firstIndex(of: "full"))
         }
         chips.onSelect = { [weak self] index in
             let key = keys[index]
@@ -79,6 +87,7 @@ final class FamilyShareRow: UIStackView {
                 field.textField.becomeFirstResponder()
             case "progress": onChange(.progress)
             case "addOnly": onChange(.addOnly)
+            case "full": onChange(.full)
             default: onChange(.hidden)
             }
         }
@@ -231,6 +240,7 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
             case .progress: return "family.share.progress".localized
             case .addOnly: return "family.share.addOnly".localized
             case .hidden: return "family.share.hidden".localized
+            case .full: return "family.share.full".localized
             }
         case .transaction(let id):
             guard let entry = store.ledger.entries.first(where: { $0.id == id }) else { return "" }
@@ -274,7 +284,7 @@ final class FamilyWhoSeesViewController: FamilyStackViewController {
                                        color: Colors.accentText, background: Colors.lowMagenta)])
         }
         let row = FamilyShareRow(title: FamilyUI.allocationTitle(key: key, name: allocation.name, detail: person.firstName),
-                                 share: access.share(key), isHelper: access.preset == .helper) { [weak self] share in
+                                 share: access.share(key), preset: access.preset) { [weak self] share in
             guard let self else { return }
             self.store.update { $0.updateAccess(of: person.id) { $0.setShare(share, for: key) } }
             self.refreshCarousel()

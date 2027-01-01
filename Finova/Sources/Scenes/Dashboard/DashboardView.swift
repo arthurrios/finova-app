@@ -243,7 +243,7 @@ final class DashboardView: UIView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  public func configure(userName: String, profileImage: UIImage) {
+  public func configure(userName: String, profileImage: UIImage?) {
     welcomeTitleLabel.text = "dashboard.welcomeTitle".localized + "\(userName)!"
     welcomeTitleLabel.applyStyle()
 
@@ -625,7 +625,8 @@ final class DashboardView: UIView {
 
   /// Family groups: a lock on the + when this member may not add transactions in the group.
   func setAddLocked(_ locked: Bool) {
-    GroupLockedAction.setLockBadge(on: addTransactionButton, locked: locked)
+    // The tab bar's + is the one on screen. It is round, so the lock stands further in.
+    GroupLockedAction.setLockBadge(on: tabBar.plusButton, locked: locked, inset: Metrics.spacing3)
   }
 
   /// The active space's name under the greeting, with the switcher's chevron.
@@ -842,12 +843,18 @@ final class DashboardView: UIView {
     }
   }
 
+  /// False for a family member's dashboard, which shows the group only.
+  var showsWallets = true {
+    didSet { if !showsWallets { accountSwitcher.isHidden = true } }
+  }
+
   /// The account shown: nil = the main balance, or a wallet's uuid.
   private(set) var selectedAccount: String?
   private weak var accountView: UIView?
 
   /// Shows the switcher only when a wallet exists, with fresh balances.
   func refreshAccountSwitcher(selected: String? = nil) {
+    guard showsWallets else { return }
     selectedAccount = selected
     accountSwitcher.refresh(selected: selected)
     // Wallets are personal only: no wallet switcher inside a family group.

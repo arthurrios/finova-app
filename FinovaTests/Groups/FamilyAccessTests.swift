@@ -109,7 +109,59 @@ final class FamilyAccessTests: XCTestCase {
         XCTAssertFalse(mom.seesEverything)
         let view = FamilyMemberView.make(for: mom, in: ledger)
         XCTAssertNil(view.balance)
-        XCTAssertFalse(view.entries.contains { $0.id == "rent" })
+        XCTAssertNil(view.forecast)
+        XCTAssertEqual(view.dayBalances, [])
+    }
+
+    /// One switch off takes away that one thing, and leaves the rest of a Partner's view as it was.
+    func testEachPartnerSwitchTakesAwayOnlyItsOwnPart() {
+        func view(_ change: (inout FamilyAccess) -> Void) -> FamilyMemberView {
+            FamilyMemberView.make(for: person("mom", .partner, change), in: ledger)
+        }
+        let noBalance = view { $0.seesBalance = false }
+        XCTAssertEqual(noBalance.entries, ledger.entries)
+        XCTAssertEqual(noBalance.whole.map(\.limit), ledger.allocations.map(\.amount))
+        XCTAssertEqual(noBalance.whole.first?.used, 33_800)
+        let noIncome = view { $0.seesIncome = false }
+        XCTAssertEqual(noIncome.entries.map(\.id), ledger.entries.filter { !$0.isIncome }.map(\.id))
+        XCTAssertEqual(noIncome.balance, 420_000)
+        let noOthers = view { $0.seesOthersExpenses = false }
+        XCTAssertEqual(noOthers.entries.map(\.id), ["weekly shopping", "salary"])
+        XCTAssertEqual(noOthers.whole.count, 5)
+        let hidden = view { $0.seesBalance = false; $0.setShare(.hidden, for: "housing") }
+        XCTAssertFalse(hidden.whole.contains { $0.key == "housing" })
+        XCTAssertFalse(hidden.entries.contains { $0.id == "rent" })
+    }
+
+    // MARK: - The month card
+
+    func testCardHasABalanceOnlyForWhoMaySeeIt() {
+        var group = ledger
+        group.dayBalances = [1, 2, 420_000]
+        let nobody = person("nina", .helper)
+        let cases: [(FamilyPerson, FamilyCard.Kind, Int)] = [
+            (person("dad", nil, owner: true), .balance, 420_000), (person("mom", .partner), .balance, 420_000),
+            (person("mom", .partner) { $0.seesBalance = false }, .groupLimit, 292_000 - 184_300),
+            (ana, .ownLimit, 13_700), (person("leo", .child) { $0.setSimpleLimit(5_000) }, .ownLimit, 5_000),
+            (nobody, .spent, 0),
+        ]
+        for (who, kind, headline) in cases {
+            let card = FamilyCard.make(for: who, view: .make(for: who, in: group), allocations: group.allocations)
+            XCTAssertEqual(card.kind, kind, who.id)
+            XCTAssertEqual(card.headline, headline, who.id)
+            if kind != .balance {
+                XCTAssertNil(card.balance)
+                XCTAssertNil(card.forecast)
+                XCTAssertEqual(card.dayBalances, [])
+            }
+        }
+        for who in [ana, nobody] {
+            var open = who
+            open.access?.seesBalance = true
+            let card = FamilyCard.make(for: open, view: .make(for: open, in: group), allocations: group.allocations)
+            XCTAssertEqual(card.kind, .balance, "turning the balance on shows it")
+            XCTAssertEqual(card.balance, 420_000)
+        }
     }
 
     func testChildHasOneLimitForAllTheirExpenses() {

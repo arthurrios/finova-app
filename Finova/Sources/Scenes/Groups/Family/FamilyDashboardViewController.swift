@@ -2,213 +2,344 @@
 //  FamilyDashboardViewController.swift
 //  Finova
 //
-//  The group's dashboard as one person gets it, from made-up data, with the dashboard's own card and
-//  rows (`MonthBudgetCard`, `AllocationCell`, `TransactionCell`). A limited member gets only what
-//  `FamilyMemberView` gives: what they can still spend, their allocations and their expenses.
+//  The group's dashboard as one person gets it, from made-up data. It is the app's own dashboard: the
+//  same `DashboardView` (header, months, tab bar) and the same `MonthCarouselCell` (month card,
+//  allocations card, both tables), given only what `FamilyMemberView` allows. Nothing here reads the
+//  ledger, and a balance the person may not see is never handed to a view (`FamilyCard`).
 //
 //  NOT CONNECTED YET: a preview. The real dashboard changes when the split storage is in place.
 //
 
 import UIKit
 
-final class FamilyDashboardViewController: UITableViewController {
-    private enum Section: Hashable { case card, allocations, progress, places, transactions }
-
+final class FamilyDashboardViewController: UIViewController {
     private let store: FamilyStore
-    private let personId: String
-    private var data = FamilyMemberView()
-    private var sections: [Section] = []
-    private let card = MonthBudgetCard()
+    private(set) var personId: String
+    private let months: [Date]
+    private var selected: Int
+    private var showsAllocations = false
+    private let dashboard = DashboardView()
+    private var waitingNote: UIView?
+    private weak var filteredCell: MonthCarouselCell?
 
     init(store: FamilyStore, personId: String) {
         self.store = store
         self.personId = personId
-        super.init(style: .insetGrouped)
+        let middle = FamilyPreview.storyMonth()
+        months = (-2...2).compactMap { Calendar.current.date(byAdding: .month, value: $0, to: middle) }
+        selected = 2
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .fullScreen
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var person: FamilyPerson? { store.plan.person(personId) }
     private var seesEverything: Bool { person?.seesEverything ?? false }
+    /// May open "Who sees this".
+    private var managesAccess: Bool { person?.isOwner == true || person?.access?.mayChangeAccess == true }
+
+    override func loadView() { view = dashboard }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = store.plan.trimmedName
-        tableView.backgroundColor = Colors.gray200
-        tableView.separatorColor = Colors.gray300
-        tableView.sectionHeaderTopPadding = 0
-        tableView.register(AllocationCell.self, forCellReuseIdentifier: AllocationCell.reuseIdentifier)
-        tableView.register(TransactionCell.self, forCellReuseIdentifier: TransactionCell.reuseID)
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
-        card.showsFamilyLimit = !seesEverything
-        card.setFlipControlHidden(true)
-        card.showsAdjustBalance = false
-        card.balanceSource = PreviewBalances(ledger: store.ledger)
-        if let person {
-            let avatar = GroupAvatarView(size: 32)
-            avatar.configure(initials: GroupText.initials(person.name), muted: false)
-            avatar.setImage(FamilyPreview.photo(person.photoName))
-            avatar.accessibilityLabel = person.name
-            navigationItem.rightBarButtonItem = UIBarButtonItem(customView: avatar)
-        }
+        dashboard.delegate = self
+        dashboard.showsWallets = false
+        dashboard.updateNotificationBadge(count: 0)
+        let selector = dashboard.monthSelectorView
+        selector.collectionView.register(MonthCell.self, forCellWithReuseIdentifier: MonthCell.reuseID)
+        selector.collectionView.dataSource = self
+        selector.collectionView.delegate = self
+        selector.delegate = self
+        dashboard.monthCarousel.register(MonthCarouselCell.self, forCellWithReuseIdentifier: MonthCarouselCell.reuseID)
+        dashboard.monthCarousel.dataSource = self
+        dashboard.monthCarousel.delegate = self
+        selector.configure(months: months.map(Self.name), selectedIndex: selected)
+        UIView.performWithoutAnimation { dashboard.hideShimmerViewsAndShowOriginals() }
+        store.onChange = { [weak self] in self?.reload() }
         reload()
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard !didPlaceMonth, dashboard.monthCarousel.bounds.width > 0 else { return }
+        didPlaceMonth = true
+        dashboard.monthCarousel.layoutIfNeeded()
+        dashboard.monthCarousel.contentOffset.x = CGFloat(selected) * dashboard.monthCarousel.bounds.width
+    }
+    private var didPlaceMonth = false
+
+    /// Another person's dashboard, in the same place.
+    func show(personId: String) {
+        self.personId = personId
+        showsAllocations = false
         reload()
     }
 
+    /// Everything on the screen from the person's current settings.
     private func reload() {
-        data = store.view(for: personId)
-        data.entries.sort { $0.date > $1.date }
-        sections = [.card]
-        if data.isSettingUp {
-            tableView.reloadData()
-            return
-        }
-        if seesEverything || data.limits.contains(where: { $0.key != nil }) { sections.append(.allocations) }
-        if !data.progress.isEmpty { sections.append(.progress) }
-        if !data.addOnly.isEmpty { sections.append(.places) }
-        sections.append(.transactions)
-        configureCard()
-        tableView.reloadData()
+        guard let person else { return }
+        dashboard.configure(userName: person.firstName, profileImage: FamilyPreview.photo(person.photoName))
+        dashboard.setSpaceTitle(store.plan.trimmedName)
+        dashboard.setAddLocked(!canAdd)
+        let isWaiting = store.view(for: personId).isSettingUp
+        dashboard.monthSelectorView.isHidden = isWaiting
+        dashboard.monthCarousel.isHidden = isWaiting
+        showWaiting(isWaiting)
+        dashboard.monthCarousel.reloadData()
     }
 
-    private func configureCard() {
-        let now = Date()
-        let used: Int, limit: Int
+    private var canAdd: Bool { person.map { $0.isOwner || $0.access?.canAdd == true } ?? false }
+
+    private func showWaiting(_ waiting: Bool) {
+        waitingNote?.removeFromSuperview()
+        waitingNote = nil
+        guard waiting else { return }
+        let note = FamilyUI.note("family.dash.waiting".localized(store.plan.owner.firstName), symbol: "hourglass",
+                                 color: Colors.warningAmber, background: Colors.lowAmber)
+        dashboard.addSubview(note)
+        NSLayoutConstraint.activate([
+            note.topAnchor.constraint(equalTo: dashboard.headerContainerView.bottomAnchor, constant: Metrics.spacing4),
+            note.leadingAnchor.constraint(equalTo: dashboard.leadingAnchor, constant: Metrics.spacing4),
+            note.trailingAnchor.constraint(equalTo: dashboard.trailingAnchor, constant: -Metrics.spacing4),
+        ])
+        waitingNote = note
+    }
+
+    // MARK: - One month
+
+    private static func name(_ month: Date) -> String {
+        "month.\(DateFormatter.monthFormatter.string(from: month).lowercased())".localized
+    }
+
+    private func memberView(in index: Int) -> FamilyMemberView {
+        var view = store.view(for: personId, month: months[index])
+        view.entries.sort { $0.date > $1.date }
+        return view
+    }
+
+    private func configure(_ cell: MonthCarouselCell, month index: Int) {
+        guard let person else { return }
+        let month = months[index], view = memberView(in: index)
+        let numbers = FamilyCard.make(for: person, view: view, allocations: store.ledger.allocations)
+        let isCurrent = Calendar.current.isDate(month, equalTo: Date(), toGranularity: .month)
+        let model = MonthBudgetCardType(
+            date: month, month: Self.name(month), usedValue: numbers.used, budgetLimit: numbers.limit,
+            finalBalance: numbers.forecast, currentBalance: isCurrent ? numbers.balance : nil, previousBalance: nil)
+        let face = allocationsFace(view, month: month)
+
+        cell.tag = index
+        cell.setMonthAnchor(month.monthAnchor)
+        cell.searchDelegate = self
+        cell.transactionTableView.register(TransactionCell.self, forCellReuseIdentifier: TransactionCell.reuseID)
+        cell.transactionTableView.dataSource = self
+        cell.transactionTableView.delegate = self
+        cell.allocationsSource = { _ in face }
+        // The allocations card says limits and use. The balance stays on the month card, and only for
+        // someone who sees the whole group is it projected there too.
+        var budget = model
+        if !person.seesEverything { (budget.finalBalance, budget.currentBalance) = (nil, nil) }
+        cell.monthDataProvider = { _ in budget }
+        cell.onAllocationTapped = { [weak self] in self?.openWhoSees(.allocation($0.category.key)) }
+        cell.onBudgetsConfigTapped = { [weak self] _ in self?.sayNotConnected() }
+        cell.onDefineBudgetTapped = { [weak self] _ in self?.sayNotConnected() }
+        cell.onManageTagsTapped = { [weak self] in self?.sayNotConnected() }
+        cell.onExplainProjectionTapped = { [weak self] _, _, _, _ in self?.sayNotConnected() }
+        cell.onBudgetViewStateChanged = { [weak self] _, isShowing in self?.showsAllocations = isShowing }
+
+        let card = cell.monthCard
+        card.delegate = self
+        card.showsAdjustBalance = person.isOwner
+        card.balanceSource = FamilyDayBalances(days: numbers.dayBalances)
+        card.memberKind = person.seesEverything ? nil : numbers.kind
+        card.refresh(with: model)
+        cell.updateTransactions(view.entries.map(transaction))
+        if showsAllocations, !face.isEmpty {
+            cell.restoreBudgetViewState(allocations: face.allocations, summary: face.summary)
+        }
+        cell.showWideFacesIfNeeded()
+    }
+
+    private func allocationsFace(_ view: FamilyMemberView, month: Date) -> AllocationsFace {
+        let anchor = month.monthAnchor
+        func allocation(_ key: String, _ amount: Int, _ used: Int) -> BudgetAllocation {
+            BudgetAllocation(monthDate: anchor, category: TransactionCategory(key: key), allocatedAmount: amount, usedAmount: used)
+        }
+        let shown: [BudgetAllocation]
         if seesEverything {
-            used = data.entries.filter { !$0.isIncome }.reduce(0) { $0 + $1.amount }
-            limit = store.ledger.allocations.reduce(0) { $0 + $1.amount }
+            shown = store.ledger.allocations.map { item in
+                allocation(item.key, item.amount, view.entries.filter { $0.categoryKey == item.key && !$0.isIncome }
+                    .reduce(0) { $0 + $1.amount })
+            }
         } else {
-            used = data.totalUsed
-            limit = data.totalLimit
+            shown = (view.whole + view.limits).compactMap { item in item.key.map { allocation($0, item.limit, item.used) } }
         }
-        card.configure(data: MonthBudgetCardType(
-            date: now, month: DateFormatter.monthFormatter.string(from: now), usedValue: used, budgetLimit: limit,
-            finalBalance: data.forecast, currentBalance: data.balance, previousBalance: nil))
+        let total = shown.reduce(0) { $0 + $1.allocatedAmount }
+        return AllocationsFace(
+            allocations: shown,
+            summary: UnallocatedBudgetSummary(monthDate: anchor, totalBudget: total, totalAllocated: total,
+                                              totalUsedInUnallocatedCategories: 0),
+            memberRows: view.progress.map { .progress(key: $0.key, name: $0.name, percent: $0.percent) }
+                + view.addOnly.map { .addOnly(key: $0.key, name: $0.name) },
+            showsTools: seesEverything)
     }
 
-    /// The card has nothing to say to a helper, who has no limit and sees no balance.
-    private var showsCard: Bool { seesEverything || data.totalLimit > 0 }
+    /// The list's own row type. Its id is the place of the expense in the made-up ledger.
+    private func transaction(_ entry: FamilyEntry) -> Transaction {
+        Transaction(data: UITransactionData(
+            id: store.ledger.entries.firstIndex { $0.id == entry.id }, title: entry.title, amount: entry.amount,
+            dateTimestamp: Int(entry.date.timeIntervalSince1970), budgetMonthDate: entry.date.monthAnchor,
+            isRecurring: nil, hasInstallments: nil, parentTransactionId: nil, installmentNumber: nil,
+            totalInstallments: nil, originalAmount: nil,
+            category: entry.categoryKey.map(TransactionCategory.init(key:)) ?? (entry.isIncome ? .salary : .miscellaneous),
+            type: entry.isIncome ? .income : .expense))
+    }
 
-    private func allocation(_ row: Int) -> BudgetAllocation {
-        if seesEverything {
-            let item = store.ledger.allocations[row]
-            let used = store.ledger.entries.filter { $0.categoryKey == item.key && !$0.isIncome }.reduce(0) { $0 + $1.amount }
-            return BudgetAllocation(monthDate: Date().monthAnchor, category: TransactionCategory(key: item.key),
-                                    allocatedAmount: item.amount, usedAmount: used)
+    private func entry(_ transaction: Transaction) -> FamilyEntry? {
+        transaction.id.flatMap { store.ledger.entries.indices.contains($0) ? store.ledger.entries[$0] : nil }
+    }
+
+    // MARK: - Actions
+
+    private func openWhoSees(_ item: FamilyWhoSeesViewController.Item) {
+        guard managesAccess else { return }
+        present(GroupsUI.sheet(FamilyWhoSeesViewController(store: store, item: item)), animated: true)
+    }
+
+    private func say(_ title: String, _ message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default))
+        present(alert, animated: true)
+    }
+
+    private func sayNotConnected() { say("family.preview.title".localized, "family.preview.footer".localized) }
+
+    /// The group's name: see it as someone else, change what people see, or leave.
+    private func openMenu() {
+        let menu = UIAlertController(title: "family.preview.seeAs".localized, message: nil, preferredStyle: .actionSheet)
+        for other in store.plan.people where other.id != personId {
+            menu.addAction(UIAlertAction(title: "\(other.firstName) (\(other.isOwner ? "family.people.you".localized : FamilyUI.presetName(other.access)))",
+                                         style: .default) { [weak self] _ in self?.show(personId: other.id) })
         }
-        let limit = data.limits.filter { $0.key != nil }[row]
-        return BudgetAllocation(monthDate: Date().monthAnchor, category: TransactionCategory(key: limit.key ?? ""),
-                                allocatedAmount: limit.limit, usedAmount: limit.used)
-    }
-
-    /// Who else sees this allocation, for the people who may change it.
-    private func faces(_ key: String) -> [GroupAvatarView] {
-        store.plan.invited.filter { !$0.seesEverything && $0.access?.share(key) ?? .hidden != .hidden }.prefix(3).map { person in
-            let avatar = GroupAvatarView(size: 22)
-            avatar.configure(initials: GroupText.initials(person.name), muted: false)
-            avatar.setImage(FamilyPreview.photo(person.photoName))
-            return avatar
+        if managesAccess, let first = store.plan.invited.first(where: { $0.id != personId }) {
+            menu.addAction(UIAlertAction(title: "family.access.title".localized, style: .default) { [weak self] _ in
+                guard let self else { return }
+                let access = FamilyAccessViewController(store: self.store, personId: first.id)
+                access.navigationItem.leftBarButtonItem = UIBarButtonItem(
+                    systemItem: .close, primaryAction: UIAction { [weak access] _ in access?.dismiss(animated: true) })
+                self.present(GroupsUI.sheet(access), animated: true)
+            })
         }
-    }
-
-    // MARK: - Table
-
-    override func numberOfSections(in tableView: UITableView) -> Int { sections.count }
-
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        switch sections[section] {
-        case .card: return 1
-        case .allocations: return seesEverything ? store.ledger.allocations.count : data.limits.filter { $0.key != nil }.count
-        case .progress: return data.progress.count
-        case .places: return data.addOnly.count
-        case .transactions: return max(1, data.entries.count)
+        if person?.isOwner == true || person?.access?.canInvite == true {
+            menu.addAction(UIAlertAction(title: "family.access.invite".localized, style: .default) { [weak self] _ in
+                self?.sayNotConnected()
+            })
         }
+        menu.addAction(UIAlertAction(title: "family.preview.close".localized, style: .destructive) { [weak self] _ in
+            self?.dismiss(animated: true)
+        })
+        menu.addAction(UIAlertAction(title: "alert.cancel".localized, style: .cancel))
+        menu.popoverPresentationController?.sourceView = dashboard.accountContextLabel
+        present(menu, animated: true)
     }
 
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        switch sections[section] {
-        case .card: return nil
-        case .allocations: return (seesEverything ? "budget.allocations.title" : "family.dash.allocations").localized
-        case .progress: return "family.dash.progress".localized
-        case .places: return "family.dash.places".localized
-        case .transactions: return (seesEverything ? "transactions.header.title" : "family.dash.transactions").localized
-        }
+    private func select(_ index: Int) {
+        guard months.indices.contains(index) else { return }
+        selected = index
+        dashboard.monthCarousel.scrollToItem(at: IndexPath(item: index, section: 0), at: .centeredHorizontally, animated: true)
+        dashboard.monthSelectorView.scrollToMonth(at: index, animated: true)
     }
+}
 
-    override func tableView(_ tableView: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
-        (view as? UITableViewHeaderFooterView)?.textLabel?.font = Fonts.textXS.font
-        (view as? UITableViewHeaderFooterView)?.textLabel?.textColor = Colors.gray500
+/// The balances the person was given, or none at all. Never the ledger.
+private struct FamilyDayBalances: MonthBalanceSource {
+    let days: [Int]
+
+    func dailyBalances(monthAnchor: Int, days count: Int) -> [Int] { days }
+    func balance(day: Int, monthAnchor: Int) -> Int {
+        days.isEmpty ? 0 : days[min(max(day, 1), days.count) - 1]
     }
+}
 
-    override func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
-        switch sections[indexPath.section] {
-        case .allocations: return 68
-        case .transactions where !data.entries.isEmpty: return 67
-        default: return UITableView.automaticDimension
-        }
-    }
+// MARK: - Months
 
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        switch sections[indexPath.section] {
-        case .allocations:
-            let cell = tableView.dequeueReusableCell(withIdentifier: AllocationCell.reuseIdentifier, for: indexPath)
-            guard let cell = cell as? AllocationCell else { return cell }
-            let item = allocation(indexPath.row)
-            cell.configure(with: item)
-            cell.showFaces(seesEverything ? faces(item.category.key) : [])
-            cell.accessibilityHint = seesEverything ? "family.who.title".localized : nil
+extension FamilyDashboardViewController: UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, MonthSelectorDelegate {
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { months.count }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        guard collectionView === dashboard.monthCarousel else {
+            let cell = collectionView.dequeueReusableCell(withReuseIdentifier: MonthCell.reuseID, for: indexPath)
+            (cell as? MonthCell)?.configure(title: Self.name(months[indexPath.item]))
             return cell
-        case .transactions where !data.entries.isEmpty:
-            let cell = tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
-            guard let cell = cell as? TransactionCell else { return cell }
-            cell.configure(with: Self.configuration(data.entries[indexPath.row], author: store.plan.person(data.entries[indexPath.row].authorId)))
-            cell.accessibilityHint = seesEverything ? "family.who.title".localized : nil
-            return cell
-        case .card:
-            return hosting(showsCard && !data.isSettingUp ? card : message(), at: indexPath, clear: true)
-        case .progress:
-            let item = data.progress[indexPath.row]
-            return hosting(FamilyUI.progressRow(key: item.key, name: item.name, percent: item.percent), at: indexPath)
-        case .places:
-            let item = data.addOnly[indexPath.row]
-            return hosting(FamilyUI.padded([FamilyUI.allocationTitle(key: item.key, name: item.name, detail: "family.share.addOnly".localized)]),
-                           at: indexPath)
-        case .transactions:
-            return hosting(FamilyUI.padded([FamilyUI.label("transactions.emptyState.description".localized, Fonts.textSM, Colors.gray500)]),
-                           at: indexPath)
         }
-    }
-
-    private func message() -> UIView {
-        data.isSettingUp
-            ? FamilyUI.note("family.dash.waiting".localized(store.plan.owner.firstName), symbol: "hourglass",
-                            color: Colors.warningAmber, background: Colors.lowAmber)
-            : FamilyUI.note("family.dash.helper".localized(store.plan.owner.firstName), symbol: "cart.fill",
-                            color: Colors.accentText, background: Colors.lowMagenta)
-    }
-
-    private func hosting(_ view: UIView, at indexPath: IndexPath, clear: Bool = false) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-        cell.selectionStyle = .none
-        cell.backgroundColor = clear ? .clear : Colors.gray100
-        cell.contentView.subviews.forEach { $0.removeFromSuperview() }
-        view.removeFromSuperview()
-        cell.contentView.addSubview(view)
-        view.pinToSuperview()
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: MonthCarouselCell.reuseID, for: indexPath)
+        if let cell = cell as? MonthCarouselCell { configure(cell, month: indexPath.item) }
         return cell
     }
 
-    static func configuration(_ entry: FamilyEntry, author: FamilyPerson?) -> TransactionCellConfiguration {
+    /// The same sizes as the dashboard: a page each, and five months in the bar.
+    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
+                        sizeForItemAt indexPath: IndexPath) -> CGSize {
+        let size = collectionView.bounds.size
+        guard collectionView !== dashboard.monthCarousel else { return size }
+        let spacing = (collectionViewLayout as? UICollectionViewFlowLayout)?.minimumInteritemSpacing ?? 0
+        return CGSize(width: max(0, (size.width - spacing * 4) / 5), height: size.height)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        if collectionView !== dashboard.monthCarousel { select(indexPath.item) }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        guard scrollView === dashboard.monthCarousel, scrollView.bounds.width > 0 else { return }
+        let page = Int((scrollView.contentOffset.x / scrollView.bounds.width).rounded())
+        if page != selected { select(page) }
+    }
+
+    func didTapPrev() { select(selected - 1) }
+    func didTapNext() { select(selected + 1) }
+    func didSelectMonth(at index: Int) { select(index) }
+}
+
+// MARK: - Transactions
+
+extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDelegate {
+    private func rows(_ tableView: UITableView) -> [Transaction] {
+        tableView.superview(of: MonthCarouselCell.self)?.getDisplayedTransactions() ?? []
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows(tableView).count }
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 67 }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
+        cell.selectionStyle = .none
+        guard let cell = cell as? TransactionCell, let person,
+              let entry = entry(rows(tableView)[indexPath.row]) else { return cell }
+        let canDelete = FamilyAccessRules.canEdit(entry, person: person)
+        cell.configure(with: Self.configuration(entry, author: store.plan.person(entry.authorId), canDelete: canDelete))
+        cell.onDelete = !canDelete ? nil : { [weak self] completion in
+            self?.showConfirmation(
+                title: "transaction.delete.title".localized, message: "delete.confirmation".localized,
+                okTitle: "alert.delete".localized,
+                onOk: {
+                    // The row goes back to normal first: the list is read again without it.
+                    completion(false)
+                    self?.store.remove(entry.id)
+                }, onCancel: { completion(false) })
+        }
+        return cell
+    }
+
+    static func configuration(_ entry: FamilyEntry, author: FamilyPerson?, canDelete: Bool) -> TransactionCellConfiguration {
         var configuration = TransactionCellConfiguration(
-            category: entry.categoryKey.map(TransactionCategory.init(key:)) ?? .salary, title: entry.title, date: entry.date,
-            value: entry.amount, transactionType: entry.isIncome ? .income : .expense, transactionMode: .normal,
+            category: entry.categoryKey.map(TransactionCategory.init(key:)) ?? (entry.isIncome ? .salary : .miscellaneous),
+            title: entry.title, date: entry.date, value: entry.amount,
+            transactionType: entry.isIncome ? .income : .expense, transactionMode: .normal,
             installmentNumber: nil, totalInstallments: nil, isCreditCardStatement: false, statementTransactionCount: nil,
             creditCardId: nil)
         configuration.showsFullDate = false
+        configuration.canDelete = canDelete
         configuration.face = author.map {
             GroupFace(name: $0.name, shortName: $0.firstName, initials: GroupText.initials($0.name), isFormer: false,
                       photo: FamilyPreview.photo($0.photoName))
@@ -216,37 +347,52 @@ final class FamilyDashboardViewController: UITableViewController {
         return configuration
     }
 
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard seesEverything else { return }
-        let item: FamilyWhoSeesViewController.Item
-        switch sections[indexPath.section] {
-        case .allocations: item = .allocation(store.ledger.allocations[indexPath.row].key)
-        case .transactions where !data.entries.isEmpty: item = .transaction(data.entries[indexPath.row].id)
-        default: return
-        }
-        let who = FamilyWhoSeesViewController(store: store, item: item)
-        store.onChange = { [weak self] in self?.reload() }
-        present(GroupsUI.sheet(who), animated: true)
+        if let entry = entry(rows(tableView)[indexPath.row]) { openWhoSees(.transaction(entry.id)) }
     }
 }
 
-/// Made-up balances for the card's days, so it never reads the real ledger.
-private struct PreviewBalances: MonthBalanceSource {
-    let ledger: FamilyLedger
+extension FamilyDashboardViewController: MonthCarouselCellDelegate, TransactionFilterModalDelegate {
+    func monthCarouselCell(_ cell: MonthCarouselCell, didChangeSearchText text: String) {}
 
-    func dailyBalances(monthAnchor: Int, days: Int) -> [Int] {
-        (1...max(1, days)).map { balance(day: $0, monthAnchor: monthAnchor) }
+    func monthCarouselCellDidTapFilter(_ cell: MonthCarouselCell) {
+        filteredCell = cell
+        let modal = TransactionFilterModalViewController(currentFilters: cell.currentFilters, monthDate: months[cell.tag])
+        modal.delegate = self
+        present(modal, animated: false)
     }
 
-    /// Today's balance, moving to the forecast on the last day.
-    func balance(day: Int, monthAnchor: Int) -> Int {
-        let calendar = Calendar.current
-        let today = calendar.component(.day, from: Date())
-        let last = calendar.range(of: .day, in: .month, for: Date())?.count ?? 30
-        guard day > today, last > today else { return ledger.balance }
-        return ledger.balance + (ledger.forecast - ledger.balance) * (day - today) / (last - today)
+    func transactionFilterModal(_ modal: TransactionFilterModalViewController, didApplyFilters filters: TransactionFilters) {
+        filteredCell?.applyFilters(filters)
     }
+
+    func transactionFilterModalDidClear(_ modal: TransactionFilterModalViewController) { filteredCell?.clearFilters() }
+}
+
+// MARK: - Header, card and tab bar
+
+extension FamilyDashboardViewController: DashboardViewDelegate, MonthBudgetCardDelegate {
+    func didTapSpaceSwitcher() { openMenu() }
+    func didTapProfile() { openMenu() }
+
+    func didTapAddTransaction() {
+        guard canAdd else {
+            return say("groups.denied.title".localized, String(
+                format: "groups.denied.noPermission".localized, store.plan.owner.firstName,
+                "groups.action.create.transactions".localized))
+        }
+        sayNotConnected()
+    }
+
+    func didSelectTab(_ index: Int) { sayNotConnected() }
+    func didSelectAccount(_ walletUuid: String?) {}
+    func didTapNotifications() { sayNotConnected() }
+    func dashboardViewDidRequestRefresh(_ dashboardView: DashboardView) { dashboardView.endRefreshing() }
+
+    func didTapConfigButton() { sayNotConnected() }
+    func didTapDefineBudgetButton(budgetDate: Date) { sayNotConnected() }
+    func didRequestBalanceAdjustment() { sayNotConnected() }
 }
 
 /// The list of preview screens: internal builds only, opened by holding the version in Settings.
@@ -262,7 +408,12 @@ final class FamilyPreviewMenuViewController: UITableViewController {
             let plan = FamilyPreview.newPlan(filled: false)
             let setup = FamilySetupViewController(store: FamilyStore(plan: plan, ledger: FamilyLedger(
                 balance: 0, forecast: 0, allocations: plan.allocations, entries: [])))
-            setup.onFinish = { [weak setup] _ in setup?.dismiss(animated: true) }
+            // The group opens with what was just chosen.
+            setup.onFinish = { [weak setup, weak menu] plan in
+                setup?.dismiss(animated: true) {
+                    menu?.present(FamilyDashboardViewController(store: FamilyPreview.open(plan), personId: plan.owner.id), animated: true)
+                }
+            }
             menu.present(GroupsUI.sheet(setup), animated: true)
         }),
         ("family.access.title".localized, { menu in
@@ -270,7 +421,7 @@ final class FamilyPreviewMenuViewController: UITableViewController {
         }),
     ] + store.plan.people.map { person in
         ("family.preview.dashboard".localized(person.firstName), { menu in
-            menu.show(FamilyDashboardViewController(store: menu.store, personId: person.id), sender: nil)
+            menu.present(FamilyDashboardViewController(store: menu.store, personId: person.id), animated: true)
         })
     }
 

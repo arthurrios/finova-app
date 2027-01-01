@@ -35,6 +35,9 @@ enum FamilyShare: Equatable, Codable {
     case ownLimit(Int)
     /// May add expenses here, and sees only their own.
     case addOnly
+    /// The allocation as the group has it: its amount and what everyone used. A Partner's default, so
+    /// turning one switch off takes away only what that switch says.
+    case full
 }
 
 enum FamilyEditScope: String, Codable, CaseIterable {
@@ -51,7 +54,7 @@ struct FamilyAccess: Equatable, Codable {
     var canInvite = false
     /// "Change what others see". Only for a person who sees everything (`mayHoldChangeAccess`).
     private(set) var canChangeAccess = false
-    /// By category key. A missing key is hidden.
+    /// By category key. A missing key has `defaultShare`.
     private(set) var shares: [String: FamilyShare] = [:]
     /// The Child preset's single limit.
     private(set) var simpleLimit: Int?
@@ -91,15 +94,17 @@ struct FamilyAccess: Equatable, Codable {
         return true
     }
 
+    private var defaultShare: FamilyShare { preset == .partner ? .full : .hidden }
+
     func share(_ key: String) -> FamilyShare {
-        seesEverything ? .hidden : shares[key] ?? .hidden
+        seesEverything ? .full : shares[key] ?? defaultShare
     }
 
     mutating func setShare(_ share: FamilyShare, for key: String) {
-        switch share {
-        case .hidden: shares[key] = nil
-        case .ownLimit(let amount): shares[key] = .ownLimit(max(0, amount))
-        default: shares[key] = share
+        if case .ownLimit(let amount) = share {
+            shares[key] = .ownLimit(max(0, amount))
+        } else {
+            shares[key] = share == defaultShare ? nil : share
         }
     }
 
@@ -157,6 +162,8 @@ struct FamilyLedger: Equatable {
     var forecast: Int
     var allocations: [FamilyAllocation]
     var entries: [FamilyEntry]
+    /// The balance at the end of each day of the month, day 1 first.
+    var dayBalances: [Int] = []
 }
 
 // MARK: - Who may change what
@@ -226,11 +233,15 @@ struct FamilyMemberView: Equatable, Codable {
     /// The owner has not picked a preset: nothing is shown or sent.
     var isSettingUp = false
     var limits: [Limit] = []
+    /// Allocations shown whole (`FamilyShare.full`): `limit` is the group's amount, `used` is everyone's.
+    var whole: [Limit] = []
     var progress: [Progress] = []
     var addOnly: [Place] = []
     var entries: [FamilyEntry] = []
     var balance: Int?
     var forecast: Int?
+    /// Empty unless the balance is shown.
+    var dayBalances: [Int] = []
 
     var totalLimit: Int { limits.reduce(0) { $0 + $1.limit } }
     var totalUsed: Int { limits.reduce(0) { $0 + $1.used } }
@@ -238,7 +249,8 @@ struct FamilyMemberView: Equatable, Codable {
 
     static func make(for person: FamilyPerson, in ledger: FamilyLedger) -> FamilyMemberView {
         if person.seesEverything {
-            return FamilyMemberView(entries: ledger.entries, balance: ledger.balance, forecast: ledger.forecast)
+            return FamilyMemberView(entries: ledger.entries, balance: ledger.balance, forecast: ledger.forecast,
+                                    dayBalances: ledger.dayBalances)
         }
         guard let access = person.access else { return FamilyMemberView(isSettingUp: true) }
 
@@ -264,6 +276,10 @@ struct FamilyMemberView: Equatable, Codable {
                 let all = ledger.entries.filter { $0.categoryKey == allocation.key && !$0.isIncome }
                 view.progress.append(Progress(key: allocation.key, name: allocation.name,
                                               percent: roundedPercent(used: spent(all), of: allocation.amount)))
+            case .full:
+                view.whole.append(Limit(
+                    key: allocation.key, name: allocation.name, limit: allocation.amount,
+                    used: spent(ledger.entries.filter { $0.categoryKey == allocation.key && !$0.isIncome })))
             case .addOnly:
                 view.addOnly.append(Place(key: allocation.key, name: allocation.name))
             }
@@ -278,6 +294,7 @@ struct FamilyMemberView: Equatable, Codable {
         if access.seesBalance {
             view.balance = ledger.balance
             view.forecast = ledger.forecast
+            view.dayBalances = ledger.dayBalances
         }
         return view
     }
@@ -287,10 +304,11 @@ struct FamilyMemberView: Equatable, Codable {
         if person.seesEverything || entry.authorId == person.id { return true }
         if let shown = entry.visibility[person.id] { return shown }
         if entry.isIncome { return access.seesIncome }
-        guard access.seesOthersExpenses, let key = entry.categoryKey else { return false }
+        guard access.seesOthersExpenses else { return false }
+        guard let key = entry.categoryKey else { return access.preset == .partner }
         // Progress only means no amounts, so its expenses stay hidden too.
         switch access.share(key) {
-        case .ownLimit, .addOnly: return true
+        case .ownLimit, .addOnly, .full: return true
         case .hidden, .progress: return false
         }
     }
@@ -301,6 +319,65 @@ struct FamilyMemberView: Equatable, Codable {
         guard amount > 0, used < amount else { return 100 }
         let nearest = Int((Double(used) / Double(amount) * 10).rounded()) * 10
         return min(90, max(10, nearest))
+    }
+}
+
+// MARK: - What the month card says
+
+/// The number on a person's month card. A balance only for someone who may see it: every other kind
+/// carries no balance at all, so no screen can show one by mistake.
+struct FamilyCard: Equatable {
+    enum Kind: Equatable {
+        /// The group's balance, day by day.
+        case balance
+        /// What is left of this person's own limits.
+        case ownLimit
+        /// What is left of the group's allocations shown whole.
+        case groupLimit
+        /// Nothing to compare with: what this person spent.
+        case spent
+    }
+
+    let kind: Kind
+    let used: Int
+    /// Nil when this person has no limit.
+    let limit: Int?
+    let balance: Int?
+    let forecast: Int?
+    let dayBalances: [Int]
+
+    /// The number shown big.
+    var headline: Int {
+        switch kind {
+        case .balance: return balance ?? 0
+        case .ownLimit, .groupLimit: return (limit ?? 0) - used
+        case .spent: return used
+        }
+    }
+
+    static func make(for person: FamilyPerson, view: FamilyMemberView, allocations: [FamilyAllocation]) -> FamilyCard {
+        let used: Int, limit: Int?
+        var kind = Kind.spent
+        if person.seesEverything {
+            used = view.entries.filter { !$0.isIncome }.reduce(0) { $0 + $1.amount }
+            limit = allocations.reduce(0) { $0 + $1.amount }
+        } else if !view.whole.isEmpty {
+            // Money set aside for this person inside an allocation is part of what they can use.
+            used = view.whole.reduce(0) { $0 + $1.used } + view.totalUsed
+            limit = view.whole.reduce(0) { $0 + $1.limit } + view.totalLimit
+            kind = .groupLimit
+        } else if !view.limits.isEmpty {
+            used = view.totalUsed
+            limit = view.totalLimit
+            kind = .ownLimit
+        } else {
+            used = view.entries.filter { $0.authorId == person.id && !$0.isIncome }.reduce(0) { $0 + $1.amount }
+            limit = nil
+        }
+        let showsBalance = person.seesEverything || person.access?.seesBalance == true
+        return FamilyCard(kind: showsBalance ? .balance : kind, used: used, limit: limit,
+                          balance: showsBalance ? view.balance : nil, forecast: showsBalance ? view.forecast : nil,
+                          dayBalances: showsBalance ? view.dayBalances : [])
     }
 }
 

@@ -84,7 +84,7 @@ enum GroupLockedAction {
 
     /// A small lock in the top-right corner of an icon-only control (the + buttons). Removed again
     /// when `locked` is false. The control stays enabled: the tap explains.
-    static func setLockBadge(on view: UIView, locked: Bool) {
+    static func setLockBadge(on view: UIView, locked: Bool, inset: CGFloat = Metrics.spacing1) {
         let existing = view.viewWithTag(badgeTag)
         guard locked else { existing?.removeFromSuperview(); return }
         guard existing == nil else { return }
@@ -96,8 +96,8 @@ enum GroupLockedAction {
         badge.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(badge)
         NSLayoutConstraint.activate([
-            badge.topAnchor.constraint(equalTo: view.topAnchor, constant: Metrics.spacing1),
-            badge.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Metrics.spacing1),
+            badge.topAnchor.constraint(equalTo: view.topAnchor, constant: inset),
+            badge.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -inset),
         ])
     }
 

@@ -31,8 +31,32 @@ final class FamilyStore {
         onChange?()
     }
 
-    func view(for personId: String) -> FamilyMemberView {
-        plan.person(personId).map { FamilyMemberView.make(for: $0, in: ledger) } ?? FamilyMemberView(isSettingUp: true)
+    func remove(_ entryId: String) {
+        ledger.entries.removeAll { $0.id == entryId }
+        onChange?()
+    }
+
+    func view(for personId: String, month: Date? = nil) -> FamilyMemberView {
+        let ledger = month.map { self.ledger(in: $0) } ?? self.ledger
+        return plan.person(personId).map { FamilyMemberView.make(for: $0, in: ledger) } ?? FamilyMemberView(isSettingUp: true)
+    }
+
+    /// One month of the group: its expenses, and the balance at the end of each of its days.
+    func ledger(in month: Date, today: Date = Date()) -> FamilyLedger {
+        let calendar = Calendar.current
+        guard let interval = calendar.dateInterval(of: .month, for: month),
+              let days = calendar.range(of: .day, in: .month, for: month)?.count else { return ledger }
+        var copy = ledger
+        copy.entries = ledger.entries.filter { interval.contains($0.date) && $0.date < interval.end }
+        copy.dayBalances = (1...days).map { day in
+            let end = calendar.date(byAdding: .day, value: day, to: interval.start) ?? interval.end
+            // `balance` counts every entry, so take off the ones after this day.
+            return ledger.entries.filter { $0.date >= end }.reduce(ledger.balance) { $0 + ($1.isIncome ? -$1.amount : $1.amount) }
+        }
+        let isCurrent = calendar.isDate(month, equalTo: today, toGranularity: .month)
+        copy.forecast = copy.dayBalances.last ?? ledger.balance
+        copy.balance = isCurrent ? copy.dayBalances[calendar.component(.day, from: today) - 1] : copy.forecast
+        return copy
     }
 }
 
@@ -89,32 +113,67 @@ enum FamilyPreview {
         return plan
     }
 
-    /// The Silva family in the middle of a month. Everyone joined but Nina.
+    /// The month the made-up expenses fall in: this one from day 20 on, else the month before, so the
+    /// list is never empty.
+    static func storyMonth(today: Date = Date()) -> Date {
+        let calendar = Calendar.current
+        let start = calendar.dateInterval(of: .month, for: today)?.start ?? today
+        return calendar.component(.day, from: today) >= 20
+            ? start : calendar.date(byAdding: .month, value: -1, to: start) ?? start
+    }
+
+    private static func entry(_ id: String, _ title: String, _ key: String?, _ amount: Int, _ author: String, _ day: Int,
+                              income: Bool = false) -> FamilyEntry {
+        let date = Calendar.current.date(byAdding: .hour, value: (day - 1) * 24 + 12, to: storyMonth()) ?? storyMonth()
+        return FamilyEntry(id: id, title: title, categoryKey: key, amount: minor(amount), isIncome: income, authorId: author, date: date)
+    }
+
+    /// The group just set up in the preview, with sample expenses so each choice can be seen: the
+    /// owner's, and one of each other person.
+    static func open(_ plan: FamilyPlan) -> FamilyStore {
+        var plan = plan
+        let amounts = [market: 1_000, school: 120, fun: 100, savings: 500, housing: 1_200]
+        plan.setAllocations(plan.allocations.map {
+            FamilyAllocation(key: $0.key, name: $0.name, amount: max(minor(amounts[$0.key] ?? 0),
+                                                                     FamilyAccessRules.givenOut($0.key, people: plan.people)))
+        })
+        var entries = ownerEntries
+        for (index, person) in plan.invited.enumerated() {
+            let key = plan.allocations.first {
+                if case .ownLimit = person.access?.share($0.key) { return true }
+                return false
+            }?.key ?? market
+            entries.append(entry("own-\(person.id)", text("Snacks", "Lanche"), key, 12 + index, person.id, 15 + index % 5))
+        }
+        return FamilyStore(plan: plan, ledger: FamilyLedger(
+            balance: minor(4_200), forecast: minor(4_200), allocations: plan.allocations, entries: entries))
+    }
+
+    private static var ownerEntries: [FamilyEntry] {
+        [
+            entry("month", text("Monthly shopping", "Compras do mês"), market, 272, dad, 7),
+            entry("saved", text("Savings", "Poupança"), savings, 200, dad, 6),
+            entry("rent", text("Rent", "Aluguel"), housing, 1_200, dad, 5),
+            entry("salary", text("Salary", "Salário"), nil, 3_000, dad, 1, income: true),
+        ]
+    }
+
+    /// The Silva family in one month. Everyone joined but Nina.
     static func family() -> FamilyStore {
         var plan = newPlan(filled: true)
         plan.setAllocations([(market, 1_000), (school, 120), (fun, 100), (savings, 500), (housing, 1_200)]
             .map { FamilyAllocation(key: $0.0, name: name($0.0), amount: minor($0.1)) })
         plan.markJoined([mom, ana, leo])
 
-        let today = Date()
-        func entry(_ id: String, _ title: String, _ key: String?, _ amount: Int, _ author: String, _ daysAgo: Int,
-                   income: Bool = false) -> FamilyEntry {
-            FamilyEntry(id: id, title: title, categoryKey: key, amount: minor(amount), isIncome: income, authorId: author,
-                        date: Calendar.current.date(byAdding: .day, value: -daysAgo, to: today) ?? today)
-        }
         let entries = [
-            entry("ice", text("Ice cream", "Sorvete"), fun, 20, ana, 1),
-            entry("snacks", text("Snacks for school", "Lanche da escola"), market, 78, ana, 4),
-            entry("weekly", text("Weekly shopping", "Compras da semana"), market, 210, mom, 9),
-            entry("supplies", text("School supplies", "Material escolar"), school, 85, ana, 16),
-            entry("toy", text("Board game", "Jogo de tabuleiro"), fun, 45, leo, 17),
-            entry("fruit", text("Fruit", "Frutas"), market, 50, ana, 22),
-            entry("month", text("Monthly shopping", "Compras do mês"), market, 272, dad, 24),
-            entry("saved", text("Savings", "Poupança"), savings, 200, dad, 25),
-            entry("rent", text("Rent", "Aluguel"), housing, 1_200, dad, 26),
-            entry("salary", text("Salary", "Salário"), nil, 3_000, dad, 30, income: true),
-        ]
+            entry("ice", text("Ice cream", "Sorvete"), fun, 20, ana, 20),
+            entry("snacks", text("Snacks for school", "Lanche da escola"), market, 78, ana, 18),
+            entry("weekly", text("Weekly shopping", "Compras da semana"), market, 210, mom, 16),
+            entry("supplies", text("School supplies", "Material escolar"), school, 85, ana, 15),
+            entry("toy", text("Board game", "Jogo de tabuleiro"), fun, 45, leo, 14),
+            entry("fruit", text("Fruit", "Frutas"), market, 50, ana, 9),
+        ] + ownerEntries
         return FamilyStore(plan: plan, ledger: FamilyLedger(
-            balance: minor(4_200), forecast: minor(3_440), allocations: plan.allocations, entries: entries))
+            balance: minor(4_200), forecast: minor(4_200), allocations: plan.allocations, entries: entries))
     }
 }

@@ -40628,6 +40628,74 @@
         }
       }
     },
+    "family.card.groupLeft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left in the group's limits"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resta nos limites do grupo"
+          }
+        }
+      }
+    },
+    "family.card.groupOver": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over the group's limits"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acima dos limites do grupo"
+          }
+        }
+      }
+    },
+    "family.card.spent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You spent this month"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você gastou neste mês"
+          }
+        }
+      }
+    },
+    "family.card.noLimits": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No limits were set for you."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum limite foi definido para você."
+          }
+        }
+      }
+    },
     "family.card.limit": {
       "extractionState": "manual",
       "localizations": {
@@ -41478,6 +41546,23 @@
         }
       }
     },
+    "family.share.full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completa"
+          }
+        }
+      }
+    },
     "family.share.addOnly": {
       "extractionState": "manual",
       "localizations": {
@@ -42056,74 +42141,6 @@
         }
       }
     },
-    "family.dash.allocations": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your allocations"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suas alocações"
-          }
-        }
-      }
-    },
-    "family.dash.transactions": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your transactions"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suas transações"
-          }
-        }
-      }
-    },
-    "family.dash.progress": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Family progress"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Progresso da família"
-          }
-        }
-      }
-    },
-    "family.dash.places": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Where you can add"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Onde você pode adicionar"
-          }
-        }
-      }
-    },
     "family.dash.waiting": {
       "extractionState": "manual",
       "localizations": {
@@ -42141,19 +42158,36 @@
         }
       }
     },
-    "family.dash.helper": {
+    "family.preview.seeAs": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add what you buy for the group. %@ sees it right away."
+            "value": "See the group as"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adicione o que comprar para o grupo. %@ vê na hora."
+            "value": "Ver o grupo como"
+          }
+        }
+      }
+    },
+    "family.preview.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave the preview"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sair da prévia"
           }
         }
       }
@@ -42181,13 +42215,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Made-up people and amounts. Nothing here is saved or changes your groups."
+            "value": "Made-up people and amounts. Nothing here is saved or changes your groups. On a dashboard, tap the group's name to see it as another person or to leave."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pessoas e valores inventados. Nada aqui é salvo nem muda seus grupos."
+            "value": "Pessoas e valores inventados. Nada aqui é salvo nem muda seus grupos. Em um painel, toque no nome do grupo para ver como outra pessoa ou para sair."
           }
         }
       }

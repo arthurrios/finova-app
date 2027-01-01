@@ -40,6 +40,8 @@ struct TransactionCellConfiguration {
   var addedByUid: String? = nil
   /// The person to show when they are not a member of the active group (the family preview).
   var face: GroupFace? = nil
+  /// False for a family member who may not delete this row: no trash and no swipe.
+  var canDelete = true
 }
 
 public final class TransactionCell: UITableViewCell {
@@ -229,7 +231,7 @@ public final class TransactionCell: UITableViewCell {
     return imageView
   }()
 
-  private let trashIconView: UIImageView = {
+  let trashIconView: UIImageView = {
     let imageView = UIImageView()
     imageView.image = UIImage(named: "trash")
     imageView.heightAnchor.constraint(equalToConstant: Metrics.spacing4).isActive = true
@@ -623,11 +625,12 @@ public final class TransactionCell: UITableViewCell {
 
     // Hide trash icon and disable swipe for credit card statement rows
     // Move value stack to the edge when trash is hidden
-    let isStatement = configuration.isCreditCardStatement
-    trashIconView.isHidden = isStatement
-    panGR.isEnabled = !isStatement
-    valueTrailingToTrash.isActive = !isStatement
-    valueTrailingToEdge.isActive = isStatement
+    let isFixed = configuration.isCreditCardStatement || !configuration.canDelete
+    trashIconView.isHidden = isFixed
+    panGR.isEnabled = !isFixed
+    // Off before on: both at once would conflict.
+    (isFixed ? valueTrailingToTrash : valueTrailingToEdge)?.isActive = false
+    (isFixed ? valueTrailingToEdge : valueTrailingToTrash)?.isActive = true
   }
 
   override public func layoutSubviews() {

@@ -292,20 +292,6 @@ enum FamilyUI {
         return UIStackView(axis: .horizontal, spacing: Metrics.spacing3, alignment: .center, arrangedSubviews: [tile, texts])
     }
 
-    /// A rounded bar with no amounts.
-    static func progressRow(key: String, name: String, percent: Int) -> UIView {
-        let bar = RoundedProgressBar()
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.trackTintColor = Colors.gray300
-        bar.heightAnchor.constraint(equalToConstant: 8).isActive = true
-        bar.progress = Float(percent) / 100
-        let text = "family.progress.about".localized(percent)
-        let row = padded([allocationTitle(key: key, name: name, detail: text), bar])
-        row.isAccessibilityElement = true
-        row.accessibilityLabel = "\(name), \(text)"
-        return row
-    }
-
     static func note(_ text: String, symbol: String, color: UIColor, background: UIColor) -> UIView {
         let icon = UIImageView(image: UIImage(systemName: symbol))
         icon.tintColor = color

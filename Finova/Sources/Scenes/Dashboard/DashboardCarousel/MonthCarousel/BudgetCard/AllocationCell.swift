@@ -75,6 +75,18 @@ final class AllocationCell: UITableViewCell {
         return imageView
     }()
 
+    private let progressBar: RoundedProgressBar = {
+        let bar = RoundedProgressBar()
+        bar.trackTintColor = Colors.gray300
+        bar.isHidden = true
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            bar.widthAnchor.constraint(equalToConstant: 88),
+            bar.heightAnchor.constraint(equalToConstant: 8),
+        ])
+        return bar
+    }()
+
     private lazy var remainingLabel: UILabel = {
         let label = UILabel()
         label.font = Fonts.textSMBold.font
@@ -110,6 +122,7 @@ final class AllocationCell: UITableViewCell {
         contentView.addSubview(remainingStackView)
         remainingStackView.addArrangedSubview(arrowImageView)
         remainingStackView.addArrangedSubview(remainingLabel)
+        remainingStackView.addArrangedSubview(progressBar)
 
         setupConstraints()
     }
@@ -216,7 +229,35 @@ final class AllocationCell: UITableViewCell {
         accessibilityHint = "allocation.missing.hint".localized
     }
 
+    /// An allocation a family member sees in part: a rounded bar, or only that they may add to it.
+    /// No amount is ever given to these rows.
+    func configure(with row: AllocationsFace.MemberRow) {
+        resetToAllocatedStyle()
+        let category: TransactionCategory
+        switch row {
+        case .progress(let key, let name, let percent):
+            category = TransactionCategory(key: key)
+            categoryLabel.text = name
+            usageLabel.text = "family.progress.about".localized(percent)
+            arrowImageView.isHidden = true
+            progressBar.isHidden = false
+            progressBar.progress = Float(percent) / 100
+        case .addOnly(let key, let name):
+            category = TransactionCategory(key: key)
+            categoryLabel.text = name
+            usageLabel.text = "family.share.addOnly".localized
+            arrowImageView.image = UIImage(named: "plus")?.withRenderingMode(.alwaysTemplate)
+            arrowImageView.tintColor = Colors.mainMagenta
+        }
+        iconView.image = CategoryIconImage.image(category.iconName(for: .expense))?.withRenderingMode(.alwaysTemplate)
+        iconView.tintColor = category.color
+        remainingLabel.text = nil
+    }
+
     private func resetToAllocatedStyle() {
+        arrowImageView.isHidden = false
+        progressBar.isHidden = true
+
         // Reset icon container to normal style
         iconContainer.backgroundColor = Colors.gray200
         iconContainer.dynamicBorderColor = Colors.gray300
@@ -241,19 +282,6 @@ final class AllocationCell: UITableViewCell {
 
     /// A foreign wallet's currency. Nil = the main currency.
     var currencyCode: String?
-
-    private var faces: [UIView] = []
-
-    /// Small faces of the family members who see this allocation, before the amount left.
-    func showFaces(_ avatars: [GroupAvatarView]) {
-        faces.forEach { $0.removeFromSuperview() }
-        faces = []
-        guard !avatars.isEmpty else { return }
-        let row = UIStackView(axis: .horizontal, spacing: -Metrics.spacing2, arrangedSubviews: avatars)
-        faces = [row]
-        remainingStackView.insertArrangedSubview(row, at: 0)
-        remainingStackView.setCustomSpacing(Metrics.spacing3, after: row)
-    }
 
     private func compactCurrency(_ amount: Int) -> String {
         return amount.maskedCompactCurrencyString(in: currencyCode)
@@ -284,7 +312,6 @@ final class AllocationCell: UITableViewCell {
         tapAction = nil
         contentView.gestureRecognizers?.forEach { contentView.removeGestureRecognizer($0) }
         accessibilityHint = nil
-        showFaces([])
         resetToAllocatedStyle()
     }
 }

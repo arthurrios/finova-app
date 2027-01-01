@@ -71,6 +71,24 @@ struct TransactionFilters: Equatable {
     }
 }
 
+/// The allocations face of a page that does not show the active ledger (what one family member gets).
+struct AllocationsFace {
+    /// An allocation the member may see only in part: no amounts.
+    enum MemberRow: Equatable {
+        case progress(key: String, name: String, percent: Int)
+        case addOnly(key: String, name: String)
+    }
+
+    var allocations: [BudgetAllocation] = []
+    var summary: UnallocatedBudgetSummary
+    var memberRows: [MemberRow] = []
+    /// False for a limited member: no gear, Tags or "?".
+    var showsTools = true
+
+    /// Nothing to flip to.
+    var isEmpty: Bool { allocations.isEmpty && memberRows.isEmpty }
+}
+
 class MonthCarouselCell: UICollectionViewCell {
     static let reuseID = "MonthCarouselCell"
 
@@ -230,7 +248,19 @@ class MonthCarouselCell: UICollectionViewCell {
     /// Single source of truth for "how many rows are there", so the count badge, the table height and
     /// `numberOfRowsInSection` can never disagree.
     private var visibleRowCount: Int {
-        visibleAllocations.count + visibleMissing.count + visibleUnallocatedSpending.count
+        visibleAllocations.count + visibleMissing.count + visibleUnallocatedSpending.count + memberRows.count
+    }
+    private var memberRows: [AllocationsFace.MemberRow] = []
+
+    /// Set for a page that shows what a family member gets. Everything on the allocations face then
+    /// comes from here, and the cell never reads the active ledger.
+    private var hidesAllocationsFace = false
+    var allocationsSource: ((Int) -> AllocationsFace)? {
+        didSet {
+            guard let face = allocationsSource?(currentMonthAnchor) else { return }
+            hidesAllocationsFace = face.isEmpty
+            monthCard.setFlipControlHidden(face.isEmpty || (isWideLayout && !usesOneCard))
+        }
     }
 
     /// Which ledger this cell renders. Injected at configure time by the dashboard, alongside
@@ -641,6 +671,10 @@ class MonthCarouselCell: UICollectionViewCell {
         unallocatedSpending: [UnallocatedCategorySpending]? = nil,
         summary: UnallocatedBudgetSummary? = nil
     ) {
+        if let face = allocationsSource?(currentMonthAnchor) {
+            showAllocationsFace(face)
+            return
+        }
         let resolvedAllocations =
             allocations
             ?? allocationService.getAllocationsWithUsage(forMonth: currentMonthAnchor, in: ledgerScope)
@@ -699,6 +733,26 @@ class MonthCarouselCell: UICollectionViewCell {
         )
         budgetCard.setSelectedTag(selectedTagId)
 
+        applyTagFilter()
+    }
+
+    /// The same card, header and rows, from `allocationsSource` only.
+    private func showAllocationsFace(_ face: AllocationsFace) {
+        currentAllocations = face.allocations.sorted { $0.allocatedAmount > $1.allocatedAmount }
+        currentUnallocatedSpending = []
+        currentMissing = []
+        memberRows = face.memberRows
+        tagBreakdown = .empty
+        selectedTagId = nil
+        tagStripHeightConstraint?.constant = 0
+        allocationsTagsButton.isHidden = !face.showsTools
+        allocationsExplainButton.isHidden = !face.showsTools
+        budgetCard.isMemberCard = !face.showsTools
+        budgetCard.configure(
+            month: monthCard.currentMonth, year: monthCard.currentYear, allocations: currentAllocations,
+            unallocatedSummary: face.summary, unallocatedSpending: [], monthAnchor: currentMonthAnchor,
+            monthData: currentMonthData)
+        budgetCard.setSelectedTag(nil)
         applyTagFilter()
     }
 
@@ -1845,7 +1899,7 @@ class MonthCarouselCell: UICollectionViewCell {
     /// flip buttons.
     private func applyCardFaces() {
         let bothCards = isWideLayout && !usesOneCard
-        monthCard.setFlipControlHidden(bothCards)
+        monthCard.setFlipControlHidden(bothCards || hidesAllocationsFace)
         budgetCard.setFlipBackHidden(bothCards)
         budgetCard.setHeaderCollapsed(bothCards)
         if isWideLayout {
@@ -1924,7 +1978,7 @@ class MonthCarouselCell: UICollectionViewCell {
         historyPreviewHasData = false
         historyPreview.isHidden = true
         let anchor = currentMonthAnchor
-        guard anchor > 0 else { return }
+        guard anchor > 0, allocationsSource == nil else { return }
         WholeMonthHistoryCache.shared.series(for: ledgerScope) { [weak self] series in
                 guard let self, self.isWideLayout, self.currentMonthAnchor == anchor else { return }
             guard let end = series.months.firstIndex(where: { $0.monthAnchor == anchor }) else { return }
@@ -2101,6 +2155,7 @@ class MonthCarouselCell: UICollectionViewCell {
         currentAllocations = []
         currentUnallocatedSpending = []
         currentMissing = []
+        memberRows = []
 
         // Cells are reused, so a filter left set here would apply to a different month - and if that
         // month has no such tag, to a list with no chip left to clear it. Same class of bug that
@@ -2193,6 +2248,11 @@ extension MonthCarouselCell: MonthCardFlipDelegate {
             // Guard against invalid month anchor (cell not yet configured)
             guard currentMonthAnchor > 0 else {
                 logWarning("MonthCarouselCell: Attempted to flip to budget view with invalid monthAnchor (0)")
+                return
+            }
+
+            if let face = allocationsSource?(currentMonthAnchor) {
+                flipToBudgetView(allocations: face.allocations, summary: face.summary)
                 return
             }
 
@@ -2291,6 +2351,8 @@ extension MonthCarouselCell: UITableViewDataSource, UITableViewDelegate {
                 cell.setTapAction { [weak self] in
                     self?.onMissingAllocationTapped?(draft)
                 }
+            } else if indexPath.row >= visibleRowCount - memberRows.count {
+                cell.configure(with: memberRows[indexPath.row - (visibleRowCount - memberRows.count)])
             } else {
                 // Unallocated category with spending
                 let unallocatedIndex = indexPath.row - visibleAllocations.count - visibleMissing.count

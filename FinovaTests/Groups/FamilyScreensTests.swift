@@ -2,8 +2,8 @@
 //  FamilyScreensTests.swift
 //  FinovaTests
 //
-//  Draws every "what each person sees" screen from the made-up family, checks that nothing private is on a
-//  limited member's screen, and writes a picture of each (set FINOVA_SNAPSHOT_DIR to keep them).
+//  Draws every "what each person sees" screen from the made-up family, reads what is really on each one
+//  for every preset and every option, and writes a picture of each (set FINOVA_SNAPSHOT_DIR to keep them).
 //
 
 import UIKit
@@ -30,7 +30,7 @@ final class FamilyScreensTests: XCTestCase {
 
     @discardableResult
     private func draw(_ screen: UIViewController, _ name: String) -> UIView {
-        window.rootViewController = GroupsUI.sheet(screen)
+        window.rootViewController = screen is FamilyDashboardViewController ? screen : GroupsUI.sheet(screen)
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
         // The amount is a SwiftUI view: it needs a frame to appear.
@@ -69,30 +69,241 @@ final class FamilyScreensTests: XCTestCase {
         draw(FamilySetupViewController(store: setupStore(filled: false), step: .people), "setup-people-empty")
     }
 
-    func testDashboards() {
+    // MARK: - Reading a dashboard
+
+    private func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
+        ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
+    }
+
+    /// Only what a person can see: hidden views are left out.
+    private func visibleTexts(in view: UIView) -> [String] {
+        guard !view.isHidden, view.alpha > 0.01 else { return [] }
+        return [(view as? UILabel)?.text, view.accessibilityLabel, view.accessibilityValue].compactMap { $0 }
+            + view.subviews.flatMap(visibleTexts)
+    }
+
+    private func open(_ store: FamilyStore, _ personId: String) -> FamilyDashboardViewController {
+        let screen = FamilyDashboardViewController(store: store, personId: personId)
+        window.rootViewController = screen
+        window.makeKeyAndVisible()
+        settle()
+        return screen
+    }
+
+    private func settle() {
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        window.layoutIfNeeded()
+    }
+
+    private func page(file: StaticString = #filePath, line: UInt = #line) throws -> MonthCarouselCell {
+        let centre = { (cell: UIView) in cell.convert(CGPoint(x: cell.bounds.midX, y: 0), to: self.window).x }
+        return try XCTUnwrap(all(MonthCarouselCell.self, in: window).first { abs(centre($0) - size.width / 2) < 2 },
+                             "no month page on screen", file: file, line: line)
+    }
+
+    /// Every text of the month page: the transactions side, then the allocations side.
+    private func bothFaces(_ store: FamilyStore, _ personId: String) throws -> [String] {
+        let page = try page()
+        var found = visibleTexts(in: page) + [String(page.monthCard.collapsedSummary.value)]
+        if let face = page.allocationsSource?(0), !face.isEmpty {
+            page.restoreBudgetViewState(allocations: face.allocations, summary: face.summary)
+            settle()
+            found += visibleTexts(in: page)
+        }
+        return found
+    }
+
+    private func number(_ text: String) -> String { text.filter(\.isNumber) }
+    private func titles(_ page: MonthCarouselCell) -> Set<String> { Set(page.getDisplayedTransactions().map(\.title)) }
+
+    private func trashes(_ page: MonthCarouselCell) -> Int {
+        all(TransactionCell.self, in: page.transactionTableView).filter { !$0.isHidden && !$0.trashIconView.isHidden }.count
+    }
+
+    private func title(_ store: FamilyStore, _ id: String) -> String {
+        store.ledger.entries.first { $0.id == id }?.title ?? "missing"
+    }
+
+    private func name(_ key: String) -> String { TransactionCategory(key: key).displayName }
+
+    private func isLocked() -> Bool { window.viewWithTag(0x6C6F636B) != nil }
+
+    private let major = Int(pow(10, Double(CurrencyUtils.fractionDigits(for: AppConfig.currencyCode))))
+
+    // MARK: - Every preset
+
+    func testDashboards() throws {
         let store = FamilyPreview.family()
         for person in store.plan.people {
-            let view = draw(FamilyDashboardViewController(store: store, personId: person.id), "dashboard-\(person.id)")
+            let screen = FamilyDashboardViewController(store: store, personId: person.id)
+            let view = draw(screen, "dashboard-\(person.id)")
             XCTAssertFalse(texts(in: view).contains { $0.hasPrefix("family.") })
+            let page = try page()
+            if let face = page.allocationsSource?(0), !face.isEmpty {
+                page.restoreBudgetViewState(allocations: face.allocations, summary: face.summary)
+                settle()
+                draw(screen, "allocations-\(person.id)")
+            }
         }
     }
 
-    /// The limited member's screen shows their own numbers and none of the group's.
-    func testLimitedDashboardShowsNothingPrivate() {
+    /// The big number, its caption and the list of each preset, as the screen has them.
+    func testEachPresetShowsItsOwnNumbers() throws {
         let store = FamilyPreview.family()
-        XCTAssertEqual(store.view(for: FamilyPreview.ana).totalLeft * 100, store.view(for: FamilyPreview.ana).totalLimit * 100 * 137 / 370)
-        let all = texts(in: draw(FamilyDashboardViewController(store: store, personId: FamilyPreview.ana), "private-check"))
-        let owner = texts(in: draw(FamilyDashboardViewController(store: store, personId: FamilyPreview.dad), "private-check-owner"))
-        let digits = { (text: String) in text.filter(\.isNumber) }
-        for secret in [store.ledger.balance, store.ledger.forecast] + store.ledger.allocations.map(\.amount)
-        where !store.view(for: FamilyPreview.ana).limits.contains(where: { $0.limit == secret }) {
-            XCTAssertFalse(all.contains { digits($0) == String(secret) }, "\(secret) is on the limited screen")
+        let balance = store.ledger.balance
+        let cases: [(id: String, caption: String?, value: Int, rows: Set<String>)] = [
+            (FamilyPreview.dad, nil, balance, Set(store.ledger.entries.map(\.title))),
+            (FamilyPreview.mom, nil, balance, Set(store.ledger.entries.map(\.title))),
+            (FamilyPreview.ana, "family.card.left", 137 * major,
+             Set(["ice", "snacks", "supplies", "fruit"].map { title(store, $0) })),
+            (FamilyPreview.leo, "family.card.left", 5 * major, [title(store, "toy")]),
+            (FamilyPreview.nina, "family.card.spent", 0, []),
+        ]
+        for item in cases {
+            _ = open(store, item.id)
+            let page = try page(), summary = page.monthCard.collapsedSummary
+            XCTAssertEqual(summary.value, item.value, item.id)
+            if let caption = item.caption { XCTAssertEqual(summary.caption, caption.localized, item.id) }
+            XCTAssertEqual(titles(page), item.rows, item.id)
+            XCTAssertEqual(all(TransactionCell.self, in: page.transactionTableView).filter { !$0.isHidden }.count,
+                           item.rows.count, "rows drawn for \(item.id)")
         }
-        for title in store.ledger.entries.filter({ $0.authorId != FamilyPreview.ana }).map(\.title) {
-            XCTAssertFalse(all.contains { $0.contains(title) }, title)
+    }
+
+    /// No limited member's page holds a balance, an allocation's whole amount or another person's expense.
+    func testLimitedDashboardsShowNothingPrivate() throws {
+        let store = FamilyPreview.family()
+        for id in [FamilyPreview.ana, FamilyPreview.leo, FamilyPreview.nina] {
+            _ = open(store, id)
+            let shown = try bothFaces(store, id)
+            let view = store.view(for: id)
+            for secret in [store.ledger.balance] + store.ledger.allocations.map(\.amount)
+            where !view.limits.contains(where: { $0.limit == secret }) {
+                XCTAssertFalse(shown.contains { number($0) == String(secret) }, "\(secret) is on the screen of \(id)")
+            }
+            for entry in store.ledger.entries where entry.authorId != id {
+                XCTAssertFalse(shown.contains { $0.contains(entry.title) }, "\(entry.title) is on the screen of \(id)")
+            }
+            XCTAssertFalse(shown.contains { $0.contains(name(FamilyPreview.housing)) }, id)
         }
-        XCTAssertTrue(owner.contains { $0.contains(TransactionCategory(key: FamilyPreview.housing).displayName) })
-        XCTAssertFalse(all.contains { $0.contains(TransactionCategory(key: FamilyPreview.housing).displayName) })
+        _ = open(store, FamilyPreview.dad)
+        XCTAssertTrue(try bothFaces(store, FamilyPreview.dad).contains { $0.contains(name(FamilyPreview.housing)) })
+    }
+
+    // MARK: - Every option, while the dashboard is open
+
+    private func change(_ store: FamilyStore, _ id: String, _ change: (inout FamilyAccess) -> Void) {
+        store.update { $0.updateAccess(of: id, change) }
+        settle()
+    }
+
+    /// A Partner without "Balance and forecast" still had the owner's balance.
+    func testTurningTheBalanceOffTakesItOffThePartnersScreen() throws {
+        let store = FamilyPreview.family()
+        _ = open(store, FamilyPreview.mom)
+        XCTAssertEqual(try page().monthCard.collapsedSummary.value, store.ledger.balance)
+        change(store, FamilyPreview.mom) { $0.seesBalance = false }
+        let page = try page()
+        XCTAssertNotEqual(page.monthCard.collapsedSummary.value, store.ledger.balance)
+        XCTAssertEqual(page.monthCard.collapsedSummary.caption, "family.card.groupLeft".localized)
+        XCTAssertEqual(titles(page), Set(store.ledger.entries.map(\.title)), "only the balance goes away")
+        XCTAssertFalse(try bothFaces(store, FamilyPreview.mom).contains { number($0) == String(store.ledger.balance) })
+    }
+
+    func testTurningTheBalanceOnPutsItOnATeensScreen() throws {
+        let store = FamilyPreview.family()
+        _ = open(store, FamilyPreview.ana)
+        change(store, FamilyPreview.ana) { $0.seesBalance = true }
+        XCTAssertEqual(try page().monthCard.collapsedSummary.value, store.ledger.balance)
+        change(store, FamilyPreview.ana) { $0.seesBalance = false }
+        XCTAssertEqual(try page().monthCard.collapsedSummary.value, 137 * major)
+    }
+
+    func testIncomeAndOthersExpensesSwitches() throws {
+        let store = FamilyPreview.family(), salary = title(store, "salary"), weekly = title(store, "weekly")
+        _ = open(store, FamilyPreview.mom)
+        change(store, FamilyPreview.mom) { $0.seesIncome = false }
+        XCTAssertFalse(titles(try page()).contains(salary))
+        XCTAssertTrue(titles(try page()).contains(title(store, "month")))
+        change(store, FamilyPreview.mom) { $0.seesIncome = true; $0.seesOthersExpenses = false }
+        XCTAssertEqual(titles(try page()), [salary, weekly])
+
+        _ = open(store, FamilyPreview.ana)
+        change(store, FamilyPreview.ana) { $0.seesOthersExpenses = true }
+        XCTAssertTrue(titles(try page()).contains(weekly), "the market is shared with Ana")
+        XCTAssertFalse(titles(try page()).contains(title(store, "rent")), "housing is hidden from Ana")
+        change(store, FamilyPreview.ana) { $0.seesIncome = true }
+        XCTAssertTrue(titles(try page()).contains(salary))
+    }
+
+    func testEachAllocationChoiceChangesTheAllocationsFace() throws {
+        let store = FamilyPreview.family(), id = FamilyPreview.ana, housing = name(FamilyPreview.housing)
+        _ = open(store, id)
+        XCTAssertFalse(try bothFaces(store, id).contains(housing))
+        change(store, id) { $0.setShare(.ownLimit(90 * major), for: FamilyPreview.housing) }
+        XCTAssertTrue(try bothFaces(store, id).contains(housing))
+        XCTAssertEqual(try page().monthCard.collapsedSummary.value, (137 + 90) * major)
+        change(store, id) { $0.setShare(.progress, for: FamilyPreview.housing) }
+        let progress = try bothFaces(store, id)
+        XCTAssertTrue(progress.contains(housing))
+        XCTAssertTrue(progress.contains("family.progress.about".localized(100)))
+        XCTAssertFalse(progress.contains { number($0) == String(1_200 * major) })
+        XCTAssertEqual(try page().monthCard.collapsedSummary.value, 137 * major)
+        change(store, id) { $0.setShare(.addOnly, for: FamilyPreview.housing) }
+        XCTAssertTrue(try bothFaces(store, id).contains("family.share.addOnly".localized))
+        change(store, id) { $0.setShare(.hidden, for: FamilyPreview.housing) }
+        XCTAssertFalse(try bothFaces(store, id).contains(housing))
+    }
+
+    func testAddAndEditOptions() throws {
+        let store = FamilyPreview.family(), id = FamilyPreview.ana
+        _ = open(store, id)
+        XCTAssertFalse(isLocked())
+        XCTAssertEqual(trashes(try page()), 4, "her own expenses")
+        change(store, id) { $0.canAdd = false; $0.edits = .none }
+        XCTAssertTrue(isLocked())
+        XCTAssertEqual(trashes(try page()), 0)
+        change(store, id) { $0.canAdd = true; $0.edits = .own; $0.seesOthersExpenses = true }
+        XCTAssertFalse(isLocked())
+        XCTAssertEqual(trashes(try page()), 4)
+        XCTAssertGreaterThan(titles(try page()).count, 4)
+        change(store, id) { $0.edits = .all }
+        XCTAssertEqual(trashes(try page()), titles(try page()).count)
+    }
+
+    func testOneTransactionShownOrHidden() throws {
+        let store = FamilyPreview.family()
+        _ = open(store, FamilyPreview.ana)
+        store.setVisibility(true, of: "rent", for: FamilyPreview.ana)
+        settle()
+        XCTAssertTrue(titles(try page()).contains(title(store, "rent")))
+        store.setVisibility(false, of: "rent", for: FamilyPreview.ana)
+        settle()
+        XCTAssertFalse(titles(try page()).contains(title(store, "rent")))
+    }
+
+    func testChangingThePresetAndSeeAsChangeTheSameScreen() throws {
+        let store = FamilyPreview.family()
+        let screen = open(store, FamilyPreview.leo)
+        store.update { $0.setPreset(.partner, for: FamilyPreview.leo) }
+        settle()
+        XCTAssertEqual(try page().monthCard.collapsedSummary.value, store.ledger.balance)
+        screen.show(personId: FamilyPreview.ana)
+        settle()
+        XCTAssertEqual(try page().monthCard.collapsedSummary.value, 137 * major)
+        XCTAssertEqual(titles(try page()).count, 4)
+    }
+
+    /// What is chosen in the setup is what the group opens with.
+    func testTheGroupOpensWithTheSetupsChoices() throws {
+        var plan = FamilyPreview.newPlan(filled: true)
+        plan.updateAccess(of: FamilyPreview.mom) { $0.seesBalance = false }
+        let store = FamilyPreview.open(plan)
+        _ = open(store, FamilyPreview.mom)
+        XCTAssertNotEqual(try page().monthCard.collapsedSummary.value, store.ledger.balance)
+        _ = open(store, FamilyPreview.dad)
+        XCTAssertEqual(try page().monthCard.collapsedSummary.value, store.ledger.balance)
     }
 
     func testCustomizeAndWhoSeesThis() {
