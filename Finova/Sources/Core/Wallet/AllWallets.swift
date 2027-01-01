@@ -23,6 +23,8 @@ struct AllWallets {
   /// The closing rate of a past month, when it is saved.
   var closeRate: (String, _ month: Int) -> Int?
   var now: Date
+  /// The accounts the person left out of this view (`WalletService.accountsLeftOut`).
+  let leftOut: Set<String>
 
   init(
     service: WalletService = .shared,
@@ -30,15 +32,18 @@ struct AllWallets {
     closeRate: @escaping (String, Int) -> Int? = {
       ForeignCurrencyService.shared.cachedClose(for: $0, day: RateBook.closeDay(of: $1))?.rateMicros
     },
-    now: Date = Date()
+    now: Date = Date(),
+    leftOut: Set<String>? = nil
   ) {
     self.service = service
+    self.leftOut = leftOut ?? service.accountsLeftOut
     self.todayRate = todayRate
     self.closeRate = closeRate
     self.now = now
   }
 
   private var main: String { service.mainCurrency }
+  private var countsMain: Bool { !leftOut.contains(WalletService.mainAccountId) }
 
   // MARK: - Sums
 
@@ -99,14 +104,14 @@ struct AllWallets {
         }
         return (item.code, item.opening + (low == 0 ? 0 : item.steps[low - 1].total))
       }
-      return all.sum([(all.main, main)] + own, rate: all.todayRate)
+      return all.sum([(all.main, all.countsMain ? main : 0)] + own, rate: all.todayRate)
     }
   }
 
   func balances() -> Balances {
     var order: [String] = []
     var groups: [String: [Wallet]] = [:]
-    for wallet in service.wallets() {
+    for wallet in service.wallets() where !leftOut.contains(wallet.uuid) {
       if groups[wallet.currency] == nil { order.append(wallet.currency) }
       groups[wallet.currency, default: []].append(wallet)
     }
@@ -146,19 +151,24 @@ struct AllWallets {
 
   struct Line: Equatable {
     let category: TransactionCategory
-    /// In the main currency.
+    /// In the main currency: the category's total, less the parts of the accounts left out.
     let allocated: Int
     let used: Int
-    /// The budgets it comes from, each in its own money. Main first.
+    /// The accounts it comes from, each in its own money. Main first. Those left out are not here.
     let parts: [Part]
-    /// Set when one budget alone plans this category.
+    /// The part of the total no account has yet.
+    var notInAWallet = 0
+    /// The person set an amount for all accounts together.
+    var hasTotal = false
+    /// The repeat of the total, or of the one account that plans this category.
     var repeatRule: RepeatRule?
   }
 
   struct Month {
     let used: Total
-    /// Nil when no account has a budget.
+    /// Nil when there is no total and no account has a budget.
     let limit: Total?
+    let limitNotInAWallet: Int
     /// Planned categories first.
     let lines: [Line]
     let commitments: BalanceCommitments.Month?
@@ -174,55 +184,105 @@ struct AllWallets {
     return todayRate(currency)
   }
 
+  /// One plan's figure: a month limit, or a category.
+  private struct Share { let currency: String; let amount: Int; let isShown: Bool }
+
+  /// The total: what the person set for everything, or the parts together when they are more. The
+  /// accounts left out take their own parts with them.
+  private func total(
+    typed: Int?, shares: [Share], rate: (String) -> Int?
+  ) -> (total: Total, notInAWallet: Int) {
+    let parts = sum(shares.map { ($0.currency, $0.amount) }, rate: rate)
+    let hidden = sum(shares.filter { !$0.isShown }.map { ($0.currency, $0.amount) }, rate: rate)
+    let whole = max(typed ?? 0, parts.minor)
+    var total = Total(minor: whole - hidden.minor, isConverted: hidden.isConverted, missing: parts.missing)
+    if whole == parts.minor { total.isConverted = parts.isConverted }
+    return (total, whole - parts.minor)
+  }
+
   /// `includesPlan`: false leaves out the categories and what the plans hold back, for the month card,
-  /// which shows only the sums.
-  func month(_ month: Int, main own: MainMonth, includesPlan: Bool = true) -> Month {
-    let keys = service.budgetCurrencies(since: month)
+  /// which shows only the sums. `mainMonth`: the main account's other months, for what a total holds
+  /// back from the current month on.
+  func month(
+    _ month: Int, main own: MainMonth, includesPlan: Bool = true, mainMonth: ((Int) -> MainMonth)? = nil
+  ) -> Month {
+    let keys = service.planKeys(month: month)
     let rate = { self.rate($0, month: month) }
 
-    var used: [(currency: String, minor: Int)] = [(main, own.used)]
-    var limits: [(currency: String, minor: Int)] = own.limit.map { [(main, $0)] } ?? []
-    var parts: [String: [Part]] = [:]
-    var order: [String] = []
-    func add(_ part: Part, to category: String) {
-      if parts[category] == nil { order.append(category) }
-      parts[category, default: []].append(part)
-    }
-    for a in own.allocations { add(Part(key: main, allocated: a.allocatedAmount, used: a.usedAmount), to: a.category.key) }
-    for s in own.spending { add(Part(key: main, allocated: 0, used: s.spentAmount), to: s.category.key) }
-
+    var used: [(currency: String, minor: Int)] = [(main, countsMain ? own.used : 0)]
+    var limits: [Share] = own.limit.map { [Share(currency: main, amount: $0, isShown: countsMain)] } ?? []
     for key in keys {
-      let code = BudgetKey.currency(key)
+      let store = BudgetKey.currency(key), code = service.planCurrency(key)
       // A currency with nothing this month is not "left out" of anything.
-      let usedHere = service.usedTotal(currency: code, month: month)
+      let usedHere = service.usedTotal(currency: store, month: month, leavingOut: leftOut)
       if usedHere != 0 { used.append((code, usedHere)) }
-      if let limit = service.budgetAmount(currency: code, month: month), limit > 0 { limits.append((code, limit)) }
-      guard includesPlan else { continue }
-      for line in service.categoryLines(currency: code, month: month) {
-        add(Part(key: key, allocated: line.allocated, used: line.used), to: line.categoryKey)
+      if let limit = service.budgetAmount(currency: store, month: month), limit > 0 {
+        limits.append(Share(currency: code, amount: limit, isShown: isShown(store, month: month)))
       }
     }
+    let typed = service.budgetAmount(currency: BudgetKey.total, month: month).flatMap { $0 > 0 ? $0 : nil }
+    let limit = total(typed: typed, shares: limits, rate: rate)
+    let hasLimit = typed != nil || limits.contains(where: \.isShown)
 
-    let lines = order.compactMap { categoryKey -> Line? in
-      let list = parts[categoryKey] ?? []
-      guard let category = TransactionCategory.stored(categoryKey) else { return nil }
-      let known = list.filter { rate(BudgetKey.currency($0.key)) != nil }
-      guard !known.isEmpty else { return nil }
-      let planned = list.filter { $0.allocated > 0 }
-      return Line(
-        category: category,
-        allocated: sum(known.map { (BudgetKey.currency($0.key), $0.allocated) }, rate: rate).minor,
-        used: sum(known.map { (BudgetKey.currency($0.key), $0.used) }, rate: rate).minor,
-        parts: list,
-        repeatRule: planned.count == 1 ? repeatRule(planned[0], category: category, month: month, main: own) : nil)
-    }
-
+    let lines = includesPlan ? self.lines(month, main: own, keys: keys) : []
     return Month(
-      used: sum(used, rate: rate), limit: limits.isEmpty ? nil : sum(limits, rate: rate),
-      lines: lines.filter { $0.allocated > 0 || $0.used != 0 }
-        .sorted { ($0.allocated, $0.used, $1.category.key) > ($1.allocated, $1.used, $0.category.key) },
-      commitments: includesPlan ? commitments(month, main: own.commitments, keys: keys) : nil,
-      deferredCardSpending: own.commitments?.outstandingCard ?? own.deferredCardSpending)
+      used: sum(used, rate: rate), limit: hasLimit ? limit.total : nil,
+      limitNotInAWallet: hasLimit ? limit.notInAWallet : 0, lines: lines,
+      commitments: includesPlan
+        ? commitments(month, main: own, keys: keys, lines: lines, mainMonth: mainMonth) : nil,
+      deferredCardSpending: countsMain ? own.commitments?.outstandingCard ?? own.deferredCardSpending : 0)
+  }
+
+  /// A plan is shown while one open account that follows it is. One that only archived wallets follow
+  /// always is.
+  private func isShown(_ store: String, month: Int) -> Bool {
+    let followers = service.planWallets(store, month: month)
+    return followers.isEmpty || followers.contains { !leftOut.contains($0.uuid) }
+  }
+
+  private func lines(_ month: Int, main own: MainMonth, keys: [String]) -> [Line] {
+    let rate = { self.rate($0, month: month) }
+    var parts: [String: [(part: Part, isShown: Bool)]] = [:]
+    var order: [String] = []
+    func add(_ part: Part, shown: Bool, to category: String) {
+      if parts[category] == nil { order.append(category) }
+      parts[category, default: []].append((part, shown))
+    }
+    for a in own.allocations {
+      add(Part(key: main, allocated: a.allocatedAmount, used: a.usedAmount), shown: countsMain, to: a.category.key)
+    }
+    for s in own.spending { add(Part(key: main, allocated: 0, used: s.spentAmount), shown: countsMain, to: s.category.key) }
+    for key in keys {
+      let store = BudgetKey.currency(key)
+      let shown = isShown(store, month: month)
+      for line in service.categoryLines(currency: store, month: month, leavingOut: leftOut) {
+        add(Part(key: key, allocated: line.allocated, used: line.used), shown: shown, to: line.categoryKey)
+      }
+    }
+    let typed = service.categoryLines(currency: BudgetKey.total, month: month)
+      .filter { $0.allocated > 0 }.reduce(into: [String: Int]()) { $0[$1.categoryKey] = $1.allocated }
+    for key in typed.keys.sorted() where parts[key] == nil { order.append(key) }
+
+    return order.compactMap { categoryKey -> Line? in
+      guard let category = TransactionCategory.stored(categoryKey) else { return nil }
+      let all = parts[categoryKey] ?? []
+      let shown = all.filter(\.isShown).map(\.part)
+      guard typed[categoryKey] != nil || shown.contains(where: { rate(service.planCurrency($0.key)) != nil }) else { return nil }
+      let plan = total(
+        typed: typed[categoryKey],
+        shares: all.map { Share(currency: service.planCurrency($0.part.key), amount: $0.part.allocated, isShown: $0.isShown) },
+        rate: rate)
+      let planned = shown.filter { $0.allocated > 0 }
+      let rule = typed[categoryKey] != nil
+        ? service.allocationRule(currency: BudgetKey.total, month: month, categoryKey: categoryKey)
+        : planned.count == 1 ? repeatRule(planned[0], category: category, month: month, main: own) : nil
+      return Line(
+        category: category, allocated: plan.total.minor,
+        used: sum(shown.map { (service.planCurrency($0.key), $0.used) }, rate: rate).minor,
+        parts: shown, notInAWallet: plan.notInAWallet, hasTotal: typed[categoryKey] != nil, repeatRule: rule)
+    }
+    .filter { $0.allocated > 0 || $0.used != 0 }
+    .sorted { ($0.allocated, $0.used, $1.category.key) > ($1.allocated, $1.used, $0.category.key) }
   }
 
   private func repeatRule(_ part: Part, category: TransactionCategory, month: Int, main own: MainMonth) -> RepeatRule? {
@@ -231,27 +291,53 @@ struct AllWallets {
       : service.allocationRule(currency: BudgetKey.currency(part.key), month: month, categoryKey: category.key)
   }
 
-  /// What the plans still hold back, from every budget. Cards are the main account's.
-  private func commitments(_ month: Int, main own: BalanceCommitments.Month?, keys: [String]) -> BalanceCommitments.Month? {
+  /// What the plans still hold back, from every account shown. Cards are the main account's. A
+  /// category with a total holds back what is left of the total, not of each part.
+  private func commitments(
+    _ month: Int, main own: MainMonth, keys: [String], lines: [Line], mainMonth: ((Int) -> MainMonth)?
+  ) -> BalanceCommitments.Month? {
     guard month >= now.monthAnchor else { return nil }
-    var plan: [Int: Int] = (own?.planByMonth ?? []).reduce(into: [:]) { $0[$1.month, default: 0] += $1.amount }
-    var creditCardPlan = own?.creditCardPlan ?? 0
-    for key in keys {
-      let code = BudgetKey.currency(key)
-      guard let rate = rate(code, month: month),
-            let held = WalletBudgetHistoryService(currency: code, wallets: service)
-              .commitments(through: month, asOf: now)[month] else { continue }
-      func converted(_ amount: Int) -> Int {
-        code == main ? amount
-          : FxConversion.convert(fxAmount: amount, currency: code, rateMicros: rate, appCurrency: main)
+    let mine = countsMain ? own.commitments : nil
+    var plan: [Int: Int] = (mine?.planByMonth ?? []).reduce(into: [:]) { $0[$1.month, default: 0] += $1.amount }
+    var creditCardPlan = mine?.creditCardPlan ?? 0
+    func converted(_ amount: Int, _ code: String) -> Int? {
+      if code == main { return amount }
+      return rate(code, month: month).map {
+        FxConversion.convert(fxAmount: amount, currency: code, rateMicros: $0, appCurrency: main)
       }
-      for item in held.planByMonth { plan[item.month, default: 0] += converted(item.amount) }
-      creditCardPlan += converted(held.creditCardPlan)
+    }
+    // A wallet may follow another plan in the months before this one, so each month has its own keys.
+    var months: [Int] = []
+    var next = now.monthAnchor
+    while next <= month { months.append(next); next = BudgetsViewModel.monthAnchor(next, plusMonths: 1) }
+    for m in months {
+      let isThis = m == month
+      for key in isThis ? keys : service.planKeys(month: m) where isShown(BudgetKey.currency(key), month: m) {
+        let allocations = service.categoryLines(currency: BudgetKey.currency(key), month: m, leavingOut: leftOut)
+          .filter { $0.allocated > 0 }.map {
+            BudgetAllocation(
+              monthDate: m, category: WalletBudgetHistoryService.category($0.categoryKey),
+              allocatedAmount: $0.allocated, usedAmount: $0.used)
+          }
+        let held = BalanceCommitments(anchors: [m], cardRows: [], allocations: [m: allocations], statementsDue: [:])[m]
+        let code = service.planCurrency(key)
+        guard let held, let amount = converted(held.reservedPlan, code),
+              let card = converted(held.creditCardPlan, code) else { continue }
+        plan[m, default: 0] += amount
+        creditCardPlan += card
+      }
+      guard isThis || service.categoryLines(currency: BudgetKey.total, month: m).contains(where: { $0.allocated > 0 })
+      else { continue }
+      let list = isThis ? lines : self.lines(m, main: mainMonth?(m) ?? MainMonth(), keys: service.planKeys(month: m))
+      for line in list where line.hasTotal {
+        let held = line.parts.reduce(0) { $0 + (converted(max(0, $1.allocated - $1.used), service.planCurrency($1.key)) ?? 0) }
+        plan[m, default: 0] += max(0, line.allocated - line.used) - held
+      }
     }
     let planByMonth = plan.filter { $0.value != 0 }.sorted { $0.key < $1.key }.map { (month: $0.key, amount: $0.value) }
     return BalanceCommitments.Month(
-      outstandingCard: own?.outstandingCard ?? 0, reservedPlan: planByMonth.reduce(0) { $0 + $1.amount },
-      planByMonth: planByMonth, cardBySettlement: own?.cardBySettlement ?? [], creditCardPlan: creditCardPlan)
+      outstandingCard: mine?.outstandingCard ?? 0, reservedPlan: planByMonth.reduce(0) { $0 + $1.amount },
+      planByMonth: planByMonth, cardBySettlement: mine?.cardBySettlement ?? [], creditCardPlan: creditCardPlan)
   }
 
   // MARK: - Rows
@@ -297,20 +383,50 @@ struct AllWallets {
     var joined = Set<String>()
     func join(_ uuid: String) {
       guard joined.insert(uuid).inserted, let sides = transfers[uuid], !isSplitPart(sides),
-            let transfer = transfer(uuid, sides: sides, wallets: byUuid) else { return }
+            let transfer = transfer(uuid, sides: sides, wallets: byUuid),
+            isShown(transfer.from) || isShown(transfer.to) else { return }
       rows.append(.transfer(transfer))
     }
     for row in mainRows {
-      guard let uuid = row.id.flatMap({ legs[$0] }), transfers[uuid] != nil else { rows.append(.main(row)); continue }
+      guard let uuid = row.id.flatMap({ legs[$0] }), transfers[uuid] != nil else {
+        if countsMain { rows.append(.main(withoutHiddenParts(row, entries: entries))) }
+        continue
+      }
       join(uuid)
     }
     for entry in entries {
       guard let wallet = byUuid[entry.walletUuid], !wallet.isArchived else { continue }
-      if let uuid = entry.transferUuid { join(uuid) } else { rows.append(.entry(entry, wallet)) }
+      if let uuid = entry.transferUuid {
+        // With the main account left out, its income's part is this wallet's own income.
+        if !countsMain, !leftOut.contains(wallet.uuid), isSplitPart(transfers[uuid] ?? []) {
+          rows.append(.entry(entry, wallet))
+        } else {
+          join(uuid)
+        }
+      } else if !leftOut.contains(wallet.uuid) {
+        rows.append(.entry(entry, wallet))
+      }
     }
     // A stable order inside one moment: as read (the main account first).
     return rows.enumerated()
       .sorted { ($0.element.date, $1.offset) > ($1.element.date, $0.offset) }.map(\.element)
+  }
+
+  private func isShown(_ side: WalletTransferSide) -> Bool {
+    switch side {
+    case .main: return countsMain
+    case .wallet(let uuid): return !leftOut.contains(uuid)
+    }
+  }
+
+  /// A split income without the parts that went to wallets left out.
+  private func withoutHiddenParts(_ row: Transaction, entries: [WalletEntry]) -> Transaction {
+    guard !leftOut.isEmpty, let id = row.id else { return row }
+    let hidden = entries.filter { $0.splitOfTransactionId == id && leftOut.contains($0.walletUuid) }
+    guard !hidden.isEmpty else { return row }
+    return row.keepingSplitRest(
+      mainMinor: hidden.reduce(0) { $0 + ($1.counterAmountMinor ?? 0) },
+      sourceMinor: hidden.reduce(0) { $0 + ($1.splitSourceMinor ?? 0) })
   }
 
   /// A part of an income that still exists: the income's own row already shows the whole amount.

@@ -3,7 +3,8 @@
 //  Finova
 //
 //  One budget per wallet currency (docs/usd-wallet-plan.md §5, Arthur 2026-12-02). Wallets of one
-//  currency share it. The main currency keeps today's Budgets / BudgetAllocations, untouched; these
+//  currency share it, unless a wallet has its own: every `currency` here is a plan key
+//  (`WalletPlans.swift`), which is a currency code for the shared ones. The main currency keeps today's Budgets / BudgetAllocations, untouched; these
 //  tables only ever hold wallet currencies. Spending is the wallet `expense` entries.
 //
 
@@ -133,7 +134,7 @@ extension WalletService {
   /// Allocations that apply to `month`: for each category, the month's own row, else the latest
   /// repeating row up to it (`WalletAllocationPlan`). Plus every category with spending but no
   /// allocation (allocated 0).
-  func categoryLines(currency: String, month: Int) -> [CategoryLine] {
+  func categoryLines(currency: String, month: Int, leavingOut: Set<String> = []) -> [CategoryLine] {
     // At one month its own row (is_recurring 0) comes before the repeating one, on every device.
     let rows = db.queryRows("""
       SELECT category_key, allocated_amount, month_date, is_recurring FROM CurrencyBudgetAllocations
@@ -148,7 +149,7 @@ extension WalletService {
         allocated[key] = r["allocated_amount"] as? Int ?? 0
       }
     }
-    let used = usage(currency: currency, month: month)
+    let used = usage(currency: currency, month: month, leavingOut: leavingOut)
     let keys = Set(allocated.filter { $0.value > 0 }.keys).union(used.keys)
     return keys.map { CategoryLine(categoryKey: $0, allocated: allocated[$0] ?? 0, used: used[$0] ?? 0) }
       .sorted { ($0.allocated, $0.used) > ($1.allocated, $1.used) }
@@ -189,9 +190,23 @@ extension WalletService {
 
   /// The category's expenses in the currency, by month (yyyymm).
   private func spendingByMonth(currency: String, categoryKey: String) -> [Int: Int] {
-    entries(currency: currency)
+    if currency == BudgetKey.total { return totalSpendingByMonth(categoryKey: categoryKey) }
+    return entries(currency: currency)
       .filter { $0.kind == .expense && ($0.category ?? TransactionCategory.miscellaneous.key) == categoryKey }
       .reduce(into: [:]) { $0[DeterministicIdentity.monthKey($1.monthAnchor), default: 0] += $1.amountMinor }
+  }
+
+  /// The same for every account together, at today's rates. A currency with no rate yet is left out.
+  private func totalSpendingByMonth(categoryKey: String) -> [Int: Int] {
+    var total = mainSpending(categoryKey)
+    for code in Set(wallets(includeArchived: true).map(\.currency)) {
+      for entry in entries(ofCurrency: code) where entry.kind == .expense
+        && (entry.category ?? TransactionCategory.miscellaneous.key) == categoryKey {
+        guard let amount = crossAmount(entry.amountMinor, from: code, to: mainCurrency) else { continue }
+        total[DeterministicIdentity.monthKey(entry.monthAnchor), default: 0] += amount
+      }
+    }
+    return total
   }
 
   /// What a new repeat, or a new repeat for the month's allocation (`changing`), does to the category.
@@ -339,13 +354,13 @@ extension WalletService {
   }
 
   /// Wallet expenses of a currency in a month, by category key ("other" when none).
-  func usage(currency: String, month: Int) -> [String: Int] {
-    entries(currency: currency).filter { $0.kind == .expense && $0.monthAnchor == month }
+  func usage(currency: String, month: Int, leavingOut: Set<String> = []) -> [String: Int] {
+    planEntries(currency, leavingOut: leavingOut).filter { $0.kind == .expense && $0.monthAnchor == month }
       .reduce(into: [:]) { $0[$1.category ?? TransactionCategory.miscellaneous.key, default: 0] += $1.amountMinor }
   }
 
-  func usedTotal(currency: String, month: Int) -> Int {
-    usage(currency: currency, month: month).values.reduce(0, +)
+  func usedTotal(currency: String, month: Int, leavingOut: Set<String> = []) -> Int {
+    usage(currency: currency, month: month, leavingOut: leavingOut).values.reduce(0, +)
   }
 
   /// Changing a month's budget that exists is an edit (or delete) of its maker's row; else a new one.

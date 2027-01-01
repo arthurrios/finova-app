@@ -98,11 +98,13 @@ enum GroupPersonalCopy {
                                     includingDeleted: true)
         let wallets = try copy("Wallets", groupId: groupId, account: account, db: db, includingDeleted: true)
         let entries = try copy("WalletEntries", groupId: groupId, account: account, db: db, includingDeleted: true)
-        _ = try copy("CurrencyBudgets", groupId: groupId, account: account, db: db, includingDeleted: true,
-                     skipping: "g.month_date = s.month_date AND g.currency = s.currency")
-        _ = try copy("CurrencyBudgetAllocations", groupId: groupId, account: account, db: db, includingDeleted: true)
+        let walletBudgets = try copy("CurrencyBudgets", groupId: groupId, account: account, db: db, includingDeleted: true,
+                                     skipping: "g.month_date = s.month_date AND g.currency = s.currency")
+        let walletAllocations = try copy("CurrencyBudgetAllocations", groupId: groupId, account: account, db: db, includingDeleted: true)
         try relink(transactions: transactions, wallets: wallets, entries: entries, cards: cards,
                    statements: statements, db: db)
+        for (table, rows) in [("CurrencyBudgets", Array(walletBudgets.values)), ("CurrencyBudgetAllocations", Array(walletAllocations.values))]
+        where !WalletService.relinkPlans(table, rows: rows, wallets: wallets, db: db) { throw Failure.writeFailed(table) }
         let budgets = try copy("Budgets", groupId: groupId, account: account, db: db, includingDeleted: true,
                                skipping: "g.month_date = s.month_date")
         let allocations = try copy("BudgetAllocations", groupId: groupId, account: account, db: db,

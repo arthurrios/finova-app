@@ -725,6 +725,9 @@ final class GroupActivityNotifier {
         func named(_ value: SyncValue?, fallback: String) -> String {
             text(value).flatMap { $0.isEmpty ? nil : $0 } ?? words(fallback)
         }
+        func planCurrency(_ row: SyncRowState, _ group: FamilyGroup) -> String {
+            Self.planCurrency(row, group, lookup: lookup)
+        }
         switch table {
         case "transactions":
             return Item(maker: maker, sentence: sentence, kind: kind,
@@ -751,12 +754,12 @@ final class GroupActivityNotifier {
                 .flatMap { $0.isEmpty ? nil : $0 } ?? words("groups.activity.aCard")
             return Item(maker: maker, sentence: sentence, kind: kind, label: words("groups.activity.example.statement", card))
         case "budgets", "currency_budgets":
-            let currency = table == "budgets" ? group.currency : (text(row.values["currency"]) ?? group.currency)
+            let currency = table == "budgets" ? group.currency : planCurrency(row, group)
             return Item(maker: maker, sentence: sentence, kind: kind,
                         label: words("groups.activity.example.budget", monthName(int(row.values["month_date"]))),
                         amount: kind == .deleted ? nil : (int(row.values["amount"]) ?? 0), currency: currency)
         case "budget_allocations", "currency_budget_allocations":
-            let currency = table == "budget_allocations" ? group.currency : (text(row.values["currency"]) ?? group.currency)
+            let currency = table == "budget_allocations" ? group.currency : planCurrency(row, group)
             let key = text(row.values["category_key"])
             let custom = key.flatMap { lookup("Categories", "key", $0)?["name"] as? String }.flatMap { $0.isEmpty ? nil : $0 }
             let label = custom ?? key.flatMap { TransactionCategory(key: $0).builtIn?.localizedName }
@@ -865,6 +868,13 @@ final class GroupActivityNotifier {
         }
     }
 
+    /// The money a wallet budget is in: its key is a currency, one wallet, or every account.
+    private static func planCurrency(_ row: SyncRowState, _ group: FamilyGroup, lookup: RowLookup) -> String {
+        guard let key = text(row.values["currency"]), key != BudgetKey.total else { return group.currency }
+        guard let wallet = BudgetKey.walletUuid(key) else { return key }
+        return lookup("Wallets", "uuid", wallet)?["currency"] as? String ?? group.currency
+    }
+
     private static func sentence(table: String, kind: Kind, row: SyncRowState, before: SyncRowState?,
                                  maker: String, group: FamilyGroup, lookup: RowLookup) -> String? {
         let who = name(maker, group)
@@ -872,6 +882,9 @@ final class GroupActivityNotifier {
             guard let uuid = text(uuid), let name = lookup(table, "uuid", uuid)?["name"] as? String,
                   !name.isEmpty else { return fallback.localized }
             return name
+        }
+        func planCurrency(_ row: SyncRowState, _ group: FamilyGroup) -> String {
+            Self.planCurrency(row, group, lookup: lookup)
         }
         func category(_ key: SyncValue?) -> String {
             guard let key = text(key) else { return "groups.activity.aCategory".localized }
@@ -906,7 +919,7 @@ final class GroupActivityNotifier {
             let amount = (int(row.values["amount"]) ?? 0).currencyString(in: group.currency)
             return "groups.activity.budget.set".localized(who, month, amount, group.name)
         case "budget_allocations", "currency_budget_allocations":
-            let currency = table == "budget_allocations" ? group.currency : (text(row.values["currency"]) ?? group.currency)
+            let currency = table == "budget_allocations" ? group.currency : planCurrency(row, group)
             let name = category(row.values["category_key"])
             if kind == .deleted { return "groups.activity.allocation.deleted".localized(who, name, group.name) }
             let amount = abs(int(row.values["allocated_amount"]) ?? 0).currencyString(in: currency)
@@ -947,11 +960,15 @@ final class GroupActivityNotifier {
             }
             return key.localized(who, title, amount, walletName, group.name)
         case "currency_budgets":
-            let currency = text(row.values["currency"]) ?? group.currency
+            let currency = planCurrency(row, group)
             let month = monthName(int(row.values["month_date"]))
-            if kind == .deleted { return "groups.activity.currencyBudget.deleted".localized(who, currency, month, group.name) }
+            // Whose budget: a currency's, one wallet's, or the one for every account.
+            let plan = text(row.values["currency"]) ?? currency
+            let owner = plan == BudgetKey.total ? "budgetsTab.all".localized
+                : BudgetKey.walletUuid(plan).map { named("Wallets", .text($0), fallback: "groups.activity.aWallet") } ?? currency
+            if kind == .deleted { return "groups.activity.currencyBudget.deleted".localized(who, owner, month, group.name) }
             let amount = (int(row.values["amount"]) ?? 0).currencyString(in: currency)
-            return "groups.activity.currencyBudget.set".localized(who, currency, month, amount, group.name)
+            return "groups.activity.currencyBudget.set".localized(who, owner, month, amount, group.name)
         default:
             return nil
         }

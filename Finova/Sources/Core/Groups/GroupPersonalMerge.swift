@@ -127,6 +127,8 @@ enum GroupPersonalMerge {
                                         "Transactions": transactions, "BudgetAllocations": allocations], db: db)
         try relinkWallets(transactions: transactions, wallets: wallets, entries: entries, cards: cards,
                           statements: statements, db: db)
+        for (table, rows) in [("CurrencyBudgets", Array(currencyBudgets.added.values)), ("CurrencyBudgetAllocations", Array(currencyAllocations.added.values))]
+        where !WalletService.relinkPlans(table, rows: rows, wallets: wallets.all, db: db) { throw Failure.writeFailed(table) }
         let all = [cards, statements, transactions, wallets, entries, currencyBudgets, currencyAllocations,
                    budgets, allocations]
         return Summary(updated: all.map(\.updated).reduce(0, +), added: all.map(\.added.count).reduce(0, +))

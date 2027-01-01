@@ -18,12 +18,16 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
 
     let currency: String
     private let wallets: WalletService
+    /// Wallets whose spending does not count ("All wallets" shows only some).
+    private let leavingOut: Set<String>
     /// The wallet entries behind the rows `expenses` returned, by the row's id. The history screen
     /// lists `Transaction` rows; a tap on one opens the wallet entry it stands for.
     private(set) var entryUuids: [Int: String] = [:]
 
-    init(currency: String, wallets: WalletService = .shared) {
+    /// `currency` is a plan key (`WalletPlans.swift`): a currency code, or one wallet's own plan.
+    init(currency: String, wallets: WalletService = .shared, leavingOut: Set<String> = []) {
         self.currency = currency
+        self.leavingOut = leavingOut
         self.wallets = wallets
     }
 
@@ -136,10 +140,10 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
 
     // MARK: - The card's projection
 
-    /// The balance at the end of `month` of every wallet of the currency. The budget is the
-    /// currency's, so its projection starts from all of the currency's money, not from one wallet's.
+    /// The balance at the end of `month` of every wallet that follows the plan: a shared plan's
+    /// projection starts from all the money it is for, not from one wallet's.
     func closingBalance(month: Int) -> Int? {
-        let uuids = wallets.wallets(includeArchived: true).filter { $0.currency == currency }.map(\.uuid)
+        let uuids = wallets.planWallets(currency, month: month, includeArchived: true).map(\.uuid)
         guard !uuids.isEmpty else { return nil }
         let monthEnd = Date.fromMonthAnchor(BudgetsViewModel.monthAnchor(month, plusMonths: 1)).addingTimeInterval(-1)
         return uuids.reduce(0) { $0 + wallets.balance(walletUuid: $1, asOf: monthEnd) }
@@ -153,7 +157,7 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
         guard last >= current else { return .none }
         let anchors = (0...Self.months(from: current, to: last)).map { reference.monthAnchor(offsetByMonths: $0) }
         let allocations = Dictionary(uniqueKeysWithValues: anchors.map { anchor in
-            (anchor, wallets.categoryLines(currency: currency, month: anchor).filter { $0.allocated > 0 }.map {
+            (anchor, wallets.categoryLines(currency: currency, month: anchor, leavingOut: leavingOut).filter { $0.allocated > 0 }.map {
                 BudgetAllocation(
                     monthDate: anchor, category: Self.category($0.categoryKey), allocatedAmount: $0.allocated,
                     usedAmount: $0.used)
@@ -210,6 +214,7 @@ extension WalletService {
     /// The wallet budgets the Budgets tab lists, A→Z, as `BudgetKey`s: every live wallet's currency,
     /// plus an archived wallet's currency that still has a budget, or spending since `since` (plan §8).
     /// Wallets in the main currency give `BudgetKey.mainWallets`: their budget is apart from the main one.
+    /// A wallet with its own plan has its own key, and its currency stays while something follows it.
     func budgetCurrencies(since: Int) -> [String] {
         var codes = Set(wallets().map(\.currency))
         for code in Set(wallets(includeArchived: true).map(\.currency)).subtracting(codes) {
@@ -217,6 +222,15 @@ extension WalletService {
             let hasSpending = entries(currency: code).contains { $0.kind == .expense && $0.monthAnchor >= since }
             if hasBudget || hasSpending { codes.insert(code) }
         }
+        let plans = ownPlans()
+        let own = wallets(includeArchived: true).filter { plans.wallets.contains($0.uuid) }
+        for code in Set(own.map(\.currency)).intersection(codes)
+        where wallets().filter({ $0.currency == code }).allSatisfy({ plans.has($0.uuid, month: nowDate.monthAnchor) }) {
+            let hasBudget = !budgetRows(currency: code).filter { $0.amount > 0 }.isEmpty
+            let hasSpending = entries(currency: code).contains { $0.kind == .expense && $0.monthAnchor >= since }
+            if !hasBudget && !hasSpending { codes.remove(code) }
+        }
+        codes.formUnion(own.map { BudgetKey.wallet($0.uuid) })
         if codes.remove(mainCurrency) != nil { codes.insert(BudgetKey.mainWallets(mainCurrency)) }
         return codes.sorted()
     }
@@ -263,7 +277,7 @@ final class AllCurrenciesBudgetLoader {
         let now = reference()
         return currencies().map { code in
             let reader = reader(for: code)
-            let currency = BudgetKey.currency(code)
+            let currency = wallets.planCurrency(code)
             return CurrencyBudgetHistory(
                 currency: currency,
                 history: reader.history(in: .personal, includeWholeMonth: true, asOf: now),

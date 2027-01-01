@@ -214,7 +214,8 @@ final class WalletService {
         """, [nowEpoch, uuid]),
         db.runStatement(
           "UPDATE Wallets SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
-          [nowEpoch, uuid])
+          [nowEpoch, uuid]),
+        deletePlan(ofWallet: uuid, now: nowEpoch)
       else { throw WalletError.writeFailed }
       changed(mainLedger: !transfers.isEmpty)
     }
@@ -362,8 +363,11 @@ final class WalletService {
       """, [walletUuid]).compactMap(Self.entry(from:))
   }
 
+  /// The entries a budget counts (`planEntries`): `currency` is a plan key (`WalletPlans.swift`).
+  func entries(currency: String) -> [WalletEntry] { planEntries(currency) }
+
   /// Every live entry of the wallets of one currency.
-  func entries(currency: String) -> [WalletEntry] {
+  func entries(ofCurrency currency: String) -> [WalletEntry] {
     let uuids = wallets(includeArchived: true).filter { $0.currency == currency }.map(\.uuid)
     guard !uuids.isEmpty else { return [] }
     let marks = Array(repeating: "?", count: uuids.count).joined(separator: ",")

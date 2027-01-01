@@ -82,20 +82,25 @@ enum SyncedSettings {
     /// `all`: read from the table, never copied to UserDefaults.
     static let mainAccountName = "mainAccountName"
     static let maxNameLength = 40
+    /// The accounts a person left out of "All wallets": ids with commas between them. A group's has
+    /// "|<group id>" after the name, and stays in the person's own settings.
+    static let allWalletsOut = "allWalletsOut"
 
     /// A text setting's value. Nil: no row, deleted or empty.
-    static func text(_ name: String, uid: String, db: DBHelper = .shared) -> String? {
+    static func text(_ name: String, uid: String, limit: Int? = maxNameLength, db: DBHelper = .shared) -> String? {
         let value = db.queryRows(
             "SELECT CAST(value AS TEXT) AS text FROM SyncSettings WHERE uuid = ? AND user_id = ? AND is_deleted = 0;",
             [uuid(name), uid]).first?["text"] as? String
         let clean = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return clean.isEmpty ? nil : String(clean.prefix(maxNameLength))
+        return clean.isEmpty ? nil : String(clean.prefix(limit ?? .max))
     }
 
     /// A user edit of a text setting. Empty text keeps the row, so the other devices clear theirs too.
-    static func recordTextEdit(_ name: String, value: String, uid: String, db: DBHelper = .shared) {
-        let clean = String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNameLength))
-        guard clean != text(name, uid: uid, db: db) ?? "" else { return }
+    static func recordTextEdit(
+        _ name: String, value: String, uid: String, limit: Int? = maxNameLength, db: DBHelper = .shared
+    ) {
+        let clean = String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(limit ?? .max))
+        guard clean != text(name, uid: uid, limit: limit, db: db) ?? "" else { return }
         write(name, value: clean, uid: uid, db: db)
     }
 
