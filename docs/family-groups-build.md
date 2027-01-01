@@ -264,6 +264,10 @@ same row. Nothing new is synced, and the guard did not change: a removed person'
 - The returning phone adds its device id and sends `joined_at` again with a new clock and the same value. The
   others refuse it; for the owner's phone it is the sign to look. Until then the join screen says the group opens
   by itself.
+- While a person is out, other phones refuse the rows they made. So when someone removed is a member again, a
+  phone reads the whole group once more. Until that is saved it keeps the note `group_repull:<groupId>:<account>`
+  (`SyncState`, set before the first read is saved): the app makes no months of a repeat in that time, and a run
+  that was cut off starts over.
 - Known limit: a person who returns with another Apple or Google account stays out.
 - Who leaves gives up every place of the group they can open, a limited person's part too.
 

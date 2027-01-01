@@ -330,6 +330,47 @@ open class GroupDriveServiceTest {
         assertNull(drive.role("g-bruno", DriveSlotPlace.folderId(folderOf(ana, group.id))))
     }
 
+    /**
+     * Seen on two iPhones, 2027-01-01: the rows a person made before they left came a moment after the group
+     * opened for them, and the app had filled the hole with a second month of a repeat. For someone who joined
+     * while they were out too.
+     */
+    @Test fun whatAPersonMadeBeforeIsReadAgainWhenTheyComeBack() {
+        val (group, _) = casaWithMembers(bruno)
+        val january = bruno.addTransaction("January", group.id)
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        bruno.service.leave(group.id, bruno.account)
+        ana.sync(group.id)
+        carla.service.join(DriveGroupInvite.parse(ana.service.invite(group.id, "carla@gmail.com", ana.account).url)!!, carla.account, "Carla")
+        ana.sync(group.id)
+        bruno.service.join(DriveGroupInvite.parse(ana.service.invite(group.id, "bruno@gmail.com", ana.account).url)!!, bruno.account, "Bruno")
+        bruno.sync(group.id) // waits: nothing new to refuse in the next read
+        ana.sync(group.id)
+
+        // The connection goes after the first read is saved.
+        val holes = mutableListOf<Boolean>()
+        bruno.runner.onApplied = {
+            if (bruno.local.load(group.id)?.activeMember(bruno.account) != null) {
+                holes += bruno.title(group.id, january) == null && !GroupReread.isOwed(group.id, bruno.account, bruno.local)
+                drive.offline = true
+            }
+        }
+        runCatching { bruno.sync(group.id) }
+        assertNull("the hole is real", bruno.title(group.id, january))
+        assertEquals("never a hole without the note", listOf(false), holes)
+        assertTrue(GroupReread.isOwed(group.id, bruno.account, bruno.local))
+
+        drive.offline = false
+        bruno.runner.onApplied = {}
+        bruno.sync(group.id)
+        assertEquals("January", bruno.title(group.id, january))
+        assertFalse(GroupReread.isOwed(group.id, bruno.account, bruno.local))
+        carla.sync(group.id)
+        assertEquals("January", carla.title(group.id, january))
+        assertFalse(GroupReread.isOwed(group.id, carla.account, carla.local))
+    }
+
     /** Marked removed with no internet: still in the folder. Her phone may say what it wants, nothing opens. */
     @Test fun aRemovedMemberCanNotLetThemselfIn() {
         val (group, _) = casaWithMembers(bruno, carla)

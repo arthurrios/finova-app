@@ -403,7 +403,9 @@ fun FinovaNavHost(
             val notificationPrefs by appContext.appContainer.notificationSettings.preferences.collectAsStateWithLifecycle()
             // Asks here, on every return: the only place an automatic guide can begin.
             // Wallet repeats are written a year ahead; this tops them up, like the main ledger's pass.
-            androidx.compose.runtime.LaunchedEffect(Unit) { 
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                val space = appContext.appContainer.spaceNow()
+                if (space.isGroup && !space.mayGenerateRows) return@LaunchedEffect
                 runCatching { appContext.appContainer.wallets.topUpSeries() }
                 runCatching { appContext.appContainer.wallets.topUpAllocations() }
             }

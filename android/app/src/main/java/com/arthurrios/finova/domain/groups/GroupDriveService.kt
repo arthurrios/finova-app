@@ -7,6 +7,7 @@ import com.arthurrios.finova.domain.sync.SyncLocalStore
 import com.arthurrios.finova.domain.sync.SyncRowKey
 import com.arthurrios.finova.domain.sync.SyncRowState
 import com.arthurrios.finova.domain.sync.SyncRunReport
+import com.arthurrios.finova.domain.sync.SyncRunStatus
 import com.arthurrios.finova.domain.sync.SyncSession
 
 /*
@@ -244,8 +245,12 @@ class GroupDriveRunner(
         val guarded = GroupGuardedCloud(
             inner = zone, groupId = groupId, me = account, myCloudId = google.myPermissionId(),
             zoneOwnerCloudId = target.cloudOwner, store = store, clock = clock, log = log, trustsSpace = target.isPart,
+            onNeedsRepull = { if (!bridge) GroupReread.start(groupId, account, local) },
             loadGroup = { local.load(groupId) },
         )
+        // The app stopped before it had read the group again: from the start now.
+        val rereads = !bridge && GroupReread.isOwed(groupId, account, local)
+        if (rereads) local.forgetPullPosition(groupId, account)
         val wasFirstPull = !store.firstPullDone
         val report = SyncSession(store, guarded, clock, onApplied = onApplied).run()
 
@@ -266,6 +271,7 @@ class GroupDriveRunner(
             return report
         }
         if (!bridge) local.registerZone(target, account)
+        if (rereads && !guarded.needsRepull && report.status == SyncRunStatus.Ok) GroupReread.end(groupId, account, local)
 
         // Owner's phones: send back refused values, vouch for members' device lists.
         var restamped = false
@@ -313,6 +319,7 @@ class GroupDriveRunner(
         if (guarded.needsRepull) local.forgetPullPosition(groupId, account, bridge)
         if (restamped || guarded.needsRepull) {
             val second = SyncSession(store, guarded, clock, onApplied = onApplied).run()
+            if (!bridge && guarded.needsRepull && second.status == SyncRunStatus.Ok) GroupReread.end(groupId, account, local)
             report.changed += second.changed
             report.pushedChanges += second.pushedChanges
             report.pulledChanges += second.pulledChanges

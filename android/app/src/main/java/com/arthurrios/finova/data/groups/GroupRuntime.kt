@@ -350,6 +350,10 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         return local.registeredZones(account).filter { it.isDrive }.mapNotNull { local.load(it.groupId) }
     }
 
+    /** The group is about to be read again from the start: the app must not fill in months now ([GroupReread]). */
+    fun hasHoles(groupId: String, account: String): Boolean =
+        runCatching { com.arthurrios.finova.domain.groups.GroupReread.isOwed(groupId, account, local(account)) }.getOrDefault(true)
+
     fun isHydrated(groupId: String, account: String): Boolean =
         runCatching { local(account).syncStore(groupId, account).firstPullDone }.getOrDefault(false)
 

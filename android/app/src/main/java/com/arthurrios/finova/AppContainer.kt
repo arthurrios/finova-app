@@ -63,6 +63,8 @@ class AppContainer(private val context: Context) {
                 { action ->
                     val group = runCatching { groups.local(uid).load(groupId) }.getOrNull()
                     if (group == null) com.arthurrios.finova.domain.groups.GroupDecision.Denied(com.arthurrios.finova.domain.groups.GroupDenial.NOT_A_MEMBER)
+                    else if (action == com.arthurrios.finova.domain.groups.GroupAction.GenerateRows && groups.hasHoles(groupId, uid))
+                        com.arthurrios.finova.domain.groups.GroupDecision.Denied(com.arthurrios.finova.domain.groups.GroupDenial.NOT_HYDRATED)
                     else com.arthurrios.finova.domain.groups.GroupRules.decide(action, uid, group, groups.isHydrated(groupId, uid))
                 }
             },

@@ -15,6 +15,7 @@ import com.arthurrios.finova.domain.groups.GroupMember
 import com.arthurrios.finova.domain.groups.GroupMemberPhotos
 import com.arthurrios.finova.domain.groups.GroupMoveBridges
 import com.arthurrios.finova.domain.groups.GroupPermissions
+import com.arthurrios.finova.domain.groups.GroupReread
 import com.arthurrios.finova.domain.groups.GroupRole
 import com.arthurrios.finova.domain.groups.GroupWire
 import com.arthurrios.finova.domain.groups.GroupZoneTarget
@@ -288,6 +289,7 @@ class RoomGroupLocalSpace(
                 GroupCopyLinks.forget(sql, groupId)
                 GroupMoveBridges(this, account).end(groupId)
                 GroupCopying.end(this, groupId, account)
+                GroupReread.end(groupId, account, this)
                 // A later join sends this phone's photo again.
                 setState(GroupMemberPhotos.stateKey(groupId, account), null)
                 unregisterZone(groupId, account)

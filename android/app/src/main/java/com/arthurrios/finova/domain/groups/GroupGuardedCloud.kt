@@ -48,6 +48,8 @@ class GroupGuardedCloud(
      * owner's phone already judged the rest, so every change is taken.
      */
     private val trustsSpace: Boolean = false,
+    /** Called when [needsRepull] is set, before the session saves anything. */
+    private val onNeedsRepull: () -> Unit = {},
     private val loadGroup: () -> FamilyGroup?,
 ) : SyncCloud {
 
@@ -69,7 +71,8 @@ class GroupGuardedCloud(
     val before = mutableMapOf<SyncRowKey, SyncRowState?>()
     /**
      * Something was refused because its phone was not known yet, and new phones became known in the
-     * same pull. The caller re-reads the space from the start so those changes are judged again.
+     * same pull, or someone who was removed is a member again (their older rows were refused in an earlier
+     * pull). The caller re-reads the space from the start so those changes are judged again.
      */
     var needsRepull = false
         private set
@@ -134,6 +137,7 @@ class GroupGuardedCloud(
 
     private fun judge(changes: List<SyncChange>): List<SyncChange> {
         var group = loadGroup()
+        val outBefore = group?.members.orEmpty().filter { it.isRemoved }.map { it.uid }
         val devicesBefore = group?.let { GroupChangeGuard.deviceOwners(it).keys.toSet() } ?: emptySet()
         val working = mutableMapOf<SyncRowKey, SyncRowState>()
         val accepted = mutableListOf<SyncChange>()
@@ -215,10 +219,12 @@ class GroupGuardedCloud(
         }
 
         val devicesAfter = group?.let { GroupChangeGuard.deviceOwners(it).keys.toSet() } ?: emptySet()
-        if (refusedUnknown && (devicesAfter - devicesBefore).isNotEmpty()) {
+        val someoneIsBack = !trustsSpace && outBefore.any { group?.activeMember(it) != null }
+        if (someoneIsBack || refusedUnknown && (devicesAfter - devicesBefore).isNotEmpty()) {
             // Judged again in the next read. Putting this phone's value back now would undo, for everyone,
             // a good change of a phone that was only not known yet (a group's move, 2026-12-31).
             needsRepull = true
+            onNeedsRepull()
         } else {
             for ((key, fields) in back) if (fields.isNotEmpty()) restores.getOrPut(key) { mutableSetOf() } += fields
         }
