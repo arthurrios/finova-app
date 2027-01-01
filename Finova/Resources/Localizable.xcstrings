@@ -42109,6 +42109,40 @@
         }
       }
     },
+    "walletView.spent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spent this month, %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gasto no mês, %@"
+          }
+        }
+      }
+    },
+    "walletView.expected": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected this month, %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previsto no mês, %@"
+          }
+        }
+      }
+    },
     "groups.error.generic": {
       "extractionState": "manual",
       "localizations": {

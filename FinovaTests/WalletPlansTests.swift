@@ -414,6 +414,7 @@ final class WalletPlansTests: XCTestCase {
     XCTAssertFalse(keys.contains(wallets.mainCurrency), "Main is not in it")
     XCTAssertFalse(keys.contains("USD"))
     XCTAssertTrue(keys.contains(BudgetKey.wallet(nubank.uuid)))
+    XCTAssertFalse(keys.contains(BudgetKey.mainWallets(wallets.mainCurrency)), "both have their own plan")
     XCTAssertTrue(loader(nil).currencies().contains("USD"))
 
     func used(_ view: WalletView?) -> Int {

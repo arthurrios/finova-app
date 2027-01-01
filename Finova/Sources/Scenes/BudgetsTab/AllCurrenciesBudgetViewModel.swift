@@ -45,6 +45,14 @@ final class AllCurrenciesBudgetViewModel: ObservableObject {
 
     var mainCurrency: String { loader.mainCurrency }
 
+    /// The line above the month's big number: whose spending it is.
+    func spentTitle(isForecast: Bool) -> String {
+        guard let view = loader.view else {
+            return (isForecast ? "budgetsTab.all.expected" : "budgetsTab.all.spent").localized
+        }
+        return (isForecast ? "walletView.expected" : "walletView.spent").localized(view.name)
+    }
+
     /// Reads every currency, builds the chart from the rates already saved, then downloads today's
     /// rates and the missing month closes and builds it again.
     func load() {

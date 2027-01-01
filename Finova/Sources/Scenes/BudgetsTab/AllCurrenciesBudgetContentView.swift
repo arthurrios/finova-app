@@ -158,7 +158,7 @@ struct AllCurrenciesBudgetContentView: View {
                          fill: Colors.mainMagenta.withAlphaComponent(0.1))
                 }
             }
-            Text((month.isForecast ? "budgetsTab.all.expected" : "budgetsTab.all.spent").localized)
+            Text(viewModel.spentTitle(isForecast: month.isForecast))
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Color(Colors.gray500))
                 .padding(.top, Metrics.spacing1)

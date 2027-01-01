@@ -270,7 +270,7 @@ final class AllCurrenciesBudgetLoader {
     private let makeMainReader: () -> BudgetHistoryReading
     private let reference: () -> Date
     /// Only the accounts of a person's own view. Nil: everything.
-    private let view: WalletView?
+    let view: WalletView?
 
     init(
         wallets: WalletService = .shared,
@@ -293,11 +293,14 @@ final class AllCurrenciesBudgetLoader {
         let since = reference().monthAnchor(offsetByMonths: -(BudgetHistory.minimumWindowMonths - 1))
         let all = [mainCurrency] + wallets.budgetCurrencies(since: since)
         guard let view else { return all }
-        let members = wallets.wallets(includeArchived: true).filter { view.accounts.contains($0.uuid) }
+        let out = wallets.accountsLeftOut(of: view), month = reference().monthAnchor
         return all.filter { key in
             if key == mainCurrency { return view.accounts.contains(WalletService.mainAccountId) }
             if let uuid = BudgetKey.walletUuid(key) { return view.accounts.contains(uuid) }
-            return members.contains { $0.currency == BudgetKey.currency(key) }
+            // A shared plan: while an open wallet of the view follows it, or with spending from one of its wallets.
+            let plan = BudgetKey.currency(key)
+            return wallets.planWallets(plan, month: month).contains { view.accounts.contains($0.uuid) }
+                || wallets.planEntries(plan, leavingOut: out).contains { $0.kind == .expense && $0.monthAnchor >= since }
         }
     }
 
