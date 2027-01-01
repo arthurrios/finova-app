@@ -592,7 +592,7 @@ final class AccountSwitcher: UIView {
   }
 
   /// The width a menu row leaves for its text, beside the check mark and the symbol.
-  private static let menuTextWidth: CGFloat = 150
+  private static let menuTextWidth: CGFloat = 140
 
   /// Every line of a long text starts at the step: the menu would put its own second line at the left edge.
   static func stepped(_ text: String, _ step: String, _ font: UIFont) -> String {
