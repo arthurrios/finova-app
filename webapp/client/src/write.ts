@@ -221,9 +221,13 @@ export function setBudget(g: Ground, m: Month, cents: number): Change[] {
 /** Where a plan that is not Main's is kept: the total ("all"), a wallet's own ("wallet:<id>"), or what a currency shares. */
 export const planKey = (p: { currency: string; wallet?: string; total?: boolean }) => (p.total ? 'all' : p.wallet ? `wallet:${p.wallet}` : p.currency);
 
-/** From this month on, until another amount is set. 0 ends it. WalletBudgets.setBudget. */
-export function setPlanBudget(g: Ground, plan: string, m: Month, cents: number): Change[] {
-  const old = [...(g.tables.currency_budgets ?? [])].find(([, r]) => str(r.currency) === plan && monthFrom(r.month_date) === m);
+/** From this month on, until another amount is set. 0 ends it. WalletBudgets.setBudget. `later` false: only this month, so the next one gets what it had. */
+export function setPlanBudget(g: Ground, plan: string, m: Month, cents: number, later = true): Change[] {
+  const rows = [...(g.tables.currency_budgets ?? [])].filter(([, r]) => str(r.currency) === plan), old = rows.find(([, r]) => monthFrom(r.month_date) === m), next = addMonths(m, 1);
+  if (!later && !rows.some(([, r]) => monthFrom(r.month_date) === next)) {
+    const before = rows.filter(([, r]) => monthFrom(r.month_date) <= m).sort(([, a], [, b]) => monthFrom(a.month_date).localeCompare(monthFrom(b.month_date))).at(-1);
+    return [...setPlanBudget(g, plan, m, cents), ...setPlanBudget(g, plan, next, num(before?.[1].amount))];
+  }
   return [old ? change('currency_budgets', old[0], { amount: cents }) : make('currency_budgets', derived(`currencybudget|${g.group ? `group:${g.group}` : g.space}|${plan}|${yyyymm(m)}`), { currency: plan, month_date: monthValue(m), amount: cents, created_at: seconds() })];
 }
 

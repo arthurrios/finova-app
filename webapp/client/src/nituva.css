@@ -199,3 +199,14 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 .coach-mid{position:fixed;inset:0;z-index:41;display:flex;align-items:center;justify-content:center;background:rgba(15,15,15,.5);animation:fade .2s ease-out}
 .coach-spot{position:fixed;z-index:41;pointer-events:none;border-radius:14px;border:2px solid var(--mag);box-shadow:0 0 0 9999px rgba(15,15,15,.42);transition:left .28s var(--out),top .28s var(--out),width .28s var(--out),height .28s var(--out)}
 @media (prefers-reduced-motion:reduce){.coach,.coach-mid{animation:none}.coach.at,.coach-spot{transition:none}}
+
+/* one total, a slider for each wallet */
+.spl-line{display:flex;gap:2px;height:14px;border-radius:99px;overflow:hidden}.spl-line i{display:block;flex:1 1 0;min-width:0;background:var(--g300);transition:flex-grow .25s var(--out)}
+.spl-w{border-top:1px solid var(--g300);padding:12px 0 10px}
+.spl-r{-webkit-appearance:none;appearance:none;display:block;width:100%;height:36px;margin:2px 0 0;background:transparent;cursor:pointer;touch-action:pan-y;--t:linear-gradient(var(--c) 0 0) 0/var(--p) 100% no-repeat,linear-gradient(var(--g300) 0 0) 0/var(--m) 100% no-repeat,repeating-linear-gradient(135deg,var(--g500) 0 2px,transparent 2px 5px)}
+.spl-r::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:var(--t)}.spl-r::-moz-range-track{height:6px;border-radius:99px;background:var(--t)}
+.spl-r::-webkit-slider-thumb{-webkit-appearance:none;box-sizing:border-box;width:26px;height:26px;margin-top:-10px;border-radius:50%;background:#FFF;border:3px solid var(--c);box-shadow:0 1px 4px rgba(0,0,0,.25)}.spl-r::-moz-range-thumb{box-sizing:border-box;width:26px;height:26px;border-radius:50%;background:#FFF;border:3px solid var(--c);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.spl-r:focus-visible{outline:0}.spl-r:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(218,75,221,.45)}.spl-r:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px rgba(218,75,221,.45)}
+@media (prefers-reduced-motion:reduce){.spl-line i{transition:none}}
+.li .tx .spl-h{display:flex;align-items:baseline;gap:8px}.li .tx .spl-h b{flex:1;min-width:0}.spl-w input::placeholder{font-weight:400}
+.li .tx .spl-h .mut{display:inline}

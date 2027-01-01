@@ -5,6 +5,7 @@ import { CATEGORIES, INCOME_CATEGORIES, TINTS } from './sample';
 import { divided, seesAll, type Link, type Log, type Person } from './family';
 import { useTween } from './motion';
 import { FREE, hover, pin, sliceAt, tagKey, usePick, useUnpin, type Slice } from './pick';
+import { Shares } from './split-windows';
 import { useStore } from './store';
 import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, cash, CURRENCIES, currencyIcon, currencyName, decimalsOf, plain, Roll, round, Seg, Select, short, sign, Switch } from './ui';
 import { go } from './router';
@@ -17,7 +18,7 @@ export const useTagOf = () => { const { data } = useStore(); return (cat: string
 const DarkTitle = ({ month }: { month: string }) => <h2 className="b" style={{ textTransform: 'uppercase' }}>{monthShort(month)} <span className="mut xs">/ {month.slice(0, 4)}</span></h2>;
 
 export function MonthCard() {
-  const { rows, start, month, today, plan, about } = useStore();
+  const { rows, start, month, today, plan, about } = useStore(), toBudget = useToBudget();
   const total = daysIn(month);
   const now = monthOf(today) === month ? dayOf(today) : month < monthOf(today) ? total : 0;
   const [picked, setPicked] = useState<{ month: string; day: number } | null>(null);
@@ -33,7 +34,7 @@ export function MonthCard() {
   const marks = [1, 8, 15, 22, total].filter((d) => !now || now === total || Math.abs(d - now) > 2);
   return (
     <section className="dk" aria-label={`${monthName(month)} balance`}>
-      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={() => go('/budgets/monthly')} /></div><hr />
+      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={toBudget} /></div><hr />
       <div className="row wrap"><div><div className="mut">Balance on the {ordinal(day)}</div><div className="t-lg">{about && '≈ '}<Money roll c={days[day - 1]} sign /></div></div><span className="sp" />
         <div className="hide-s row g16">{now > 0 && now < total && <div style={{ textAlign: 'right' }}><div className="mut xs">Today, {monthShort(month)} {now}</div><Money roll c={days[now - 1]} sign /></div>}<div style={{ textAlign: 'right' }}><div className="mut xs">End of month</div><Money roll c={days[total - 1]} sign /></div></div></div>
       <div style={{ position: 'relative', height: 130, margin: '18px 12px 6px', flex: '1 0 130px' }}>
@@ -65,8 +66,10 @@ function arc(a0: number, a1: number, r0: number, r1: number, inset = 2) {
   const big = a1 - a0 - 2 * d0 > Math.PI ? 1 : 0;
   return `M${p(r1, a0 + d0)}A${r1} ${r1} 0 ${big} 1 ${p(r1, a1 - d0)}L${p(r0, a1 - d1)}A${r0} ${r0} 0 ${big} 0 ${p(r0, a0 + d1)}Z`;
 }
+/** All wallets: the total and its parts. One wallet: the list of months. */
+const useToBudget = () => { const { all, can, open } = useStore(); return () => (all && can ? open({ kind: 'split', cat: '' }) : go('/budgets/monthly')); };
 export function BudgetCard() {
-  const { plan, month, rows, start, data, open, can, all } = useStore();
+  const { plan, month, rows, start, data, can, open } = useStore(), toBudget = useToBudget();
   const pick = usePick(), ring = useRef<SVGSVGElement>(null);
   useUnpin();
   const days = dailyBalance(rows, start, month);
@@ -108,7 +111,7 @@ export function BudgetCard() {
   const press = (key: string, label: string) => ({ role: 'button', tabIndex: key === stop ? 0 : -1, 'aria-label': label, 'aria-pressed': pick.pinned === key, onFocus: (e: React.FocusEvent) => { if (e.target.matches(':focus-visible')) hover(key); }, onBlur: () => hover(null) });
   return (
     <section className="dk" aria-label="Budget">
-      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={() => go('/budgets/monthly')} /></div><hr />
+      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={toBudget} /></div><hr />
       <div className="row" style={{ alignItems: 'flex-start', marginBottom: 12 }}><div><div className="mut xs">By {monthShort(month)} {ordinal(days.length)}</div><div className="b v">{end < 0 ? '−' : ''}<Roll text={short(end)} /></div></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">If fully used</div><div className={`b v ${end - left >= 0 ? 'gr' : ''}`} style={end - left < 0 ? { color: 'var(--dred)' } : undefined}>{end - left < 0 ? '−' : ''}<Roll text={short(end - left)} /></div></div></div>
       <div style={{ position: 'relative', width: 190, height: 190, margin: '0 auto' }}>
         <svg ref={ring} className="ring" data-pick width="190" height="190" viewBox="0 0 170 170" role="group" aria-label={`Budget split by allocation, ${cash(plan.budget)} in total`} onKeyDown={onKey} onClick={(e) => choose(at(e, (e.nativeEvent as PointerEvent).pointerType === 'touch'))} onPointerMove={(e) => { if (e.pointerType !== 'touch') hover(at(e, false)); }} onPointerLeave={(e) => { if (e.pointerType !== 'touch') hover(null); }}>
@@ -120,7 +123,7 @@ export function BudgetCard() {
       </div>
       <div className="row" style={{ marginTop: 'auto', paddingTop: 16 }}><div><div className="mut xs">{plan.unallocated < 0 ? 'Over the budget' : 'Unallocated'}</div><Money roll c={plan.unallocated} /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">Used</div><Money roll c={plan.used} /></div></div>
       <Bar edge part={plan.budget ? plan.used / plan.budget : 0} />
-      {can && !all && !plan.budget && <div style={{ marginTop: 16 }} data-coach="set-budget"><Button look="w sm" onClick={() => go('/budgets/monthly')}>Set a budget for {monthName(month)}</Button></div>}
+      {can && !plan.budget && <div style={{ marginTop: 16 }} data-coach="set-budget"><Button look="w sm" onClick={toBudget}>Set a budget for {monthName(month)}</Button></div>}
     </section>
   );
 }
@@ -333,11 +336,11 @@ export function AllocationDetails({ cat }: { cat: string }) {
   const part = a.planned ? a.used / a.planned : 2;
   const about = s.seen.about?.[s.month]?.[cat], { people, all } = usePeople(), parts = all ? divided(s.data, people, s.month, cat) : [];
   return (
-    <Drawer title={`${cat} Budget`} onClose={s.close} step={[jump(-1), jump(1)]} foot={!s.can || s.all ? undefined : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button><span className="sp" /><Button look="sm r" onClick={() => remove(false)}>Only this month</Button><Button look="sm r" onClick={() => remove(true)}>This and later</Button></> : <><Button look="sm r" icon="trash-2" onClick={() => (goesOn ? setAsking(true) : remove(false))}>Delete</Button><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'allocation', cat })}>Edit Allocation</Button></>}>
+    <Drawer title={`${cat} Budget`} onClose={s.close} step={[jump(-1), jump(1)]} foot={!s.can ? undefined : s.all ? <><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'split', cat })}>Change total or split</Button></> : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button><span className="sp" /><Button look="sm r" onClick={() => remove(false)}>Only this month</Button><Button look="sm r" onClick={() => remove(true)}>This and later</Button></> : <><Button look="sm r" icon="trash-2" onClick={() => (goesOn ? setAsking(true) : remove(false))}>Delete</Button><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'allocation', cat })}>Edit Allocation</Button></>}>
       <div className="row"><Box big {...look(cat)} /><div className="sp"><b className="t-md">{cat}</b>{s.data.tags.length > 0 && <div className="row mut" style={{ gap: 6 }}><span className="dot" style={{ background: tag.color }} />{tag.name}</div>}{about?.every && <div className="row mut" style={{ gap: 6 }}><Icon n="reload" s={14} />{about.every}</div>}</div>{part >= 0.75 && <span className={`pill ${part > 1 ? 'r' : 'a'}`}>{part > 1 ? 'Over' : 'Near'}</span>}</div>
       <div><div className="mut xs">{a.used > a.planned ? 'Over by' : 'Remaining'}</div><div className="t-lg"><Money c={a.planned - a.used} /></div></div>
       <div><Bar part={part} /><div className="row xs mut" style={{ marginTop: 6 }}><span className="v n">Used {cash(a.used)}</span><span className="sp" /><span className="v n">Allocated {cash(a.planned)}</span></div></div>
-      {s.all && <p className="mut">This adds up every wallet. To change what {s.main.name} plans, show only {s.main.name}.</p>}
+      {s.all && <Shares cat={cat} />}
       {parts.length > 0 && <div style={{ flex: 'none' }}><Panel title="Divided between people">{parts.map((x) => <div className="li" key={x.person?.id ?? 'rest'}>{x.person ? <Face p={x.person} s={40} /> : <Box n="users" off />}<span className="tx"><b>{x.person?.first ?? 'Everyone else'}</b><span className="xs mut v n">{cash(x.used)} / {cash(x.limit)}</span></span><Money c={x.limit - x.used} /><Arrow up={x.limit >= x.used} /></div>)}</Panel></div>}
       <div style={{ flex: 'none' }}><Panel title="Transactions" n={mine.length}>{mine.length ? mine.map((t) => <TxRow key={t.id} t={t} />) : <p className="mut pad">Nothing spent yet.</p>}</Panel></div>
       <div style={{ flex: 'none' }}><Panel title="Last months"><div className="pad" style={{ display: 'flex', gap: 12 }}>{history.map((h) => <div key={h.m} style={{ flex: 1, textAlign: 'center' }} title={`${cash(h.used)}`}><div style={{ height: 72, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max((h.used / top) * 100, 2)}%`, borderRadius: '4px 4px 0 0', background: h.used > h.planned ? 'var(--red)' : 'var(--mag)' }} /></div><span className="xs mut">{monthShort(h.m)}</span></div>)}</div></Panel></div>
@@ -449,7 +452,7 @@ export function ChooseWindow() {
   const s = useStore(), [out, setOut] = useState<ReadonlySet<string>>(s.skipped), left = s.data.wallets.length - out.size;
   const turn = (id: string) => setOut((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
   const save = () => { if (!left) return; s.setView('all'); if ([...out].join() !== [...s.skipped].join()) s.setSkip([...out]); s.close(); };
-  return <Modal title="What “All wallets” counts" sub="Balance, transactions and budgets add up only these." onClose={s.close} onSubmit={save} width={440} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={!left}>Show {left === s.data.wallets.length ? 'all' : left || 'none'}</Button></>}>
+  return <Modal title="Wallets in this view" sub="Only for you. Budgets and wallets stay as they are." onClose={s.close} onSubmit={save} width={440} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={!left}>Show {left === s.data.wallets.length ? 'all' : left || 'none'}</Button></>}>
     <div>{s.data.wallets.map((w) => <label key={w.id} className="li" style={{ cursor: 'pointer', paddingLeft: 0, paddingRight: 0 }}><Box n={currencyIcon(w.currency)} /><span className="tx"><b>{w.name}</b><span className="xs mut">{currencyName(w.currency)}</span></span><Switch label={w.name} on={!out.has(w.id)} onChange={() => turn(w.id)} /></label>)}</div>
     {!left && <p className="err" role="alert">Leave at least one wallet on.</p>}
     <p className="xs mut">A new wallet counts from the start. {s.skipShared ? 'Your phones will follow this choice too, after their next update.' : 'In a family group this choice stays on this computer.'}</p>

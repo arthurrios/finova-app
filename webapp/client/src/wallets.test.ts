@@ -47,6 +47,7 @@ describe('wallets on the web', () => {
     put(t, back); expect(at('all', '2027-05')[1]).toBe(100);
     put(t, setPlanBudget(ground(t), own, '2027-01', 50)); put(t, setPlanAllocation(ground(t), own, '2027-01', 'Meals', 20, true));
     expect(at(own, '2027-04')).toEqual([50, 20]);
+    put(t, setPlanBudget(ground(t), own, '2027-02', 80, false)); expect(['2027-01', '2027-02', '2027-03', '2027-06'].map((m) => at(own, m)[0])).toEqual([50, 80, 50, 50]);
     // A deleted wallet takes its plan along. The total stays.
     put(t, deleteWallet(ground(t), ids[1]));
     expect([at(own, '2027-01'), at('all', '2027-01')]).toEqual([[0, 0], [950, 100]]);

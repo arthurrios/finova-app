@@ -9,11 +9,12 @@ import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import * as write from './write';
 import { ALL, allWallets } from './all';
+import { MAIN, putPlan, type PlanEdit } from './split';
 
 export interface Me { id?: string; name: string; email: string; features: string[] }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'card' } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'card' } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string }
 
 const KEY = 'nituva-test-data-1';
@@ -30,7 +31,7 @@ function load(today: string): Data {
 export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void; /** Opens the page of an invite link. Missing when this person may not join on the web. */ join?: (i: Invite) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
-const EDITS = ['tx', 'allocation', 'card', 'pay', 'transfer', 'wallet', 'invite', 'new'];
+const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'pay', 'transfer', 'wallet', 'invite', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
   const real = source.real, saver = real?.saver;
@@ -88,7 +89,7 @@ function useStoreValue(me: Me, source: Source) {
 
   const derived = useMemo(() => {
     const main = data.wallets.find((w) => w.main)!, all = view === ALL && data.wallets.length > 1, out = new Set(data.wallets.filter((w) => skip.includes(w.id)).map((w) => w.id)), sum = all ? allWallets(data, today, out.size < data.wallets.length ? out : undefined) : null, seen = sum?.data ?? data;
-    return { main, /** Every wallet together is open. Its plan is a sum, so it is changed in the wallet it came from. */ all, /** What the screens read: the main wallet, or all of them as one. */ seen, /** Wallets that the person took out of "All wallets". */ skipped: out.size < data.wallets.length ? out : new Set<string>(), leftOut: sum?.leftOut ?? [], about: !!sum?.about, start: seen.wallets.find((w) => w.main)!.opening,
+    return { main, /** Every wallet together is open. Its plan is a sum, so it is changed in the wallet it came from. */ all, /** What the screens read: the main wallet, or all of them as one. */ seen, /** Wallets that the person took out of "All wallets". */ skipped: out.size < data.wallets.length ? out : new Set<string>(), leftOut: sum?.leftOut ?? [], /** What the total has beyond the parts. */ loose: sum?.loose ?? {}, about: !!sum?.about, start: seen.wallets.find((w) => w.main)!.opening,
       /** What moves the balance. */ rows: ledger(seen, main.id, today), /** What the lists show. */ list: listed(seen, main.id, today), statements: statements(data, today) };
   }, [data, today, view, skip]);
   const monthPlan = useMemo(() => plan(derived.seen, month, derived.main.id), [derived.seen, month, derived.main.id]);
@@ -124,6 +125,10 @@ function useStoreValue(me: Me, source: Source) {
       }, (g) => write.setAllocation(g, m, cat, cents, later));
     },
     setBudget(m: Month, cents: number) { change('Saved', (d) => ({ ...d, budgets: { ...d.budgets, [m]: cents } }), (g) => write.setBudget(g, m, cents)); },
+    /** The total and the parts in one step, so one Undo takes all of it back. `cat` "": the limit of the month. */
+    setPlans(m: Month, cat: string, edits: PlanEdit[], later: boolean) {
+      if (edits.length) change('Saved', (d) => edits.reduce((x, e) => putPlan(x, m, cat, e, later), d), (g) => edits.flatMap(({ key, cents }) => (key === MAIN ? (cat ? write.setAllocation(g, m, cat, cents || null, later) : write.setBudget(g, m, cents)) : cat ? write.setPlanAllocation(g, key, m, cat, cents || null, later) : write.setPlanBudget(g, key, m, cents, later))));
+    },
     setTag(id: string, cats: string[]) { change('Saved', (d) => ({ ...d, tags: d.tags.map((t) => ({ ...t, cats: t.id === id ? cats : t.cats.filter((c) => !cats.includes(c)) })) }), () => []); },
     addCard(card: Card) { change(`${card.name} was added`, (d) => ({ ...d, cards: [...(card.main ? d.cards.map((c) => ({ ...c, main: false })) : d.cards), card] }), (g) => write.addCard(g, card)); },
     pay(id: string, date: string, cents: number) { change('Saved', (d) => ({ ...d, paid: { ...d.paid, [id]: date } }), () => write.pay(id, cents, date)); },

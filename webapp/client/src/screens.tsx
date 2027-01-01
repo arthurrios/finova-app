@@ -9,6 +9,7 @@ import { PeopleCard, WaitingPanel } from './people';
 import { usePick } from './pick';
 import { go } from './router';
 import { CATEGORIES } from './sample';
+import { WalletPlan } from './split-windows';
 import { useStore } from './store';
 import { Arrow, Bar, Box, Button, Check, Empty, Facts, Icon, Money, Panel, cash, convert, currencyIcon, currencyName, plain, Popover, round, Seg, Select, short, sign } from './ui';
 
@@ -150,7 +151,7 @@ function Plan() {
   return <div className="cols mr"><div className="col g20">{groups.map((g) => <section className="card" key={g.name}><div className="ch"><span className="dot" style={{ background: g.color }} /><h2 className="cap">{g.name}</h2><span className="count">{g.list.length}</span><span className="sp" /><span className="xs mut v n">{cash(sum(g.list.map((a) => a.used)))} / {cash(sum(g.list.map((a) => a.planned)))}</span></div>
     {g.list.map((a) => <PlanRow key={a.cat} cat={a.cat}><Box {...look(a.cat)} /><span className="tx" style={{ flex: '1 0 130px' }}><b>{a.cat}</b>{s.seen.about?.[s.month]?.[a.cat]?.every && <span className="xs mut">{s.seen.about[s.month][a.cat].every}</span>}<span className="xs mut only-s v n">{cash(a.used)} / {cash(a.planned)}</span></span><span className="hide-s" style={{ flex: '0 1 200px', minWidth: 60 }}><Bar part={a.planned ? a.used / a.planned : 2} /></span><span className="xs mut v n hide-s" style={{ width: 140, textAlign: 'right' }}>{cash(a.used)} / {cash(a.planned)}</span><span style={{ minWidth: 96, textAlign: 'right' }}><Money c={a.planned - a.used} /></span><Arrow up={a.planned >= a.used} /></PlanRow>)}</section>)}
     {!groups.length && <div className="card"><Empty>No allocations in {monthName(s.month)} yet.</Empty></div>}</div>
-    <div className="col g20"><BudgetCard />{without.length > 0 && <Panel title="Repeating, no allocation" n={without.length} end={<Money c={sum(without.map((m) => m.cents))} />}>{without.map((m) => <MissingRow key={m.key} m={m} />)}</Panel>}{outside.length > 0 && <Panel title="Spent outside the plan" n={outside.length} end={<Money c={sum(outside.map((o) => o.used))} />}>{outside.map((o) => <div className="li" key={o.cat}><Box {...look(o.cat)} off /><span className="tx"><b>{o.cat}</b><span className="xs mut">No allocation</span></span><Money c={o.used} />{s.can && !s.all && <button type="button" className="lk" onClick={() => s.open({ kind: 'allocation', cat: o.cat })}>Create</button>}</div>)}</Panel>}</div></div>;
+    <div className="col g20"><BudgetCard />{without.length > 0 && <Panel title="Repeating, no allocation" n={without.length} end={<Money c={sum(without.map((m) => m.cents))} />}>{without.map((m) => <MissingRow key={m.key} m={m} />)}</Panel>}{outside.length > 0 && <Panel title="Spent outside the plan" n={outside.length} end={<Money c={sum(outside.map((o) => o.used))} />}>{outside.map((o) => <div className="li" key={o.cat}><Box {...look(o.cat)} off /><span className="tx"><b>{o.cat}</b><span className="xs mut">No allocation</span></span><Money c={o.used} />{s.can && <button type="button" className="lk" onClick={() => s.open({ kind: 'allocation', cat: o.cat })}>Create</button>}</div>)}</Panel>}</div></div>;
 }
 function History() {
   const s = useStore();
@@ -177,10 +178,10 @@ function Monthly() {
   const s = useStore();
   const now = monthOf(s.today);
   // Someone new has no budget yet, so this month and the next ones are always here to fill in.
-  const can = s.can && !s.all, far = addMonths(now, 5);
+  const can = s.can, far = addMonths(now, 5);
   const months = [...new Set([...Object.keys(s.seen.budgets).filter((m) => !s.all || m <= far), ...(can ? Array.from({ length: 6 }, (_, k) => addMonths(now, k)) : [])])].sort();
   const row = (m: Month) => { const p = planOf(s.seen, m, s.main.id); return <MonthlyRow key={`${m}${p.budget}`} m={m} used={p.spent} budget={p.budget} now={m === now} />; };
-  return <><div className="bn m" hidden={!s.can}><span className="acc"><Icon n="info" /></span><span className="sp">{s.all ? `The budgets of all wallets together. To change the one of ${s.main.name}, show only ${s.main.name}.` : 'Click an amount to change it. Press Enter to save.'}</span></div>
+  return <><div className="bn m" hidden={!s.can}><span className="acc"><Icon n="info" /></span><span className="sp">{s.all ? 'Click an amount to change the total for all wallets, or what each wallet gets.' : 'Click an amount to change it. Press Enter to save.'}</span></div>
     <div className="card scr"><table className="tb" style={{ minWidth: 520 }}><thead><tr><th scope="col">Month</th><th scope="col">Budget</th><th scope="col">Spent</th><th scope="col" className="hide-s">Progress</th></tr></thead><tbody>{months.map(row)}</tbody></table></div></>;
 }
 function MonthlyRow({ m, used, budget, now }: { m: Month; used: number; budget: number; now: boolean }) {
@@ -188,7 +189,7 @@ function MonthlyRow({ m, used, budget, now }: { m: Month; used: number; budget: 
   const was = budget ? plain(budget) : '';
   const [text, setText] = useState(was);
   const save = () => { const c = parseMoney(text); if (c && c !== budget) s.setBudget(m, c); else setText(was); };
-  return <tr className={now ? 'sel' : ''}><td><span className="row g8 nw">{monthName(m)} {m.slice(0, 4)}{now && <span className="pill a hide-s">In progress</span>}</span></td><td>{!s.can || s.all ? <Money c={budget} /> : <span className="in" style={{ height: 40, width: 132 }}><span className="mut">{sign()}</span><input className="v" inputMode="decimal" aria-label={`Budget for ${monthName(m)} ${m.slice(0, 4)}`} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setText(was); }} placeholder="0.00" /></span>}</td><td className="mut">{used ? <Money c={used} className="n" /> : 'Nothing yet'}</td><td className="hide-s"><Bar part={budget ? used / budget : 0} /></td></tr>;
+  return <tr className={now ? 'sel' : ''}><td><span className="row g8 nw">{monthName(m)} {m.slice(0, 4)}{now && <span className="pill a hide-s">In progress</span>}</span></td><td>{!s.can ? <Money c={budget} /> : s.all ? <button type="button" className="lk" aria-label={`Budget for ${monthName(m)} ${m.slice(0, 4)}`} onClick={() => s.open({ kind: 'split', month: m, cat: '' })}>{budget ? <Money c={budget} /> : 'Set a budget'}</button> : <span className="in" style={{ height: 40, width: 132 }}><span className="mut">{sign()}</span><input className="v" inputMode="decimal" aria-label={`Budget for ${monthName(m)} ${m.slice(0, 4)}`} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setText(was); }} placeholder="0.00" /></span>}</td><td className="mut">{used ? <Money c={used} className="n" /> : 'Nothing yet'}</td><td className="hide-s"><Bar part={budget ? used / budget : 0} /></td></tr>;
 }
 function Tags() {
   const s = useStore();
@@ -248,7 +249,7 @@ export function WalletScreen({ id }: { id: string }) {
   return <div className="cols ml"><div className="col g20"><section className="dk" style={{ paddingBottom: 24 }}><div className="mut">Balance today</div><div className="t-lg"><Money roll c={now(id)} cur={w.currency} sign /></div>{w.currency !== s.main.currency && inMain(now(id), w.currency) != null && <div className="mut v n">≈ {cash(inMain(now(id), w.currency)!)}</div>}</section><div className="card"><Facts rows={[['Currency', `${currencyName(w.currency)} (${w.currency})`], ['Opening balance', <Money c={w.opening} cur={w.currency} sign />]]} /></div>
       {s.manages && !(w.main && s.real?.place.kind === 'group') && <div className="row wrap"><Button look="sm o" icon="pencil" onClick={() => s.open({ kind: 'wallet', id })}>{w.main ? 'Rename' : 'Edit wallet'}</Button>{!w.main && <Button look="sm r" icon="trash-2" onClick={() => setAsking(true)}>Delete</Button>}</div>}
       {asking && <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp"><b>Delete {w.name}?</b><span className="mut" style={{ display: 'block' }}>{inside ? `${inside} ${inside === 1 ? 'transaction goes' : 'transactions go'} with it.` : 'It has no transactions.'}{moves ? ` ${moves} ${moves === 1 ? 'transfer is' : 'transfers are'} also removed from your other wallets, so their balances change.` : ''}</span><span className="row g8" style={{ marginTop: 10 }}><Button look="sm r" onClick={() => { go('/wallets'); s.deleteWallet(id, w.name); }}>Delete wallet</Button><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button></span></span></div>}</div>
-    <div className="col g20">{next.length > 0 && <Panel title="Coming up" n={next.length}>{next.map((t) => <TxRow key={t.id} t={t} full cur={w.currency} />)}</Panel>}<Panel title="Latest transactions" n={rows.length}>{rows.map((t) => <TxRow key={t.id} t={t} full cur={w.currency} />)}{!rows.length && <Empty>Nothing here yet.</Empty>}</Panel></div></div>;
+    <div className="col g20">{!w.main && <WalletPlan id={id} />}{next.length > 0 && <Panel title="Coming up" n={next.length}>{next.map((t) => <TxRow key={t.id} t={t} full cur={w.currency} />)}</Panel>}<Panel title="Latest transactions" n={rows.length}>{rows.map((t) => <TxRow key={t.id} t={t} full cur={w.currency} />)}{!rows.length && <Empty>Nothing here yet.</Empty>}</Panel></div></div>;
 }
 
 /** The way back: what the phones had, without anything the web did. */

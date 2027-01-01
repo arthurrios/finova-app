@@ -9,6 +9,7 @@ import { readInvite, type Invite } from './invite';
 import { InviteWindow } from './join';
 import { People } from './people';
 import { askKey, forget } from './key';
+import { PartWindow, SplitWindow } from './split-windows';
 import { go, usePath } from './router';
 import { showCategories } from './sample';
 import { NAV, rememberFirst, Waiting } from './skeleton';
@@ -74,7 +75,7 @@ function App() {
   let sub = '', back = '', months = true, end: ReactNode = null, screen: ReactNode;
   if (path === '/') { sub = `${weekday(s.today)}, ${dateLabel(s.today)}`; screen = <Home />; }
   else if (path === '/transactions') { sub = `${s.list.filter((t) => monthOf(t.date) === s.month).length} in ${monthName(s.month)}`; screen = <Transactions text={text} setText={setText} />; }
-  else if (inside(path, '/budgets')) { sub = monthLabel(s.month); screen = <Budgets path={path} />; months = path !== '/budgets/history' && path !== '/budgets/monthly'; if (path === '/budgets' && s.can && !s.all) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'allocation' })}>New allocation</Button>; }
+  else if (inside(path, '/budgets')) { sub = monthLabel(s.month); screen = <Budgets path={path} />; months = path !== '/budgets/history' && path !== '/budgets/monthly'; if (path === '/budgets' && s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'allocation' })}>New allocation</Button>; }
   else if (path === '/cards') { const n = s.data.cards.filter((c) => !c.gone).length; sub = `${n} credit ${n === 1 ? 'card' : 'cards'}`; months = false; screen = <Cards />; if (s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'card' })}>Add card</Button>; }
   else if (path.startsWith('/cards/')) { title = statement ? `${statement.card.name} Statement` : 'Statement'; sub = statement ? `Due ${dateLabel(statement.due)}` : ''; back = '/cards'; months = false; screen = <StatementScreen id={path.slice(7)} />; }
   else if (inside(path, '/wallets')) { months = false; if (s.data.wallets.length > 1 && s.can) end = <Button look="sm o" icon="arrow-right-left" onClick={() => s.open({ kind: 'transfer' })}>Transfer</Button>; if (path === '/wallets') { if (s.manages) end = <>{end}<Button look="sm" icon="plus" onClick={() => s.open({ kind: 'wallet' })}>New wallet</Button></>; sub = `${s.data.wallets.length} ${s.data.wallets.length === 1 ? 'wallet' : 'wallets'}`; screen = <Wallets />; } else { title = wallet?.name ?? 'Wallet'; back = '/wallets'; screen = <WalletScreen id={path.slice(9)} />; } }
@@ -97,7 +98,7 @@ function App() {
   });
 
   const l = s.layer;
-  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'choose' ? <ChooseWindow /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'allocation' ? <AllocationWindow cat={l.cat} /> : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'card' ? <CardWindow /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
+  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'choose' ? <ChooseWindow /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'split' ? <SplitWindow month={l.month} cat={l.cat ?? ''} /> : l.kind === 'part' ? <PartWindow wallet={l.wallet} cat={l.cat} /> : l.kind === 'allocation' ? (s.all ? <SplitWindow cat={l.cat} /> : <AllocationWindow cat={l.cat} />) : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'card' ? <CardWindow /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
   const link = (to: string, t: string, i: string) => <a key={to} href={to} title={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(to); }}><Icon n={i} /><span className="lb">{t}</span></a>;
   const mine: [string, string, () => void][] = [['arrow-left-right', 'Transaction', () => s.open({ kind: 'tx' })], ['chart-pie', 'Allocation', () => s.open({ kind: 'allocation' })], ...(!s.can || s.data.wallets.length < 2 ? [] : [['arrow-right-left', 'Transfer', () => s.open({ kind: 'transfer' })] as [string, string, () => void]]), ['credit-card', 'Credit card', () => s.open({ kind: 'card' })], ...(!s.manages ? [] : [['wallet', 'Wallet', () => s.open({ kind: 'wallet' })] as [string, string, () => void]])];
 
