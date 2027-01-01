@@ -26,6 +26,30 @@ function useTheme(choice: string) {
   return choice === 'system' ? (dark ? 'dark' : 'light') : choice;
 }
 
+/** Real data that can be changed: whether the last change is in Google Drive yet. */
+function SaveNote() {
+  const s = useStore(), [busy, setBusy] = useState(false);
+  const stopped = s.saving.state === 'stopped' ? s.saving.why : '';
+  useEffect(() => {
+    const ask = (e: BeforeUnloadEvent) => { if (s.saver?.unsent) e.preventDefault(); };
+    addEventListener('beforeunload', ask);
+    return () => removeEventListener('beforeunload', ask);
+  }, [s.saver]);
+  if (!stopped) return <span className="test mine hide-m" role="status" title="Each change goes to your own Google Drive"><Icon n={s.saving.state === 'saved' ? 'cloud' : 'refresh-cw'} s={14} />{s.saving.state === 'saved' ? 'Saved in Drive' : 'Saving…'}</span>;
+  const again = async () => {
+    if (stopped === 'restarted') { s.leave?.(); return; }
+    setBusy(true);
+    try { await s.saver!.send(stopped === 'sign_in' || stopped === 'permission' ? await (await import('./google')).askGoogle(s.me.email) : undefined); } catch { /* the button stays */ }
+    setBusy(false);
+  };
+  return <button type="button" className="test stop" role="alert" disabled={busy} title={WHY[stopped] ?? WHY.network} onClick={again}><Icon n="info" s={14} />{stopped === 'sign_in' ? 'Sign in again to save' : stopped === 'restarted' ? 'Open your data again' : 'Not saved. Try again'}</button>;
+}
+const WHY: Record<string, string> = {
+  sign_in: 'Google asks for a new sign-in about every hour. Your changes are waiting in this tab.', permission: 'Google did not allow saving. Try again and leave the Google Drive box ticked.',
+  full: 'Your Google Drive is full. Free some space, then try again. Your changes are waiting in this tab.', restarted: 'A phone replaced the copy in Google Drive, so the last changes here were not saved.',
+  network: 'Google Drive did not answer. Your changes are waiting in this tab.',
+};
+
 function App() {
   const s = useStore();
   const path = usePath();
@@ -41,10 +65,10 @@ function App() {
   let sub = '', back = '', months = true, end: ReactNode = null, screen: ReactNode;
   if (path === '/') { sub = `${weekday(s.today)}, ${dateLabel(s.today)}`; screen = <Home />; }
   else if (path === '/transactions') { sub = `${s.list.filter((t) => monthOf(t.date) === s.month).length} in ${monthName(s.month)}`; screen = <Transactions text={text} setText={setText} />; }
-  else if (inside(path, '/budgets')) { sub = monthLabel(s.month); screen = <Budgets path={path} />; months = path !== '/budgets/history' && path !== '/budgets/monthly'; if (path === '/budgets' && !s.real) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'allocation' })}>New allocation</Button>; }
-  else if (path === '/cards') { const n = s.data.cards.filter((c) => !c.gone).length; sub = `${n} credit ${n === 1 ? 'card' : 'cards'}`; months = false; screen = <Cards />; if (!s.real) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'card' })}>Add card</Button>; }
+  else if (inside(path, '/budgets')) { sub = monthLabel(s.month); screen = <Budgets path={path} />; months = path !== '/budgets/history' && path !== '/budgets/monthly'; if (path === '/budgets' && s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'allocation' })}>New allocation</Button>; }
+  else if (path === '/cards') { const n = s.data.cards.filter((c) => !c.gone).length; sub = `${n} credit ${n === 1 ? 'card' : 'cards'}`; months = false; screen = <Cards />; if (s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'card' })}>Add card</Button>; }
   else if (path.startsWith('/cards/')) { title = statement ? `${statement.card.name} Statement` : 'Statement'; sub = statement ? `Due ${dateLabel(statement.due)}` : ''; back = '/cards'; months = false; screen = <StatementScreen id={path.slice(7)} />; }
-  else if (inside(path, '/wallets')) { months = false; if (!s.real) end = <Button look="sm o" icon="arrow-right-left" onClick={() => s.open({ kind: 'transfer' })}>Transfer</Button>; if (path === '/wallets') { sub = `${s.data.wallets.length} ${s.data.wallets.length === 1 ? 'wallet' : 'wallets'}`; screen = <Wallets />; } else { title = wallet?.name ?? 'Wallet'; back = '/wallets'; screen = <WalletScreen id={path.slice(9)} />; } }
+  else if (inside(path, '/wallets')) { months = false; if (s.data.wallets.length > 1 && s.can) end = <Button look="sm o" icon="arrow-right-left" onClick={() => s.open({ kind: 'transfer' })}>Transfer</Button>; if (path === '/wallets') { sub = `${s.data.wallets.length} ${s.data.wallets.length === 1 ? 'wallet' : 'wallets'}`; screen = <Wallets />; } else { title = wallet?.name ?? 'Wallet'; back = '/wallets'; screen = <WalletScreen id={path.slice(9)} />; } }
   else if (path === '/people') { title = 'People'; sub = s.real?.place.kind === 'group' ? s.real.place.name : ''; screen = <People />; }
   else if (path === '/settings') { months = false; screen = <Settings logout={logout} />; }
   else { months = false; screen = <p className="mut">This page does not exist. <a className="lk" href="/">Go to Home</a></p>; }
@@ -66,19 +90,19 @@ function App() {
   const l = s.layer;
   const layer = !l ? null : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'allocation' ? <AllocationWindow cat={l.cat} /> : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'card' ? <CardWindow /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
   const link = (to: string, t: string, i: string) => <a key={to} href={to} title={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(to); }}><Icon n={i} /><span className="lb">{t}</span></a>;
-  const mine: [string, string, () => void][] = [['arrow-left-right', 'Transaction', () => s.open({ kind: 'tx' })], ['chart-pie', 'Allocation', () => s.open({ kind: 'allocation' })], ['arrow-right-left', 'Transfer', () => s.open({ kind: 'transfer' })], ['credit-card', 'Credit card', () => s.open({ kind: 'card' })]];
+  const mine: [string, string, () => void][] = [['arrow-left-right', 'Transaction', () => s.open({ kind: 'tx' })], ['chart-pie', 'Allocation', () => s.open({ kind: 'allocation' })], ...(!s.can || s.data.wallets.length < 2 ? [] : [['arrow-right-left', 'Transfer', () => s.open({ kind: 'transfer' })] as [string, string, () => void]]), ['credit-card', 'Credit card', () => s.open({ kind: 'card' })]];
 
   return (
     <div className="nv app" data-theme={theme} data-hide={s.hide}>
       <div className="shell" inert={!!l}>
         <aside className="side">
           <a className="brand" href="/" aria-label="Nituva home" onClick={(e) => { e.preventDefault(); go('/'); }}><Mark /><span>Nituva</span></a>
-          {!s.real && <button type="button" className="btn sm w" aria-expanded={adding} onClick={() => setAdding(true)}><Icon n="plus" s={18} w={2} /><span className="lb">New</span></button>}
+          {s.can && <button type="button" className="btn sm w" aria-expanded={adding} onClick={() => setAdding(true)}><Icon n="plus" s={18} w={2} /><span className="lb">New</span></button>}
           <nav className="nav" aria-label="Main">{NAV.map((n) => link(...n))}{!!s.real?.people.length && link('/people', 'People', 'users')}</nav><span className="sp" />
           <nav className="nav" aria-label="Account">{link('/settings', 'Settings', 'settings')}</nav>
         </aside>
         <main className="main" ref={main}>
-          <header className="top">{back && <IconButton label="Back" n="chevron-left" onClick={() => go(back)} />}<div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <p className="xs mut">{sub}</p>}</div>{s.real && s.places.length > 1 && <div className="hide-s"><PlaceButton /></div>}{s.real ? <span className="test mine hide-m" title="Your data from Google Drive. Nothing can be changed here."><Icon n="eye" s={14} />Only viewing</span> : <span className="test hide-m" title="Nothing here is real"><Icon n="flask-conical" s={14} />Made-up data</span>}<span className="sp" />
+          <header className="top">{back && <IconButton label="Back" n="chevron-left" onClick={() => go(back)} />}<div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <p className="xs mut">{sub}</p>}</div>{s.real && s.places.length > 1 && <div className="hide-s"><PlaceButton /></div>}{s.own ? <SaveNote /> : s.real ? <span className="test mine hide-m" title="Your data from Google Drive. Nothing can be changed here."><Icon n="eye" s={14} />Only viewing</span> : <span className="test hide-m" title="Nothing here is real"><Icon n="flask-conical" s={14} />Made-up data</span>}<span className="sp" />
             {months && <div className="month"><IconButton label="Previous month" n="chevron-left" s={18} onClick={() => s.setMonth(addMonths(s.month, -1))} /><button type="button" className="b" style={{ padding: '0 4px', whiteSpace: 'nowrap' }} title="Go to this month" onClick={() => s.setMonth(monthOf(s.today))}>{monthLabel(s.month)}</button><IconButton label="Next month" n="chevron-right" s={18} onClick={() => s.setMonth(addMonths(s.month, 1))} /></div>}
             {end}
             {months && <label className="in hide-s searchbox" style={{ height: 40, width: 200, fontSize: 14 }}><Icon n="search" s={18} /><span className="sr">Search transactions</span><input ref={search} type="search" placeholder="Search" style={{ fontSize: 14 }} value={text} onChange={(e) => { setText(e.target.value); if (path !== '/transactions') go('/transactions'); }} /></label>}
@@ -86,7 +110,7 @@ function App() {
           <div className="body" key={path.split('/').slice(0, path.startsWith('/budgets') ? 2 : 3).join('/')}>{screen}</div>
         </main>
       </div>
-      <nav className="tabbar" aria-label="Main, phone" inert={!!l}>{[NAV[0], NAV[2]].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}{s.real ? <a href={NAV[1][0]} aria-label={NAV[1][1]} aria-current={inside(path, NAV[1][0]) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(NAV[1][0]); }}><Icon n={NAV[1][2]} s={24} /></a> : <button type="button" className="add" aria-label="New" onClick={() => setAdding(true)}><Icon n="plus" s={24} w={2} /></button>}{[NAV[3], NAV[4], ['/settings', 'Settings', 'settings']].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}</nav>
+      <nav className="tabbar" aria-label="Main, phone" inert={!!l}>{[NAV[0], NAV[2]].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}{!s.can ? <a href={NAV[1][0]} aria-label={NAV[1][1]} aria-current={inside(path, NAV[1][0]) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(NAV[1][0]); }}><Icon n={NAV[1][2]} s={24} /></a> : <button type="button" className="add" aria-label="New" onClick={() => setAdding(true)}><Icon n="plus" s={24} w={2} /></button>}{[NAV[3], NAV[4], ['/settings', 'Settings', 'settings']].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}</nav>
       {adding && !l && <Popover label="New" onClose={() => setAdding(false)} style={{}}>{mine.map(([i, t, f]) => <button key={t} type="button" className="mi" style={{ width: '100%' }} onClick={() => { setAdding(false); f(); }}><Icon n={i} s={18} />{t}{t === 'Transaction' && <span className="kbd hide-s">N</span>}</button>)}</Popover>}
       {layer}
       {s.toast && <div className="toast" key={s.toast.text} role="status"><span>{s.toast.text}</span>{s.toast.undo && <button type="button" className="b" style={{ color: '#E37BE5' }} onClick={s.toast.undo}>Undo</button>}</div>}

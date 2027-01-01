@@ -1,0 +1,222 @@
+// Turns what a person does on the web into the same row changes the phone apps write
+// (docs/sync-wire-format.md). Only plain functions: nothing here talks to Google or to the screen.
+import type { Row, Tables, Value } from './drive';
+import { addMonths, dayIn, dayOf, monthOf, statementDates, type Card, type Month } from './model';
+import { monthFrom, SETTING } from './real';
+
+/** One row and only the fields that change. */
+export interface Change { t: string; id: string; v: Row }
+export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; /** "main", or the id of another wallet: once only. */ wallet?: string }
+export interface TxEdit { title?: string; cat?: string; cents?: number; date?: string; card?: string }
+/** What a rule needs to know: the rows, the login that owns them, today, and the key of a category. */
+export interface Ground { tables: Tables; space: string; today: string; keyOf: (category: string) => string }
+
+/** The phone fills a repeat this many months ahead, and adds months later with the same ids. */
+export const AHEAD = 36;
+/** "Count every month" for the balance, as the phone stores it: the smallest whole number of 64 bits. */
+export const ALL_HISTORY = -(2 ** 63);
+
+const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'boolean' ? Number(v) : 0);
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const yes = (v: unknown) => v === true || v === 1;
+const at = (date: string, hour: number) => Math.round(new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8) || 1), hour).getTime() / 1000);
+/** Noon, so a small change of time zone keeps the day. */
+export const dayValue = (date: string) => at(date, 12);
+export const monthValue = (m: Month) => at(`${m}-01`, 0);
+const dayFrom = (v: unknown) => { const d = new Date(num(v) * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const seconds = () => Math.floor(Date.now() / 1000);
+const packed = (currency: string) => [...currency].reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
+const yyyymm = (m: Month) => m.replace('-', '');
+
+// Ids. The same name gives the same id on every device (DeterministicIdentity.v5), so two devices that make the same month make one row.
+function sha1(bytes: number[]): number[] {
+  const roll = (x: number, n: number) => (x << n) | (x >>> (32 - n)), b = [...bytes, 0x80];
+  while (b.length % 64 !== 56) b.push(0);
+  const bits = bytes.length * 8;
+  b.push(0, 0, 0, 0, (bits >>> 24) & 255, (bits >>> 16) & 255, (bits >>> 8) & 255, bits & 255);
+  const h = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+  for (let i = 0; i < b.length; i += 64) {
+    const w = Array.from({ length: 16 }, (_, k) => (b[i + 4 * k] << 24) | (b[i + 4 * k + 1] << 16) | (b[i + 4 * k + 2] << 8) | b[i + 4 * k + 3]);
+    for (let k = 16; k < 80; k++) w.push(roll(w[k - 3] ^ w[k - 8] ^ w[k - 14] ^ w[k - 16], 1));
+    let [a, c, d, e, f] = h;
+    for (let k = 0; k < 80; k++) {
+      const [x, y] = k < 20 ? [(c & d) | (~c & e), 0x5a827999] : k < 40 ? [c ^ d ^ e, 0x6ed9eba1] : k < 60 ? [(c & d) | (c & e) | (d & e), 0x8f1bbcdc] : [c ^ d ^ e, 0xca62c1d6];
+      const t = (roll(a, 5) + x + f + y + w[k]) | 0;
+      f = e; e = d; d = roll(c, 30); c = a; a = t;
+    }
+    [a, c, d, e, f].forEach((v, k) => { h[k] = (h[k] + v) | 0; });
+  }
+  return h.flatMap((v) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]);
+}
+const SPACE = '6E9C1B7A4F3D4A219E628D5C0A17B3F4'.match(/../g)!.map((x) => parseInt(x, 16));
+export function derived(name: string) {
+  const b = sha1([...SPACE, ...new TextEncoder().encode(name)]).slice(0, 16);
+  b[6] = (b[6] & 0x0f) | 0x50; b[8] = (b[8] & 0x3f) | 0x80;
+  return b.map((x) => x.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-').toUpperCase();
+}
+const fresh = () => crypto.randomUUID().toUpperCase();
+/** A new row. The mark matters when a row with the same id was deleted before: it comes back. */
+const make = (t: string, id: string, v: Row): Change => ({ t, id, v: { ...v, _deleted: false } });
+const change = (t: string, id: string, v: Row): Change => ({ t, id, v });
+const gone = (t: string, id: string): Change => ({ t, id, v: { _deleted: true } });
+
+/** The first rows of someone who starts here: the currency and what they have today. */
+export const startRows = (currency: string, cents: number): Change[] => [
+  make('settings', SETTING.currency, { value: packed(currency) }), make('settings', SETTING.offset, { value: cents }), make('settings', SETTING.start, { value: ALL_HISTORY }),
+];
+
+/** The statement of a card that closes in a month: the one that exists, or a new row in `out`. */
+function statement(g: Ground, card: string, closingMonth: Month, out: Change[]) {
+  for (const [id, r] of [...(g.tables.credit_card_statements ?? []), ...out.filter((c) => c.t === 'credit_card_statements').map((c) => [c.id, c.v] as const)]) {
+    if (str(r.credit_card_uuid) === card && monthOf(dayFrom(r.closing_date)) === closingMonth) return { id, due: dayFrom(r.due_date), closingMonth };
+  }
+  const c = cardOf(g, card), closing = dayIn(closingMonth, c.closes), due = dayIn(c.due > dayOf(closing) ? closingMonth : addMonths(closingMonth, 1), c.due);
+  const id = derived(`statement|${card}|${yyyymm(closingMonth)}`);
+  out.push(make('credit_card_statements', id, { credit_card_uuid: card, closing_date: dayValue(closing), due_date: dayValue(due), is_paid: false, is_dates_overridden: false, created_at: seconds() }));
+  return { id, due, closingMonth };
+}
+const cardOf = (g: Ground, id: string) => { const r = g.tables.credit_cards?.get(id); return { closes: num(r?.closing_day) || 1, due: num(r?.due_day) || 1 } as Card; };
+const statementOn = (g: Ground, card: string, date: string, out: Change[]) => statement(g, card, monthOf(statementDates(cardOf(g, card), date).closing), out);
+const onCard = (card: string, st: string): Row => ({ credit_card_uuid: card, statement_uuid: st, is_credit_card_statement: false });
+
+export function addTx(g: Ground, n: NewTx): Change[] {
+  const out: Change[] = [], first = monthOf(n.date), cents = Math.abs(n.cents);
+  if (n.wallet && n.wallet !== 'main') return [make('wallet_entries', fresh(), { wallet_uuid: n.wallet, kind: n.cents > 0 ? 'income' : 'expense', amount_minor: cents, date: dayValue(n.date), title: n.title, category: g.keyOf(n.cat), created_at: seconds() })];
+  const same: Row = { title: n.title, category: g.keyOf(n.cat), type: n.cents > 0 ? 'income' : 'expense', business_day_rule: 'exact' };
+  const when = (date: string): Row => ({ date: dayValue(date), budget_month_date: monthValue(monthOf(date)), unadjusted_date: dayValue(date), series_period: monthValue(monthOf(date)) });
+  if (n.mode === 'installments') {
+    const head = fresh(), plan = { original_amount: cents, total_installments: n.parts };
+    out.push(make('transactions', head, { ...same, title: `${n.title} - Installment Parent`, amount: 0, date: dayValue(n.date), budget_month_date: monthValue(first), is_recurring: false, has_installments: true, ...plan }));
+    const each = Math.floor(cents / n.parts);
+    let last: ReturnType<typeof statement> | undefined;
+    for (let k = 0; k < n.parts; k++) {
+      const date = dayIn(addMonths(first, k), dayOf(n.date));
+      // On a card, each part is on the statement after the one before, and counts on the day that one is due.
+      last = n.card ? (last ? statement(g, n.card, addMonths(last.closingMonth, 1), out) : statementOn(g, n.card, date, out)) : undefined;
+      out.push(make('transactions', derived(`installment|${head}|${k + 1}`), {
+        ...same, ...when(date), ...plan, amount: each + (k ? 0 : cents - each * n.parts), installment_number: k + 1, parent_transaction_uuid: head, is_recurring: false, has_installments: false,
+        ...(last ? { ...onCard(n.card!, last.id), date: dayValue(last.due), budget_month_date: monthValue(monthOf(last.due)) } : {}),
+      }));
+    }
+    return out;
+  }
+  const head = fresh(), row = (id: string, date: string, more: Row) => {
+    const st = n.card ? statementOn(g, n.card, date, out) : undefined;
+    out.push(make('transactions', id, { ...same, ...when(date), amount: cents, is_recurring: false, has_installments: false, ...(st ? onCard(n.card!, st.id) : {}), ...more }));
+  };
+  if (n.mode === 'once') { row(head, n.date, {}); return out; }
+  row(head, n.date, { is_recurring: true, parent_transaction_uuid: head });
+  const now = monthOf(g.today), end = addMonths(first > now ? first : now, AHEAD);
+  for (let m = addMonths(first, 1); m <= end; m = addMonths(m, 1)) row(derived(`txinstance|${head}|${yyyymm(m)}`), dayIn(m, dayOf(n.date)), { parent_transaction_uuid: head });
+  return out;
+}
+
+/** Changes one transaction only, also when it is part of a repeat. */
+export function editTx(g: Ground, id: string, to: TxEdit): Change[] {
+  const entry = g.tables.wallet_entries?.get(id);
+  if (entry) {
+    const v: Row = { ...(to.title != null ? { title: to.title } : {}), ...(to.cat != null ? { category: g.keyOf(to.cat) } : {}), ...(to.cents != null ? { amount_minor: Math.abs(to.cents), kind: to.cents > 0 ? 'income' : 'expense' } : {}), ...(to.date && to.date !== dayFrom(entry.date) ? { date: dayValue(to.date), ...(entry.unadjusted_date == null ? {} : { unadjusted_date: dayValue(to.date) }) } : {}) };
+    for (const f of Object.keys(v)) if (v[f] === (entry[f] ?? null)) delete v[f];
+    return Object.keys(v).length ? [change('wallet_entries', id, v)] : [];
+  }
+  const r = g.tables.transactions?.get(id);
+  if (!r) return [];
+  const out: Change[] = [], v: Row = {};
+  const put = (field: string, value: Value) => { if ((r[field] ?? null) !== value) v[field] = value; };
+  if (to.title != null) put('title', to.title);
+  if (to.cat != null) put('category', g.keyOf(to.cat));
+  if (to.cents != null) { put('amount', Math.abs(to.cents)); put('type', to.cents > 0 ? 'income' : 'expense'); }
+  const old = { date: dayFrom(r.date), card: str(r.credit_card_uuid) }, date = to.date ?? old.date, card = 'card' in to ? to.card ?? '' : old.card;
+  // The parts of a card purchase follow their statements, so their day and card stay.
+  if ((date !== old.date || card !== old.card) && !(old.card && num(r.installment_number))) {
+    if (date !== old.date) {
+      Object.assign(v, { date: dayValue(date), unadjusted_date: dayValue(date), budget_month_date: monthValue(monthOf(date)) });
+      if (!str(r.parent_transaction_uuid)) v.series_period = monthValue(monthOf(date));
+    }
+    if (card) Object.assign(v, onCard(card, statementOn(g, card, date, out).id)); else if (old.card) Object.assign(v, { credit_card_uuid: null, statement_uuid: null });
+  }
+  return Object.keys(v).length ? [...out, change('transactions', id, v)] : [];
+}
+
+export const setCategory = (g: Ground, ids: string[], cat: string): Change[] => ids.flatMap((id) => ['transactions', 'wallet_entries'].filter((t) => g.tables[t]?.has(id)).map((t) => change(t, id, { category: g.keyOf(cat) })));
+
+/** A rule is 1|group|unit|days|first day|last day|lane. It ends on `last`, unless it ended before. */
+function ended(rule: string, last: string) { const p = rule.split('|'); if (p.length < 7 || (p[5] && p[5] <= last)) return null; p[5] = last; return p.join('|'); }
+const dayBefore = (date: string) => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10).replaceAll('-', ''); };
+
+/** `stop`: these are the last months of a repeat, so it must not go on after them. */
+export function deleteTxs(g: Ground, ids: string[], stop: boolean): Change[] {
+  const all = g.tables.transactions ?? new Map<string, Row>(), entries = g.tables.wallet_entries ?? new Map<string, Row>();
+  // Both sides of a transfer go together.
+  const moves = new Set(ids.map((id) => str(all.get(id)?.wallet_transfer_uuid) || str(entries.get(id)?.transfer_uuid)).filter(Boolean));
+  const del = new Set([...ids.filter((id) => all.has(id)), ...[...all].filter(([, r]) => moves.has(str(r.wallet_transfer_uuid))).map(([id]) => id)]);
+  const out = [...new Set([...ids.filter((id) => entries.has(id)), ...[...entries].filter(([, r]) => moves.has(str(r.transfer_uuid))).map(([id]) => id)])].map((id) => gone('wallet_entries', id));
+  const ruleOf = (id: string) => str(all.get(id)?.repeat_rule), groupOf = (id: string) => ruleOf(id).split('|')[1] ?? '';
+  const ending = new Set(stop ? [...del].map(groupOf).filter(Boolean) : []);
+  // A row that leaves its rule is removed for good. One that keeps it means "not this month", so the phone never makes it again.
+  for (const id of del) out.push(ending.has(groupOf(id)) ? change('transactions', id, { parent_transaction_uuid: id, repeat_rule: null, _deleted: true }) : gone('transactions', id));
+  for (const group of ending) {
+    const last = dayBefore([...del].filter((id) => groupOf(id) === group).map((id) => dayFrom(all.get(id)!.unadjusted_date ?? all.get(id)!.date)).sort()[0]);
+    for (const [id] of all) { const rule = !del.has(id) && groupOf(id) === group ? ended(ruleOf(id), last) : null; if (rule) out.push(change('transactions', id, { repeat_rule: rule })); }
+  }
+  for (const head of new Set([...del].filter((id) => !ruleOf(id)).map((id) => str(all.get(id)!.parent_transaction_uuid) || id))) {
+    const left = [...all].filter(([id, r]) => id !== head && !del.has(id) && str(r.parent_transaction_uuid) === head), h = all.get(head);
+    if (!h) continue;
+    if (yes(h.has_installments)) { if (!left.length) out.push(gone('transactions', head)); continue; }
+    if (!del.has(head)) { if (stop && yes(h.is_recurring)) out.push(change('transactions', head, { is_recurring: false })); continue; }
+    // The first month goes, the others stay: the next month becomes the first one.
+    if (!left.length) continue;
+    const next = left.sort(([, a], [, b]) => num(a.series_period) - num(b.series_period))[0][0];
+    out.push(change('transactions', next, { is_recurring: !stop && yes(h.is_recurring), parent_transaction_uuid: next }));
+    for (const [id] of left) if (id !== next) out.push(change('transactions', id, { parent_transaction_uuid: next }));
+  }
+  return out;
+}
+
+/** `cents` null takes the allocation away. `later`: also in the months after `m`. */
+export function setAllocation(g: Ground, m: Month, cat: string, cents: number | null, later: boolean): Change[] {
+  const key = g.keyOf(cat), all = [...(g.tables.budget_allocations ?? [])].filter(([, r]) => str(r.category_key).replace(/^category\./, '') === key).map(([id, r]) => ({ id, r, m: monthFrom(r.month_date) }));
+  const here = all.filter((a) => a.m === m), after = later ? all.filter((a) => a.m > m) : [];
+  if (cents == null) {
+    const del = [...here, ...after], out = del.map((a) => (later && str(a.r.repeat_rule) ? change('budget_allocations', a.id, { repeat_rule: null, _deleted: true }) : gone('budget_allocations', a.id)));
+    const groups = new Set(later ? del.map((a) => str(a.r.repeat_rule).split('|')[1]).filter(Boolean) : []);
+    for (const a of all) { const rule = str(a.r.repeat_rule); if (a.m < m && groups.has(rule.split('|')[1])) { const next = ended(rule, dayBefore(`${m}-01`)); if (next) out.push(change('budget_allocations', a.id, { repeat_rule: next })); } }
+    if (later) for (const head of new Set(del.map((a) => str(a.r.parent_allocation_uuid)))) if (head && !del.some((a) => a.id === head) && g.tables.budget_allocations.has(head)) out.push(change('budget_allocations', head, { is_recurring: false }));
+    return out;
+  }
+  if (here.length) return [...here, ...after].filter((a) => num(a.r.allocated_amount) !== cents).map((a) => change('budget_allocations', a.id, { allocated_amount: cents }));
+  // A new repeat takes the place of what this category had planned later, like on the phone.
+  const head = fresh(), base = { category_key: key, allocated_amount: cents }, out = after.map((a) => gone('budget_allocations', a.id));
+  out.push(make('budget_allocations', head, { ...base, month_date: monthValue(m), is_recurring: later }));
+  const now = monthOf(g.today), end = addMonths(m > now ? m : now, AHEAD);
+  if (later) for (let k = addMonths(m, 1); k <= end; k = addMonths(k, 1)) out.push(make('budget_allocations', derived(`allocinstance|${head}|${yyyymm(k)}`), { ...base, month_date: monthValue(k), is_recurring: true, parent_allocation_uuid: head }));
+  return out;
+}
+
+export function setBudget(g: Ground, m: Month, cents: number): Change[] {
+  const old = [...(g.tables.budgets ?? [])].find(([, r]) => monthFrom(r.month_date) === m);
+  return [old ? change('budgets', old[0], { amount: cents }) : make('budgets', derived(`budget|${g.space}||${yyyymm(m)}`), { month_date: monthValue(m), amount: cents })];
+}
+
+export function addCard(g: Ground, c: Card): Change[] {
+  const others = [...(g.tables.credit_cards ?? [])], main = !!c.main || !others.length;
+  return [...(main ? others.filter(([, r]) => yes(r.is_default)).map(([id]) => change('credit_cards', id, { is_default: false })) : []),
+    make('credit_cards', fresh(), { name: c.name, last_four_digits: c.last4, card_brand: c.brand.toLowerCase() || 'other', closing_day: c.closes, due_day: c.due, credit_limit: c.limit || null, card_color: c.color, is_default: main, created_at: seconds() })];
+}
+export const pay = (id: string, cents: number, date: string): Change[] => [change('credit_card_statements', id, { is_paid: true, paid_amount: cents, paid_date: dayValue(date) })];
+export const unpay = (id: string): Change[] => [change('credit_card_statements', id, { is_paid: false, paid_amount: null, paid_date: null })];
+
+/** Between the main balance and another wallet, as WalletService.transfer: an ordinary row on the main side and an entry on the other. */
+export function transfer(main: string, wallet: { id: string; name: string; currency: string }, out: boolean, mainCents: number, walletCents: number, date: string, digits: (cur: string) => number): Change[] {
+  const id = fresh(), same = wallet.currency === main;
+  return [
+    make('transactions', fresh(), { title: `${out ? 'To' : 'From'} ${wallet.name}`, category: 'transfer', type: out ? 'expense' : 'income', amount: mainCents, date: dayValue(date), budget_month_date: monthValue(monthOf(date)), is_recurring: false, has_installments: false, business_day_rule: 'exact', unadjusted_date: dayValue(date), series_period: monthValue(monthOf(date)), wallet_transfer_uuid: id }),
+    make('wallet_entries', fresh(), { wallet_uuid: wallet.id, kind: out ? 'transfer_in' : 'transfer_out', amount_minor: walletCents, date: dayValue(date), transfer_uuid: id, counter_currency: main, counter_amount_minor: mainCents, rate_micros: Math.round((mainCents / walletCents) * 1e6 * 10 ** (digits(wallet.currency) - digits(main))), market_rate_micros: same ? 1e6 : null, created_at: seconds() }),
+  ];
+}
+
+/** What takes a list of changes back. A row that was made is deleted, a field that changed gets its old value. */
+export const reverse = (tables: Tables, changes: Change[]): Change[] => changes.map(({ t, id, v }) => {
+  const r = tables[t]?.get(id);
+  return r ? change(t, id, Object.fromEntries(Object.keys(v).map((f) => [f, f === '_deleted' ? false : r[f] ?? null]))) : gone(t, id);
+});

@@ -1,6 +1,6 @@
 // Asks Google for a key that can only open Nituva's own hidden folder in the person's Drive, and the family
-// group files that Nituva made or the person chose in Nituva. The web only reads them. The key
-// lasts about an hour and lives in this tab's memory. It never goes to our server.
+// group files that Nituva made or the person chose in Nituva. The key lasts about
+// an hour and lives in this tab's memory. It never goes to our server.
 import { initializeApp } from 'firebase/app';
 import { browserPopupRedirectResolver, GoogleAuthProvider, initializeAuth, inMemoryPersistence, signInWithPopup, signOut, type Auth } from 'firebase/auth';
 import { DriveError } from './drive';

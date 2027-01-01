@@ -1,6 +1,5 @@
 // Reads the copy that the phone apps keep in the person's own Google Drive (docs/sync-wire-format.md).
-// It only lists and downloads. Nothing here can create, change or delete a file, and nothing is kept
-// outside the memory of this tab.
+// It only lists and downloads: what saves is in save.ts. Nothing is kept outside the memory of this tab.
 
 export type Value = string | number | boolean | null;
 export type Row = Record<string, Value>;
@@ -9,16 +8,16 @@ export type Tables = Record<string, Map<string, Row>>;
 interface Change { t: string; id: string; v: Record<string, Value>; c: Record<string, string> }
 export interface DriveFile { id: string; name: string; createdTime?: string; appProperties?: Record<string, string> }
 /** One Nituva login that saved data in this Drive. */
-export interface Space { id: string; files: DriveFile[]; last: string; waiting: boolean; missing: number }
+export interface Space { id: string; files: DriveFile[]; last: string; waiting: boolean; missing: number; /** It began here, on the web, not on a phone. */ web: boolean; /** Changes when a phone starts the whole copy again. */ generation: string }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file' | 'group' | 'update' | 'waiting';
+export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file' | 'group' | 'update' | 'waiting' | 'exists' | 'full' | 'restarted';
 /** `detail` is Google's short reason, such as "403 accessNotConfigured". It never holds data. */
 export class DriveError extends Error { constructor(readonly why: Trouble, readonly detail = '') { super(why); } }
 const reason = (body: string) => /"reason":\s*"(\w+)"/.exec(body)?.[1] ?? '';
 
 export const API = 'https://www.googleapis.com/drive/v3/files';
-const CLOCK = /^(\d{16})-[0-9a-f]{4}-[0-9a-f]{8}$/;
+export const CLOCK = /^(\d{16})-[0-9a-f]{4}-[0-9a-f]{8}$/;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function get(url: string, token: string, fetcher: Fetch): Promise<string> {
@@ -54,6 +53,7 @@ export async function listFiles(token: string, fetcher: Fetch = fetch): Promise<
   return files;
 }
 
+export const generationOf = (files: DriveFile[]) => files.filter((f) => f.appProperties?.kind === 'generation').map((f) => `${(f.appProperties?.at ?? '0').padStart(16, '0')} ${f.appProperties?.generation ?? ''}`).sort().at(-1) ?? '';
 /** Groups the files by login, and keeps only what can be read: each device's files in order, with no gap. */
 export function spacesOf(files: DriveFile[]): Space[] {
   const out: Space[] = [];
@@ -67,13 +67,14 @@ export function spacesOf(files: DriveFile[]): Space[] {
       .sort((a, b) => (a.device < b.device ? -1 : a.device > b.device ? 1 : a.seq - b.seq));
     const last: Record<string, number> = {};
     const good = changes.filter((x) => { const n = last[x.device] ?? 0; if (x.seq !== n + 1 && x.seq !== n) return false; last[x.device] = x.seq; return true; });
-    const waiting = fresh?.appProperties?.ready === '0';
-    if (good.length || changes.length || waiting) out.push({ id, files: good.map((x) => x.f), last: changes.map((x) => x.f.createdTime ?? '').sort().at(-1) ?? '', waiting, missing: changes.length - good.length });
+    const waiting = fresh?.appProperties?.ready === '0', web = kind('owner').some((f) => f.appProperties?.from === 'web');
+    if (good.length || changes.length || waiting) out.push({ id, files: good.map((x) => x.f), last: changes.map((x) => x.f.createdTime ?? '').sort().at(-1) ?? '', waiting, missing: changes.length - good.length, web, generation: generationOf(mine) });
   }
   return out.sort((a, b) => b.last.localeCompare(a.last));
 }
 
-export async function readSpace(space: Space, token: string, onProgress: (done: number, all: number) => void, fetcher: Fetch = fetch): Promise<Tables> {
+export const readSpace = async (space: Space, token: string, onProgress: (done: number, all: number) => void, fetcher: Fetch = fetch): Promise<Tables> => merge(await readTexts(space, token, onProgress, fetcher));
+export async function readTexts(space: Space, token: string, onProgress: (done: number, all: number) => void, fetcher: Fetch = fetch): Promise<string[]> {
   const texts: string[] = new Array(space.files.length);
   let next = 0, done = 0;
   onProgress(0, texts.length);
@@ -85,16 +86,17 @@ export async function readSpace(space: Space, token: string, onProgress: (done: 
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  return merge(texts);
+  return texts;
 }
 
 /** When, and on which phone, each field of a row was last written. Needed to say who changed what in a group. */
 const clocks = new WeakMap<Row, Record<string, string>>();
 export const clocksOf = (row: Row) => clocks.get(row) ?? {};
 
-/** Field by field, the newest clock wins. The same rule as SyncFieldMerge.swift. */
-export function merge(files: string[]): Tables {
-  const tables: Record<string, Map<string, { v: Row; c: Record<string, string> }>> = {};
+type Timed = Record<string, Map<string, { v: Row; c: Record<string, string> }>>;
+/** Field by field, the newest clock wins. The same rule as SyncFieldMerge.swift. Deleted rows are still in. */
+export function mergeAll(files: string[]): Timed {
+  const tables: Timed = {};
   for (const text of files) {
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
@@ -113,7 +115,10 @@ export function merge(files: string[]): Tables {
       }
     }
   }
+  return tables;
+}
+export function merge(files: string[]): Tables {
   const out: Tables = {};
-  for (const [t, rows] of Object.entries(tables)) out[t] = new Map([...rows].filter(([, r]) => r.v._deleted !== true).map(([id, r]) => { clocks.set(r.v, r.c); return [id, r.v]; }));
+  for (const [t, rows] of Object.entries(mergeAll(files))) out[t] = new Map([...rows].filter(([, r]) => r.v._deleted !== true).map(([id, r]) => { clocks.set(r.v, r.c); return [id, r.v]; }));
   return out;
 }

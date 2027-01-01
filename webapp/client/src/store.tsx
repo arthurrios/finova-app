@@ -1,9 +1,12 @@
 // What the app knows while it is open: made-up data, kept only in this tab, or the person's real data,
-// kept only in memory and never changed.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// kept only in memory. Real data that began on the web can be changed: each change also goes to Google Drive.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx } from './model';
 import type { Opened, Place } from './door';
+import { digits, realData } from './real';
 import { sample, todayIso } from './sample';
+import type { Saving } from './save';
+import * as write from './write';
 
 export interface Me { id?: string; name: string; email: string; features: string[] }
 export type Layer =
@@ -23,16 +26,20 @@ function load(today: string): Data {
 }
 
 export interface Source { real: Opened | null; /** Back to the first page. Missing when the person only has made-up data. */ leave?: () => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void }
+const QUIET: Saving = { state: 'saved' };
+const never = () => () => {};
 const EDITS = ['tx', 'allocation', 'card', 'pay', 'transfer', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
-  const real = source.real;
+  const real = source.real, saver = real?.saver;
+  /** Made-up data, and real data that began on the web. */
+  const can = !real || !!saver;
   const [today] = useState(todayIso);
   const [data, setData] = useState(() => real?.data ?? load(today));
   const latest = useRef(data);
   const [month, setMonth] = useState<Month>(monthOf(today));
   const [layer, show] = useState<Layer | null>(null);
-  const setLayer = useCallback((l: Layer | null) => { if (!(real && l && EDITS.includes(l.kind))) show(l); }, [real]);
+  const setLayer = useCallback((l: Layer | null) => { if (can || !l || !EDITS.includes(l.kind)) show(l); }, [can]);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [hide, setHide] = useState(() => localStorage.getItem('hide') === '1');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') ?? 'system');
@@ -46,14 +53,23 @@ function useStoreValue(me: Me, source: Source) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  /** Every change goes through here, so every change can be undone. */
-  const change = useCallback((text: string, edit: (d: Data) => Data) => {
-    if (real) return;
-    const before = latest.current;
+  const saving = useSyncExternalStore(saver?.listen ?? never, () => saver?.status ?? QUIET);
+  /** Every change goes through here, so every change can be undone. `rows`: the same change for real data. */
+  const change = useCallback((text: string, edit: (d: Data) => Data, rows: (g: write.Ground) => write.Change[]) => {
     const put = (d: Data) => { latest.current = d; setData(d); };
+    if (real) {
+      if (!saver) return;
+      const keys = new Map(real.categories.map((c) => [c.name, c.key]));
+      const redo = () => put(realData(saver.tables, real.currency).data);
+      const back = saver.apply(rows({ tables: saver.tables, space: saver.space, today, keyOf: (c) => keys.get(c) ?? 'miscellaneous' }));
+      redo();
+      setToast(back.length ? { text, undo: () => { saver.apply(back); redo(); setToast(null); } } : null);
+      return;
+    }
+    const before = latest.current;
     put(edit(before));
     setToast({ text, undo: () => { put(before); setToast(null); } });
-  }, [real]);
+  }, [real, saver, today]);
 
   const derived = useMemo(() => {
     const main = data.wallets.find((w) => w.main)!;
@@ -74,11 +90,12 @@ function useStoreValue(me: Me, source: Source) {
         const last = n.mode === 'monthly' ? addMonths(first, HORIZON) : monthOf(n.date);
         for (let k = 0; addMonths(monthOf(n.date), k) <= last || k === 0; k++) rows.push({ ...base, id: crypto.randomUUID(), date: at(k), cents: n.cents, ...(n.mode === 'monthly' ? { repeats: true } : {}) });
       }
-      change(`“${n.title}” was added`, (d) => ({ ...d, txs: [...d.txs, ...rows] }));
+      change(`“${n.title}” was added`, (d) => ({ ...d, txs: [...d.txs, ...rows] }), (g) => write.addTx(g, n));
     },
-    editTx(id: string, to: Partial<Tx>) { change('Saved', (d) => ({ ...d, txs: d.txs.map((t) => (t.id === id ? { ...t, ...to } : t)) })); },
-    deleteTxs(ids: string[], text: string) { const gone = new Set(ids); change(text, (d) => ({ ...d, txs: d.txs.filter((t) => !gone.has(t.id)) })); },
-    setCategory(ids: string[], cat: string) { const some = new Set(ids); change(`Moved to ${cat}`, (d) => ({ ...d, txs: d.txs.map((t) => (some.has(t.id) ? { ...t, cat } : t)) })); },
+    editTx(id: string, to: Partial<Tx>) { change('Saved', (d) => ({ ...d, txs: d.txs.map((t) => (t.id === id ? { ...t, ...to } : t)) }), (g) => write.editTx(g, id, to)); },
+    /** `stop`: this and all later months of a repeat. */
+    deleteTxs(ids: string[], text: string, stop = false) { const gone = new Set(ids); change(text, (d) => ({ ...d, txs: d.txs.filter((t) => !gone.has(t.id)) }), (g) => write.deleteTxs(g, ids, stop)); },
+    setCategory(ids: string[], cat: string) { const some = new Set(ids); change(`Moved to ${cat}`, (d) => ({ ...d, txs: d.txs.map((t) => (some.has(t.id) ? { ...t, cat } : t)) }), (g) => write.setCategory(g, ids, cat)); },
     setAllocation(m: Month, cat: string, cents: number | null, later: boolean) {
       change(cents == null ? `${cat} was removed from the plan` : 'Saved', (d) => {
         const allocations = { ...d.allocations };
@@ -88,24 +105,37 @@ function useStoreValue(me: Me, source: Source) {
           allocations[k] = cents == null ? rest : { ...rest, [cat]: cents };
         }
         return { ...d, allocations };
-      });
+      }, (g) => write.setAllocation(g, m, cat, cents, later));
     },
-    setBudget(m: Month, cents: number) { change('Saved', (d) => ({ ...d, budgets: { ...d.budgets, [m]: cents } })); },
-    setTag(id: string, cats: string[]) { change('Saved', (d) => ({ ...d, tags: d.tags.map((t) => ({ ...t, cats: t.id === id ? cats : t.cats.filter((c) => !cats.includes(c)) })) })); },
-    addCard(card: Card) { change(`${card.name} was added`, (d) => ({ ...d, cards: [...(card.main ? d.cards.map((c) => ({ ...c, main: false })) : d.cards), card] })); },
-    pay(id: string, date: string) { change('Saved', (d) => ({ ...d, paid: { ...d.paid, [id]: date } })); },
-    unpay(id: string) { change('Saved', (d) => { const { [id]: _gone, ...paid } = d.paid; return { ...d, paid }; }); },
+    setBudget(m: Month, cents: number) { change('Saved', (d) => ({ ...d, budgets: { ...d.budgets, [m]: cents } }), (g) => write.setBudget(g, m, cents)); },
+    setTag(id: string, cats: string[]) { change('Saved', (d) => ({ ...d, tags: d.tags.map((t) => ({ ...t, cats: t.id === id ? cats : t.cats.filter((c) => !cats.includes(c)) })) }), () => []); },
+    addCard(card: Card) { change(`${card.name} was added`, (d) => ({ ...d, cards: [...(card.main ? d.cards.map((c) => ({ ...c, main: false })) : d.cards), card] }), (g) => write.addCard(g, card)); },
+    pay(id: string, date: string, cents: number) { change('Saved', (d) => ({ ...d, paid: { ...d.paid, [id]: date } }), () => write.pay(id, cents, date)); },
+    unpay(id: string) { change('Saved', (d) => { const { [id]: _gone, ...paid } = d.paid; return { ...d, paid }; }, () => write.unpay(id)); },
     transfer(from: string, to: string, sent: number, received: number, date: string) {
       change('Transfer saved', (d) => {
         const name = (w: string) => d.wallets.find((x) => x.id === w)!.name;
         const base = { date, cat: 'Travel', transfer: true };
         return { ...d, txs: [...d.txs, { ...base, id: crypto.randomUUID(), title: `${name(from)} to ${name(to)}`, cents: -sent, wallet: from }, { ...base, id: crypto.randomUUID(), title: `From ${name(from)}`, cents: received, wallet: to }] };
+      }, () => {
+        const main = latest.current.wallets.find((w) => w.main)!, out = from === main.id, w = latest.current.wallets.find((x) => x.id === (out ? to : from))!;
+        return write.transfer(main.currency, w, out, out ? sent : received, out ? received : sent, date, digits);
       });
     },
-    reset() { change('Made-up data is back to the start', () => sample(today)); },
-  }), [change, first, today]);
+    async takeBack() {
+      if (!saver || !real) return;
+      try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
+    },
+    reset() { change('Made-up data is back to the start', () => sample(today), () => []); },
+  }), [change, first, today, saver, real]);
 
-  return { me, real, leave: source.leave, places: source.places ?? [], goTo: source.goTo, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, ...derived, plan: monthPlan, ...actions };
+  /** Waits for the last changes to be in Google Drive first. */
+  const leave = source.leave && (async () => {
+    if (saver?.unsent) await saver.send();
+    if (saver?.unsent && !(saver.status.state === 'stopped' && saver.status.why === 'restarted')) { setToast({ text: 'The last changes are not saved yet. Save them first.' }); return; }
+    source.leave!();
+  });
+  return { me, real, can, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

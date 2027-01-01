@@ -49,7 +49,7 @@ export function Home() {
   const history = useHistory(addMonths(monthOf(s.today), -1), 6).filter((h) => h.budget);
   const good = history.filter((h) => h.used <= h.budget).length, used = history.map((h) => h.used), top = Math.max(...used, 1);
   return <>
-    {s.real && <CopyNote />}
+    {s.real && !s.own && <CopyNote />}
     <div className="cols hm"><MonthCard /><BudgetCard /></div>
     <div className="cols">
       <Panel title="Transactions" n={inMonth.length} end={<Link to="/transactions">See all</Link>}>
@@ -86,7 +86,7 @@ export function Transactions({ text, setText }: { text: string; setText: (t: str
   const end = [...s.rows].reverse().find((t) => monthOf(t.date) <= s.month)?.after ?? s.main.opening;
   const active = [filter.type !== 'all', filter.cat, filter.method !== 'all', filter.repeats, filter.installments, filter.unplanned].filter(Boolean).length;
   const filtered = active > 0 || !!text;
-  const can = s.real ? [] : list.filter((t) => !t.statement && !t.transfer && !t.whole);
+  const free = (t: (typeof list)[number]) => s.can && !t.statement && !t.transfer && !t.whole && !(s.own && t.locked), can = list.filter(free);
   const chosen = list.filter((t) => picked.has(t.id));
   const toggle = (id: string, on: boolean) => setPicked((p) => { const n = new Set(p); if (on) n.add(id); else n.delete(id); return n; });
   const set = (f: Partial<Filter>) => setFilter((x) => ({ ...x, ...f }));
@@ -110,8 +110,8 @@ export function Transactions({ text, setText }: { text: string; setText: (t: str
         <div className="row"><div className="sp"><div className="xs mut">Filtered total</div><Money c={sum(list)} className={sum(list) < 0 ? 'rd' : 'gr'} /></div><Button look="sm" onClick={() => setAsking(false)}>Done</Button></div></Popover>}
     </div>
     {!list.length ? <div className="card"><Empty>{filtered ? 'Nothing matches these filters.' : `No transactions in ${monthName(s.month)} yet.`}</Empty></div> : <>
-      <div className="card scr hide-s" style={{ flex: 'none' }}><table className="tb" style={{ minWidth: 720 }}><thead><tr><th style={{ width: s.real ? 12 : 40 }}>{!s.real && <Check label="Select all" on={can.length > 0 && can.every((t) => picked.has(t.id))} onChange={(on) => setPicked(new Set(on ? can.map((t) => t.id) : []))} />}</th><th scope="col" style={{ width: s.real?.people.length ? 120 : 88 }}>Day</th><th scope="col">Transaction</th><th scope="col" className="hide-m">Category</th><th scope="col" className="r">Amount</th>{!filtered && <th scope="col" className="r">Balance after</th>}</tr></thead>
-        <tbody>{list.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{!s.real && !t.statement && !t.transfer && !t.whole && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}><span className="row g8">{!!s.real?.people.length && <span style={{ width: 24, display: 'inline-flex' }}><By t={t} s={24} /></span>}<span>{monthShort(s.month)} {dayOf(t.date)}</span></span></td>
+      <div className="card scr hide-s" style={{ flex: 'none' }}><table className="tb" style={{ minWidth: 720 }}><thead><tr><th style={{ width: s.can ? 40 : 12 }}>{s.can && <Check label="Select all" on={can.length > 0 && can.every((t) => picked.has(t.id))} onChange={(on) => setPicked(new Set(on ? can.map((t) => t.id) : []))} />}</th><th scope="col" style={{ width: s.real?.people.length ? 120 : 88 }}>Day</th><th scope="col">Transaction</th><th scope="col" className="hide-m">Category</th><th scope="col" className="r">Amount</th>{!filtered && <th scope="col" className="r">Balance after</th>}</tr></thead>
+        <tbody>{list.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{free(t) && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}><span className="row g8">{!!s.real?.people.length && <span style={{ width: 24, display: 'inline-flex' }}><By t={t} s={24} /></span>}<span>{monthShort(s.month)} {dayOf(t.date)}</span></span></td>
           <td><div className="row"><Box {...look(t.cat, t.transfer)} off={t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned)} /><button type="button" className="b" style={{ textAlign: 'left' }}>{t.title}</button>{t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}</div></td>
           <td className="mut hide-m">{t.transfer ? 'Transfer' : t.cat}{t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned) && <span className="xs"> (no allocation)</span>}</td><td className="r"><span className="row g8" style={{ justifyContent: 'flex-end' }}>{t.fx && <span className="xs mut v n" title={`Received in ${t.fx.cur}`}>{cash(t.fx.cents, t.fx.cur)}</span>}<Money c={t.cents} /><Arrow up={t.cents > 0} /></span></td>{!filtered && <td className="r mut">{t.card ? <span className="xs">On the card</span> : <Money c={t.after} className="n" sign />}</td>}</tr>)}</tbody></table></div>
       <div className="card only-s" style={{ flexDirection: 'column', flex: 'none' }}>{list.map((t) => <TxRow key={t.id} t={t} />)}</div></>}
@@ -138,7 +138,7 @@ function Plan() {
   return <div className="cols mr"><div className="col g20">{groups.map((g) => <section className="card" key={g.name}><div className="ch"><span className="dot" style={{ background: g.color }} /><h2 className="cap">{g.name}</h2><span className="count">{g.list.length}</span><span className="sp" /><span className="xs mut v n">{cash(sum(g.list.map((a) => a.used)))} / {cash(sum(g.list.map((a) => a.planned)))}</span></div>
     {g.list.map((a) => <PlanRow key={a.cat} cat={a.cat}><Box {...look(a.cat)} /><span className="tx" style={{ flex: '1 0 130px' }}><b>{a.cat}</b>{s.data.about?.[s.month]?.[a.cat]?.every && <span className="xs mut">{s.data.about[s.month][a.cat].every}</span>}<span className="xs mut only-s v n">{cash(a.used)} / {cash(a.planned)}</span></span><span className="hide-s" style={{ flex: '0 1 200px', minWidth: 60 }}><Bar part={a.planned ? a.used / a.planned : 2} /></span><span className="xs mut v n hide-s" style={{ width: 140, textAlign: 'right' }}>{cash(a.used)} / {cash(a.planned)}</span><span style={{ minWidth: 96, textAlign: 'right' }}><Money c={a.planned - a.used} /></span><Arrow up={a.planned >= a.used} /></PlanRow>)}</section>)}
     {!groups.length && <div className="card"><Empty>No allocations in {monthName(s.month)} yet.</Empty></div>}</div>
-    <div className="col g20"><BudgetCard />{without.length > 0 && <Panel title="Repeating, no allocation" n={without.length} end={<Money c={sum(without.map((m) => m.cents))} />}>{without.map((m) => <MissingRow key={m.key} m={m} />)}</Panel>}{outside.length > 0 && <Panel title="Spent outside the plan" n={outside.length} end={<Money c={sum(outside.map((o) => o.used))} />}>{outside.map((o) => <div className="li" key={o.cat}><Box {...look(o.cat)} off /><span className="tx"><b>{o.cat}</b><span className="xs mut">No allocation</span></span><Money c={o.used} />{!s.real && <button type="button" className="lk" onClick={() => s.open({ kind: 'allocation', cat: o.cat })}>Create</button>}</div>)}</Panel>}</div></div>;
+    <div className="col g20"><BudgetCard />{without.length > 0 && <Panel title="Repeating, no allocation" n={without.length} end={<Money c={sum(without.map((m) => m.cents))} />}>{without.map((m) => <MissingRow key={m.key} m={m} />)}</Panel>}{outside.length > 0 && <Panel title="Spent outside the plan" n={outside.length} end={<Money c={sum(outside.map((o) => o.used))} />}>{outside.map((o) => <div className="li" key={o.cat}><Box {...look(o.cat)} off /><span className="tx"><b>{o.cat}</b><span className="xs mut">No allocation</span></span><Money c={o.used} />{s.can && <button type="button" className="lk" onClick={() => s.open({ kind: 'allocation', cat: o.cat })}>Create</button>}</div>)}</Panel>}</div></div>;
 }
 function History() {
   const s = useStore();
@@ -164,16 +164,18 @@ function History() {
 function Monthly() {
   const s = useStore();
   const now = monthOf(s.today);
-  const months = Object.keys(s.data.budgets).sort();
+  // Someone new has no budget yet, so this month and the next ones are always here to fill in.
+  const months = [...new Set([...Object.keys(s.data.budgets), ...(s.can ? Array.from({ length: 6 }, (_, k) => addMonths(now, k)) : [])])].sort();
   const row = (m: Month) => { const p = planOf(s.data, m, s.main.id); return <MonthlyRow key={`${m}${p.budget}`} m={m} used={p.spent} budget={p.budget} now={m === now} />; };
-  return <>{!s.real && <div className="bn m"><span className="acc"><Icon n="info" /></span><span className="sp">Click an amount to change it. Press Enter to save.</span></div>}
+  return <>{s.can && <div className="bn m"><span className="acc"><Icon n="info" /></span><span className="sp">Click an amount to change it. Press Enter to save.</span></div>}
     <div className="card scr"><table className="tb" style={{ minWidth: 520 }}><thead><tr><th scope="col">Month</th><th scope="col">Budget</th><th scope="col">Spent</th><th scope="col" className="hide-s">Progress</th></tr></thead><tbody>{months.map(row)}</tbody></table></div></>;
 }
 function MonthlyRow({ m, used, budget, now }: { m: Month; used: number; budget: number; now: boolean }) {
   const s = useStore();
-  const [text, setText] = useState(plain(budget));
-  const save = () => { const c = parseMoney(text); if (c && c !== budget) s.setBudget(m, c); else setText(plain(budget)); };
-  return <tr className={now ? 'sel' : ''}><td><span className="row g8 nw">{monthName(m)} {m.slice(0, 4)}{now && <span className="pill a hide-s">In progress</span>}</span></td><td>{s.real ? <Money c={budget} /> : <span className="in" style={{ height: 40, width: 132 }}><span className="mut">{sign()}</span><input className="v" inputMode="decimal" aria-label={`Budget for ${monthName(m)} ${m.slice(0, 4)}`} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setText(plain(budget)); }} /></span>}</td><td className="mut">{used ? <Money c={used} className="n" /> : 'Nothing yet'}</td><td className="hide-s"><Bar part={budget ? used / budget : 0} /></td></tr>;
+  const was = budget ? plain(budget) : '';
+  const [text, setText] = useState(was);
+  const save = () => { const c = parseMoney(text); if (c && c !== budget) s.setBudget(m, c); else setText(was); };
+  return <tr className={now ? 'sel' : ''}><td><span className="row g8 nw">{monthName(m)} {m.slice(0, 4)}{now && <span className="pill a hide-s">In progress</span>}</span></td><td>{!s.can ? <Money c={budget} /> : <span className="in" style={{ height: 40, width: 132 }}><span className="mut">{sign()}</span><input className="v" inputMode="decimal" aria-label={`Budget for ${monthName(m)} ${m.slice(0, 4)}`} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setText(was); }} placeholder="0.00" /></span>}</td><td className="mut">{used ? <Money c={used} className="n" /> : 'Nothing yet'}</td><td className="hide-s"><Bar part={budget ? used / budget : 0} /></td></tr>;
 }
 function Tags() {
   const s = useStore();
@@ -192,7 +194,7 @@ export function Cards() {
   const [show, setShow] = useState<'due' | 'all'>('due');
   const list = s.statements.filter((x) => (show === 'all' ? true : x.status === 'Awaiting Payment' || x.status === 'Overdue' || (x.status === 'Open' && x.closing <= addMonths(monthOf(s.today), 1) + '-31')));
   if (show === 'due') list.reverse();
-  return <><div className="cols c3">{s.data.cards.filter((c) => !c.gone).map((c) => <div key={c.id}><CardFace {...c} /><p className="mut" style={{ marginTop: 10 }}>Closes: {c.closes} · Due: {c.due}{c.limit ? <> · Limit: <span className="v n">{round(c.limit)}</span></> : ''}</p></div>)}{!s.real && <button type="button" onClick={() => s.open({ kind: 'card' })} style={{ height: 190, border: '1px dashed var(--g400)', borderRadius: 12, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }} className="b acc"><Icon n="plus" s={24} />Add Credit Card</button>}</div>
+  return <><div className="cols c3">{s.data.cards.filter((c) => !c.gone).map((c) => <div key={c.id}><CardFace {...c} /><p className="mut" style={{ marginTop: 10 }}>Closes: {c.closes} · Due: {c.due}{c.limit ? <> · Limit: <span className="v n">{round(c.limit)}</span></> : ''}</p></div>)}{s.can && <button type="button" onClick={() => s.open({ kind: 'card' })} style={{ height: 190, border: '1px dashed var(--g400)', borderRadius: 12, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }} className="b acc"><Icon n="plus" s={24} />Add Credit Card</button>}</div>
     <Panel title="Statements" n={list.length} end={<Seg label="Which statements" value={show} onChange={setShow} options={[['due', 'To pay'], ['all', 'All']]} />}>{list.length ? <div className="scr"><table className="tb" style={{ minWidth: 560 }}><thead><tr><th scope="col">Card</th><th scope="col">Due date</th><th scope="col" className="hide-s">Transactions</th><th scope="col">Status</th><th scope="col" className="r">Total</th></tr></thead><tbody>{list.map((x) => <tr key={x.id} className="hit" onClick={() => go(`/cards/${x.id}`)}><td><button type="button" className="b">{x.card.name}</button></td><td>{dateLabel(x.due)}</td><td className="mut hide-s">{x.txs.length}</td><td><span className={`pill ${LOOK[x.status]}`}>{x.status}</span></td><td className="r"><Money c={x.charged} /></td></tr>)}</tbody></table></div> : <Empty>Nothing to pay.</Empty>}</Panel></>;
 }
 export function StatementScreen({ id }: { id: string }) {
@@ -203,7 +205,7 @@ export function StatementScreen({ id }: { id: string }) {
   const list = oldest ? x.txs : [...x.txs].reverse();
   const planned = x.paidOn;
   return <div className="cols ml"><div className="col g20"><CardFace {...x.card} /><div className="card"><Facts rows={[['Closing Date', dateLabel(x.closing)], ['Due Date', dateLabel(x.due)], ['Status', <span className={`pill ${LOOK[x.status]}`}>{x.status}</span>], ...(planned ? [[x.status === 'Paid' ? 'Paid on' : 'Scheduled for', dateLabel(planned)] as [string, string]] : []), ...(x.total !== x.charged ? [['Credit from earlier statements', <Money c={x.charged - x.total} sign />] as [string, ReactNode]] : []), ['Total', <Money c={x.charged} />]]} /></div>
-    {s.real ? null : planned ? <Button look="w o" onClick={() => s.unpay(id)}>{x.status === 'Paid' ? 'Mark as not paid' : 'Cancel the schedule'}</Button> : <Button look="w" onClick={() => s.open({ kind: 'pay', id })}>Pay Statement</Button>}</div>
+    {!s.can ? null : planned ? <Button look="w o" onClick={() => s.unpay(id)}>{x.status === 'Paid' ? 'Mark as not paid' : 'Cancel the schedule'}</Button> : <Button look="w" onClick={() => s.open({ kind: 'pay', id })}>Pay Statement</Button>}</div>
     <Panel title="Transactions" n={x.txs.length} end={<button type="button" className="lk" onClick={() => setOldest(!oldest)}>{oldest ? 'Oldest first' : 'Newest first'}</button>}>{list.map((t) => <TxRow key={t.id} t={t} full />)}</Panel></div>;
 }
 
@@ -233,17 +235,25 @@ export function WalletScreen({ id }: { id: string }) {
     <Panel title="Latest transactions" n={rows.length}>{rows.map((t) => <TxRow key={t.id} t={t} full cur={w.currency} />)}</Panel></div>;
 }
 
+/** The way back: what the phones had, without anything the web did. */
+function TakeBack() {
+  const s = useStore(), [step, setStep] = useState<'' | 'ask' | 'busy'>('');
+  return <div className="bn lines" style={{ margin: '0 20px 16px' }}><span className="acc"><Icon n="history" /></span><span className="sp"><b>Take back everything the web changed</b><span className="mut" style={{ display: 'block' }}>Your data goes back to what your phones saved. What you add on a phone stays.</span>
+    <span className="row g8" style={{ marginTop: 10 }}>{step === 'ask' ? <><Button look="sm r" onClick={async () => { setStep('busy'); await s.takeBack(); setStep(''); }}>Yes, take it all back</Button><Button look="sm q" onClick={() => setStep('')}>Cancel</Button></> : <Button look="sm o" disabled={step === 'busy'} onClick={() => setStep('ask')}>{step === 'busy' ? 'Taking it back…' : 'Take back'}</Button>}</span></span></div>;
+}
 const clock = (d: Date) => d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 export function Settings({ logout }: { logout: () => void }) {
   const s = useStore();
-  const keys = [...(s.real ? [] : [['New transaction', 'N']]), ['Search', '/'], ['Previous and next month', ''], ['Hide values', 'H']];
+  const keys = [...(s.can ? [['New transaction', 'N']] : []), ['Search', '/'], ['Previous and next month', ''], ['Hide values', 'H']];
   return <div className="col g20" style={{ maxWidth: 720 }}>
     <div className="card pad row"><span className="ini" style={{ width: 56, height: 56, fontSize: 28 }}>{s.me.name[0]?.toUpperCase()}</span><div className="sp" style={{ minWidth: 0 }}><b className="t-md">{s.me.name}</b><p className="mut" style={{ overflowWrap: 'anywhere' }}>{s.me.email} · signed in with Google</p></div></div>
     <PeopleCard />
-    {s.real ? <Panel title="Your data from Google Drive" end={<span className="pill m">Only viewing</span>}>
-      <Facts rows={[['Showing', s.real.place.name], ['Read at', clock(s.real.readAt)], ['Last change sent by a phone', s.real.sentAt ? clock(new Date(s.real.sentAt)) : 'Unknown'], ['Transactions', s.real.counts.transactions.toLocaleString('en-US')], ['Currency', s.real.currencyKnown ? s.main.currency : `${s.main.currency} (no phone saved it, so this is a guess)`]]} />
+    {s.real ? <Panel title={s.own ? 'Your data in Google Drive' : 'Your data from Google Drive'} end={s.own ? undefined : <span className="pill m">Only viewing</span>}>
+      <Facts rows={[['Showing', s.real.place.name], ['Read at', clock(s.real.readAt)], [s.own ? 'Last change before that' : 'Last change sent by a phone', s.real.sentAt ? clock(new Date(s.real.sentAt)) : 'Unknown'], ['Transactions', s.real.counts.transactions.toLocaleString('en-US')], ['Currency', s.real.currencyKnown ? s.main.currency : `${s.main.currency} (no phone saved it, so this is a guess)`]]} />
       {s.real.missing > 0 && <p className="mut pad" style={{ paddingTop: 0 }}>{s.real.missing} {s.real.missing === 1 ? 'file' : 'files'} could not be read yet, so some changes may be missing.</p>}
-      <p className="xs mut" style={{ padding: '0 20px 16px' }}>Not here yet: allocation tags. To see newer changes, connect again.</p>
+      {s.own && <p className="mut" style={{ padding: '0 20px 12px' }}>To use the same data on a phone, sign in to Nituva there with this same Google account, then connect Google Drive in Settings, Sync.</p>}
+      <p className="xs mut" style={{ padding: '0 20px 16px' }}>Not here yet: allocation tags{s.own ? ', other wallets' : ''}. To see newer changes from a phone, connect again.</p>
+      {s.own && s.real.place.kind === 'personal' && !s.real.place.space.web && <TakeBack />}
       <div className="row wrap" style={{ padding: '0 20px 20px' }}><Button look="sm" icon="refresh-cw" onClick={s.leave}>Connect again</Button><Button look="sm q" icon="cloud-off" onClick={s.leave}>Close my data</Button></div></Panel>
       : <><div className="bn a"><span className="am"><Icon n="flask-conical" s={22} /></span><div className="sp"><b>This is a private test with made-up data</b><p className="mut">What you change stays in this tab and goes away when you close it.</p></div><Button look="sm q" icon="refresh-cw" onClick={s.reset}>Start again</Button></div>
       {s.leave && <div className="card pad row wrap"><span className="acc"><Icon n="cloud" /></span><div className="sp"><b>See your own data</b><p className="mut">Open the copy your phone keeps in Google Drive, only for viewing.</p></div><Button look="sm" onClick={s.leave}>Connect Google Drive</Button></div>}</>}

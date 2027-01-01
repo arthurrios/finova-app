@@ -36,6 +36,10 @@ export interface Tx {
   early?: boolean;
   /** How often it repeats, in words. Real data only. */
   every?: string;
+  /** Real data: why this row is changed on the phone, not here. */
+  locked?: string;
+  /** Real data: its amount follows an exchange rate, so the phone changes it. */
+  rated?: boolean;
   /** In a family group: who added it, and who changed what. */
   log?: Log;
   /** One side of money moved between Personal and a family group. Unlike `transfer`, it counts. */
@@ -239,15 +243,18 @@ export function matches(t: Tx, f: Filter, planned: Record<string, number>) {
   return !f.text || `${t.title} ${t.cat}`.toLowerCase().includes(f.text.toLowerCase());
 }
 
+let decimals = 2;
+/** How many digits the main currency has after the point. Yen has none. */
+export const setDecimals = (n: number) => { decimals = n; };
 /** "1,234.5" or "1234,50" to cents. null = not an amount. */
-export function parseMoney(text: string): number | null {
+export function parseMoney(text: string, digits = decimals): number | null {
   const clean = text.replace(/[^\d.,]/g, '');
   const at = Math.max(clean.lastIndexOf('.'), clean.lastIndexOf(','));
   // A last group of exactly three digits is thousands: 1,234 is one thousand two hundred thirty-four.
-  const decimals = at >= 0 && clean.length - at - 1 !== 3;
-  const whole = (decimals ? clean.slice(0, at) : clean).replace(/[.,]/g, '');
-  const part = decimals ? clean.slice(at + 1).slice(0, 2).padEnd(2, '0') : '00';
-  if (!whole && !decimals) return null;
+  const pointed = at >= 0 && clean.length - at - 1 !== 3;
+  const whole = (pointed ? clean.slice(0, at) : clean).replace(/[.,]/g, '');
+  const part = (pointed ? clean.slice(at + 1) : '').slice(0, digits).padEnd(digits, '0');
+  if (!whole && !pointed) return null;
   const cents = Number((whole || '0') + part);
   return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
 }

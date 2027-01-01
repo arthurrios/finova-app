@@ -43,6 +43,10 @@ People with `drive` in their `features` get a first page that connects Google Dr
 - `client/src/drive.ts` lists, downloads and merges (`docs/sync-wire-format.md`). `client/src/real.ts` turns the tables into what the screens read and names the Swift rule behind each step. `client/src/google.ts` opens Google's window.
 - Lists use `listed` in `model.ts` (the phone's `MonthList.swift` and `WalletSplit.swift` rules); balances use `ledger`. Never mix them: a row can count without being listed, and a card purchase is listed without counting.
 - Family groups: a group is here when its owner keeps it in Google Drive too and the phone wrote a `group-access` record in this person's hidden folder. `client/src/group.ts` opens it (`docs/sync-wire-format.md`, "A group on the website"); its keys stay in memory. Personal and a group are separate data, so their numbers differ. `group-in-drive.test.json` is the phone side's made-up sample.
+- Saving (feature `save`, next to `drive` in the same `features` array; without it everything stays read only). Personal only, not groups. `client/src/write.ts` holds the rules and returns changes, `client/src/save.ts` sends them as new change files with their own device id and `from: 'web'` in the file's properties. Files a phone made are never changed or deleted. An empty Drive shows `client/src/start.tsx` first, so a person can begin on the web.
+- The way back: Settings, "Take back everything the web changed" writes new changes that put the phones' values back.
+- Shown but not changeable on the web: split incomes, family transfers, installments paid early, adjustments of a wallet, and the value of a foreign amount.
+- Checked with the Android app's own sync code on made-up data: nothing skipped, nothing doubled. NOT TESTED: saving with real Google, and on an iPhone.
 - NOT TESTED with Google yet: if `drive.file` on the web opens group files that the iPhone app made. If not, the page says so and Personal still opens; the next step would be Google's file picker.
 - Home says which data is open and when a phone last sent it.
 - The key lasts about an hour and is gone after a reload, so the person connects again.

@@ -1,5 +1,6 @@
 // Small building blocks shared by every screen.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { setDecimals } from './model';
 import { useLeave } from './motion';
 import icons from './icons.json';
 
@@ -17,7 +18,7 @@ export const Mark = ({ s = 28 }: { s?: number }) => (
 
 /** The main currency of what is on the screen. Set when the data is chosen, before anything is drawn. */
 let base = 'USD';
-export const showIn = (currency: string) => { base = currency; };
+export const showIn = (currency: string) => { base = currency; setDecimals(money(currency).digits); };
 const made = new Map<string, { sign: string; digits: number; f: Intl.NumberFormat }>();
 function money(cur: string) {
   let m = made.get(cur);
@@ -29,6 +30,7 @@ function money(cur: string) {
   return m;
 }
 export const sign = (cur = base) => money(cur).sign;
+export const decimalsOf = (cur: string) => money(cur).digits;
 export const plain = (cents: number, cur = base) => money(cur).f.format(Math.abs(cents) / 10 ** money(cur).digits);
 export const cash = (cents: number, cur = base) => sign(cur) + plain(cents, cur);
 /** An amount of another currency in the main one. */
