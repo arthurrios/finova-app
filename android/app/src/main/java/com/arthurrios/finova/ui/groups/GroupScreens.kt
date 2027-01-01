@@ -483,7 +483,7 @@ fun GroupDetailsContent(
                     val access = family.access[row.uid]
                     FamilyFaceItem(
                         row.uid, if (row.isMe) stringResource(R.string.family_people_you) else row.name.substringBefore(' '),
-                        if (access != null && !row.isOwner) presetName(access) else text(row.role), faces.photo(row.uid),
+                        if (access != null && !row.isOwner) presetName(access) else text(row.role), faces.photo(row.uid), row.initials,
                     )
                 },
                 selected = null, onAdd = onInvite,
