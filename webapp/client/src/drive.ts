@@ -7,21 +7,21 @@ export type Row = Record<string, Value>;
 /** Table to row id to fields. Deleted rows are already out. */
 export type Tables = Record<string, Map<string, Row>>;
 interface Change { t: string; id: string; v: Record<string, Value>; c: Record<string, string> }
-interface DriveFile { id: string; name: string; createdTime?: string; appProperties?: Record<string, string> }
+export interface DriveFile { id: string; name: string; createdTime?: string; appProperties?: Record<string, string> }
 /** One Nituva login that saved data in this Drive. */
 export interface Space { id: string; files: DriveFile[]; last: string; waiting: boolean; missing: number }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file';
+export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file' | 'group' | 'update' | 'waiting';
 /** `detail` is Google's short reason, such as "403 accessNotConfigured". It never holds data. */
 export class DriveError extends Error { constructor(readonly why: Trouble, readonly detail = '') { super(why); } }
 const reason = (body: string) => /"reason":\s*"(\w+)"/.exec(body)?.[1] ?? '';
 
-const API = 'https://www.googleapis.com/drive/v3/files';
+export const API = 'https://www.googleapis.com/drive/v3/files';
 const CLOCK = /^(\d{16})-[0-9a-f]{4}-[0-9a-f]{8}$/;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function get(url: string, token: string, fetcher: Fetch): Promise<string> {
+export async function get(url: string, token: string, fetcher: Fetch): Promise<string> {
   for (let tries = 0; ; tries++) {
     let detail = 'no answer';
     try {
@@ -40,7 +40,9 @@ async function get(url: string, token: string, fetcher: Fetch): Promise<string> 
   }
 }
 
-export async function findSpaces(token: string, fetcher: Fetch = fetch): Promise<Space[]> {
+export const findSpaces = async (token: string, fetcher: Fetch = fetch): Promise<Space[]> => spacesOf(await listFiles(token, fetcher));
+
+export async function listFiles(token: string, fetcher: Fetch = fetch): Promise<DriveFile[]> {
   const files: DriveFile[] = [];
   let page = '';
   do {
@@ -49,7 +51,7 @@ export async function findSpaces(token: string, fetcher: Fetch = fetch): Promise
     files.push(...(r.files ?? []));
     page = r.nextPageToken ?? '';
   } while (page);
-  return spacesOf(files);
+  return files;
 }
 
 /** Groups the files by login, and keeps only what can be read: each device's files in order, with no gap. */

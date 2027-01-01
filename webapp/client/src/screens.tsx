@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AllocationRow, useSlice, CardFace, catIcon, look, openRow, TxRow, useTagOf, MonthCard, BudgetCard } from './parts';
 import { addMonths, dateLabel, dayOf, ledger, listed, matches, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, sumListed, type Filter, type Month } from './model';
+import { placeId } from './door';
 import { usePick } from './pick';
 import { go } from './router';
 import { CATEGORIES } from './sample';
@@ -16,11 +17,19 @@ function useHistory(last: Month, count: number) {
   return useMemo(() => Array.from({ length: count }, (_, k) => addMonths(last, k - count + 1)).map((m) => { const p = planOf(data, m, main.id); return { m, used: p.spent, budget: p.budget }; }), [data, main.id, last, count]);
 }
 
+/** Personal or a family group, like the title on the phone's Dashboard. */
+export function PlaceButton() {
+  const { real, places, goTo } = useStore();
+  const [asking, setAsking] = useState(false);
+  if (!real) return null;
+  return <div style={{ position: 'relative' }}><button type="button" className="chip" style={{ height: 36, borderRadius: 8 }} aria-haspopup="true" aria-expanded={asking} onClick={() => setAsking(true)}><Icon n={real.place.kind === 'group' ? 'users' : 'user'} s={16} /><b className="cut">{real.place.name}</b><Icon n="chevron-down" s={14} /></button>
+    {asking && <Popover label="What to show" onClose={() => setAsking(false)} style={{ left: 0, top: 42, minWidth: 220 }}>{places.map((p) => { const on = placeId(p) === placeId(real.place); return <button key={placeId(p)} type="button" className="mi" aria-pressed={on} style={{ width: '100%' }} onClick={() => { setAsking(false); if (!on) goTo?.(p); }}><Icon n={p.kind === 'group' ? 'users' : 'user'} s={18} /><span className="sp" style={{ textAlign: 'left' }}>{p.name}</span>{on && <Icon n="check" s={16} />}</button>; })}</Popover>}</div>;
+}
 /** Which data this is and how recent, where it can not be missed. */
 function CopyNote() {
-  const { real } = useStore();
+  const { real, places } = useStore();
   if (!real) return null;
-  return <div className={`bn lines ${real.missing ? 'a' : ''}`}><span className={real.missing ? 'am' : 'acc'}><Icon n="cloud" /></span><span className="sp"><b>Your Personal data{real.sentAt && `, last sent by a phone ${clock(new Date(real.sentAt))}`}</b><span className="mut" style={{ display: 'block' }}>{real.missing ? 'Some newer changes have not fully arrived in Google Drive yet, so numbers may be old. ' : ''}Family groups are not here yet. To compare, choose Personal on your phone.</span></span></div>;
+  return <div className={`bn lines ${real.missing ? 'a' : ''}`}><span className={real.missing ? 'am' : 'acc'}><Icon n="cloud" /></span><span className="sp"><b>{real.place.kind === 'group' ? real.place.name : 'Your Personal data'}{real.sentAt && `, last sent by a phone ${clock(new Date(real.sentAt))}`}</b><span className="mut" style={{ display: 'block' }}>{real.missing ? 'Some changes in Google Drive could not be read yet, so numbers may be old. ' : ''}{real.place.kind === 'group' ? 'This is as recent as the last sync of the group owner’s iPhone.' : places.length > 1 ? 'Your family group is separate. You can switch to it.' : 'A family group shows here after its owner keeps it in Google Drive too. To compare, choose Personal on your phone.'}</span></span>{places.length > 1 && <span className="only-s"><PlaceButton /></span>}</div>;
 }
 
 export function Home() {
@@ -226,9 +235,9 @@ export function Settings({ logout }: { logout: () => void }) {
   return <div className="col g20" style={{ maxWidth: 720 }}>
     <div className="card pad row"><span className="ini" style={{ width: 56, height: 56, fontSize: 28 }}>{s.me.name[0]?.toUpperCase()}</span><div className="sp" style={{ minWidth: 0 }}><b className="t-md">{s.me.name}</b><p className="mut" style={{ overflowWrap: 'anywhere' }}>{s.me.email} · signed in with Google</p></div></div>
     {s.real ? <Panel title="Your data from Google Drive" end={<span className="pill m">Only viewing</span>}>
-      <Facts rows={[['Read at', clock(s.real.readAt)], ['Last change sent by a phone', s.real.sentAt ? clock(new Date(s.real.sentAt)) : 'Unknown'], ['Transactions', s.real.counts.transactions.toLocaleString('en-US')], ['Currency', s.real.currencyKnown ? s.main.currency : `${s.main.currency} (no phone saved it, so this is a guess)`]]} />
-      {s.real.missing > 0 && <p className="mut pad" style={{ paddingTop: 0 }}>{s.real.missing} {s.real.missing === 1 ? 'file is' : 'files are'} waiting for an earlier one, so the newest changes may be missing.</p>}
-      <p className="xs mut" style={{ padding: '0 20px 16px' }}>Not here yet: family groups and allocation tags. To see newer changes, connect again.</p>
+      <Facts rows={[['Showing', s.real.place.name], ['Read at', clock(s.real.readAt)], ['Last change sent by a phone', s.real.sentAt ? clock(new Date(s.real.sentAt)) : 'Unknown'], ['Transactions', s.real.counts.transactions.toLocaleString('en-US')], ['Currency', s.real.currencyKnown ? s.main.currency : `${s.main.currency} (no phone saved it, so this is a guess)`]]} />
+      {s.real.missing > 0 && <p className="mut pad" style={{ paddingTop: 0 }}>{s.real.missing} {s.real.missing === 1 ? 'file' : 'files'} could not be read yet, so some changes may be missing.</p>}
+      <p className="xs mut" style={{ padding: '0 20px 16px' }}>Not here yet: allocation tags. To see newer changes, connect again.</p>
       <div className="row wrap" style={{ padding: '0 20px 20px' }}><Button look="sm" icon="refresh-cw" onClick={s.leave}>Connect again</Button><Button look="sm q" icon="cloud-off" onClick={s.leave}>Close my data</Button></div></Panel>
       : <><div className="bn a"><span className="am"><Icon n="flask-conical" s={22} /></span><div className="sp"><b>This is a private test with made-up data</b><p className="mut">What you change stays in this tab and goes away when you close it.</p></div><Button look="sm q" icon="refresh-cw" onClick={s.reset}>Start again</Button></div>
       {s.leave && <div className="card pad row wrap"><span className="acc"><Icon n="cloud" /></span><div className="sp"><b>See your own data</b><p className="mut">Open the copy your phone keeps in Google Drive, only for viewing.</p></div><Button look="sm" onClick={s.leave}>Connect Google Drive</Button></div>}</>}

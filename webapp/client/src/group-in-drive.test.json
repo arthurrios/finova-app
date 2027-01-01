@@ -1,0 +1,119 @@
+{
+  "note": "Made-up group for tests. Keys and data are not real.",
+  "record": {
+    "v": 1,
+    "group": "11111111-2222-4333-8444-555555555555",
+    "name": "Sample family",
+    "place": "slots:FOLDER,SLOT1,SLOT2,SLOT3",
+    "owner": "1001",
+    "keys": {
+      "0": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "1": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8="
+    },
+    "current": 1
+  },
+  "slots": [
+    {
+      "id": "SLOT1",
+      "appProperties": {
+        "person": "1001"
+      },
+      "lastWriter": "1001",
+      "content": {
+        "version": 1,
+        "entries": [
+          {
+            "id": "e-1",
+            "name": "group-11111111-2222-4333-8444-555555555555.0000aaaa.changes.0000000001.jsonl",
+            "properties": {
+              "space": "group-11111111-2222-4333-8444-555555555555",
+              "kind": "changes",
+              "device": "0000aaaa",
+              "seq": "1"
+            },
+            "data": "TlZHMQAAAAAAAAAAAAAAAAAAAAEUQzDNTzYADotZLrwwenqVNkmSCTgugLsDxCtYABk6dK5EmB+pmdErrMStObI5fJwpEzadV+NcfGtUFPkrBEIeAW4EKVFLr7aiXkNs0LihepgpagK1Oh7/b2mf0sFXnD0O3pNyKKv7e2vA3fYkK6W0PWw07Rk+VcB2h3fLCqGhegli0YycTLHrlJ0YEwwxnvFLooRRglWEK592YyYt/9Hp1NV6gYyFI4n217eaeia2c39dWx5WlcV6"
+          },
+          {
+            "id": "e-2",
+            "name": "group-11111111-2222-4333-8444-555555555555.key.000001.json",
+            "properties": {
+              "space": "group-11111111-2222-4333-8444-555555555555",
+              "kind": "key",
+              "epoch": "1"
+            },
+            "data": "eyJlIjoxLCJoaXN0b3J5IjoiVGxaSE1RQUFBQUVBQUFBQUFBQUFBQUFBQUFPOVpzZnFMUk9ORjNzMm9HcXo5NWZpR255UVB3cytFdkpZRlZKTWsyMHoySDVPRUJLYzVOdVVLaVl5azVaTXQ0bkh5OFZYUFNFTnBGeTR3S3AvVTVMZDZzZ00vUT09IiwibmV4dCI6IlRsWkhNUUFBQUFBQUFBQUFBQUFBQUFBQUFBTHBVQXhla0c3ODlwRWtGanBiYk1XanRpWUg0OXFjT1ppMlJHZ0JUZVpsdXhqaERPNnFPbjk2Qm5FMG9mSExNZkE9In0="
+          }
+        ],
+        "gone": []
+      }
+    },
+    {
+      "id": "SLOT2",
+      "appProperties": {
+        "person": "1002"
+      },
+      "lastWriter": "1002",
+      "content": {
+        "version": 1,
+        "entries": [
+          {
+            "id": "e-3",
+            "name": "group-11111111-2222-4333-8444-555555555555.0000bbbb.changes.0000000001.jsonl",
+            "properties": {
+              "space": "group-11111111-2222-4333-8444-555555555555",
+              "kind": "changes",
+              "device": "0000bbbb",
+              "seq": "1"
+            },
+            "data": "TlZHMQAAAAEAAAAAAAAAAAAAAASVGlblD0tBDWc1HmHrg0c6HITedb1KtujppXwv7uj3YtIpSqpCU56lgMOlevs8TXeV+i/o89z/rVh/INeNeGV2x8HirjSuAv3WD9R2uTyqv2mtVVldcfZymCRrzfjy50X+4+Pe+1vKu+z1q5Hrc/0Rz2jMvNlWub5jb4fAzYkCdeJrmHj6Q7qzzHPs1Q=="
+          }
+        ],
+        "gone": [
+          "e-old"
+        ]
+      }
+    },
+    {
+      "id": "SLOT3",
+      "appProperties": {
+        "person": "1003"
+      },
+      "lastWriter": "1002",
+      "content": {
+        "version": 1,
+        "entries": [
+          {
+            "id": "e-4",
+            "name": "group-11111111-2222-4333-8444-555555555555.0000cccc.changes.0000000001.jsonl",
+            "properties": {
+              "space": "group-11111111-2222-4333-8444-555555555555",
+              "kind": "changes",
+              "device": "0000cccc",
+              "seq": "1"
+            },
+            "data": "TlZHMQAAAAEAAAAAAAAAAAAAAAWPs+qfwsiodszrhx/ZqKRY77kFKcBUJUr3rrpYmEEBKP0ENwTtlvszTiMW6vv5+9moPFp8cCzv2X+XR5o6X7R8G+OP8GhNBMZ7wVVqId/m4+KHAdT4wG4ms7rV2AsbxgkZuQJKhWL/qdQ="
+          }
+        ],
+        "gone": []
+      }
+    }
+  ],
+  "expected": {
+    "groups": {
+      "11111111-2222-4333-8444-555555555555": {
+        "name": "Sample family",
+        "currency": "BRL"
+      }
+    },
+    "transactions": {
+      "T-1": {
+        "title": "Market",
+        "amount": 1000
+      },
+      "T-2": {
+        "title": "Bus",
+        "amount": 500
+      }
+    }
+  }
+}

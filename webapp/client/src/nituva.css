@@ -179,3 +179,4 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 @keyframes mid{from{opacity:0;transform:scale(.94)}}
 .li.lit{background:var(--lowmag);box-shadow:inset 3px 0 0 var(--mag)}
 @media (prefers-reduced-motion:reduce){.sl{transition:none}.mid{animation:none}}
+.cut{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

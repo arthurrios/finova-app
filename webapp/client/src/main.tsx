@@ -2,11 +2,11 @@ import { StrictMode, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './nituva.css';
 import { addMonths, dateLabel, monthLabel, monthName, monthOf, weekday } from './model';
-import { Door, type Opened } from './door';
+import { Door, placeId, type Opened, type Place, type Session } from './door';
 import { AllocationDetails, AllocationWindow, CardWindow, PayWindow, TransferWindow, TxDetails, TxWindow } from './parts';
 import { go, usePath } from './router';
 import { showCategories } from './sample';
-import { Budgets, Cards, Home, Settings, StatementScreen, Transactions, Wallets, WalletScreen } from './screens';
+import { Budgets, Cards, Home, PlaceButton, Settings, StatementScreen, Transactions, Wallets, WalletScreen } from './screens';
 import { StoreProvider, useStore, type Me } from './store';
 import { Button, Icon, IconButton, Mark, Popover, showIn } from './ui';
 
@@ -76,7 +76,7 @@ function App() {
           <nav className="nav" aria-label="Account">{link('/settings', 'Settings', 'settings')}</nav>
         </aside>
         <main className="main" ref={main}>
-          <header className="top">{back && <IconButton label="Back" n="chevron-left" onClick={() => go(back)} />}<div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <p className="xs mut">{sub}</p>}</div>{s.real ? <span className="test mine hide-m" title="Your data from Google Drive. Nothing can be changed here."><Icon n="eye" s={14} />Only viewing</span> : <span className="test hide-m" title="Nothing here is real"><Icon n="flask-conical" s={14} />Made-up data</span>}<span className="sp" />
+          <header className="top">{back && <IconButton label="Back" n="chevron-left" onClick={() => go(back)} />}<div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <p className="xs mut">{sub}</p>}</div>{s.real && s.places.length > 1 && <div className="hide-s"><PlaceButton /></div>}{s.real ? <span className="test mine hide-m" title="Your data from Google Drive. Nothing can be changed here."><Icon n="eye" s={14} />Only viewing</span> : <span className="test hide-m" title="Nothing here is real"><Icon n="flask-conical" s={14} />Made-up data</span>}<span className="sp" />
             {months && <div className="month"><IconButton label="Previous month" n="chevron-left" s={18} onClick={() => s.setMonth(addMonths(s.month, -1))} /><button type="button" className="b" style={{ padding: '0 4px', whiteSpace: 'nowrap' }} title="Go to this month" onClick={() => s.setMonth(monthOf(s.today))}>{monthLabel(s.month)}</button><IconButton label="Next month" n="chevron-right" s={18} onClick={() => s.setMonth(addMonths(s.month, 1))} /></div>}
             {end}
             {months && <label className="in hide-s searchbox" style={{ height: 40, width: 200, fontSize: 14 }}><Icon n="search" s={18} /><span className="sr">Search transactions</span><input ref={search} type="search" placeholder="Search" style={{ fontSize: 14 }} value={text} onChange={(e) => { setText(e.target.value); if (path !== '/transactions') go('/transactions'); }} /></label>}
@@ -95,6 +95,8 @@ function App() {
 /** Made-up data for everyone. People with the "drive" feature choose first. */
 function Root({ me }: { me: Me }) {
   const can = me.features.includes('drive');
+  const [session, setSession] = useState<Session | null>(null);
+  const [target, setTarget] = useState<Place>();
   const [view, setView] = useState<'door' | 'sample' | Opened>(() => (can && sessionStorage.getItem('source') !== 'sample' ? 'door' : 'sample'));
   const theme = useTheme(localStorage.getItem('theme') ?? 'system');
   const to = (v: typeof view) => {
@@ -104,9 +106,9 @@ function Root({ me }: { me: Me }) {
     showIn(real?.currency ?? 'USD');
     setView(v);
   };
-  if (view === 'door') return <div className="nv app" data-theme={theme}><Door me={me} onOpen={to} onSample={() => to('sample')} /></div>;
+  if (view === 'door') return <div className="nv app" data-theme={theme}><Door me={me} session={session} target={target} onOpen={(r, from) => { setSession(from); setTarget(undefined); to(r); }} onSample={() => { setSession(null); setTarget(undefined); to('sample'); }} /></div>;
   const real = view === 'sample' ? null : view;
-  return <StoreProvider key={real ? 'real' : 'sample'} me={me} source={{ real, leave: can ? () => to('door') : undefined }}><App /></StoreProvider>;
+  return <StoreProvider key={real ? placeId(real.place) : 'sample'} me={me} source={{ real, leave: can ? () => { setSession(null); setTarget(undefined); to('door'); } : undefined, places: real && session ? session.places : [], goTo: (p) => { setTarget(p); to('door'); } }}><App /></StoreProvider>;
 }
 
 const root = createRoot(document.getElementById('root')!);

@@ -27,7 +27,9 @@ export const currencyFrom = (v: unknown) => { const n = num(v), c = String.fromC
 export const digits = (currency: string) => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { return 2; } };
 const words = (key: string) => key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
 
-export function realData(tables: Tables, guess: string): Real {
+/** `group`: the id of a family group. Its currency and adjusted balance are on its own row, and its balance counts every month. */
+export function realData(tables: Tables, guess: string, group?: string): Real {
+  const own = group ? tables.groups?.get(group) : undefined;
   const rows = (t: string) => [...(tables[t] ?? new Map<string, Row>())];
 
   // Categories. Names are unique on the phone, so the web can use the name itself.
@@ -88,7 +90,7 @@ export function realData(tables: Tables, guess: string): Real {
   const entries = rows('wallet_entries');
   const common = new Map<string, number>();
   for (const [, r] of entries) { const c = str(r.counter_currency); if (c) common.set(c, (common.get(c) ?? 0) + 1); }
-  const stored = currencyFrom(tables.settings?.get(SETTING.currency)?.value);
+  const stored = group ? str(own?.currency).toUpperCase() : currencyFrom(tables.settings?.get(SETTING.currency)?.value);
   const currency = stored || [...common].sort((a, b) => b[1] - a[1])[0]?.[0] || guess;
 
   const wallets: Wallet[] = [{ id: MAIN, name: 'Main', currency, opening: 0, main: true }, ...rows('wallets').filter(([, r]) => !yes(r.is_archived)).sort(([, a], [, b]) => num(a.sort_order) - num(b.sort_order) || num(a.created_at) - num(b.created_at))
@@ -122,10 +124,10 @@ export function realData(tables: Tables, guess: string): Real {
 
   const data: Data = { txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early };
   // The balance starts from the adjusted amount and, on older accounts, only counts from a fixed month (BalanceHistoryStart).
-  const start = tables.settings?.get(SETTING.start)?.value;
+  const start = group ? 0 : tables.settings?.get(SETTING.start)?.value;
   const from = typeof start === 'number' && start > 0 ? monthFrom(start) : '';
   const before = from ? ledger(data, MAIN, '9999-12-31').filter((t) => monthOf(t.date) < from).reduce((a, t) => a + t.cents, 0) : 0;
-  wallets[0].opening = num(tables.settings?.get(SETTING.offset)?.value) - before;
+  wallets[0].opening = num(group ? own?.balance_offset : tables.settings?.get(SETTING.offset)?.value) - before;
 
   return { data, currency, currencyKnown: !!stored, categories: [...looks.values()].sort((a, b) => a.order - b.order), counts: { transactions: txs.length, cards: cards.filter((c) => !c.gone).length, wallets: wallets.length } };
 }

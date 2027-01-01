@@ -2,7 +2,7 @@
 // kept only in memory and never changed.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx } from './model';
-import type { Opened } from './door';
+import type { Opened, Place } from './door';
 import { sample, todayIso } from './sample';
 
 export interface Me { id?: string; name: string; email: string; features: string[] }
@@ -22,7 +22,7 @@ function load(today: string): Data {
   return sample(today);
 }
 
-export interface Source { real: Opened | null; /** Back to the first page. Missing when the person only has made-up data. */ leave?: () => void }
+export interface Source { real: Opened | null; /** Back to the first page. Missing when the person only has made-up data. */ leave?: () => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void }
 const EDITS = ['tx', 'allocation', 'card', 'pay', 'transfer', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
@@ -105,7 +105,7 @@ function useStoreValue(me: Me, source: Source) {
     reset() { change('Made-up data is back to the start', () => sample(today)); },
   }), [change, first, today]);
 
-  return { me, real, leave: source.leave, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, ...derived, plan: monthPlan, ...actions };
+  return { me, real, leave: source.leave, places: source.places ?? [], goTo: source.goTo, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;
