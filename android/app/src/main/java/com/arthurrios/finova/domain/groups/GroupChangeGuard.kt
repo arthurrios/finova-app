@@ -2,6 +2,7 @@ package com.arthurrios.finova.domain.groups
 
 import com.arthurrios.finova.domain.importer.DeterministicIdentity
 import com.arthurrios.finova.domain.sync.DeleteActCover
+import com.arthurrios.finova.domain.sync.HybridLogicalClock
 import com.arthurrios.finova.domain.sync.SYNC_DELETED_FIELD
 import com.arthurrios.finova.domain.sync.SyncChange
 import com.arthurrios.finova.domain.sync.SyncJson
@@ -117,7 +118,8 @@ data class GroupChangeVerdict(
  * Pure code. Only fields that are NEWER than this phone's copy are judged.
  *
  * Known limit, on purpose: a member's offline edits that arrive after the member was removed are
- * refused (the member is no longer active). Nothing is lost on the member's own phone.
+ * refused (the member is no longer active). Nothing is lost on the member's own phone. What they made
+ * before they left is taken by a phone that reads the group from the start (`history`).
  */
 object GroupChangeGuard {
 
@@ -126,6 +128,11 @@ object GroupChangeGuard {
      * @param local this phone's copy of the row, null when it has none.
      * @param saverCloudId the identity the cloud stamped on this save, when the transport has it.
      * @param savedByZoneOwner the cloud stamped this save with the group owner's identity.
+     * @param history set while this phone reads what happened before it had the group (the first download): when
+     *   each former member left (their uid, the clock of `is_removed`). A field of a data row that the rules of
+     *   today refuse is taken when it is from a phone of any member, a former one only up to that clock: it was
+     *   right when it was made. Else this phone would miss rows and deletes the others have, and the app would
+     *   make those months again for everyone.
      */
     fun check(
         change: SyncChange,
@@ -133,6 +140,7 @@ object GroupChangeGuard {
         group: FamilyGroup,
         saverCloudId: String?,
         savedByZoneOwner: Boolean = false,
+        history: Map<String, HybridLogicalClock>? = null,
     ): GroupChangeVerdict {
         val newer = change.values.keys.filter { field ->
             val clock = change.clocks[field] ?: return@filter false
@@ -153,11 +161,10 @@ object GroupChangeGuard {
             for (field in newer) {
                 val device = change.clocks[field]?.device
                 val author = device?.let { owners[it] }
-                if (author == null) {
-                    refused[field] = GroupChangeRefusal.UnknownDevice
-                    continue
-                }
-                checkDataField(field, change, local, isNewRow, author, group, owners)?.let { refused[field] = it }
+                val refusal = if (author == null) GroupChangeRefusal.UnknownDevice
+                else checkDataField(field, change, local, isNewRow, author, group, owners)
+                if (refusal == null || history != null && wasRight(field, change, isNewRow, group, history)) continue
+                refused[field] = refusal
             }
             // A new row stands or falls with its maker field: without it no field is kept.
             val makerRefusal = refused[GroupWire.CREATED_BY]
@@ -352,6 +359,17 @@ object GroupChangeGuard {
     }
 
     // ---- Helpers ---------------------------------------------------------------------------------
+
+    /** See `history` of [check]. The maker of a row is still only who really made it. */
+    private fun wasRight(field: String, change: SyncChange, isNewRow: Boolean, group: FamilyGroup, leftAt: Map<String, HybridLogicalClock>): Boolean {
+        if (change.table == GroupWire.GROUPS_TABLE) return false
+        val clock = change.clocks[field] ?: return false
+        if (field == GroupWire.CREATED_BY && !isNewRow) return false
+        return group.members.any { member ->
+            clock.device in member.deviceIds && (field != GroupWire.CREATED_BY || text(change.values[field]) == member.uid) &&
+                (!member.isRemoved || leftAt[member.uid]?.let { clock <= it } == true)
+        }
+    }
 
     /** Device id → member uid, for active members only. */
     fun deviceOwners(group: FamilyGroup): Map<String, String> {

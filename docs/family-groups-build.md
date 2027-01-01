@@ -268,6 +268,11 @@ same row. Nothing new is synced, and the guard did not change: a removed person'
   phone reads the whole group once more. Until that is saved it keeps the note `group_repull:<groupId>:<account>`
   (`SyncState`, set before the first read is saved): the app makes no months of a repeat in that time, and a run
   that was cut off starts over.
+- The first download of a group takes what was right when it was made: a field of a data row that today's rules
+  refuse is accepted from a device in the `device_ids` of any member; for a former one only with a clock up to
+  the clock of `is_removed`. A new row's `created_by_uid` must still name who made it. Without that a phone that
+  joins later missed rows and deletes, the app made those months again, and its copy replaced later edits for
+  everyone. In a later read from the start (Android) this counts only for rows the phone does not have.
 - Known limit: a person who returns with another Apple or Google account stays out.
 - Who leaves gives up every place of the group they can open, a limited person's part too.
 

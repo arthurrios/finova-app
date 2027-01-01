@@ -357,7 +357,6 @@ open class GroupDriveServiceTest {
             }
         }
         runCatching { bruno.sync(group.id) }
-        assertNull("the hole is real", bruno.title(group.id, january))
         assertEquals("never a hole without the note", listOf(false), holes)
         assertTrue(GroupReread.isOwed(group.id, bruno.account, bruno.local))
 
@@ -369,6 +368,50 @@ open class GroupDriveServiceTest {
         carla.sync(group.id)
         assertEquals("January", carla.title(group.id, january))
         assertFalse(GroupReread.isOwed(group.id, carla.account, carla.local))
+    }
+
+    /**
+     * Ana's repeat, with a month that Bruno's phone made and Ana changed after. Bruno leaves. A phone that reads
+     * the group for the first time after that must have that month: the app would make it again, with the same
+     * id and the old amount, and that new copy would win on every phone.
+     */
+    @Test fun aLaterPhoneHasTheRowsOfAFormerMember() {
+        val (group, _) = casaWithMembers(bruno)
+        ana.service.updatePermissions(group.id, bruno.account, GroupPermissions.fullAccess, ana.account)
+        bruno.sync(group.id)
+        val head = ana.addTransaction("Rent", group.id)
+        val march = SyncRowKey("transactions", com.arthurrios.finova.domain.importer.DeterministicIdentity.recurringInstance(head, java.time.YearMonth.of(2027, 3)))
+        fun month(maker: String, amount: Long) = mapOf("title" to SyncValue.Text("Rent"), "amount" to SyncValue.Int(amount), GroupWire.CREATED_BY to SyncValue.Text(maker))
+        bruno.local.write(group.id, march, month(bruno.account, 1000))
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        ana.local.write(group.id, march, mapOf("amount" to SyncValue.Int(1200)))
+        ana.sync(group.id)
+        // A month of hers that he deleted, in a file of its own.
+        val trip = ana.addTransaction("Trip", group.id)
+        ana.sync(group.id)
+        bruno.sync(group.id)
+        bruno.local.write(group.id, SyncRowKey("transactions", trip), mapOf(com.arthurrios.finova.domain.sync.SYNC_DELETED_FIELD to SyncValue.Bool(true)))
+        bruno.sync(group.id)
+        ana.sync(group.id)
+        fun isDeleted(phone: Phone) = phone.local.rows(group.id, "transactions")[trip]?.isDeleted
+        assertEquals(true, isDeleted(ana))
+        bruno.service.leave(group.id, bruno.account)
+        ana.sync(group.id)
+
+        carla.service.join(DriveGroupInvite.parse(ana.service.invite(group.id, "carla@gmail.com", ana.account).url)!!, carla.account, "Carla")
+        ana.sync(group.id)
+        ana.service.updatePermissions(group.id, carla.account, GroupPermissions.fullAccess, ana.account)
+        carla.sync(group.id)
+        fun amount(phone: Phone) = phone.local.rows(group.id, "transactions")[march.id]?.values?.get("amount")
+        // What the app does for a month that is not here.
+        if (amount(carla) == null) carla.local.write(group.id, march, month(carla.account, 1000))
+        carla.sync(group.id)
+        ana.sync(group.id)
+        assertEquals("Ana's amount stays", SyncValue.Int(1200), amount(ana))
+        assertEquals(SyncValue.Int(1200), amount(carla))
+        assertEquals("deleted here too", true, isDeleted(carla))
+        assertEquals("Bruno is no member because of it", true, carla.local.load(group.id)!!.members.first { it.uid == bruno.account }.isRemoved)
     }
 
     /** Marked removed with no internet: still in the folder. Her phone may say what it wants, nothing opens. */

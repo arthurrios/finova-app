@@ -198,7 +198,7 @@ class FamilyDriveParts(
         val guarded = GroupGuardedCloud(
             inner = Inbox(DriveSyncCloud(files, DriveGroupCloud.space(groupId), local.deviceId), GroupWire.memberRowUuid(groupId, member.uid), member.access, store) { local.setState(shareKey(groupId, member.uid), it) },
             groupId = groupId, me = account, myCloudId = google.myPermissionId(), zoneOwnerCloudId = GroupGuardedCloud.CURRENT_USER,
-            store = store, clock = clock, log = log, loadGroup = { local.load(groupId) },
+            store = store, clock = clock, log = log, takesHistory = false, loadGroup = { local.load(groupId) },
         )
         val options = SyncRunOptions(pullOnly = true)
         val report = SyncSession(store, guarded, clock).run(options)

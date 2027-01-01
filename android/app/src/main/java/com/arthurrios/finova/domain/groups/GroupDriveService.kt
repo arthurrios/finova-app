@@ -249,6 +249,7 @@ class GroupDriveRunner(
             loadGroup = { local.load(groupId) },
         )
         // The app stopped before it had read the group again: from the start now.
+        if (!bridge && store.firstPullDone && GroupReread.owesFormer(groupId, account, local)) GroupReread.start(groupId, account, local)
         val rereads = !bridge && GroupReread.isOwed(groupId, account, local)
         if (rereads) local.forgetPullPosition(groupId, account)
         val wasFirstPull = !store.firstPullDone
@@ -271,6 +272,7 @@ class GroupDriveRunner(
             return report
         }
         if (!bridge) local.registerZone(target, account)
+        if (!bridge && store.firstPullDone && report.status == SyncRunStatus.Ok) GroupReread.noteFormer(groupId, account, local)
         if (rereads && !guarded.needsRepull && report.status == SyncRunStatus.Ok) GroupReread.end(groupId, account, local)
 
         // Owner's phones: send back refused values, vouch for members' device lists.

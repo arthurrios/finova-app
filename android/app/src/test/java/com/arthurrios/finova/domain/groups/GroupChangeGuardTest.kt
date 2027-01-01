@@ -132,6 +132,28 @@ class GroupChangeGuardTest {
         assertEquals(noPermission, check(back, localRow(owner)).refused[SYNC_DELETED_FIELD])
     }
 
+    /** The first download of a phone that joins after Cadu left. */
+    @Test fun whatWasRightBeforeIsTakenInTheFirstDownload() {
+        val made = change("transactions", mapOf("title" to text("Bread"), GroupWire.CREATED_BY to text(cadu)), caduPhone)
+        val deleted = change("transactions", mapOf(SYNC_DELETED_FIELD to bool(true)), caduPhone)
+        val left = mapOf(cadu to clock(ownerPhone))
+        val after = change("transactions", mapOf("title" to text("Later"), GroupWire.CREATED_BY to text(cadu)), caduPhone, "T2")
+        fun first(change: SyncChange, local: SyncRowState? = null) = GroupChangeGuard.check(change, local, group(), null, history = left)
+        assertTrue(first(made).isClean)
+        assertNull("made after they left", first(after).accepted)
+        assertNull("a normal read", check(made, null).accepted)
+        assertTrue("a row of someone else that they deleted", first(deleted, localRow(owner)).isClean)
+        assertNull(check(deleted, localRow(owner)).accepted)
+        // Dani could edit every row once; now only their own.
+        assertTrue(first(change("transactions", mapOf("amount" to int(5)), daniPhone), localRow(owner)).isClean)
+
+        val forged = change("transactions", mapOf("title" to text("X"), GroupWire.CREATED_BY to text(cadu)), daniPhone)
+        assertNull("the maker is who made it", first(forged).accepted)
+        assertEquals(setOf(GroupWire.CREATED_BY), first(change("transactions", mapOf(GroupWire.CREATED_BY to text(dani)), daniPhone), localRow(owner)).refused.keys)
+        assertNull(first(change("transactions", mapOf("title" to text("X"), GroupWire.CREATED_BY to text(cadu)), strangerPhone)).accepted)
+        assertNull("the group's own row", first(change(GroupWire.GROUPS_TABLE, mapOf("name" to text("X")), daniPhone, "G1")).accepted)
+    }
+
     @Test fun unknownAndRemovedPhonesAreRefused() {
         val edit = change("transactions", mapOf("amount" to int(1)), strangerPhone)
         assertEquals(UnknownDevice, check(edit, localRow(owner)).refused["amount"])

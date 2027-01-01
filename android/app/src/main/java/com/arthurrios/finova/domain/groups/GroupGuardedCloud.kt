@@ -48,6 +48,8 @@ class GroupGuardedCloud(
      * owner's phone already judged the rest, so every change is taken.
      */
     private val trustsSpace: Boolean = false,
+    /** False for a limited person's own files: nothing in them is history, all of it is judged by today's rules. */
+    private val takesHistory: Boolean = true,
     /** Called when [needsRepull] is set, before the session saves anything. */
     private val onNeedsRepull: () -> Unit = {},
     private val loadGroup: () -> FamilyGroup?,
@@ -106,7 +108,7 @@ class GroupGuardedCloud(
             all += page.changes
             next = page.nextToken
         } while (page.hasMore)
-        return SyncPullPage(judge(all), page.nextToken, hasMore = false)
+        return SyncPullPage(judge(all, fromStart = after == null), page.nextToken, hasMore = false)
     }
 
     // ---- Judging ---------------------------------------------------------------------------------
@@ -135,7 +137,14 @@ class GroupGuardedCloud(
         return changes.sortedBy(::rank) // stable: equal ranks keep their order
     }
 
-    private fun judge(changes: List<SyncChange>): List<SyncChange> {
+    /** When each former member left, as this phone knows it now. */
+    private fun leftAt(group: FamilyGroup, working: Map<SyncRowKey, SyncRowState>): Map<String, HybridLogicalClock> =
+        group.members.filter { it.isRemoved }.mapNotNull { member ->
+            val key = SyncRowKey(GroupWire.MEMBERS_TABLE, GroupWire.memberRowUuid(groupId, member.uid))
+            (working[key] ?: store.row(key))?.clocks?.get(GroupWire.IS_REMOVED)?.let { member.uid to it }
+        }.toMap()
+
+    private fun judge(changes: List<SyncChange>, fromStart: Boolean): List<SyncChange> {
         var group = loadGroup()
         val outBefore = group?.members.orEmpty().filter { it.isRemoved }.map { it.uid }
         val devicesBefore = group?.let { GroupChangeGuard.deviceOwners(it).keys.toSet() } ?: emptySet()
@@ -143,6 +152,8 @@ class GroupGuardedCloud(
         val accepted = mutableListOf<SyncChange>()
         var refusedUnknown = false
         val back = mutableMapOf<SyncRowKey, Set<String>>()
+        // Read once, when the group's own rows are done: they come first ([order]).
+        var left: Map<String, HybridLogicalClock>? = null
 
         val ownerUid = group?.ownerUid ?: changes.firstOrNull {
             it.table == GroupWire.GROUPS_TABLE && it.id == groupId
@@ -158,7 +169,11 @@ class GroupGuardedCloud(
                 if (known == null) group = bootstrap(change)
                 GroupChangeVerdict(change, emptyMap())
             } else if (known != null) {
-                check(change, local, known)
+                // The first download, and in a later read from the start the rows this phone never had.
+                val isHistory = takesHistory && change.table != GroupWire.GROUPS_TABLE && change.table != GroupWire.MEMBERS_TABLE &&
+                    (!store.firstPullDone || fromStart && store.row(key) == null)
+                if (isHistory && left == null) left = leftAt(known, working)
+                check(change, local, known, left.takeIf { isHistory })
             } else {
                 val started = bootstrap(change)
                 if (started != null) {
@@ -245,7 +260,7 @@ class GroupGuardedCloud(
         )
     }
 
-    private fun check(change: SyncChange, local: SyncRowState?, group: FamilyGroup): GroupChangeVerdict {
+    private fun check(change: SyncChange, local: SyncRowState?, group: FamilyGroup, history: Map<String, HybridLogicalClock>?): GroupChangeVerdict {
         val saver = normalize(change.savedBy)
         val isNewMemberRow = change.table == GroupWire.MEMBERS_TABLE && (local?.values?.isEmpty() ?: true)
 
@@ -257,7 +272,7 @@ class GroupGuardedCloud(
             ) return GroupChangeVerdict(change, emptyMap())
         }
 
-        val first = GroupChangeGuard.check(change, local, group, saver, savedByZoneOwner(change))
+        val first = GroupChangeGuard.check(change, local, group, saver, savedByZoneOwner(change), history)
         if (!isNewMemberRow || first.isClean) return first
 
         // A member row this phone has not seen, last saved by someone else than the member (the owner
