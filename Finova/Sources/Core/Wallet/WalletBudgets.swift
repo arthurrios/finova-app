@@ -190,17 +190,19 @@ extension WalletService {
 
   /// The category's expenses in the currency, by month (yyyymm).
   private func spendingByMonth(currency: String, categoryKey: String) -> [Int: Int] {
-    if currency == BudgetKey.total { return totalSpendingByMonth(categoryKey: categoryKey) }
+    if BudgetKey.isTotal(currency) { return totalSpendingByMonth(categoryKey: categoryKey, view: view(id: currency)) }
     return entries(currency: currency)
       .filter { $0.kind == .expense && ($0.category ?? TransactionCategory.miscellaneous.key) == categoryKey }
       .reduce(into: [:]) { $0[DeterministicIdentity.monthKey($1.monthAnchor), default: 0] += $1.amountMinor }
   }
 
-  /// The same for every account together, at today's rates. A currency with no rate yet is left out.
-  private func totalSpendingByMonth(categoryKey: String) -> [Int: Int] {
-    var total = mainSpending(categoryKey)
+  /// The same for every account together, or those of a view, at today's rates. A currency with no rate
+  /// yet is left out.
+  private func totalSpendingByMonth(categoryKey: String, view: WalletView?) -> [Int: Int] {
+    let out = view.map(accountsLeftOut(of:)) ?? []
+    var total = out.contains(Self.mainAccountId) ? [:] : mainSpending(categoryKey)
     for code in Set(wallets(includeArchived: true).map(\.currency)) {
-      for entry in entries(ofCurrency: code) where entry.kind == .expense
+      for entry in entries(ofCurrency: code) where entry.kind == .expense && !out.contains(entry.walletUuid)
         && (entry.category ?? TransactionCategory.miscellaneous.key) == categoryKey {
         guard let amount = crossAmount(entry.amountMinor, from: code, to: mainCurrency) else { continue }
         total[DeterministicIdentity.monthKey(entry.monthAnchor), default: 0] += amount

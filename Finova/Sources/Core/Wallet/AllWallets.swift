@@ -25,6 +25,8 @@ struct AllWallets {
   var now: Date
   /// The accounts the person left out of this view (`WalletService.accountsLeftOut`).
   let leftOut: Set<String>
+  /// The person's own view these sums are for. Nil: "All wallets".
+  let view: WalletView?
 
   init(
     service: WalletService = .shared,
@@ -33,16 +35,24 @@ struct AllWallets {
       ForeignCurrencyService.shared.cachedClose(for: $0, day: RateBook.closeDay(of: $1))?.rateMicros
     },
     now: Date = Date(),
-    leftOut: Set<String>? = nil
+    leftOut: Set<String>? = nil,
+    view: WalletView? = nil
   ) {
     self.service = service
-    self.leftOut = leftOut ?? service.accountsLeftOut
+    self.view = view
+    self.leftOut = leftOut ?? view.map(service.accountsLeftOut(of:)) ?? service.accountsLeftOut
     self.todayRate = todayRate
     self.closeRate = closeRate
     self.now = now
   }
 
   private var main: String { service.mainCurrency }
+  /// The plan with the amounts set for all these accounts together. A view of a group's wallets has
+  /// none: the view is one person's, the budgets are everyone's.
+  var totalKey: String? {
+    guard let view else { return BudgetKey.total }
+    return service.groupId == nil ? view.id : nil
+  }
   private var countsMain: Bool { !leftOut.contains(WalletService.mainAccountId) }
 
   // MARK: - Sums
@@ -190,10 +200,12 @@ struct AllWallets {
   private struct Share { let currency: String; let amount: Int; let isShown: Bool }
 
   /// The total: what the person set for everything, or the parts together when they are more. The
-  /// accounts left out take their own parts with them.
+  /// accounts left out take their own parts with them. A view's total is only for its own accounts, so
+  /// the parts of the others were never in it.
   private func total(
     typed: Int?, shares: [Share], rate: (String) -> Int?
   ) -> (total: Total, notInAWallet: Int) {
+    let shares = view == nil ? shares : shares.filter(\.isShown)
     let parts = sum(shares.map { ($0.currency, $0.amount) }, rate: rate)
     let hidden = sum(shares.filter { !$0.isShown }.map { ($0.currency, $0.amount) }, rate: rate)
     let whole = max(typed ?? 0, parts.minor)
@@ -222,7 +234,7 @@ struct AllWallets {
         limits.append(Share(currency: code, amount: limit, isShown: isShown(store, month: month)))
       }
     }
-    let typed = service.budgetAmount(currency: BudgetKey.total, month: month).flatMap { $0 > 0 ? $0 : nil }
+    let typed = totalKey.flatMap { service.budgetAmount(currency: $0, month: month) }.flatMap { $0 > 0 ? $0 : nil }
     let limit = total(typed: typed, shares: limits, rate: rate)
     let hasLimit = typed != nil || limits.contains(where: \.isShown)
 
@@ -250,10 +262,10 @@ struct AllWallets {
   }
 
   /// A plan is shown while one open account that follows it is. One that only archived wallets follow
-  /// always is.
+  /// always is in "All wallets", never in a view.
   private func isShown(_ store: String, month: Int) -> Bool {
     let followers = service.planWallets(store, month: month)
-    return followers.isEmpty || followers.contains { !leftOut.contains($0.uuid) }
+    return followers.isEmpty ? view == nil : followers.contains { !leftOut.contains($0.uuid) }
   }
 
   private func lines(_ month: Int, main own: MainMonth, keys: [String]) -> [Line] {
@@ -275,8 +287,7 @@ struct AllWallets {
         add(Part(key: key, allocated: line.allocated, used: line.used), shown: shown, to: line.categoryKey)
       }
     }
-    let typed = service.categoryLines(currency: BudgetKey.total, month: month)
-      .filter { $0.allocated > 0 }.reduce(into: [String: Int]()) { $0[$1.categoryKey] = $1.allocated }
+    let typed = totalLines(month).reduce(into: [String: Int]()) { $0[$1.categoryKey] = $1.allocated }
     for key in typed.keys.sorted() where parts[key] == nil { order.append(key) }
 
     return order.compactMap { categoryKey -> Line? in
@@ -290,7 +301,7 @@ struct AllWallets {
         rate: rate)
       let planned = shown.filter { $0.allocated > 0 }
       let rule = typed[categoryKey] != nil
-        ? service.allocationRule(currency: BudgetKey.total, month: month, categoryKey: categoryKey)
+        ? service.allocationRule(currency: totalKey ?? BudgetKey.total, month: month, categoryKey: categoryKey)
         : planned.count == 1 ? repeatRule(planned[0], category: category, month: month, main: own) : nil
       return Line(
         category: category, allocated: plan.total.minor,
@@ -299,6 +310,11 @@ struct AllWallets {
     }
     .filter { $0.allocated > 0 || $0.used != 0 }
     .sorted { ($0.allocated, $0.used, $1.category.key) > ($1.allocated, $1.used, $0.category.key) }
+  }
+
+  /// The categories with an amount for all these accounts together.
+  private func totalLines(_ month: Int) -> [WalletService.CategoryLine] {
+    totalKey.map { service.categoryLines(currency: $0, month: month).filter { $0.allocated > 0 } } ?? []
   }
 
   private func repeatRule(_ part: Part, category: TransactionCategory, month: Int, main own: MainMonth) -> RepeatRule? {
@@ -345,7 +361,7 @@ struct AllWallets {
         plan[m, default: 0] += amount
         creditCardPlan += card
       }
-      guard isThis || service.categoryLines(currency: BudgetKey.total, month: m).contains(where: { $0.allocated > 0 })
+      guard isThis || !totalLines(m).isEmpty
       else { continue }
       let list = isThis ? lines : self.lines(m, main: mainMonth?(m) ?? MainMonth(), keys: service.planKeys(month: m))
       for line in list where line.hasTotal {

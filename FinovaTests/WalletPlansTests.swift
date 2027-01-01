@@ -288,6 +288,94 @@ final class WalletPlansTests: XCTestCase {
     XCTAssertEqual(wallets.accountsLeftOut, [])
   }
 
+  // MARK: - A person's own views (rules.md, 12)
+
+  private func sums(_ view: WalletView) -> AllWallets {
+    AllWallets(
+      service: wallets, todayRate: { $0 == "USD" ? 5_400_000 : nil }, closeRate: { _, _ in nil }, now: day(15), view: view)
+  }
+
+  func testAViewAddsUpOnlyItsAccounts() throws {
+    try ownPlans()
+    let banks = try XCTUnwrap(wallets.createView(name: " Daily banks ", accounts: [WalletService.mainAccountId, nubank.uuid]))
+    let reserve = try XCTUnwrap(wallets.createView(name: "Reserve", accounts: [bradesco.uuid, wise.uuid]))
+    XCTAssertEqual(wallets.views.map(\.name), ["Daily banks", "Reserve"])
+
+    // The two views split everybody between them, so they add up to "All wallets".
+    XCTAssertEqual(balance(sums(banks)), 640_000 + 50_000 + 200_000 - 45_000 - 70_000)
+    XCTAssertEqual(balance(sums(banks)) + balance(sums(reserve)), balance(all()))
+    let first = sums(banks).month(january, main: main(january), mainMonth: main)
+    let second = sums(reserve).month(january, main: main(january), mainMonth: main)
+    XCTAssertEqual(first.used.minor + second.used.minor, month().used.minor)
+    XCTAssertEqual(first.limit?.minor, 460_000)
+    XCTAssertEqual(second.limit?.minor, 40_000 + 54_000)
+    let groceries = try XCTUnwrap(line("groceries", in: first))
+    XCTAssertEqual([groceries.allocated, groceries.used], [130_000, 105_000])
+
+    // Nubank to Bradesco has one side in each: one row in both.
+    XCTAssertEqual(transferCount(rows(sums(banks))), 2)
+    XCTAssertEqual(transferCount(rows(sums(reserve))), 1)
+  }
+
+  func testAViewHasItsOwnTotal() throws {
+    try ownPlans()
+    try plan(total, limit: 900_000, ["groceries": 300_000])
+    let whole = month().limit?.minor
+    let view = try XCTUnwrap(wallets.createView(name: "Banks", accounts: [nubank.uuid, bradesco.uuid]))
+    func limit() -> AllWallets.Month { sums(view).month(january, main: main(january), mainMonth: main) }
+    XCTAssertEqual(limit().limit?.minor, 100_000, "the total of All wallets is not in it")
+    try plan(view.id, limit: 150_000, ["groceries": 70_000])
+    XCTAssertEqual(limit().limit?.minor, 150_000)
+    XCTAssertEqual(limit().limitNotInAWallet, 50_000)
+    let groceries = try XCTUnwrap(line("groceries", in: limit()))
+    XCTAssertEqual([groceries.allocated, groceries.used, groceries.notInAWallet], [70_000, 45_000, 20_000])
+    XCTAssertTrue(groceries.hasTotal)
+    XCTAssertEqual(month().limit?.minor, whole)
+
+    // Its form has only its accounts, and saves the total in the view's own plan.
+    var split = wallets.planSplit(.limit, month: january, main: main(january), view: view, rate: { _ in nil })
+    XCTAssertEqual(split.parts.map(\.name), ["Nubank", "Bradesco"])
+    split.setTotal(200_000)
+    XCTAssertEqual(split.changes.map(\.key), [view.id])
+
+    try wallets.deleteView(view)
+    XCTAssertEqual(wallets.views, [])
+    XCTAssertNil(wallets.budgetAmount(currency: view.id, month: january).flatMap { $0 > 0 ? $0 : nil })
+    XCTAssertEqual(wallets.wallets().count, 3)
+    XCTAssertEqual(month().limit?.minor, whole)
+  }
+
+  func testAViewFollowsItsPersonAndForgetsWalletsThatAreGone() throws {
+    XCTAssertNil(wallets.createView(name: "  ", accounts: [nubank.uuid]))
+    XCTAssertNil(wallets.createView(name: "Empty", accounts: []))
+    var view = try XCTUnwrap(wallets.createView(name: "Banks", accounts: [nubank.uuid, bradesco.uuid]))
+    XCTAssertFalse(db.queryRows(
+      "SELECT clock FROM SyncFieldState WHERE tbl = 'settings' AND uuid = ? AND dirty = 1;", [view.uuid]).isEmpty)
+
+    // A new wallet counts in "All wallets" at once, and in no view.
+    let inter = try wallets.createWallet(name: "Inter", currency: "BRL", openingBalanceMinor: 1_000)
+    XCTAssertTrue(wallets.accountsLeftOut(of: view).contains(inter.uuid))
+    view.name = "Bancos"
+    view.accounts.insert(inter.uuid)
+    wallets.saveView(view)
+    XCTAssertEqual(wallets.views, [view])
+
+    // Another phone gets the row with no `name`: the value alone says it is a view.
+    XCTAssertTrue(db.runStatement("UPDATE SyncSettings SET name = NULL WHERE uuid = ?;", [view.uuid]))
+    XCTAssertEqual(wallets.views, [view])
+
+    let person = uid!
+    UIDUserDefaultsManager.shared.currentUserUID = "other_\(person)"
+    XCTAssertEqual(wallets.views, [])
+    UIDUserDefaultsManager.shared.currentUserUID = person
+
+    try wallets.deleteWallet(uuid: inter.uuid)
+    try wallets.deleteWallet(uuid: bradesco.uuid)
+    XCTAssertEqual(wallets.views.count, 1)
+    try wallets.deleteWallet(uuid: nubank.uuid)
+    XCTAssertEqual(wallets.views, [], "nothing left to show")
+  }
+
   func testASplitIncomeWithoutAWalletLeftOut() throws {
     try addMain("Bonus", 100_000, "income", 14, "salary")
     let income = try XCTUnwrap(TransactionRepository(db: db).fetchAllTransactions().first { $0.title == "Bonus" })

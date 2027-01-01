@@ -72,11 +72,14 @@ struct PlanSplit {
   let mainCurrency: String
   /// What is saved as the total now. 0: nobody set one.
   let storedTotal: Int
+  /// The plan the total is saved in. Nil (a view of a group's wallets): it only helps to split here.
+  let totalKey: String?
   /// The total the person typed. Nil: the total is what the parts add up to.
   private(set) var typedTotal: Int?
   private(set) var parts: [Part]
 
-  init(mainCurrency: String, storedTotal: Int, parts: [Part]) {
+  init(mainCurrency: String, storedTotal: Int, parts: [Part], totalKey: String? = BudgetKey.total) {
+    self.totalKey = totalKey
     self.mainCurrency = mainCurrency
     self.storedTotal = storedTotal
     self.parts = parts
@@ -232,7 +235,7 @@ struct PlanSplit {
   var changes: [(key: String, amount: Int)] {
     var list: [(key: String, amount: Int)] = []
     let newTotal = typedTotal == nil ? 0 : total
-    if newTotal != storedTotal { list.append((BudgetKey.total, newTotal)) }
+    if let totalKey, newTotal != storedTotal { list.append((totalKey, newTotal)) }
     return list + parts.filter { $0.amount != $0.stored }.map { ($0.key, $0.amount) }
   }
 
@@ -246,7 +249,7 @@ struct PlanSplit {
 
   /// Every plan that has an amount now: a new repeat is for all of them.
   var planned: [(key: String, amount: Int)] {
-    (typedTotal == nil ? [] : [(BudgetKey.total, total)]) + parts.filter { $0.amount > 0 }.map { ($0.key, $0.amount) }
+    (typedTotal == nil ? [] : totalKey.map { [($0, total)] } ?? []) + parts.filter { $0.amount > 0 }.map { ($0.key, $0.amount) }
   }
 }
 
@@ -255,8 +258,9 @@ struct PlanSplit {
 extension WalletService {
   /// The form for a month's limit or category: the main account, then each open wallet. Wallets that
   /// share their currency's budget are one part until one of them gets its own.
+  /// `view`: only the accounts of a person's own view, and that view's total.
   func planSplit(
-    _ subject: PlanSplit.Subject, month: Int, main own: AllWallets.MainMonth,
+    _ subject: PlanSplit.Subject, month: Int, main own: AllWallets.MainMonth, view: WalletView? = nil,
     rate: (String) -> Int? = { ForeignCurrencyService.shared.cachedLatest(for: $0)?.rateMicros }
   ) -> PlanSplit {
     func line(_ key: String) -> CategoryLine? {
@@ -288,7 +292,13 @@ extension WalletService {
         spent: subject == .limit ? usedTotal(currency: key, month: month) : line(key)?.used ?? 0,
         stored: amount, amount: amount))
     }
-    return PlanSplit(mainCurrency: mainCurrency, storedTotal: stored(BudgetKey.total), parts: parts)
+    guard let view else {
+      return PlanSplit(mainCurrency: mainCurrency, storedTotal: stored(BudgetKey.total), parts: parts)
+    }
+    let totalKey = groupId == nil ? view.id : nil
+    return PlanSplit(
+      mainCurrency: mainCurrency, storedTotal: totalKey.map(stored) ?? 0,
+      parts: parts.filter { !view.accounts.isDisjoint(with: $0.accounts) }, totalKey: totalKey)
   }
 
   // MARK: The preset

@@ -81,7 +81,7 @@ extension WalletService {
 
   /// The currency a plan's money is in.
   func planCurrency(_ key: String) -> String {
-    if key == BudgetKey.total { return mainCurrency }
+    if BudgetKey.isTotal(key) { return mainCurrency }
     if let uuid = BudgetKey.walletUuid(key) { return wallet(uuid: uuid)?.currency ?? mainCurrency }
     return BudgetKey.currency(key)
   }
@@ -89,7 +89,7 @@ extension WalletService {
   /// The entries a plan counts. A wallet with its own plan that month leaves its currency's one.
   /// `leavingOut`: wallets not counted ("All wallets" shows only some).
   func planEntries(_ key: String, leavingOut: Set<String> = []) -> [WalletEntry] {
-    if key == BudgetKey.total { return [] }
+    if BudgetKey.isTotal(key) { return [] }
     if let uuid = BudgetKey.walletUuid(key) {
       guard !leavingOut.contains(uuid) else { return [] }
       return entries(walletUuid: uuid).reversed() + cards.spending.filter { $0.walletUuid == uuid }.map(\.entry)
@@ -106,6 +106,10 @@ extension WalletService {
   func planWallets(_ key: String, month: Int, includeArchived: Bool = false) -> [Wallet] {
     let all = wallets(includeArchived: includeArchived)
     if key == BudgetKey.total { return all }
+    if BudgetKey.viewUuid(key) != nil {
+      let accounts = view(id: key)?.accounts ?? []
+      return all.filter { accounts.contains($0.uuid) }
+    }
     if let uuid = BudgetKey.walletUuid(key) { return all.filter { $0.uuid == uuid } }
     let plans = ownPlans()
     return all.filter { $0.currency == key && !plans.has($0.uuid, month: month) }
@@ -154,11 +158,12 @@ extension WalletService {
   }
 
   /// A plan shared by more than one open wallet: a new amount has to ask which one it is for.
-  func isShared(_ key: String, month: Int) -> Bool { planWallets(key, month: month).count > 1 && key != BudgetKey.total }
+  func isShared(_ key: String, month: Int) -> Bool { planWallets(key, month: month).count > 1 && !BudgetKey.isTotal(key) }
 
   /// "Nubank", "Wallets in US$", "All wallets". `key` may be a `BudgetKey` of the Budgets tab.
   func planName(_ key: String, month: Int? = nil) -> String {
     if key == BudgetKey.total { return "budgetsTab.all".localized }
+    if BudgetKey.viewUuid(key) != nil { return view(id: key)?.name ?? "budgetsTab.all".localized }
     if let uuid = BudgetKey.walletUuid(key) { return name(of: .wallet(uuid)) }
     let code = BudgetKey.currency(key)
     let followers = planWallets(code, month: month ?? nowDate.monthAnchor)
@@ -168,10 +173,14 @@ extension WalletService {
 
   /// A deleted wallet takes its own plan along.
   func deletePlan(ofWallet uuid: String, now epoch: Int) -> Bool {
+    deletePlan(key: BudgetKey.wallet(uuid), now: epoch)
+  }
+
+  func deletePlan(key: String, now epoch: Int) -> Bool {
     ["CurrencyBudgets", "CurrencyBudgetAllocations"].allSatisfy { table in
       db.runStatement(
         "UPDATE \(table) SET is_deleted = 1, updated_at = ?, sync_status = 'pending' WHERE currency = ? AND is_deleted = 0;",
-        [epoch, BudgetKey.wallet(uuid)])
+        [epoch, key])
     }
   }
 
