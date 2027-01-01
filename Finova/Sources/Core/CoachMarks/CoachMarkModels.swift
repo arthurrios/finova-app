@@ -15,12 +15,22 @@ enum CoachMarkGuideID: String, Codable, CaseIterable {
     case creditCard
     case budgetHistory
     case dashboardTour
+    case wallets
+    case familyGroup
+    case yourData
 
     /// The setup chain a new user is walked through, in order. Each one ends where the next begins.
     /// Income comes first because the budget form suggests it: a budget equal to what comes in gives
     /// the user a real limit to split across categories.
     /// Everything else is Settings-only: a card or a tour is not setup every user needs.
     static let automaticChain: [CoachMarkGuideID] = [.salaryAndExpenses, .firstBudget, .allocations]
+
+    /// The guides that fit the space on screen. Someone who sees only a part of a group has no budget,
+    /// cards or history there, so those guides would point at screens they can't open.
+    static func available(for facts: CoachMarkFacts) -> [CoachMarkGuideID] {
+        guard facts.group == .limited else { return allCases }
+        return facts.canAddInGroup ? [.familyGroup, .firstTransaction] : [.familyGroup]
+    }
 
     var titleKey: String { "coachMarks.guide.\(rawValue).title" }
     var subtitleKey: String { "coachMarks.guide.\(rawValue).subtitle" }
@@ -42,6 +52,31 @@ enum CoachMarkTarget: String {
     case dashboardMonthCard = "coachMark.dashboard.monthCard"
     case dashboardTransactions = "coachMark.dashboard.transactions"
     case dashboardAllocations = "coachMark.dashboard.allocations"
+    /// A repeating expense with no allocation, in the list of the budget side.
+    case dashboardMissingAllocation = "coachMark.dashboard.missingAllocation"
+    /// The name of the space (Personal or a group) in the header.
+    case dashboardSpace = "coachMark.dashboard.space"
+    case dashboardWallets = "coachMark.dashboard.wallets"
+
+    case walletsList = "coachMark.wallets.list"
+    case walletsTotal = "coachMark.wallets.total"
+    case walletsTransfer = "coachMark.wallets.transfer"
+    case walletsNew = "coachMark.wallets.new"
+
+    case spacesList = "coachMark.spaces.list"
+    case spacesCreate = "coachMark.spaces.create"
+    case spacesInfo = "coachMark.spaces.info"
+    case groupCreateForm = "coachMark.groupCreate.form"
+    case groupCreateName = "coachMark.groupCreate.name"
+    case groupCreatePlace = "coachMark.groupCreate.place"
+    case groupCreateCopy = "coachMark.groupCreate.copy"
+    case groupCreateSave = "coachMark.groupCreate.save"
+    case groupPeople = "coachMark.group.people"
+
+    case profileSettings = "coachMark.profile.settings"
+    case settingsSync = "coachMark.settings.sync"
+    case settingsBackups = "coachMark.settings.backups"
+    case settingsImport = "coachMark.settings.import"
 
     case budgetsForm = "coachMark.budgets.form"
     case budgetsList = "coachMark.budgets.list"
@@ -62,6 +97,7 @@ enum CoachMarkTarget: String {
     case transactionAmount = "coachMark.transaction.amount"
     case transactionDate = "coachMark.transaction.date"
     case transactionDateRule = "coachMark.transaction.dateRule"
+    case transactionRepeat = "coachMark.transaction.repeat"
     case transactionType = "coachMark.transaction.type"
     case transactionSave = "coachMark.transaction.save"
 
@@ -97,6 +133,7 @@ enum CoachMarkEvent: Equatable {
     /// A form field now holds a value. Says nothing about whether it is valid.
     case fieldFilled(CoachMarkTarget)
     case creditCardSaved
+    case groupCreated
     case dashboardMonthChanged
     case dashboardDayChanged
     case historyMonthPicked
@@ -144,6 +181,8 @@ struct CoachMarkStep: Equatable {
     /// On a note: the target only exists for some data, so a screen without it passes the step at
     /// once rather than leaving the user looking at nothing.
     var skipsWhenAbsent = false
+    /// The target is shown but takes no touches, for a list where a tap would leave the guide.
+    var isLookOnly = false
     /// The card that opens an automatic guide and asks before anything starts. It is not counted.
     var isIntro = false
     /// The text says this save happened. Shown only if it really fired in this run; else `neutralTextKey`.
@@ -159,6 +198,15 @@ struct CoachMarkStep: Equatable {
     }
 }
 
+/// How this login stands with family groups.
+enum CoachMarkGroupFact: Equatable {
+    case none
+    /// In at least one group, and not looking at one they see only a part of.
+    case member
+    /// The space on screen is a group they see only a part of.
+    case limited
+}
+
 /// What the ledger says right now. Gating and step lists are pure functions of this.
 struct CoachMarkFacts: Equatable {
     var hasAnyBudget = false
@@ -169,6 +217,11 @@ struct CoachMarkFacts: Equatable {
     var hasAnyTransaction = false
     var hasCreditCard = false
     var hasIncomeThisMonth = false
+    var group = CoachMarkGroupFact.none
+    /// The plan lets this login own a group. Anyone may join one.
+    var canCreateGroup = false
+    /// Only read in a group this person sees a part of.
+    var canAddInGroup = false
 
     var hasAnyData: Bool {
         hasAnyBudget || hasAnyAllocation || hasAnyTransaction || hasCreditCard

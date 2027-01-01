@@ -291,7 +291,7 @@ final class AddTransactionModalView: UIView {
 
   /// "Every month · day 15" with a chevron. Opens the repeat options.
   private lazy var repeatButton: RepeatButton = {
-    let button = RepeatButton(identifier: "addTransaction.repeat")
+    let button = RepeatButton(identifier: CoachMarkTarget.transactionRepeat.rawValue)
     button.alpha = 0
     button.addTarget(self, action: #selector(repeatTapped), for: .touchUpInside)
     return button

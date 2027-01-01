@@ -141,7 +141,9 @@ final class SpaceSwitcherViewController: UITableViewController {
             cell.tintColor = Colors.mainMagenta
             cell.accessoryView = accessory(groupId: row.space.groupId, selected: row.space == current)
             cell.accessibilityTraits = row.space == current ? [.button, .selected] : [.button]
+            if row.space == .personal { cell.accessibilityIdentifier = CoachMarkTarget.spacesList.rawValue }
         default:
+            cell.accessibilityIdentifier = CoachMarkTarget.spacesCreate.rawValue
             content.text = "groups.switcher.create".localized
             content.textProperties.font = Fonts.textSMBold.font
             content.textProperties.color = Colors.accentText
@@ -162,6 +164,9 @@ final class SpaceSwitcherViewController: UITableViewController {
         info.tintColor = Colors.iconAccent
         info.accessibilityLabel = "groupDetails.header.title".localized
         if let groupId {
+            if groupId == rows.first(where: { $0.space.groupId != nil })?.space.groupId {
+                info.accessibilityIdentifier = CoachMarkTarget.spacesInfo.rawValue
+            }
             info.addAction(UIAction { [weak self] _ in
                 guard let self else { return }
                 let open = self.onOpenGroup

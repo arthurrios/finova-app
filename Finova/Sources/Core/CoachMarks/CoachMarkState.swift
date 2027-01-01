@@ -76,7 +76,8 @@ enum CoachMarkGating {
         case .salaryAndExpenses: return facts.hasRecurringTransaction
         case .firstTransaction: return facts.hasAnyTransaction
         case .creditCard: return facts.hasCreditCard
-        case .budgetHistory, .dashboardTour: return false
+        case .familyGroup: return facts.group != .none
+        case .budgetHistory, .dashboardTour, .wallets, .yourData: return false
         }
     }
 

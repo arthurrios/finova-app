@@ -307,6 +307,8 @@ final class DashboardView: UIView {
     tabBar.plusButton.accessibilityIdentifier = CoachMarkTarget.dashboardAdd.rawValue
     // The month card has no history button any more: the history lives in the Budgets tab.
     tabBar.button(at: 1)?.accessibilityIdentifier = CoachMarkTarget.dashboardHistory.rawValue
+    tabBar.button(at: 2)?.accessibilityIdentifier = CoachMarkTarget.dashboardWallets.rawValue
+    contextTapArea.accessibilityIdentifier = CoachMarkTarget.dashboardSpace.rawValue
     avatar.accessibilityIdentifier = CoachMarkTarget.dashboardAvatar.rawValue
     notificationButton.accessibilityIdentifier = CoachMarkTarget.dashboardNotifications.rawValue
     monthSelectorView.accessibilityIdentifier = CoachMarkTarget.dashboardMonthSelector.rawValue

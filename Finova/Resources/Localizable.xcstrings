@@ -27858,6 +27858,635 @@
         }
       }
     },
+    "coachMarks.guide.wallets.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallets and other currencies"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteiras e outras moedas"
+          }
+        }
+      }
+    },
+    "coachMarks.guide.wallets.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep other currencies apart and see the total."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separe outras moedas e veja o total."
+          }
+        }
+      }
+    },
+    "coachMarks.guide.familyGroup.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Family group"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grupo da família"
+          }
+        }
+      }
+    },
+    "coachMarks.guide.familyGroup.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share a budget and choose what each person sees."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Divida um orçamento e escolha o que cada pessoa vê."
+          }
+        }
+      }
+    },
+    "coachMarks.guide.yourData.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync, backups and import"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sincronização, backups e importação"
+          }
+        }
+      }
+    },
+    "coachMarks.guide.yourData.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep your data safe and bring in bank statements."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proteja seus dados e traga extratos do banco."
+          }
+        }
+      }
+    },
+    "coachMarks.salaryAndExpenses.repeat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paid twice a month, or every 2 weeks? Tap here to change how it repeats. If not, tap Next."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recebe duas vezes por mês ou a cada 2 semanas? Toque aqui para mudar a repetição. Se não, toque em Próximo."
+          }
+        }
+      }
+    },
+    "coachMarks.allocations.existingMissing": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This expense repeats but has no allocation. Tap it to create one with the same repeat."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este gasto se repete, mas não tem alocação. Toque nele para criar uma com a mesma repetição."
+          }
+        }
+      }
+    },
+    "coachMarks.dashboardTour.space": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is the space you are in: Personal or a family group. Tap it to switch."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este é o espaço em que você está: Pessoal ou um grupo da família. Toque para trocar."
+          }
+        }
+      }
+    },
+    "coachMarks.dashboardTour.budgets": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your budgets and their history are here. Open them if you like."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus orçamentos e o histórico ficam aqui. Abra se quiser."
+          }
+        }
+      }
+    },
+    "coachMarks.dashboardTour.wallets": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your balances in each currency are here. Open them if you like."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus saldos em cada moeda ficam aqui. Abra se quiser."
+          }
+        }
+      }
+    },
+    "coachMarks.wallets.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallets show all your balances in one place. Tap here to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As carteiras mostram todos os seus saldos em um só lugar. Toque aqui para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.wallets.list": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Each currency has its own balance. Later, tap one to see its transactions."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada moeda tem o próprio saldo. Depois, toque em uma para ver os lançamentos dela."
+          }
+        }
+      }
+    },
+    "coachMarks.wallets.total": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is everything added up in your main currency. Drag to see the months ahead."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aqui está tudo somado na sua moeda principal. Arraste para ver os próximos meses."
+          }
+        }
+      }
+    },
+    "coachMarks.wallets.transfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer moves money between your wallets. In a family group, it also moves money between the group and Personal."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferir move dinheiro entre suas carteiras. Em um grupo da família, também move entre o grupo e a conta Pessoal."
+          }
+        }
+      }
+    },
+    "coachMarks.wallets.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do you have money in another currency? Create a wallet for it here."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tem dinheiro em outra moeda? Crie uma carteira para ele aqui."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A group is a shared space, apart from Personal. Tap here to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um grupo é um espaço compartilhado, separado da conta Pessoal. Toque aqui para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.create": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You start a group here. Tap Create group to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você começa um grupo aqui. Toque em Criar grupo para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.createPlan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Creating a group needs the Family plan. You can still join one with an invite link."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar um grupo precisa do plano Família. Você ainda pode entrar em um com um link de convite."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Give it a name your family will recognize."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dê um nome que sua família reconheça."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.place": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose where the group lives. Pick Google Drive if someone uses Android."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha onde o grupo fica. Use o Google Drive se alguém usa Android."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn this on to start with a copy of your personal data. Your Personal space does not change."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative para começar com uma cópia dos seus dados pessoais. Seu espaço Pessoal não muda."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check the details. Tap Create to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confira os dados. Toque em Criar para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To invite people and choose what each one sees, tap here, then the \"i\" next to the group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para convidar pessoas e escolher o que cada uma vê, toque aqui e depois no \"i\" ao lado do grupo."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.spaces": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personal and each group keep separate data. Tapping one switches the whole app to it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A conta Pessoal e cada grupo têm dados separados. Tocar em um deles muda o app inteiro."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.info": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This opens the group's details. Tap the \"i\" to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto abre os detalhes do grupo. Toque no \"i\" para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.people": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyone in the group is here. The owner can tap a person to choose what they see, their limits and their alerts."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos do grupo ficam aqui. Quem criou o grupo pode tocar em uma pessoa para escolher o que ela vê, os limites e os avisos dela."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.memberCard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is your part of the group. The group's owner chose what you see here."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é a sua parte do grupo. Quem criou o grupo escolheu o que você vê aqui."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.memberLimits": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap this button to turn the card and see what was shared with you, such as your limits."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque neste botão para virar o cartão e ver o que foi compartilhado com você, como seus limites."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.monthFace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back to the month side of the card. Tap here to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte para o lado do mês no cartão. Toque aqui para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.memberAdd": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use + to record what you spend in the group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use o + para registrar o que você gasta no grupo."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.memberSpace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your own money stays in Personal. Tap here to switch between Personal and the group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu dinheiro fica na conta Pessoal. Toque aqui para trocar entre Pessoal e o grupo."
+          }
+        }
+      }
+    },
+    "coachMarks.yourData.avatar": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your data options are in your profile. Tap here to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As opções dos seus dados ficam no seu perfil. Toque aqui para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.yourData.settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap Settings to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque em Configurações para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.yourData.sync": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With Nituva Plus, sync keeps your data the same on all your devices, in your own cloud."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com o Nituva Plus, a sincronização deixa seus dados iguais em todos os seus aparelhos, na sua própria nuvem."
+          }
+        }
+      }
+    },
+    "coachMarks.yourData.backups": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backups stay on this device. Make one, go back to one or delete old ones here."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os backups ficam neste aparelho. Aqui você cria um, volta para um ou apaga os antigos."
+          }
+        }
+      }
+    },
+    "coachMarks.yourData.import": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bring your history in from a PDF statement. It works with Nubank, Banco do Brasil, Caixa and C6."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traga seu histórico de um extrato em PDF. Funciona com Nubank, Banco do Brasil, Caixa e C6."
+          }
+        }
+      }
+    },
     "coachMarks.button.next": {
       "extractionState": "manual",
       "localizations": {
@@ -28408,13 +29037,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use + the same way for rent and your other main bills."
+            "value": "Use + the same way for rent and your other main bills. A bill can also create its own allocation: look for that switch in the form."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use o + do mesmo jeito para o aluguel e suas outras contas principais."
+            "value": "Use o + do mesmo jeito para o aluguel e suas outras contas principais. Uma conta também pode criar a própria alocação: procure essa opção no formulário."
           }
         }
       }
@@ -28425,13 +29054,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You are all set. To see any guide again, go to My Account, Settings, App guides."
+            "value": "You are all set. Wallets, family groups and sync have guides too. Go to My Account, Settings, App guides."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tudo pronto. Para ver um guia de novo, vá em Minha Conta, Configurações, Guias do app."
+            "value": "Tudo pronto. Carteiras, grupos da família e sincronização também têm guias. Vá em Minha Conta, Configurações, Guias do app."
           }
         }
       }
@@ -28459,13 +29088,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To add one, tap + and choose Recurring."
+            "value": "To add one, tap + and choose Recurring. It can repeat by weeks or months, on one or more days."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para adicionar, toque em + e escolha Recorrente."
+            "value": "Para adicionar, toque em + e escolha Recorrente. Pode repetir por semanas ou meses, em um ou mais dias."
           }
         }
       }
@@ -29513,17 +30142,18 @@
       }
     },
     "coachMarks.allocations.recurring": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Turn this on to keep the limit every month. You can also choose until when."
+            "value": "Turn this on to keep the limit every month. You can also choose how often it repeats and until when."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ative para manter o limite todo mês. Você também pode escolher até quando."
+            "value": "Ative para manter o limite todo mês. Você também pode escolher a frequência e até quando."
           }
         }
       }

@@ -2357,6 +2357,9 @@ extension MonthCarouselCell: UITableViewDataSource, UITableViewDelegate {
                 return UITableViewCell()
             }
 
+            let isMissing = indexPath.row >= visibleAllocations.count
+                && indexPath.row < visibleAllocations.count + visibleMissing.count
+            cell.accessibilityIdentifier = isMissing ? CoachMarkTarget.dashboardMissingAllocation.rawValue : nil
             if indexPath.row < visibleAllocations.count {
                 // Allocated category
                 let allocation = visibleAllocations[indexPath.row]

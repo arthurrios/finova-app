@@ -310,6 +310,7 @@ final class ProfileView: UIView {
         // General section
         contentStackView.addArrangedSubview(generalHeaderView)
         setupSettingsContainer()
+        settingsContainer.accessibilityIdentifier = CoachMarkTarget.profileSettings.rawValue
         contentStackView.addArrangedSubview(settingsContainer)
 
         // Account section

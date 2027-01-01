@@ -354,6 +354,7 @@ final class GroupDetailsViewController: UITableViewController {
         let cell = tableView.dequeueReusableCell(withIdentifier: "people", for: indexPath)
         cell.backgroundColor = GroupsUI.cardRow
         cell.selectionStyle = .none
+        people.accessibilityIdentifier = CoachMarkTarget.groupPeople.rawValue
         if people.superview !== cell.contentView {
             people.removeFromSuperview()
             cell.contentView.addSubview(people)

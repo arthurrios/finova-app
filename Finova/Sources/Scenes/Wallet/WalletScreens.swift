@@ -357,8 +357,15 @@ final class BalancesViewController: WalletScreenViewController {
         Task { await ForeignCurrencyService.shared.latest(for: group.currency) }
       }
     }
-    stack.addArrangedSubview(WalletViews.listCard(
-      title: "wallet.balances.byCurrency".localized, count: nil, rows: rows))
+    let list = WalletViews.listCard(title: "wallet.balances.byCurrency".localized, count: nil, rows: rows)
+    list.accessibilityIdentifier = CoachMarkTarget.walletsList.rawValue
+    stack.addArrangedSubview(list)
+    let transferButton = WalletViews.ghostButton(
+      "wallet.screen.transfer".localized, target: self, action: #selector(transfer))
+    transferButton.accessibilityIdentifier = CoachMarkTarget.walletsTransfer.rawValue
+    let newButton = WalletViews.ghostButton(
+      "wallet.balances.newWallet".localized, target: self, action: #selector(newWallet))
+    newButton.accessibilityIdentifier = CoachMarkTarget.walletsNew.rawValue
 
     if service.hasWallets {
       // Today and the end of each month ahead, for the line and the rolling number.
@@ -373,12 +380,11 @@ final class BalancesViewController: WalletScreenViewController {
         totals: totals, months: aheadMonths,
         notes: [rateNote, "wallet.balances.estimateNote".localized].compactMap { $0 },
         isValuesHidden: ValueMask.isActive)
+      card.accessibilityIdentifier = CoachMarkTarget.walletsTotal.rawValue
       stack.addArrangedSubview(card)
       stack.addArrangedSubview(makeIncomeCard())
-      let buttons = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
-        WalletViews.ghostButton("wallet.screen.transfer".localized, target: self, action: #selector(transfer)),
-        WalletViews.ghostButton("wallet.balances.newWallet".localized, target: self, action: #selector(newWallet)),
-      ])
+      let buttons = UIStackView(
+        axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [transferButton, newButton])
       buttons.distribution = .fillEqually
       stack.addArrangedSubview(buttons)
     } else {
@@ -386,16 +392,14 @@ final class BalancesViewController: WalletScreenViewController {
         WalletViews.label("wallet.balances.emptyTitle".localized, Fonts.textSMBold),
         WalletViews.label("wallet.balances.emptyBody".localized, Fonts.textSM, Colors.gray500, lines: 0),
       ]))
-      let new = WalletViews.ghostButton("wallet.balances.newWallet".localized, target: self, action: #selector(newWallet))
       if FamilyMoneyService.current?.groups.isEmpty == false {
         // In a group there is always somewhere to move money to.
-        let buttons = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
-          WalletViews.ghostButton("wallet.screen.transfer".localized, target: self, action: #selector(transfer)), new,
-        ])
+        let buttons = UIStackView(
+          axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [transferButton, newButton])
         buttons.distribution = .fillEqually
         stack.addArrangedSubview(buttons)
       } else {
-        stack.addArrangedSubview(new)
+        stack.addArrangedSubview(newButton)
       }
     }
     // People of the group who share their own money with the owner. Never in the total above.

@@ -177,6 +177,7 @@ final class CreateGroupViewController: UIViewController {
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scroll)
         scroll.addSubview(stack)
+        setupCoachMarkTargets(copyRow: copyRow)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -195,6 +196,18 @@ final class CreateGroupViewController: UIViewController {
             currencyButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
             placeButton.heightAnchor.constraint(equalToConstant: Metrics.inputHeight),
         ])
+    }
+
+    private func setupCoachMarkTargets(copyRow: UIView) {
+        view.accessibilityIdentifier = CoachMarkTarget.groupCreateForm.rawValue
+        nameField.accessibilityIdentifier = CoachMarkTarget.groupCreateName.rawValue
+        nameField.addAction(UIAction { [weak self] _ in
+            guard self?.nameField.text?.isEmpty == false else { return }
+            CoachMarkCenter.shared.post(.fieldFilled(.groupCreateName))
+        }, for: .editingDidEnd)
+        placeButton.accessibilityIdentifier = CoachMarkTarget.groupCreatePlace.rawValue
+        copyRow.accessibilityIdentifier = CoachMarkTarget.groupCreateCopy.rawValue
+        createButton.accessibilityIdentifier = CoachMarkTarget.groupCreateSave.rawValue
     }
 
     private static func placeTitle(_ place: SyncPlace) -> String {
@@ -275,6 +288,7 @@ final class CreateGroupViewController: UIViewController {
                 }
                 createButton.stopLoading()
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
+                CoachMarkCenter.shared.post(.groupCreated)
                 if let onCreated { onCreated(group) } else { dismiss(animated: true) }
             } catch {
                 createButton.stopLoading()

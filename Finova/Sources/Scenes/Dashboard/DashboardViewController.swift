@@ -1573,6 +1573,9 @@ extension DashboardViewController: DashboardViewDelegate {
         updateSpaceTitle()
         selectAccount(nil, animated: false)
         refreshDashboardData()
+        // The setup guides and their reminder belong to Personal, so a switch can start or hide them.
+        refreshSetupReminder()
+        CoachMarkCenter.shared.dashboardDidAppear()
     }
 
     @objc private func updateSpaceTitle() {

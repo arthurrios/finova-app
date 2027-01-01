@@ -39,6 +39,7 @@ final class CoachMarkCenter {
 
     private let store: CoachMarkStateStore
     private let dataProvider: CoachMarkDataProviding
+    private let isInGroup: () -> Bool
     private(set) var session: CoachMarkSession?
 
     private var overlayWindow: CoachMarkOverlayWindow?
@@ -69,8 +70,10 @@ final class CoachMarkCenter {
 
     init(
         store: CoachMarkStateStore = CoachMarkStateStore(),
-        dataProvider: CoachMarkDataProviding = CoachMarkDataProvider()
+        dataProvider: CoachMarkDataProviding = CoachMarkDataProvider(),
+        isInGroup: @escaping () -> Bool = { ActiveSpace.shared.groupId != nil }
     ) {
+        self.isInGroup = isInGroup
         self.store = store
         self.dataProvider = dataProvider
 
@@ -134,11 +137,16 @@ final class CoachMarkCenter {
         return currentUID.map { store.load(uid: $0).completed.contains(guide) } ?? false
     }
 
+    /// For the guides list: the ones that fit the space on screen.
+    func availableGuides() -> [CoachMarkGuideID] {
+        CoachMarkGuideID.available(for: dataProvider.currentFacts())
+    }
+
     // MARK: - Reminder
 
     /// The setup the dashboard should remind the user of. Never while a guide is running.
     func setupReminder(now: Date = Date()) -> CoachMarkGuideID? {
-        guard session == nil, let uid = currentUID else { return nil }
+        guard session == nil, !isInGroup(), let uid = currentUID else { return nil }
         let state = store.load(uid: uid)
         // Stops here for every existing user, as the automatic start does.
         guard state.isEnrolled == true else { return nil }
@@ -164,7 +172,10 @@ final class CoachMarkCenter {
     }
 
     private func startAutomaticGuideIfDue() {
-        guard session == nil, !isAutoStartPausedUntilRelaunch, let uid = currentUID else { return }
+        // The setup is for the person's own money. Someone invited before they had any data would be
+        // asked for a salary and a budget inside the family's group, and the group's rows would
+        // decide for good whether they are a new user. It waits for Personal.
+        guard session == nil, !isAutoStartPausedUntilRelaunch, !isInGroup(), let uid = currentUID else { return }
         guard navigator?.isDashboardOnTop == true else {
             // An app alert, such as the one about notifications, can sit on the dashboard at launch.
             // It goes away by itself, so try again rather than lose this launch's guide.
@@ -320,6 +331,10 @@ final class CoachMarkCenter {
         case .left:
             didLeaveStepScreen = true
             missingSince = nil
+            // Back on the dashboard, the step's own screen is closed and will not come back.
+            if navigator?.isDashboardOnTop == true {
+                return endSession(session.isLastStep ? .completed : .abandoned)
+            }
             return suspend()
         case .cameBack:
             return moveOn(&session)
@@ -553,7 +568,7 @@ final class CoachMarkCenter {
 
         if isShowingStep {
             overlay.show(
-                hole: hole, touchable: true, keyboardTop: keyboardTop, animated: false,
+                hole: hole, touchable: !session.step.isLookOnly, keyboardTop: keyboardTop, animated: false,
                 plain: session.step.isPlain, pulsing: session.step.isAction, area: area,
                 waitsForTap: session.step.isAction)
             return
@@ -567,7 +582,7 @@ final class CoachMarkCenter {
         overlay.isActive = true
         overlayWindow.isHidden = false
         overlay.show(
-            hole: hole, touchable: true, keyboardTop: keyboardTop, animated: wasVisible,
+            hole: hole, touchable: !session.step.isLookOnly, keyboardTop: keyboardTop, animated: wasVisible,
             plain: session.step.isPlain, pulsing: session.step.isAction, area: area,
             waitsForTap: session.step.isAction)
 

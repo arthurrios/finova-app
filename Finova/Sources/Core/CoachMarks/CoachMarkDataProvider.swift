@@ -30,7 +30,17 @@ struct CoachMarkDataProvider: CoachMarkDataProviding {
             hasAnyTransaction: !transactionRepository.fetchAllTransactions().isEmpty,
             hasCreditCard: uid.map { !CreditCardRepository().fetchAllCards(userId: $0).isEmpty } ?? false,
             hasIncomeThisMonth: BudgetsViewModel.monthlyIncome(
-                of: transactions.excludingEarlyPaidInstallments(), monthAnchor: thisMonth) > 0
+                of: transactions.excludingEarlyPaidInstallments(), monthAnchor: thisMonth) > 0,
+            group: groupFact(),
+            canCreateGroup: GroupOwnershipGate.canOwnGroup(),
+            canAddInGroup: GroupWriteGate.allows(.create(.transactions))
         )
+    }
+
+    private func groupFact() -> CoachMarkGroupFact {
+        if FamilySpace.isLimited() { return .limited }
+        let hasGroup = SpaceSwitcherViewController.rows(account: ActiveSpace.shared.currentAccount)
+            .contains { $0.space.groupId != nil }
+        return hasGroup ? .member : .none
     }
 }

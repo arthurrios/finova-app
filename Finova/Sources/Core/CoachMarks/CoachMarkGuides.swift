@@ -31,6 +31,9 @@ enum CoachMarkGuides {
         case .creditCard: return creditCard(facts)
         case .budgetHistory: return budgetHistory()
         case .dashboardTour: return dashboardTour()
+        case .wallets: return wallets()
+        case .familyGroup: return familyGroup(facts)
+        case .yourData: return yourData()
         }
     }
 
@@ -57,6 +60,12 @@ enum CoachMarkGuides {
         return step
     }
 
+    private static func lookOnly(_ step: CoachMarkStep) -> CoachMarkStep {
+        var step = step
+        step.isLookOnly = true
+        return step
+    }
+
     private static func tap(
         _ guide: CoachMarkGuideID, _ id: String, _ target: CoachMarkTarget,
         until advance: CoachMarkStep.Advance, skipIfVisible: CoachMarkTarget? = nil
@@ -76,16 +85,16 @@ enum CoachMarkGuides {
     }
 
     /// One step per field, each moving on when the field is filled or with Next. Saving stays the
-    /// user's own act: only a real save ends the form. Leaving the form goes back to `add`.
+    /// user's own act: only a real save ends the form. Leaving the form goes back to `opener`.
     private static func formSteps(
         _ guide: CoachMarkGuideID, fields: [(id: String, target: CoachMarkTarget)],
         waitsForNext: Set<CoachMarkTarget> = [], save: CoachMarkTarget, until event: CoachMarkEvent,
-        area: CoachMarkTarget
+        area: CoachMarkTarget, returnTo opener: String = "add"
     ) -> [CoachMarkStep] {
         let steps = fields.map { field in
             var step = CoachMarkStep(
                 id: field.id, target: field.target, textKey: key(guide, field.id), kind: .info,
-                returnTo: "add", ownsKeyboard: true,
+                returnTo: opener, ownsKeyboard: true,
                 triedBy: waitsForNext.contains(field.target) ? nil : .event(.fieldFilled(field.target)))
             step.touchArea = area
             return step
@@ -93,19 +102,22 @@ enum CoachMarkGuides {
         // Save refuses an empty field, and Next lets the user pass one: every field stays reachable.
         var saveStep = CoachMarkStep(
             id: "save", target: save, textKey: key(guide, "save"),
-            kind: .action(until: .event(event)), returnTo: "add", ownsKeyboard: true)
+            kind: .action(until: .event(event)), returnTo: opener, ownsKeyboard: true)
         saveStep.touchArea = area
         return steps + [saveStep]
     }
 
-    private static func transactionForm(_ guide: CoachMarkGuideID) -> [CoachMarkStep] {
+    private static func transactionForm(
+        _ guide: CoachMarkGuideID, repeats: Bool = false
+    ) -> [CoachMarkStep] {
         formSteps(
             guide,
             fields: [
                 ("title", .transactionTitle), ("category", .transactionCategory),
                 ("amount", .transactionAmount), ("date", .transactionDate),
-                ("dateRule", .transactionDateRule), ("type", .transactionType),
-            ],
+                ("dateRule", .transactionDateRule),
+            ] + (repeats ? [("repeat", .transactionRepeat)] : []) + [("type", .transactionType)],
+            waitsForNext: [.transactionRepeat],
             save: .transactionSave, until: .transactionSaved, area: .transactionSheet)
     }
 
@@ -156,6 +168,7 @@ enum CoachMarkGuides {
         if facts.hasAllocationThisMonth {
             steps += [
                 info(guide, "existingList", .dashboardAllocations, optional: true),
+                info(guide, "existingMissing", .dashboardMissingAllocation, skipsWhenAbsent: true),
                 info(guide, "existingAdd", .dashboardAdd),
             ]
         } else {
@@ -194,7 +207,7 @@ enum CoachMarkGuides {
                 tap(guide, "add", .dashboardAdd, until: .targetVisible(.transactionSheet)),
                 tap(guide, "mode", .transactionMode, until: .event(.transactionModeRecurring)),
             ]
-            steps += transactionForm(guide)
+            steps += transactionForm(guide, repeats: true)
             steps.append(info(guide, "note", .dashboardAdd))
         }
         return steps
@@ -273,8 +286,83 @@ enum CoachMarkGuides {
             monthFace(guide),
             info(guide, "transactions", .dashboardTransactions, optional: true),
             info(guide, "add", .dashboardAdd),
+            info(guide, "space", .dashboardSpace),
             info(guide, "notifications", .dashboardNotifications),
+            info(guide, "budgets", .dashboardHistory),
+            info(guide, "wallets", .dashboardWallets),
             info(guide, "avatar", .dashboardAvatar),
+        ]
+    }
+
+    private static func wallets() -> [CoachMarkStep] {
+        let guide = CoachMarkGuideID.wallets
+        return [
+            tap(guide, "open", .dashboardWallets, until: .targetVisible(.walletsList)),
+            // A tap on a balance goes to Home on that account, which would end the guide here.
+            lookOnly(info(guide, "list", .walletsList)),
+            info(guide, "total", .walletsTotal, skipsWhenAbsent: true),
+            lookOnly(info(guide, "transfer", .walletsTransfer, skipsWhenAbsent: true)),
+            info(guide, "new", .walletsNew),
+        ]
+    }
+
+    private static func familyGroup(_ facts: CoachMarkFacts) -> [CoachMarkStep] {
+        let guide = CoachMarkGuideID.familyGroup
+        let open = tap(guide, "open", .dashboardSpace, until: .targetVisible(.spacesList))
+        /// Inside the spaces sheet: closing it goes back to the name that opens it.
+        func inSheet(_ step: CoachMarkStep) -> CoachMarkStep {
+            var step = step
+            step.returnTo = open.id
+            return step
+        }
+
+        switch facts.group {
+        case .limited:
+            return [
+                monthFace(guide),
+                info(guide, "memberCard", .dashboardMonthCard),
+                info(guide, "memberLimits", .dashboardBudgetToggle, tried: .targetVisible(.dashboardFlipBack)),
+                monthFace(guide),
+            ] + (facts.canAddInGroup ? [info(guide, "memberAdd", .dashboardAdd)] : [])
+                + [info(guide, "memberSpace", .dashboardSpace)]
+        case .member:
+            return [
+                open,
+                inSheet(lookOnly(info(guide, "spaces", .spacesList))),
+                inSheet(tap(guide, "info", .spacesInfo, until: .targetVisible(.groupPeople))),
+                info(guide, "people", .groupPeople),
+            ]
+        case .none where facts.canCreateGroup:
+            return [
+                open,
+                inSheet(tap(guide, "create", .spacesCreate, until: .targetVisible(.groupCreateName))),
+            ] + formSteps(
+                guide,
+                fields: [
+                    ("name", .groupCreateName), ("place", .groupCreatePlace), ("copy", .groupCreateCopy),
+                ],
+                // Both open or switch something the user should see before moving on.
+                waitsForNext: [.groupCreatePlace, .groupCreateCopy],
+                save: .groupCreateSave, until: .groupCreated, area: .groupCreateForm, returnTo: open.id
+            ).map { step in
+                // No choice of place on some builds.
+                var step = step
+                step.skipsWhenAbsent = step.target == .groupCreatePlace
+                return step
+            } + [info(guide, "note", .dashboardSpace)]
+        case .none:
+            return [open, inSheet(lookOnly(info(guide, "createPlan", .spacesCreate)))]
+        }
+    }
+
+    private static func yourData() -> [CoachMarkStep] {
+        let guide = CoachMarkGuideID.yourData
+        return [
+            tap(guide, "avatar", .dashboardAvatar, until: .targetVisible(.profileSettings)),
+            tap(guide, "settings", .profileSettings, until: .targetVisible(.settingsSync)),
+            info(guide, "sync", .settingsSync),
+            info(guide, "backups", .settingsBackups),
+            info(guide, "import", .settingsImport, skipsWhenAbsent: true),
         ]
     }
 }

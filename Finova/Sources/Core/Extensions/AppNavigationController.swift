@@ -115,6 +115,7 @@ final class AppNavigationController: UINavigationController, UINavigationControl
       tabBar.select(tab ?? 0)
       // The coach mark for the dashboard + finds this copy while the dashboard's own bar is hidden.
       tabBar.plusButton.accessibilityIdentifier = onDashboard ? CoachMarkTarget.dashboardAdd.rawValue : nil
+      tabBar.button(at: 2)?.accessibilityIdentifier = onDashboard ? CoachMarkTarget.dashboardWallets.rawValue : nil
       if tabBar.isHidden == shows { view.setNeedsLayout() }
       tabBar.isHidden = !shows
       view.bringSubviewToFront(tabBar)
@@ -125,7 +126,10 @@ final class AppNavigationController: UINavigationController, UINavigationControl
     } else {
       tabBar.isHidden = true
     }
-    if !usesRail { tabBar.plusButton.accessibilityIdentifier = nil }
+    if !usesRail {
+      tabBar.plusButton.accessibilityIdentifier = nil
+      tabBar.button(at: 2)?.accessibilityIdentifier = nil
+    }
   }
 
   override func viewWillLayoutSubviews() {

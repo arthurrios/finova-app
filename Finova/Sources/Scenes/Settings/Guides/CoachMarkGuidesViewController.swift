@@ -26,7 +26,7 @@ final class CoachMarkGuidesViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        contentView.reload { CoachMarkCenter.shared.isSetupDone($0) }
+        contentView.reload(shown: CoachMarkCenter.shared.availableGuides()) { CoachMarkCenter.shared.isSetupDone($0) }
     }
 }
 
@@ -175,8 +175,11 @@ final class CoachMarkGuidesView: UIView {
         backButtonGlassContainer.keepClearOfWindowControls()
     }
 
-    func reload(isDone: (CoachMarkGuideID) -> Bool) {
-        rows.forEach { guide, row in row.isDone = isDone(guide) }
+    func reload(shown: [CoachMarkGuideID], isDone: (CoachMarkGuideID) -> Bool) {
+        rows.forEach { guide, row in
+            row.isHidden = !shown.contains(guide)
+            if !row.isHidden { row.isDone = isDone(guide) }
+        }
     }
 
     @objc private func backTapped() {

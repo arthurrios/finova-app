@@ -200,10 +200,10 @@ final class CoachMarkGuideTests: XCTestCase {
     private let everything = CoachMarkFacts(
         hasAnyBudget: true, hasBudgetThisMonth: true, hasAnyAllocation: true,
         hasAllocationThisMonth: true, hasRecurringTransaction: true, hasAnyTransaction: true,
-        hasCreditCard: true)
+        hasCreditCard: true, group: .member)
 
     private static let saveEvents: [CoachMarkEvent] = [
-        .budgetSaved, .allocationSaved, .transactionSaved, .creditCardSaved,
+        .budgetSaved, .allocationSaved, .transactionSaved, .creditCardSaved, .groupCreated,
     ]
 
     private func writesData(_ step: CoachMarkStep) -> Bool {
@@ -233,6 +233,61 @@ final class CoachMarkGuideTests: XCTestCase {
         }
         XCTAssertNil(lastTarget(.automatic))
         XCTAssertNotNil(lastTarget(.replay))
+    }
+
+    // MARK: - Groups and the new screens
+
+    private let groupFacts = [
+        CoachMarkFacts(canCreateGroup: true), CoachMarkFacts(group: .member),
+        CoachMarkFacts(group: .limited), CoachMarkFacts(group: .limited, canAddInGroup: true),
+    ]
+
+    private func ids(_ guide: CoachMarkGuideID, _ facts: CoachMarkFacts) -> [String] {
+        CoachMarkGuides.steps(for: guide, facts: facts, mode: .replay).map(\.id)
+    }
+
+    func testTheGroupGuideFitsWhatThePersonCanDo() {
+        XCTAssertEqual(ids(.familyGroup, CoachMarkFacts()), ["open", "createPlan"])
+        XCTAssertEqual(
+            ids(.familyGroup, CoachMarkFacts(canCreateGroup: true)),
+            ["open", "create", "name", "place", "copy", "save", "note"])
+        XCTAssertEqual(
+            ids(.familyGroup, CoachMarkFacts(group: .member, canCreateGroup: true)),
+            ["open", "spaces", "info", "people"])
+        XCTAssertEqual(
+            ids(.familyGroup, CoachMarkFacts(group: .limited)),
+            ["monthFace", "memberCard", "memberLimits", "monthFace", "memberSpace"])
+        XCTAssertTrue(ids(.familyGroup, CoachMarkFacts(group: .limited, canAddInGroup: true)).contains("memberAdd"))
+    }
+
+    func testClosingAGroupSheetReturnsToTheNameThatOpensIt() {
+        for facts in groupFacts {
+            let steps = CoachMarkGuides.steps(for: .familyGroup, facts: facts, mode: .replay)
+            for step in steps {
+                guard let returnTo = step.returnTo else { continue }
+                XCTAssertTrue(steps.contains { $0.id == returnTo }, step.id)
+            }
+        }
+    }
+
+    func testSomeoneWhoSeesPartOfAGroupGetsOnlyTheGuidesThatWorkThere() {
+        XCTAssertEqual(CoachMarkGuideID.available(for: CoachMarkFacts(group: .limited)), [.familyGroup])
+        XCTAssertEqual(
+            CoachMarkGuideID.available(for: CoachMarkFacts(group: .limited, canAddInGroup: true)),
+            [.familyGroup, .firstTransaction])
+        for facts in [CoachMarkFacts(), everything] {
+            XCTAssertEqual(CoachMarkGuideID.available(for: facts), CoachMarkGuideID.allCases)
+        }
+    }
+
+    func testAStepThatWaitsForATapIsNeverLookOnly() {
+        for guide in CoachMarkGuideID.allCases {
+            for facts in [CoachMarkFacts(), everything] + groupFacts {
+                let stuck = CoachMarkGuides.steps(for: guide, facts: facts, mode: .replay)
+                    .filter { $0.isAction && $0.isLookOnly }
+                XCTAssertTrue(stuck.isEmpty, "\(guide)")
+            }
+        }
     }
 
     // MARK: - Step rules
@@ -344,7 +399,7 @@ final class CoachMarkGuideTests: XCTestCase {
         keys += ["title", "message", "thisGuide", "allGuides", "cancel"].map { "coachMarks.stop.\($0)" }
         keys.append("coachMarks.badge.yourTurn")
         for guide in CoachMarkGuideID.allCases {
-            for facts in [CoachMarkFacts(), CoachMarkFacts(hasIncomeThisMonth: true), everything] {
+            for facts in [CoachMarkFacts(), CoachMarkFacts(hasIncomeThisMonth: true), everything] + groupFacts {
                 for mode in [CoachMarkRunMode.automatic, .replay] {
                     keys += CoachMarkGuides.steps(for: guide, facts: facts, mode: mode).map(\.textKey)
                 }
@@ -364,7 +419,8 @@ final class CoachMarkGuideTests: XCTestCase {
 
     func testNoGuideMentionsWhatThisVersionDoesNotHave() throws {
         let bundle = Bundle(for: CoachMarkCenter.self)
-        let forbidden = ["sync", "family", "famíl", "group", "grupo", "import", "icloud"]
+        // Statements come in as PDF only, and no bank connects by itself.
+        let forbidden = ["csv", "excel", "open finance"]
         for language in ["en", "pt-BR"] {
             let path = try XCTUnwrap(bundle.path(forResource: language, ofType: "lproj"))
             let localized = try XCTUnwrap(Bundle(path: path))
@@ -919,6 +975,20 @@ final class CoachMarkCenterTests: XCTestCase {
         func currentFacts() -> CoachMarkFacts { facts }
     }
 
+    func testTheSetupNeverRemindsInsideAGroup() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "coachMarks.group.\(UUID().uuidString)"))
+        let center = CoachMarkCenter(
+            store: CoachMarkStateStore(defaults: defaults), dataProvider: GroupFacts(), isInGroup: { true })
+        XCTAssertNil(center.setupReminder())
+    }
+
+    private struct GroupFacts: CoachMarkDataProviding {
+        func currentFacts() -> CoachMarkFacts {
+            XCTFail("Inside a group the setup must not even read the ledger")
+            return CoachMarkFacts()
+        }
+    }
+
     func testEventsWithNoGuideRunningDoNothing() {
         let center = CoachMarkCenter(
             store: CoachMarkStateStore(defaults: UserDefaults(suiteName: "CoachMarkCenterTests")!),
@@ -1161,7 +1231,7 @@ final class CoachMarkCenterTests: XCTestCase {
         let steps = CoachMarkGuides.steps(for: .salaryAndExpenses, facts: CoachMarkFacts(), mode: .replay)
         XCTAssertEqual(
             steps.map(\.id),
-            ["monthFace", "add", "mode", "title", "category", "amount", "date", "dateRule", "type", "save", "note"])
+            ["monthFace", "add", "mode", "title", "category", "amount", "date", "dateRule", "repeat", "type", "save", "note"])
     }
 
     func testFillingAFieldMovesItsStepOnButOnlyASaveEndsTheForm() throws {
@@ -1328,7 +1398,7 @@ final class CoachMarkCenterTests: XCTestCase {
     }
 
     private static let saveEvents: [CoachMarkEvent] = [
-        .budgetSaved, .allocationSaved, .transactionSaved, .creditCardSaved,
+        .budgetSaved, .allocationSaved, .transactionSaved, .creditCardSaved, .groupCreated,
     ]
 
     /// Every guide, in every mode, for an empty ledger, an empty ledger with income, and a full one.

@@ -413,11 +413,14 @@ final class SettingsView: UIView {
         // Data section
         contentStackView.addArrangedSubview(dataHeaderView)
         setupCloudSyncContainer()
+        cloudSyncContainer.accessibilityIdentifier = CoachMarkTarget.settingsSync.rawValue
         contentStackView.addArrangedSubview(cloudSyncContainer)
         setupBackupsContainer()
+        backupsContainer.accessibilityIdentifier = CoachMarkTarget.settingsBackups.rawValue
         contentStackView.addArrangedSubview(backupsContainer)
         if Self.isStatementImportEnabled {
             setupImportDataContainer()
+            importDataContainer.accessibilityIdentifier = CoachMarkTarget.settingsImport.rawValue
             contentStackView.addArrangedSubview(importDataContainer)
         }
 
