@@ -135,12 +135,13 @@ object Routes {
     const val WALLET_BUDGET = "wallet/budget/{currency}"
     /** A wallet currency's budgets on the main Budgets screen (iOS WalletNavigator.showBudget). */
     const val WALLET_BUDGETS = "wallet/budgets/{currency}"
-    fun walletBudgets(currency: String) = "wallet/budgets/$currency"
+    fun walletBudgets(key: String) = "wallet/budgets/${android.net.Uri.encode(key)}"
     /** A wallet currency's plan for one category, on the main Allocation Details screen. */
     const val WALLET_ALLOCATION = "wallet/allocation/{currency}/{category}/{month}"
-    fun walletAllocation(currency: String, month: java.time.YearMonth, category: com.arthurrios.finova.domain.model.TransactionCategory) =
-        "wallet/allocation/$currency/${category.key}/${month.year * 100 + month.monthValue}"
-    fun walletBudget(currency: String) = "wallet/budget/$currency"
+    fun walletAllocation(key: String, month: java.time.YearMonth, category: com.arthurrios.finova.domain.model.TransactionCategory) =
+        "wallet/allocation/${android.net.Uri.encode(key)}/${category.key}/${month.year * 100 + month.monthValue}"
+    /** [key]: a currency's shared plan, or one wallet's own (`PlanKey`). */
+    fun walletBudget(key: String) = "wallet/budget/${android.net.Uri.encode(key)}"
 }
 
 @Composable
@@ -409,15 +410,25 @@ fun FinovaNavHost(
             // 2.0: the account chip. A wallet takes the card and list's place, like iOS selectAccount.
             val wallets = walletsViewModel(appContext)
             val walletRevision by wallets.revision.collectAsStateWithLifecycle()
-            var activeWallet by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
-            var addToWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-            var planForWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<java.time.YearMonth?>(null) }
+            // The account last open here, one per space, kept on this phone.
+            val accountPrefs = appContext.appContainer.accountPrefs
+            var activeWallet by androidx.compose.runtime.saveable.rememberSaveable(activeSpace.groupId) {
+                androidx.compose.runtime.mutableStateOf(accountPrefs.openAccount(activeSpace.groupId))
+            }
+            val selectAccount = { account: String? -> activeWallet = account; accountPrefs.setOpenAccount(activeSpace.groupId, account) }
+            // The wallet the open form adds to.
+            var addToWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            var homeSheet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.arthurrios.finova.ui.wallets.HomeWalletSheet?>(null) }
+            val manageWalletsLock = com.arthurrios.finova.ui.groups.rememberGroupLock(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets)
+            val budgetsLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+                com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
+            )
             val accounts by androidx.compose.runtime.produceState(emptyList<com.arthurrios.finova.ui.wallets.SwitcherAccount>(), walletRevision) {
                 value = wallets.switcherAccounts()
             }
             // An archived or deleted wallet falls back to the main balance.
             androidx.compose.runtime.LaunchedEffect(accounts) {
-                if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) activeWallet = null
+                if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) selectAccount(null)
             }
             // A limited person's dashboard has no wallets, and a group's loads before its chip shows.
             val showsWallets = state.family == null && !(state.isLoading && activeSpace.isGroup)
@@ -449,13 +460,35 @@ fun FinovaNavHost(
                         accounts = accounts,
                         selected = walletUuid,
                         hidden = state.valuesHidden,
-                        onSelect = { activeWallet = it },
+                        onSelect = selectAccount,
+                        onChoose = { homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Choose },
                         onManage = { selectTab(FinovaTab.Wallets) },
                     )
                 },
                 walletPage = walletUuid?.let { uuid ->
-                    { month, budgetSide, onFlip ->
-                        com.arthurrios.finova.ui.wallets.WalletMonthPage(
+                    { month, budgetSide, onFlip, main ->
+                        if (uuid == com.arthurrios.finova.domain.wallet.AllWallets.ACCOUNT_ID) com.arthurrios.finova.ui.wallets.AllWalletsPage(
+                            viewModel = wallets, month = month, hidden = state.valuesHidden,
+                            showsChart = state.showsDailyChart, onToggleChart = viewModel::onToggleDailyChart,
+                            onToggleValues = viewModel::onToggleValues, showingBudget = budgetSide, onFlip = onFlip, tagBook = state.tagBook,
+                            actions = com.arthurrios.finova.ui.wallets.AllWalletsActions(
+                                onOpenMain = { row ->
+                                    val statementId = row.statementId
+                                    navController.navigate(if (row.statementTransactionCount != null && statementId != null) Routes.statement(statementId) else Routes.details(row.id))
+                                },
+                                onDeleteMain = main.onDeleteMain,
+                                onOpenEntry = { navController.navigate(Routes.walletEntry(it)) },
+                                onOpenCategory = { m, category -> homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Category(m, category) },
+                                onOpenLimit = { m -> if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(budgetsLock)) homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Split(m, null) },
+                                onOpenHistory = { selectTab(FinovaTab.Budgets) },
+                                onAdjustBalance = {
+                                    if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(manageWalletsLock)) homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Adjust(main)
+                                },
+                                onOpenTags = { navController.navigate(Routes.TAGS) },
+                                onEditTag = { navController.navigate(Routes.tagEdit(it)) },
+                                createTag = viewModel::createTag,
+                            ),
+                        ) else com.arthurrios.finova.ui.wallets.WalletMonthPage(
                             viewModel = wallets,
                             walletUuid = uuid,
                             month = month,
@@ -473,22 +506,41 @@ fun FinovaNavHost(
                             onOpenEntry = { navController.navigate(Routes.walletEntry(it)) },
                             onOpenBudget = { navController.navigate(Routes.walletBudget(it)) },
                             onOpenBudgets = { navController.navigate(Routes.walletBudgets(it)) },
+                            onDefineBudget = { homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Target(uuid, month, isLimit = true) },
                         )
                     }
                 },
-                onAddToWallet = walletUuid?.let { { budget, month -> if (budget && month != null) planForWallet = month else addToWallet = true } },
+                onAddToWallet = walletUuid?.let { uuid ->
+                    { budget, month, main ->
+                        val isAll = uuid == com.arthurrios.finova.domain.wallet.AllWallets.ACCOUNT_ID
+                        when {
+                            budget && month != null -> if (!isAll) homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Target(uuid, month, isLimit = false)
+                                else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(budgetsLock)) homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.NewAllocation(month)
+                            isAll -> homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Add(main)
+                            else -> addToWallet = uuid
+                        }
+                    }
+                },
             )
-            val planMonth = planForWallet
-            val planCurrency = accounts.firstOrNull { it.walletUuid == walletUuid }?.currency
-            if (planMonth != null && walletUuid != null && planCurrency != null) {
-                // The + on a wallet's budget side: the main allocation sheet, for that currency (iOS walletCurrency).
-                com.arthurrios.finova.ui.wallets.WalletAllocationSheet(wallets, planCurrency, planMonth, onDismiss = { planForWallet = null })
+            homeSheet?.let { sheet ->
+                com.arthurrios.finova.ui.wallets.HomeWalletSheets(
+                    sheet, wallets, hidden = state.valuesHidden,
+                    canEditPlans = budgetsLock == null,
+                    onShow = { homeSheet = it },
+                    onAddToWallet = { addToWallet = it },
+                    onOpenPart = { key, month, category ->
+                        navController.navigate(
+                            if (key == com.arthurrios.finova.domain.wallet.AllWallets.MAIN) Routes.allocation(month, category) else Routes.walletAllocation(key, month, category),
+                        )
+                    },
+                    onOpenLimit = { key -> navController.navigate(Routes.walletBudgets(key)) },
+                )
             }
-            if (addToWallet && walletUuid != null) {
+            addToWallet?.takeIf { showsWallets }?.let { uuid ->
                 com.arthurrios.finova.ui.wallets.WalletEntrySheet(
-                    wallets, walletUuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense,
+                    wallets, uuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense,
                     defaultRule = state.defaultBusinessDayRule,
-                    onDismiss = { addToWallet = false },
+                    onDismiss = { addToWallet = null },
                 )
             }
             // The "App updates" switch also governs this in-app prompt (Android has no update push).

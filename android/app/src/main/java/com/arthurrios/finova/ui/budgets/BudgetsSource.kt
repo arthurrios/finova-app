@@ -105,11 +105,13 @@ class MainBudgetsSource(
  * budget written, like the main switch does, so they show in the list.
  */
 class WalletBudgetsSource(
+    /** The plan's key: a currency, or one wallet's own plan. */
     private val currency: String,
     private val service: WalletService,
     private val today: () -> LocalDate = LocalDate::now,
+    /** The currency its money is in. */
+    override val currencyCode: String = currency,
 ) : BudgetsSource {
-    override val currencyCode: String get() = currency
     override val budgets: Flow<List<Budget>> =
         service.changes.map { service.budgetRows(currency).map { Budget(it.month, it.amount) } }
     override val incomeByMonth: Flow<Map<YearMonth, Long>> = service.changes.map { service.availableByMonth(currency) }

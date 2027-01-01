@@ -78,7 +78,7 @@ fun WalletSplitSheet(
     WalletSheet(stringResource(R.string.wallet_split_title), onDismiss) {
         WalletListCard(stringResource(R.string.wallet_split_parts), parts.size) {
             WalletRow(
-                title = stringResource(R.string.wallet_balances_main),
+                title = mainAccountName(),
                 subtitle = stringResource(R.string.wallet_split_rest),
                 amount = WalletText.money(rest, income.currency),
                 iconText = FxFormat.symbol(service.mainCurrency),

@@ -22,10 +22,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +39,7 @@ import com.arthurrios.finova.R
 import com.arthurrios.finova.domain.fx.FxCurrency
 import com.arthurrios.finova.domain.model.TransactionCategory
 import com.arthurrios.finova.domain.model.TransactionType
+import com.arthurrios.finova.domain.wallet.Wallet
 import com.arthurrios.finova.domain.wallet.WalletEntry
 import com.arthurrios.finova.domain.wallet.WalletEntryKind
 import com.arthurrios.finova.domain.wallet.WalletMath
@@ -92,10 +97,41 @@ object WalletText {
     fun digits(currency: String): Int = FxCurrency.digits(currency)
 }
 
+/** The main account's name: the one the person gave it, or "Main". */
 @Composable
-fun walletEntryTitle(entry: WalletEntry): String = when (entry.kind) {
-    WalletEntryKind.TransferIn -> stringResource(R.string.wallet_entry_from_main)
-    WalletEntryKind.TransferOut -> stringResource(R.string.wallet_entry_to_main)
+fun mainAccountName(): String = mainAccountNameOrNull() ?: stringResource(R.string.wallet_balances_main)
+
+/** Null: the person gave it no name. */
+@Composable
+fun mainAccountNameOrNull(): String? {
+    val container = (LocalContext.current.applicationContext as? com.arthurrios.finova.FinovaApplication)?.container ?: return null
+    val space by container.activeSpace().space.collectAsState()
+    val changes by container.wallets.changes.collectAsState()
+    val name by produceState<String?>(MainNames[space.groupId], space.groupId, changes) {
+        value = runCatching { container.accountPrefs.mainName(space.groupId) }.getOrNull().also { MainNames[space.groupId] = it }
+    }
+    return name
+}
+
+/** The last name read per space, so a screen doesn't open with "Main" and then change. */
+private val MainNames = object {
+    private val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+    operator fun get(group: String?) = names[group.orEmpty()]
+    operator fun set(group: String?, name: String?) { if (name == null) names.remove(group.orEmpty()) else names[group.orEmpty()] = name }
+}
+
+/** "From Nubank", "To Main". */
+@Composable
+internal fun transferTitle(isIn: Boolean, other: Wallet?): String {
+    val name = other?.name ?: mainAccountNameOrNull()
+        ?: return stringResource(if (isIn) R.string.wallet_entry_from_main else R.string.wallet_entry_to_main)
+    return stringResource(if (isIn) R.string.wallet_leg_from else R.string.wallet_leg_to, name)
+}
+
+/** [other]: the wallet on the other side of a transfer. Null: the main account. */
+@Composable
+fun walletEntryTitle(entry: WalletEntry, other: Wallet? = null): String = when (entry.kind) {
+    WalletEntryKind.TransferIn, WalletEntryKind.TransferOut -> transferTitle(entry.kind == WalletEntryKind.TransferIn, other)
     WalletEntryKind.Adjustment -> stringResource(R.string.wallet_entry_adjustment)
     else -> entry.title?.takeIf { it.isNotBlank() }
         ?: WalletText.category(entry.category, entry.kind == WalletEntryKind.Income).displayName()
@@ -183,14 +219,14 @@ fun WalletRow(
 
 /** An entry row of a wallet list: icon, title, date and detail, signed amount. */
 @Composable
-fun WalletEntryRow(entry: WalletEntry, currency: String, mainCurrency: String, hidden: Boolean, onClick: () -> Unit) {
+fun WalletEntryRow(entry: WalletEntry, currency: String, mainCurrency: String, hidden: Boolean, other: Wallet? = null, onClick: () -> Unit) {
     var subtitle = WalletText.shortDate(entry.date)
     val isIncome = entry.kind == WalletEntryKind.Income
     when (entry.kind) {
         WalletEntryKind.TransferIn, WalletEntryKind.TransferOut -> {
             val counter = entry.counterAmountMinor
             val rate = entry.rateMicros
-            if (counter != null && rate != null && !hidden) {
+            if (counter != null && rate != null && !hidden && entry.counterCurrency in listOf(null, mainCurrency)) {
                 subtitle += " · " + stringResource(
                     if (entry.kind == WalletEntryKind.TransferIn) R.string.wallet_entry_sent_detail else R.string.wallet_entry_received_detail,
                     WalletText.money(counter, mainCurrency), WalletText.rate(rate),
@@ -219,7 +255,7 @@ fun WalletEntryRow(entry: WalletEntry, currency: String, mainCurrency: String, h
         else -> FinovaColors.Gray700
     }
     WalletRow(
-        title = walletEntryTitle(entry),
+        title = walletEntryTitle(entry, other),
         subtitle = subtitle,
         amount = WalletText.signed(entry.signedAmount, currency, hidden),
         iconRes = icon,

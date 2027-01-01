@@ -2,15 +2,25 @@ package com.arthurrios.finova.ui.wallets
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.arthurrios.finova.data.AllWalletsPlanWriter
 import com.arthurrios.finova.data.UserSettingsStore
 import com.arthurrios.finova.data.fx.ForeignCurrencyService
 import com.arthurrios.finova.data.repo.FinanceRepository
 import com.arthurrios.finova.domain.fx.FxConversion
 import com.arthurrios.finova.domain.ledger.LedgerCalculator
+import com.arthurrios.finova.domain.model.TransactionCategory
+import com.arthurrios.finova.domain.wallet.AllWallets
+import com.arthurrios.finova.domain.wallet.MainMonths
+import com.arthurrios.finova.domain.wallet.PlanKey
+import com.arthurrios.finova.domain.wallet.PlanRepeat
+import com.arthurrios.finova.domain.wallet.RateBook
+import com.arthurrios.finova.domain.wallet.SplitForm
 import com.arthurrios.finova.domain.wallet.Wallet
 import com.arthurrios.finova.domain.wallet.WalletEntry
 import com.arthurrios.finova.domain.wallet.WalletService
+import com.arthurrios.finova.domain.wallet.WalletSplit
 import com.arthurrios.finova.ui.dashboard.icon
+import com.arthurrios.finova.ui.dashboard.toRowUi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -39,14 +49,62 @@ data class BalancesUiState(
 )
 
 /** One account in the dashboard switcher. [walletUuid] and [name] are null for the main balance. */
-data class SwitcherAccount(val walletUuid: String?, val currency: String, val name: String?, val balance: Long)
+data class SwitcherAccount(
+    val walletUuid: String?, val currency: String, val name: String?, val balance: Long,
+    /** Set on "All wallets" ([walletUuid] is then [AllWallets.ACCOUNT_ID]). */
+    val all: AllShown? = null,
+)
+
+/** What "All wallets" counts, for its chip, its picker row and its card. */
+data class AllShown(
+    val shown: Int, val count: Int,
+    /** Another currency is in the sum ("≈"). */
+    val isConverted: Boolean,
+    /** Currencies left out for want of a rate. */
+    val missing: List<String>,
+)
+
+/** One account of "Wallets in this view". [id]: a wallet's uuid or [AllWallets.MAIN]. */
+data class ViewAccount(val id: String, val name: String?, val currency: String, val balance: Long, val isShown: Boolean)
+
+/** A month of "All wallets" as the dashboard shows it. [rows] maps each row id to what it stands for. */
+data class AllDashboardPage(
+    val page: com.arthurrios.finova.ui.dashboard.MonthPageUi,
+    val daily: List<Long>,
+    val rows: Map<Long, AllWallets.Row>,
+    val all: AllWallets,
+    val month: AllWallets.Month,
+    val shown: AllShown,
+    val histories: Map<com.arthurrios.finova.domain.model.TransactionCategory, com.arthurrios.finova.domain.allocation.CategorySpendHistory>,
+)
+
+/** How the form calls a part: a wallet's [name], the wallets of [sharedCurrency] together, or (both null) the main account. */
+data class PartName(val name: String?, val sharedCurrency: String?)
+
+/** The split form as it opens. */
+data class SplitOpening(
+    val month: YearMonth,
+    /** Null: the month's limit, or a new amount without a category yet. */
+    val category: TransactionCategory?,
+    val form: SplitForm,
+    val before: Map<String, Long>,
+    val repeat: com.arthurrios.finova.domain.wallet.PlanRepeat,
+    val names: Map<String, PartName>,
+    val isPast: Boolean,
+    /** Categories that already have an amount this month. */
+    val taken: Set<TransactionCategory> = emptySet(),
+)
 
 /** A wallet's month as the dashboard shows it. [entries] maps each row id to its entry. */
 data class WalletDashboardPage(
     val wallet: Wallet,
+    /** The plan the wallet follows this month ([com.arthurrios.finova.domain.wallet.PlanKey]). */
+    val planKey: String,
     val page: com.arthurrios.finova.ui.dashboard.MonthPageUi,
     val daily: List<Long>,
     val entries: Map<Long, WalletEntry>,
+    /** The wallet on the other side of a transfer, by entry uuid. */
+    val others: Map<String, Wallet> = emptyMap(),
     /** What closed months say about each planned category, for "How this is worked out". */
     val histories: Map<com.arthurrios.finova.domain.model.TransactionCategory, com.arthurrios.finova.domain.allocation.CategorySpendHistory> = emptyMap(),
 )
@@ -57,9 +115,12 @@ data class WalletAccountUi(
     val approxInMain: Long?,
     val entries: List<WalletEntry>,
     val month: YearMonth,
+    val planKey: String,
     val used: Long,
     val budget: Long?,
     val followsPercent: Int?,
+    /** The wallet on the other side of a transfer, by entry uuid. */
+    val others: Map<String, Wallet> = emptyMap(),
 )
 
 /**
@@ -74,7 +135,12 @@ class WalletsViewModel(
     /** After a write: the main budget follows income net of transfers, so it is computed again. */
     private val afterWrite: suspend () -> Unit = {},
     private val today: () -> LocalDate = LocalDate::now,
+    private val allocations: com.arthurrios.finova.data.repo.AllocationRepository? = null,
+    private val accounts: com.arthurrios.finova.data.AccountPrefs? = null,
+    /** Saves the split form. */
+    private val planWriter: com.arthurrios.finova.data.AllWalletsPlanWriter? = null,
 ) : ViewModel() {
+    private val groupId: String? get() = repository.space.groupId
     private val _balances = MutableStateFlow(BalancesUiState(mainCurrency = settings.currencyCode, hidden = settings.hideValues))
     val balances: StateFlow<BalancesUiState> = _balances
 
@@ -94,13 +160,19 @@ class WalletsViewModel(
     /** The month the income card shows. The current month each time the screen model is made. */
     private var incomeMonth: YearMonth = YearMonth.from(today())
     private var mainOffset = 0L
+    private var mainMonths = MainMonths(today = today())
+    /** Done once the main account was read: a form opened before it would show, and save over, zeros. */
+    private val mainRead = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     init {
         viewModelScope.launch {
-            combine(service.changes, repository.ledgerRows, repository.balanceOffset, fx.quotesVersion) { _, rows, offset, _ -> rows to offset }
-                .collect { (rows, offset) ->
+            val plans = combine(repository.budgets, allocations?.all ?: kotlinx.coroutines.flow.flowOf(emptyList()), repository.statements, ::Triple)
+            combine(service.changes, repository.ledgerRows, repository.balanceOffset, fx.quotesVersion, plans) { _, rows, offset, _, plan -> Triple(rows, offset, plan) }
+                .collect { (rows, offset, plan) ->
                     mainRows = rows
                     mainOffset = offset
+                    mainMonths = MainMonths(rows, offset, plan.first, plan.second, plan.third, today())
+                    mainRead.complete(Unit)
                     reload()
                 }
         }
@@ -178,16 +250,19 @@ class WalletsViewModel(
         }
         val balance = service.balance(uuid, today())
         val month = YearMonth.from(today())
-        val follow = service.followSettings(wallet.currency)
+        val key = service.plans().viewKey(wallet, month)
+        val follow = service.followSettings(key)
         _account.value = WalletAccountUi(
             wallet = wallet,
             balance = balance,
             approxInMain = fx.cachedLatest(wallet.currency)?.takeIf { wallet.currency != service.mainCurrency }?.let { FxConversion.convert(balance, wallet.currency, it.rateMicros, service.mainCurrency) },
             entries = service.entries(uuid),
             month = month,
-            used = service.usedTotal(wallet.currency, month),
-            budget = service.budgetAmount(wallet.currency, month),
+            planKey = key,
+            used = service.usedTotal(key, month),
+            budget = service.budgetAmount(key, month),
             followsPercent = follow.percent.takeIf { follow.isEnabled },
+            others = service.otherWallets(),
         )
     }
 
@@ -243,47 +318,18 @@ class WalletsViewModel(
         val current = YearMonth.from(day)
         val monthEntries = service.entries(walletUuid).filter { it.monthAnchor == month }
         val ids = monthEntries.mapIndexed { i, e -> (WALLET_ROW_ID_BASE - i) to e }.toMap()
-        val rows = ids.map { (id, e) ->
-            val isIncome = e.signedAmount >= 0
-            // A part of a split income shows as that income: its title and category (iOS title(of:)).
-            val splitRow = e.splitOfTransactionId?.let { service.splitIncome(it)?.second }
-            val category = splitRow?.category ?: WalletText.category(e.category, isIncome)
-            val series = e.series
-            com.arthurrios.finova.ui.dashboard.TransactionRowUi(
-                id = id,
-                title = splitRow?.title ?: e.title.orEmpty(),
-                date = e.date,
-                amount = kotlin.math.abs(e.signedAmount),
-                isIncome = isIncome,
-                icon = category.icon(if (isIncome) com.arthurrios.finova.domain.model.TransactionType.Income else com.arthurrios.finova.domain.model.TransactionType.Expense),
-                category = category,
-                mode = when (series?.kind) {
-                    com.arthurrios.finova.domain.wallet.WalletSeriesKind.Recurring -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Recurring
-                    com.arthurrios.finova.domain.wallet.WalletSeriesKind.Installments -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Installments
-                    null -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Normal
-                },
-                installmentNumber = series?.installmentNumber,
-                totalInstallments = series?.totalInstallments,
-                seriesKind = when (series?.kind) {
-                    com.arthurrios.finova.domain.wallet.WalletSeriesKind.Recurring -> com.arthurrios.finova.domain.series.SeriesKind.Recurring
-                    com.arthurrios.finova.domain.wallet.WalletSeriesKind.Installments -> com.arthurrios.finova.domain.series.SeriesKind.Installments
-                    null -> com.arthurrios.finova.domain.series.SeriesKind.Simple
-                },
-                // A part of a split income carries the split mark (iOS WalletScreens: isSplit: splitRow != nil).
-                isSplit = splitRow != null,
-                addedByUid = e.createdByUid,
-            )
-        }
+        val rows = ids.map { (id, e) -> rowOf(id, e) }
         val daily = (1..month.lengthOfMonth()).map { service.balance(walletUuid, month.atDay(it)) }
-        val budget = service.budgetAmount(wallet.currency, month)
-        val plan = WalletBudgetFace.of(month, service.categoryLines(wallet.currency, month), budget)
-        val history = com.arthurrios.finova.domain.wallet.WalletBudgetHistory(wallet.currency, service)
+        val key = service.plans().viewKey(wallet, month)
+        val budget = service.budgetAmount(key, month)
+        val plan = WalletBudgetFace.of(month, service.categoryLines(key, month), budget)
+        val history = com.arthurrios.finova.domain.wallet.WalletBudgetHistory(key, service)
         val commitment = history.commitments(day, month)[month]
         val page = com.arthurrios.finova.ui.dashboard.MonthPageUi(
             month = month,
             isCurrentMonth = month == current,
             isPastMonth = month < current,
-            usedValue = service.usedTotal(wallet.currency, month),
+            usedValue = service.usedTotal(key, month),
             budgetLimit = budget,
             finalBalance = daily.lastOrNull(),
             currentBalance = if (month == current) service.balance(walletUuid, day) else null,
@@ -295,8 +341,263 @@ class WalletsViewModel(
             commitment = commitment,
             budgetBalance = history.closingBalance(month),
         )
-        return WalletDashboardPage(wallet, page, daily, ids, history.spendHistories(month, day))
+        return WalletDashboardPage(wallet, key, page, daily, ids, service.otherWallets(), history.spendHistories(month, day))
     }
+
+    /** A wallet entry as a list row. */
+    private suspend fun rowOf(id: Long, e: WalletEntry): com.arthurrios.finova.ui.dashboard.TransactionRowUi {
+        val isIncome = e.signedAmount >= 0
+        // A part of a split income shows as that income: its title and category (iOS title(of:)).
+        val splitRow = e.splitOfTransactionId?.let { service.splitIncome(it)?.second }
+        val category = splitRow?.category ?: WalletText.category(e.category, isIncome)
+        val series = e.series
+        return com.arthurrios.finova.ui.dashboard.TransactionRowUi(
+            id = id,
+            title = splitRow?.title ?: e.title.orEmpty(),
+            date = e.date,
+            amount = kotlin.math.abs(e.signedAmount),
+            isIncome = isIncome,
+            icon = category.icon(if (isIncome) com.arthurrios.finova.domain.model.TransactionType.Income else com.arthurrios.finova.domain.model.TransactionType.Expense),
+            category = category,
+            mode = when (series?.kind) {
+                com.arthurrios.finova.domain.wallet.WalletSeriesKind.Recurring -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Recurring
+                com.arthurrios.finova.domain.wallet.WalletSeriesKind.Installments -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Installments
+                null -> com.arthurrios.finova.ui.dashboard.TransactionModeUi.Normal
+            },
+            installmentNumber = series?.installmentNumber,
+            totalInstallments = series?.totalInstallments,
+            seriesKind = when (series?.kind) {
+                com.arthurrios.finova.domain.wallet.WalletSeriesKind.Recurring -> com.arthurrios.finova.domain.series.SeriesKind.Recurring
+                com.arthurrios.finova.domain.wallet.WalletSeriesKind.Installments -> com.arthurrios.finova.domain.series.SeriesKind.Installments
+                null -> com.arthurrios.finova.domain.series.SeriesKind.Simple
+            },
+            // A part of a split income carries the split mark (iOS WalletScreens: isSplit: splitRow != nil).
+            isSplit = splitRow != null,
+            addedByUid = e.createdByUid,
+        )
+    }
+
+    // ---- All wallets ----
+
+    private fun shown(all: AllWallets, total: AllWallets.Total) = AllShown(all.shownCount, all.accountCount, total.isConverted, total.missing)
+
+    /** The rates already saved on the phone; what is missing is asked for once and bumps `quotesVersion`. */
+    private fun rateBook(currencies: Set<String>): RateBook {
+        val current = YearMonth.from(today())
+        val past = com.arthurrios.finova.domain.time.SeriesMonths.carouselMonths(current).filter { it < current }
+        val rates = mutableMapOf<String, Long>()
+        val closes = mutableMapOf<String, Map<YearMonth, Long>>()
+        for (code in currencies - service.mainCurrency) {
+            val now = fx.cachedLatest(code)
+            if (now != null) rates[code] = now.rateMicros else askOnce(code) { fx.latest(code) }
+            closes[code] = past.mapNotNull { month -> fx.cachedClose(code, RateBook.closeDay(month))?.let { month to it.rateMicros } }.toMap()
+        }
+        return RateBook(service.mainCurrency, current, rates, closes)
+    }
+
+    private val asked = mutableSetOf<String>()
+    private fun askOnce(key: String, ask: suspend () -> Unit) {
+        if (asked.add(key)) viewModelScope.launch { runCatching { ask() } }
+    }
+
+    /** The accounts added up, without the ones this person left out. */
+    suspend fun allWallets(): AllWallets {
+        mainRead.await()
+        val plans = service.plans()
+        return AllWallets(service.mainCurrency, plans, rateBook(plans.wallets.map { it.currency }.toSet()), accounts?.leftOut(groupId).orEmpty())
+    }
+
+    fun mainMonth(month: YearMonth): AllWallets.MainMonth = mainMonths.month(month)
+
+    suspend fun allPage(month: YearMonth): AllDashboardPage {
+        val all = allWallets()
+        val day = today()
+        val current = YearMonth.from(day)
+        // A past month is converted at its own close, when the phone has it.
+        if (month < current) for (code in all.plans.wallets.map { it.currency }.toSet() - service.mainCurrency) {
+            val close = RateBook.closeDay(month)
+            if (fx.cachedClose(code, close) == null) askOnce("$code|$close") { fx.close(code, close) }
+        }
+        val ledger = mainMonths
+        val figures = all.month(month, ledger::month)
+        val mainDays = ledger.dailyBalances(month)
+        val days = mainDays.mapIndexed { i, balance -> all.balance(balance, month.atDay(i + 1)) }
+        val now = if (month == current) all.balance(ledger.balance(day), day) else null
+        val split = service.splitIncomeIds()
+        val rows = linkedMapOf<Long, AllWallets.Row>()
+        val listed = all.rows(month, ledger.rows(month), ledger::exists).mapIndexed { i, row ->
+            when (row) {
+                is AllWallets.Row.Main -> {
+                    rows[row.transaction.id] = row
+                    row.transaction.toRowUi().copy(account = "", isSplit = row.transaction.id in split)
+                }
+                is AllWallets.Row.Entry -> {
+                    val id = WALLET_ROW_ID_BASE - i
+                    rows[id] = row
+                    rowOf(id, row.entry).copy(account = row.wallet.name, currencyCode = row.wallet.currency)
+                }
+                is AllWallets.Row.Move -> {
+                    val id = WALLET_ROW_ID_BASE - i
+                    rows[id] = row
+                    rowOf(id, row.transfer.entry).copy(
+                        title = "", amount = row.transfer.sentMinor, currencyCode = row.transfer.sentCurrency, isMove = true,
+                        category = com.arthurrios.finova.domain.model.TransactionCategory.Transfer,
+                        icon = com.arthurrios.finova.domain.model.TransactionCategory.Transfer.icon(com.arthurrios.finova.domain.model.TransactionType.Expense),
+                    )
+                }
+            }
+        }
+        val planned = figures.lines.filter { it.allocated > 0 && it.category != null }.mapIndexed { i, line ->
+            com.arthurrios.finova.domain.allocation.BudgetAllocation(-(i + 1L), month, line.category!!, line.allocated, false, null, line.used)
+        }
+        val offPlan = figures.lines.filter { it.allocated == 0L && it.used > 0 && it.category != null }
+            .map { com.arthurrios.finova.domain.allocation.UnallocatedSpending(it.category!!, it.used) }.sortedByDescending { it.spent }
+        val total = now ?: days.last()
+        return AllDashboardPage(
+            page = com.arthurrios.finova.ui.dashboard.MonthPageUi(
+                month = month, isCurrentMonth = month == current, isPastMonth = month < current,
+                usedValue = figures.used.minor, budgetLimit = figures.limit?.minor?.takeIf { it > 0 },
+                finalBalance = days.last().minor, currentBalance = now?.minor, transactions = listed,
+                allocations = planned,
+                unallocated = com.arthurrios.finova.domain.allocation.UnallocatedSummary(
+                    month, figures.limit?.minor ?: 0, planned.sumOf { it.allocated }, offPlan.sumOf { it.spent },
+                ),
+                offPlan = offPlan, deferredCardSpending = figures.deferredCardSpending,
+                reservedPlan = figures.commitment?.reservedPlan, commitment = figures.commitment,
+            ),
+            daily = days.map { it.minor }, rows = rows, all = all, month = figures,
+            shown = shown(all, total).copy(missing = (total.missing + figures.missing).distinct().sorted()),
+            histories = spendHistories(all, month, current),
+        )
+    }
+
+    /** What closed months say about each planned category, every account together. */
+    private fun spendHistories(all: AllWallets, month: YearMonth, current: YearMonth) =
+        mutableMapOf<com.arthurrios.finova.domain.model.TransactionCategory, MutableMap<YearMonth, Double>>().also { ratios ->
+            for (back in 1..com.arthurrios.finova.domain.allocation.CategorySpendHistory.SAMPLE_WINDOW) {
+                val closed = current.minusMonths(back.toLong())
+                if (closed < month) for (line in all.month(closed, mainMonths::month).lines) {
+                    if (line.allocated > 0) ratios.getOrPut(line.category ?: continue) { mutableMapOf() }[closed] = line.used.toDouble() / line.allocated
+                }
+            }
+        }.mapValues { com.arthurrios.finova.domain.allocation.CategorySpendHistory(it.value) }
+
+    /** Every open account, for "Wallets in this view" and the questions that ask for an account. */
+    suspend fun viewAccounts(): List<ViewAccount> {
+        val day = today()
+        val all = allWallets()
+        return listOf(ViewAccount(AllWallets.MAIN, null, service.mainCurrency, mainMonths.balance(day), all.showsMain)) +
+            service.wallets().map { ViewAccount(it.uuid, it.name, it.currency, service.balance(it.uuid, day), all.shows(it)) }
+    }
+
+    // ---- The split form ----
+
+    /**
+     * An amount for all wallets and its part in each account, as the form opens. [category] null: the
+     * month's limit; with [isNew], a category still to be picked.
+     */
+    suspend fun openSplit(month: YearMonth, category: TransactionCategory?, isNew: Boolean = false): SplitOpening {
+        val saved = accounts?.split(groupId) ?: WalletSplit.None
+        val figures = splitFigures(allWallets(), month, category, isNew)
+        val form = SplitForm.opening(service.mainCurrency, figures.typed, figures.parts, saved)
+        val before = figures.parts.associate { it.key to it.amount } + (PlanKey.ALL to figures.typed)
+        val set = before.filterValues { it > 0 }.keys
+        val repeat = when {
+            isNew || set.isEmpty() -> PlanRepeat.every(1, month)
+            category == null -> {
+                val next = splitFigures(allWallets(), month.plusMonths(1), null, false)
+                val same = next.typed == figures.typed && next.parts.associate { it.key to it.amount } == figures.parts.associate { it.key to it.amount }
+                if (same) PlanRepeat.every(1, month) else PlanRepeat.Once
+            }
+            else -> (listOf(PlanKey.ALL) + before.keys).filter { it in set }.firstNotNullOfOrNull { planWriter?.repeatOf(it, category, month) } ?: PlanRepeat.Once
+        }
+        val isPast = month < YearMonth.from(today())
+        return SplitOpening(
+            month, category, form, before, if (isPast) PlanRepeat.Once else repeat, figures.names, isPast,
+            taken = if (isNew) allWallets().month(month, mainMonths::month).lines.filter { it.full > 0 }.mapNotNull { it.category }.toSet() else emptySet(),
+        )
+    }
+
+    private class SplitFigures(val typed: Long, val parts: List<SplitForm.Part>, val names: Map<String, PartName>)
+
+    private fun splitFigures(all: AllWallets, month: YearMonth, category: TransactionCategory?, isNew: Boolean): SplitFigures {
+        val parts = all.formParts(month, category, mainMonths.month(month))
+        val typed = when {
+            isNew -> 0
+            category == null -> all.plans.limit(PlanKey.ALL, month) ?: 0
+            else -> all.plans.lines(PlanKey.ALL, month).firstOrNull { it.categoryKey == category.key }?.allocated ?: 0
+        }
+        return SplitFigures(
+            typed,
+            parts.map { p ->
+                SplitForm.Part(
+                    p.key, p.wallets.map { it.uuid }.ifEmpty { listOf(AllWallets.MAIN) }, p.currency, all.rate(p.currency, month).takeIf { p.currency != all.main },
+                    if (isNew) 0 else p.allocated, if (isNew) 0 else p.used,
+                )
+            },
+            parts.associate { it.key to PartName(it.wallets.singleOrNull()?.name, it.currency.takeIf { _ -> it.wallets.size > 1 }) },
+        )
+    }
+
+    /**
+     * The amounts set before that follow [old] from this month on, for "Split the 6 amounts you already
+     * set too?". Each one's changes give it [new]. One split by hand is not in it. [except]: the amount
+     * on screen, null for the limit.
+     */
+    suspend fun earlierAmounts(old: WalletSplit, new: WalletSplit, except: SplitOpening): List<List<AllWalletsPlanWriter.Change>> {
+        val writer = planWriter ?: return emptyList()
+        val all = allWallets()
+        val first = YearMonth.from(today())
+        val months = (0..SPLIT_MONTHS).map(first::plusMonths)
+        val categories = months.flatMap { all.plans.lines(PlanKey.ALL, it) }.filter { it.allocated > 0 }.map { com.arthurrios.finova.domain.wallet.WalletMath.category(it.categoryKey, false) }.distinct()
+        return (listOf<TransactionCategory?>(null) + categories).filter { it != except.category }.mapNotNull { category ->
+            val figures = months.associateWith { splitFigures(all, it, category, false) }
+            fun follows(month: YearMonth) = figures.getValue(month).let { f -> f.typed > 0 && SplitForm.opening(all.main, f.typed, f.parts, old).choice == WalletSplit.current(old, f.parts.flatMap { it.ids }) }
+            val changes = mutableListOf<AllWalletsPlanWriter.Change>()
+            for ((i, month) in months.withIndex()) {
+                if (!follows(month)) continue
+                val f = figures.getValue(month)
+                val filled = SplitForm.opening(all.main, f.typed, f.parts, new).choosing(new)
+                val later = months.drop(i + 1)
+                // One repeating change when every later month is the same amount: else month by month.
+                val repeat = (if (category == null) PlanRepeat.every(1, month) else writer.repeatOf(PlanKey.ALL, category, month))
+                    ?.takeIf { it is PlanRepeat.From && later.all { m -> figures.getValue(m).let { g -> g.typed == 0L && g.parts.all { p -> p.amount == 0L } || g.typed == f.typed && follows(m) } } }
+                val before = f.parts.associate { it.key to it.amount }
+                changes += AllWalletsPlanWriter.Change(month, category, filled.parts.associate { it.key to it.amount }, repeat ?: PlanRepeat.Once, before, repeat)
+                if (repeat != null) break
+            }
+            changes.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    /** Saves the form. [every]: the split new amounts start with from now on, when it changed. */
+    fun saveSplit(
+        opening: SplitOpening, form: SplitForm, repeat: PlanRepeat, category: TransactionCategory?, every: WalletSplit?,
+        earlier: List<AllWalletsPlanWriter.Change>, onDone: (Throwable?) -> Unit,
+    ) {
+        val amounts = form.amounts.toMutableMap()
+        // A total nobody typed isn't saved: parts above an old one only show it at their sum.
+        if (form.typed == opening.form.typed) amounts[PlanKey.ALL] = opening.before[PlanKey.ALL] ?: 0
+        viewModelScope.launch {
+            val error = runCatching {
+                planWriter!!.save(listOf(AllWalletsPlanWriter.Change(opening.month, category, amounts, repeat, opening.before, opening.repeat)) + earlier)
+                if (every != null) accounts?.setSplit(groupId, every)
+            }.exceptionOrNull()
+            if (error == null) runCatching { afterWrite() }
+            onDone(error)
+        }
+    }
+
+    /** A category's month in every account, for its sheet. */
+    /** Where each account (Main or a wallet's uuid) stands in the split form, so it keeps its color everywhere. */
+    suspend fun partOrder(month: YearMonth, category: TransactionCategory): Map<String, Int> =
+        allWallets().formParts(month, category, mainMonths.month(month))
+            .flatMapIndexed { i, part -> (part.wallets.map { it.uuid } + part.key).map { it to i } }.toMap()
+
+    suspend fun categoryLine(month: YearMonth, category: TransactionCategory): AllWallets.Line? =
+        allWallets().month(month, mainMonths::month).lines.firstOrNull { it.category == category }
+
+    fun setLeftOut(out: Set<String>) { viewModelScope.launch { accounts?.setLeftOut(groupId, out) } }
 
     /** "Adjust balance" on a wallet's card: one adjustment entry today for the difference. */
     fun adjustBalance(walletUuid: String, realBalance: Long, appBalance: Long) {
@@ -320,7 +621,11 @@ class WalletsViewModel(
     /** The accounts the dashboard switcher lists: the main balance, then each wallet by currency. Balances today. */
     suspend fun switcherAccounts(): List<SwitcherAccount> {
         val day = today()
-        val items = mutableListOf(SwitcherAccount(null, service.mainCurrency, null, LedgerCalculator.balanceOn(mainRows, mainOffset, day)))
+        val main = SwitcherAccount(null, service.mainCurrency, null, LedgerCalculator.balanceOn(mainRows, mainOffset, day))
+        if (service.wallets().isEmpty()) return listOf(main)
+        val all = allWallets()
+        val total = all.balance(main.balance, day)
+        val items = mutableListOf(SwitcherAccount(AllWallets.ACCOUNT_ID, service.mainCurrency, null, total.minor, shown(all, total)), main)
         for (group in service.balancesByCurrency(day)) for (w in group.wallets) {
             items += SwitcherAccount(w.uuid, w.currency, w.name, service.balance(w.uuid, day))
         }
@@ -333,5 +638,8 @@ class WalletsViewModel(
 
         /** The slider's right end: the end of the 12th month ahead. */
         const val MAX_AHEAD_MONTHS = 12
+
+        /** How far ahead amounts set before are read, to split them too. */
+        const val SPLIT_MONTHS = 12L
     }
 }

@@ -1,5 +1,6 @@
 package com.arthurrios.finova
 
+import androidx.room.withTransaction
 import android.app.Application
 import android.content.Context
 import com.arthurrios.finova.auth.AuthRepository
@@ -125,6 +126,24 @@ class AppContainer(private val context: Context) {
      * tells every screen to read again.
      */
     val wallets: com.arthurrios.finova.domain.wallet.WalletService by lazy { walletService(::spaceNow) }
+
+    /** The main account's name, who counts in "All wallets", and the account last open on Home. */
+    val accountPrefs: com.arthurrios.finova.data.AccountPrefs by lazy {
+        com.arthurrios.finova.data.AccountPrefs(
+            { currentDatabase() }, context.getSharedPreferences("finova_wallets", Context.MODE_PRIVATE), ::currentUid, changed = { wallets.markChanged() },
+        )
+    }
+
+    /** Saves an amount for all wallets and its parts, in the space on screen. */
+    fun allWalletsPlanWriter(): com.arthurrios.finova.data.AllWalletsPlanWriter {
+        val repository = financeRepository()
+        val database = currentDatabase()
+        return com.arthurrios.finova.data.AllWalletsPlanWriter(
+            wallets, repository, allocationRepository(),
+            transaction = { block -> database.withTransaction { block() } },
+            optOutMain = { followIncome.optOut(it, repository.space.groupId) },
+        )
+    }
 
     /** The same wallets, always in the personal space: for the rate pass, which changes personal rows only. */
     private val personalWallets: com.arthurrios.finova.domain.wallet.WalletService by lazy {

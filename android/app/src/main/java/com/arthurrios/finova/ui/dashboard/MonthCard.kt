@@ -102,7 +102,10 @@ fun MonthCard(
     onToggleChart: () -> Unit = {},
     /** End-of-day balances of the month for the chart; index 0 is day 1. */
     dailyBalances: () -> List<Long> = { emptyList() },
+    /** Set on "All wallets". */
+    all: AllWalletsCard? = null,
 ) {
+    fun money(cents: Long, isConverted: Boolean?) = (if (isConverted == true) "≈ " else "") + Money.formatMasked(cents, currencyCode, valuesHidden)
     val daysInMonth = page.month.lengthOfMonth()
     val today = java.time.LocalDate.now().dayOfMonth
     // Current month opens on today; every other month on its last day, like iOS.
@@ -197,7 +200,7 @@ fun MonthCard(
                 FilteredLabel()
                 Spacer(Modifier.height(Spacing.S3))
                 Text(
-                    text = Money.formatMasked(filteredTotal, currencyCode, valuesHidden),
+                    text = money(filteredTotal, all?.isFilterConverted),
                     style = FinovaType.TitleLG,
                     color = FinovaColors.OnDark.Text,
                 )
@@ -207,7 +210,7 @@ fun MonthCard(
                     FilteredLabel()
                 } else {
                     Text(
-                        text = if (showsBalance) stringResource(R.string.month_card_balance_on_day, localizedDayOfMonth(selectedDay))
+                        text = if (showsBalance) stringResource(R.string.month_card_balance_on_day, localizedDayOfMonth(selectedDay)) + all?.caption.orEmpty()
                         else stringResource(page.family!!.caption),
                         style = FinovaType.TextSM,
                         color = FinovaColors.OnDark.Secondary,
@@ -218,7 +221,7 @@ fun MonthCard(
                     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
                     val adjustLabel = stringResource(R.string.month_card_adjust_balance)
                     Text(
-                        text = Money.formatMasked(balance, currencyCode, valuesHidden),
+                        text = money(balance, if (filteredTotal != null) all?.isFilterConverted else all?.isBalanceConverted),
                         style = FinovaType.TitleLG,
                         color = FinovaColors.OnDark.Text,
                         // Holding the balance adjusts it, as on iOS (the button next to it does too).
@@ -283,7 +286,7 @@ fun MonthCard(
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2), modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.month_card_used_budget), style = FinovaType.TextXS, color = FinovaColors.OnDark.Secondary)
                     Text(
-                        Money.formatMasked(page.usedValue, currencyCode, valuesHidden),
+                        money(page.usedValue, all?.isUsedConverted),
                         style = FinovaType.TextSM,
                         color = FinovaColors.OnDark.Text,
                     )
@@ -292,7 +295,7 @@ fun MonthCard(
                     Text(stringResource(if (kind == null || page.family.seesEverything || kind == com.arthurrios.finova.domain.groups.FamilyCard.Kind.GROUP_LIMIT) R.string.month_card_limit_budget else R.string.family_card_limit), style = FinovaType.TextXS, color = FinovaColors.OnDark.Secondary)
                     if (page.hasBudget) {
                         Text(
-                            Money.formatMasked(page.budgetLimit ?: 0, currencyCode, valuesHidden),
+                            money(page.budgetLimit ?: 0, all?.isLimitConverted),
                             style = FinovaType.TextSM,
                             color = FinovaColors.OnDark.Text,
                         )
@@ -311,6 +314,16 @@ fun MonthCard(
         }
     }
 }
+
+/** What the month card says more on "All wallets": what it counts, and which sums are converted ("≈"). */
+data class AllWalletsCard(
+    /** " · all wallets · without US$", after the day. */
+    val caption: String = "",
+    val isBalanceConverted: Boolean = false,
+    val isUsedConverted: Boolean = false,
+    val isLimitConverted: Boolean = false,
+    val isFilterConverted: Boolean = false,
+)
 
 /** MonthBudgetCard's filtered indicator: a small magenta filter badge and "Filtered total". */
 @Composable

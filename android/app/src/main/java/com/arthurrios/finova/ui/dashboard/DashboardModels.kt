@@ -110,6 +110,12 @@ data class TransactionRowUi(
     val oneDay: com.arthurrios.finova.domain.series.RepeatDay? = null,
     /** Who added it. In a family group of two or more, their photo and name go before the date. */
     val addedByUid: String? = null,
+    /** In "All wallets": the account the row belongs to, on the second line. */
+    val account: String? = null,
+    /** In "All wallets": the row's own currency, when the list mixes them. */
+    val currencyCode: String? = null,
+    /** Money moved between two of the person's accounts: neither income nor expense, and it adds 0. */
+    val isMove: Boolean = false,
 )
 
 /** How a stored (or statement) row shows in a list. Shared by the dashboard and statement details. */

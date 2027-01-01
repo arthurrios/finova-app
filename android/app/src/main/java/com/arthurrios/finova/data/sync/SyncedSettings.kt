@@ -107,13 +107,36 @@ object SyncedSettings {
         recordEdit(db, groupId?.let(::remindersOffGroup) ?: REMINDERS_OFF_PERSONAL, if (off) 1L else 0L)
     }
 
+    // ---- Text settings (iOS SyncedSettings "mainAccountName", "allWalletsOut", "walletSplit")
+
+    /** The main account's name in Personal, for example its bank's. Empty or no row: "Main". */
+    const val MAIN_ACCOUNT_NAME = "mainAccountName"
+    const val MAIN_ACCOUNT_NAME_MAX = 40
+    /** Who is left out of "All wallets" ([com.arthurrios.finova.domain.wallet.AllWallets.parseOut]). */
+    const val ALL_WALLETS_OUT = "allWalletsOut"
+    /** How a new total is split by itself ([com.arthurrios.finova.domain.wallet.WalletSplit]). */
+    const val WALLET_SPLIT = "walletSplit"
+
+    /** A person's own choice about a space: a family group has a row of its own, in the person's settings. */
+    fun perSpace(name: String, groupId: String?) = if (groupId == null) name else "$name|$groupId"
+
+    fun text(db: SupportSQLiteDatabase, name: String): String? =
+        db.query("SELECT CAST(value AS TEXT) FROM $TABLE WHERE uuid = ? AND is_deleted = 0", arrayOf(uuid(name))).use {
+            if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null
+        }
+
+    /** A user edit, with a clock. The same text again changes nothing. */
+    fun recordText(db: SupportSQLiteDatabase, name: String, value: String) {
+        if (text(db, name).orEmpty() != value) recordEdit(db, name, value)
+    }
+
     private const val TABLE = SyncFieldClocks.SETTINGS_TABLE
 
     private fun rowExists(db: SupportSQLiteDatabase, name: String): Boolean =
         db.query("SELECT 1 FROM $TABLE WHERE uuid = ?", arrayOf(uuid(name))).use { it.moveToFirst() }
 
     /** A user edit. The triggers stamp it. */
-    private fun recordEdit(db: SupportSQLiteDatabase, name: String, value: Long) {
+    private fun recordEdit(db: SupportSQLiteDatabase, name: String, value: Any) {
         if (rowExists(db, name)) {
             db.execSQL("UPDATE $TABLE SET value = ?, is_deleted = 0 WHERE uuid = ?", arrayOf(value, uuid(name)))
         } else {

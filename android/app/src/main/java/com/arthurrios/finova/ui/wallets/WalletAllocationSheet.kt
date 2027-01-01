@@ -27,13 +27,13 @@ data class WalletPlans(val available: List<TransactionCategory>, private val byC
 
 /** A new allocation in a wallet's currency, on the main allocation sheet (iOS walletCurrency). */
 @Composable
-fun WalletAllocationSheet(viewModel: WalletsViewModel, currency: String, month: YearMonth, onDismiss: () -> Unit) {
-    val plans by produceState<WalletPlans?>(null, currency, month) { value = WalletPlans.read(viewModel.service, currency, month) }
+fun WalletAllocationSheet(viewModel: WalletsViewModel, currency: String, month: YearMonth, /** The plan it writes to. */ planKey: String = currency, onDismiss: () -> Unit) {
+    val plans by produceState<WalletPlans?>(null, planKey, month) { value = WalletPlans.read(viewModel.service, planKey, month) }
     AllocationSheet(
         month = month,
         allocations = emptyList(),
         currencyCode = currency,
-        actions = remember(viewModel, currency) { WalletSheetActions(viewModel, currency) },
+        actions = remember(viewModel, planKey) { WalletSheetActions(viewModel, planKey) },
         onDismiss = onDismiss,
         walletPlans = plans ?: return,
     )

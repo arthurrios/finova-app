@@ -447,7 +447,7 @@ fun WalletTransferSheet(
 private fun SideBox(caption: String, side: WalletTransferSide, wallets: List<Wallet>, main: String, canPick: Boolean, modifier: Modifier, onFamily: (() -> Unit)?, onPick: (WalletTransferSide) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val wallet = (side as? WalletTransferSide.Of)?.let { s -> wallets.firstOrNull { it.uuid == s.walletUuid } }
-    val name = wallet?.name ?: stringResource(R.string.wallet_balances_main)
+    val name = wallet?.name ?: mainAccountName()
     val code = wallet?.currency ?: main
     Box(modifier) {
         WalletCard(Modifier.clickable(enabled = if (side == WalletTransferSide.Main) onFamily != null else canPick && wallets.size > 1) { open = true }, spacing = Spacing.S1) {

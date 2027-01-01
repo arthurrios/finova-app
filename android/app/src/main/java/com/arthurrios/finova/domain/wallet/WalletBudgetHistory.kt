@@ -133,7 +133,7 @@ class WalletBudgetHistory(private val currency: String, private val wallets: Wal
      * currency's, so its projection starts from all of the currency's money, not from one wallet's.
      */
     suspend fun closingBalance(month: YearMonth): Long? {
-        val uuids = wallets.wallets(includeArchived = true).filter { it.currency == currency }.map { it.uuid }
+        val uuids = wallets.plans().followers(currency, month).map { it.uuid }
         return if (uuids.isEmpty()) null else uuids.sumOf { wallets.balance(it, month.atEndOfMonth()) }
     }
 

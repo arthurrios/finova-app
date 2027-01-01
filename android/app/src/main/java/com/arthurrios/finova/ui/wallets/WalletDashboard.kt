@@ -75,13 +75,19 @@ fun AccountSwitcherChip(
     hidden: Boolean,
     onSelect: (String?) -> Unit,
     onManage: () -> Unit,
+    /** "Wallets in this view". */
+    onChoose: () -> Unit = {},
 ) {
     if (accounts.size < 2) return
     var open by remember { mutableStateOf(false) }
-    val item = accounts.firstOrNull { it.walletUuid == selected } ?: accounts.first()
-    val shared = accounts.count { it.currency == item.currency } > 1
-    val mainName = stringResource(R.string.wallet_balances_main)
-    val title = FxFormat.symbol(item.currency) + if (shared) " " + (item.name ?: mainName).substringBefore(" ") else ""
+    val item = accounts.firstOrNull { it.walletUuid == selected } ?: accounts.first { it.all == null }
+    val shared = accounts.count { it.currency == item.currency && it.all == null } > 1
+    val mainName = mainAccountName()
+    val allName = stringResource(R.string.all_wallets_title)
+    fun nameOf(a: SwitcherAccount) = if (a.all != null) allName else a.name ?: mainName
+    val title = item.all?.let {
+        if (it.shown == it.count) stringResource(R.string.all_wallets_short) else stringResource(R.string.all_wallets_some_short, it.shown, it.count)
+    } ?: (FxFormat.symbol(item.currency) + if (shared) " " + (item.name ?: mainName).substringBefore(" ") else "")
     val label = stringResource(R.string.wallet_switcher_accessibility)
     Box {
         Row(
@@ -90,7 +96,7 @@ fun AccountSwitcherChip(
                 .clip(CircleShape)
                 .background(FinovaColors.Gray200)
                 .border(1.dp, FinovaColors.Gray300, CircleShape)
-                .semantics { role = Role.DropdownList; contentDescription = "$label, ${item.name ?: mainName}" }
+                .semantics { role = Role.DropdownList; contentDescription = "$label, ${nameOf(item)}" }
                 .clickable { open = true }
                 .padding(horizontal = Spacing.S3, vertical = Spacing.S2),
             verticalAlignment = Alignment.CenterVertically,
@@ -104,8 +110,9 @@ fun AccountSwitcherChip(
                 DropdownMenuItem(
                     text = {
                         Column {
-                            Text(a.name ?: mainName, style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
-                            Text(WalletText.money(a.balance, a.currency, hidden), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+                            Text(nameOf(a), style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
+                            val missing = a.all?.missing?.takeIf { it.isNotEmpty() }?.let { " · " + withoutCurrencies(it) }.orEmpty()
+                            Text((if (a.all?.isConverted == true) "≈ " else "") + WalletText.money(a.balance, a.currency, hidden) + missing, style = FinovaType.TextXS, color = FinovaColors.Gray500)
                         }
                     },
                     leadingIcon = {
@@ -118,6 +125,11 @@ fun AccountSwitcherChip(
                 )
             }
             HorizontalDivider(color = FinovaColors.Gray300)
+            if (accounts.any { it.all != null }) DropdownMenuItem(
+                text = { Text(stringResource(R.string.all_wallets_choose), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_filter), null, tint = FinovaColors.Gray600, modifier = Modifier.size(18.dp)) },
+                onClick = { open = false; onChoose() },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.wallet_switcher_manage), style = FinovaType.TextSM, color = FinovaColors.Gray700) },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_lucide_icon_wallet), null, tint = FinovaColors.Gray600, modifier = Modifier.size(18.dp)) },
@@ -142,7 +154,7 @@ fun WalletMonthPage(
     onToggleChart: () -> Unit,
     onToggleValues: () -> Unit,
     onOpenEntry: (String) -> Unit,
-    /** The currency's plan by category (the card's budget side and history). */
+    /** With the plan's key. The plan by category (the card's budget side and history). */
     onOpenBudget: (String) -> Unit,
     /** The currency's budgets on the main Budgets screen (the gear and "Set budget"). */
     onOpenBudgets: (String) -> Unit = onOpenBudget,
@@ -152,6 +164,8 @@ fun WalletMonthPage(
     tagBook: com.arthurrios.finova.domain.tags.AllocationTagBook = com.arthurrios.finova.domain.tags.AllocationTagBook(),
     /** A category's plan in this currency, on the main Allocation Details screen. */
     onOpenAllocation: (String, YearMonth, com.arthurrios.finova.domain.model.TransactionCategory) -> Unit = { _, _, _ -> },
+    /** "Set budget" on a month without one. */
+    onDefineBudget: () -> Unit = {},
     onOpenTags: () -> Unit = {},
     onEditTag: (String) -> Unit = {},
     createTag: (String) -> String? = { null },
@@ -166,14 +180,15 @@ fun WalletMonthPage(
         // The main account's budget side, in this wallet's currency. History reads the main ledger
         // only, so its button hides here.
         val code = d.wallet.currency
+        val key = d.planKey
         com.arthurrios.finova.ui.dashboard.BudgetFace(
             page = page,
             currencyCode = code,
             valuesHidden = hidden,
             tagBook = tagBook,
             onFlip = onFlip,
-            onOpenBudgets = { onOpenBudgets(code) },
-            onOpenAllocation = { m, category -> onOpenAllocation(code, m, category) },
+            onOpenBudgets = { if (page.hasBudget) onOpenBudgets(key) else onDefineBudget() },
+            onOpenAllocation = { m, category -> onOpenAllocation(key, m, category) },
             onOpenTags = onOpenTags,
             onEditTag = onEditTag,
             onOpenHistory = null,
@@ -192,7 +207,7 @@ fun WalletMonthPage(
         val e = d.entries[row.id]
         if (e == null || e.splitOfTransactionId != null || row.title.isNotBlank() && e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferIn &&
             e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferOut
-        ) row else row.copy(title = walletEntryTitle(e))
+        ) row else row.copy(title = walletEntryTitle(e, d.others[e.uuid]))
     }
     val rows = remember(titled, query, filters) { titled.filtered(query, filters) }
     val filterActive = !filters.isEmpty(month.lengthOfMonth())
@@ -215,9 +230,9 @@ fun WalletMonthPage(
             onToggleValues = onToggleValues,
             onAdjustBalance = { adjustFrom = page.currentBalance ?: page.finalBalance ?: 0 },
             onBudgetView = onFlip,
-            onHistory = { onOpenBudget(currency) },
-            onSettings = { onOpenBudgets(currency) },
-            onDefineBudget = { onOpenBudgets(currency) },
+            onHistory = { onOpenBudget(d.planKey) },
+            onSettings = { if (page.hasBudget) onOpenBudgets(d.planKey) else onDefineBudget() },
+            onDefineBudget = onDefineBudget,
             filteredTotal = filteredTotal,
         )
         Spacer(Modifier.height(Spacing.S4))

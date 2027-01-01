@@ -72,6 +72,8 @@ private data class CurrencyBudgetUi(
 fun CurrencyBudgetScreen(
     viewModel: WalletsViewModel, currency: String, onBack: () -> Unit,
     onOpenAllocation: (YearMonth, TransactionCategory) -> Unit, embedded: Boolean = false,
+    /** The plan shown: the currency's shared one, or one wallet's own. */
+    planKey: String = currency, planName: String = currency,
 ) {
     val service = viewModel.service
     val changes by service.changes.collectAsStateWithLifecycle()
@@ -80,24 +82,24 @@ fun CurrencyBudgetScreen(
     // Saved, so coming back from an allocation lands on the same month.
     var month by rememberSaveable { mutableStateOf(YearMonth.now()) }
     var ui by remember { mutableStateOf<CurrencyBudgetUi?>(null) }
-    LaunchedEffect(currency, month, changes) {
-        val entries = service.currencyEntries(currency)
+    LaunchedEffect(planKey, month, changes) {
+        val entries = service.currencyEntries(planKey)
         ui = CurrencyBudgetUi(
-            used = service.usedTotal(currency, month),
-            budget = service.budgetAmount(currency, month),
-            follow = service.followSettings(currency),
+            used = service.usedTotal(planKey, month),
+            budget = service.budgetAmount(planKey, month),
+            follow = service.followSettings(planKey),
             incomeIn = WalletMath.incomeByMonth(entries)[month] ?: 0,
             movedOut = WalletMath.transfersOutByMonth(entries)[month] ?: 0,
-            available = service.availableByMonth(currency)[month] ?: 0,
-            lines = service.categoryLines(currency, month),
-            rows = service.budgetRows(currency),
+            available = service.availableByMonth(planKey)[month] ?: 0,
+            lines = service.categoryLines(planKey, month),
+            rows = service.budgetRows(planKey),
         )
     }
     var amount by remember { mutableLongStateOf(0L) }
     var addingCategory by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         if (!embedded) ScreenHeader(
-            title = stringResource(R.string.wallet_budget_title, currency),
+            title = stringResource(R.string.wallet_budget_title, planName),
             subtitle = stringResource(R.string.wallet_budget_main_unchanged).replaceFirstChar { it.titlecase() },
             onBack = onBack,
         )
@@ -143,23 +145,23 @@ fun CurrencyBudgetScreen(
             // Follows income (Q4 = b): this currency's income minus what went back to Main.
             WalletCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.wallet_budget_follows_title, currency), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
+                    Text(stringResource(R.string.wallet_budget_follows_title, planName), style = FinovaType.TextSMBold, color = FinovaColors.Gray700, modifier = Modifier.weight(1f))
                     Switch(
                         checked = d.follow.isEnabled,
                         onCheckedChange = { on ->
                             val s = d.follow
                             viewModel.write({
-                                setFollowSettings(currency, if (on) s.copy(isEnabled = true, startMonth = s.startMonth ?: YearMonth.now()) else s.copy(isEnabled = false))
+                                setFollowSettings(planKey, if (on) s.copy(isEnabled = true, startMonth = s.startMonth ?: YearMonth.now()) else s.copy(isEnabled = false))
                             })
                         },
                         colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta),
                     )
                 }
-                Text(stringResource(R.string.wallet_budget_follows_hint, currency), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+                Text(stringResource(R.string.wallet_budget_follows_hint, planName), style = FinovaType.TextXS, color = FinovaColors.Gray500)
                 if (d.follow.isEnabled) {
                     KeyValue(stringResource(R.string.wallet_budget_income_in), WalletText.money(d.incomeIn, currency, hidden))
                     if (d.movedOut > 0) KeyValue(stringResource(R.string.wallet_budget_moved_out), "−" + WalletText.money(d.movedOut, currency, hidden))
-                    KeyValue(stringResource(R.string.wallet_budget_available, currency), WalletText.money(d.available, currency, hidden))
+                    KeyValue(stringResource(R.string.wallet_budget_available, planName), WalletText.money(d.available, currency, hidden))
                     KeyValue(
                         stringResource(R.string.wallet_budget_budget_percent, d.follow.percent),
                         WalletText.money(BudgetFollowsIncome.budget(d.available, d.follow.percent), currency, hidden), bold = true,
@@ -169,7 +171,7 @@ fun CurrencyBudgetScreen(
                         BudgetFollowsIncome.PERCENT_PRESETS.forEach { p ->
                             FilterChip(
                                 selected = d.follow.percent == p,
-                                onClick = { viewModel.write({ setFollowSettings(currency, d.follow.copy(percent = p)) }) },
+                                onClick = { viewModel.write({ setFollowSettings(planKey, d.follow.copy(percent = p)) }) },
                                 label = { Text("$p%") },
                                 colors = FilterChipDefaults.filterChipColors(selectedContainerColor = FinovaColors.LowMagenta),
                             )
@@ -184,7 +186,7 @@ fun CurrencyBudgetScreen(
                     CurrencyTextField(amount, { amount = it }, currency)
                     FinovaButton(stringResource(R.string.wallet_save), onClick = {
                         val a = amount
-                        if (a > 0) viewModel.write({ setBudget(currency, month, a) }) { if (it == null) amount = 0 }
+                        if (a > 0) viewModel.write({ setBudget(planKey, month, a) }) { if (it == null) amount = 0 }
                     })
                 }
             }
@@ -226,6 +228,6 @@ fun CurrencyBudgetScreen(
                 )
             }
         }
-        if (addingCategory) WalletAllocationSheet(viewModel, currency, month, onDismiss = { addingCategory = false })
+        if (addingCategory) WalletAllocationSheet(viewModel, currency, month, planKey, onDismiss = { addingCategory = false })
     }
 }

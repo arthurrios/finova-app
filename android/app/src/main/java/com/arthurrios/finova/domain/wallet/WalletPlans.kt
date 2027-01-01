@@ -52,6 +52,10 @@ class WalletPlans(
     fun keyOf(wallet: Wallet, month: YearMonth): String =
         if (hasOwnPlan(wallet.uuid, month)) PlanKey.wallet(wallet.uuid) else wallet.currency
 
+    /** The plan [wallet]'s own screen shows: the one it follows, or its own one, still empty, when there is none. */
+    fun viewKey(wallet: Wallet, month: YearMonth): String =
+        keyOf(wallet, month).let { if (PlanKey.isShared(it) && !exists(it, month)) PlanKey.wallet(wallet.uuid) else it }
+
     /** The wallets that follow a plan in a month, archived ones too. */
     fun followers(key: String, month: YearMonth): List<Wallet> {
         PlanKey.walletUuid(key)?.let { uuid -> return listOfNotNull(byUuid[uuid]) }

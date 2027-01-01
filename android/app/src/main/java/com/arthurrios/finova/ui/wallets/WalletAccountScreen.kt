@@ -111,7 +111,7 @@ fun WalletAccountScreen(
                 }
             }
             // Budget summary for the wallet's currency (shared by its wallets).
-            WalletCard(Modifier.clickable { onOpenBudget(wallet.currency) }, spacing = Spacing.S2) {
+            WalletCard(Modifier.clickable { onOpenBudget(ui.planKey) }, spacing = Spacing.S2) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         stringResource(R.string.wallet_budget_card_title, wallet.currency, WalletText.monthShort(ui.month)).uppercase(),
@@ -141,7 +141,7 @@ fun WalletAccountScreen(
                         iconText = FxFormat.symbol(wallet.currency),
                     )
                 } else ui.entries.forEach { e ->
-                    WalletEntryRow(e, wallet.currency, main, hidden) { onOpenEntry(e.uuid) }
+                    WalletEntryRow(e, wallet.currency, main, hidden, ui.others[e.uuid]) { onOpenEntry(e.uuid) }
                 }
             }
             WalletGhostButton(
@@ -180,6 +180,8 @@ private data class EntryDetailsUi(
     val wallet: Wallet,
     val mainLeg: WalletService.MainLeg?,
     val splitParent: Pair<SplitIncome, String>?,
+    /** The wallet on the other side of a transfer. Null: the main account. */
+    val other: Wallet? = null,
 )
 
 /** Port of WalletEntryDetailsViewController. */
@@ -201,6 +203,7 @@ fun WalletEntryDetailsScreen(
             e, w,
             e.transferUuid?.let { service.mainLeg(it) },
             e.splitOfTransactionId?.let { id -> service.splitIncome(id)?.let { (income, row) -> income to row.title } },
+            (service.otherSide(e) as? WalletTransferSide.Of)?.let { service.wallet(it.walletUuid) },
         )
         loaded = true
     }
@@ -230,7 +233,7 @@ fun WalletEntryDetailsScreen(
                 else -> ((if (e.signedAmount < 0) "−" else "+") + WalletText.money(e.amountMinor, wallet.currency)) to FinovaColors.Gray700
             }
             WalletCard(spacing = Spacing.S2) {
-                WalletCaption(kindName(e))
+                WalletCaption(kindName(e, d.other))
                 Text(amountText, style = FinovaType.TitleLG, color = color)
                 if (!e.title.isNullOrBlank()) Text(e.title, style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
             }
@@ -257,14 +260,15 @@ fun WalletEntryDetailsScreen(
             }
             if (isTransfer) {
                 val toWallet = e.kind == WalletEntryKind.TransferIn
-                val mainText = WalletText.money(d.mainLeg?.amount ?: e.counterAmountMinor ?: 0, main)
+                val otherCurrency = d.other?.currency ?: main
+                val mainText = WalletText.money(d.mainLeg?.amount ?: e.counterAmountMinor ?: 0, otherCurrency)
                 val walletText = WalletText.money(e.amountMinor, wallet.currency)
                 WalletListCard(stringResource(R.string.wallet_details_legs), 2) {
                     WalletRow(
-                        stringResource(R.string.wallet_balances_main),
+                        d.other?.name ?: mainAccountName(),
                         stringResource(if (toWallet) R.string.wallet_details_leg_out else R.string.wallet_details_leg_in),
                         (if (toWallet) "−" else "+") + mainText,
-                        iconText = FxFormat.symbol(main),
+                        iconText = FxFormat.symbol(otherCurrency),
                     )
                     WalletRow(
                         wallet.name,
@@ -273,9 +277,11 @@ fun WalletEntryDetailsScreen(
                         iconText = FxFormat.symbol(wallet.currency),
                     )
                 }
-                WalletCard {
+                // The rate is main currency per unit, so its other side is whichever isn't in the main one.
+                val rateCurrency = if (wallet.currency == main) otherCurrency else wallet.currency
+                if (d.other == null || e.rateMicros != null && rateCurrency != main) WalletCard {
                     WalletCaption(stringResource(R.string.wallet_details_costs))
-                    e.rateMicros?.let { KeyValue(stringResource(R.string.wallet_transfer_rate_used), FxFormat.rate(it, wallet.currency, main), bold = true) }
+                    e.rateMicros?.let { KeyValue(stringResource(R.string.wallet_transfer_rate_used), FxFormat.rate(it, rateCurrency, main), bold = true) }
                     e.marketRateMicros?.let { KeyValue(stringResource(R.string.wallet_costs_market_rate), FxFormat.rate(it, wallet.currency, main)) }
                     e.costs?.let { c ->
                         if (c.spreadMicros > 0) KeyValue(stringResource(R.string.wallet_costs_spread), WalletText.money(c.spreadMicros / 10_000, main))
@@ -295,10 +301,11 @@ fun WalletEntryDetailsScreen(
         if (editing) {
             if (isTransfer) {
                 val toWallet = e.kind == WalletEntryKind.TransferIn
+                val otherSide = d.other?.let { WalletTransferSide.Of(it.uuid) } ?: WalletTransferSide.Main
                 WalletTransferSheet(
                     viewModel,
-                    if (toWallet) WalletTransferSide.Main else WalletTransferSide.Of(wallet.uuid),
-                    if (toWallet) WalletTransferSide.Of(wallet.uuid) else WalletTransferSide.Main,
+                    if (toWallet) otherSide else WalletTransferSide.Of(wallet.uuid),
+                    if (toWallet) WalletTransferSide.Of(wallet.uuid) else otherSide,
                     editing = e,
                     onDismiss = { editing = false },
                 )
@@ -344,12 +351,11 @@ private fun categoryName(e: WalletEntry): String =
     WalletText.category(e.category, e.kind == WalletEntryKind.Income).displayName()
 
 @Composable
-private fun kindName(e: WalletEntry): String = stringResource(
-    when (e.kind) {
+private fun kindName(e: WalletEntry, other: Wallet?): String = when (e.kind) {
+    WalletEntryKind.TransferIn, WalletEntryKind.TransferOut -> transferTitle(e.kind == WalletEntryKind.TransferIn, other)
+    else -> stringResource(when (e.kind) {
         WalletEntryKind.Income -> R.string.wallet_details_kind_income
         WalletEntryKind.Expense -> R.string.wallet_details_kind_expense
-        WalletEntryKind.TransferIn -> R.string.wallet_entry_from_main
-        WalletEntryKind.TransferOut -> R.string.wallet_entry_to_main
-        WalletEntryKind.Adjustment -> R.string.wallet_entry_adjustment
-    }
-)
+        else -> R.string.wallet_entry_adjustment
+    })
+}

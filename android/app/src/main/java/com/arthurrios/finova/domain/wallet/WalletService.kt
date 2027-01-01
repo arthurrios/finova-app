@@ -178,6 +178,9 @@ class WalletService(
     suspend fun plans(): WalletPlans =
         WalletPlans(store.wallets(), store.entries(), store.currencyBudgets(), store.currencyAllocations(), store::followSettings)
 
+    /** The currency a plan's money is in ([PlanKey]). */
+    suspend fun planCurrency(key: String): String = plans().currency(key, mainCurrency) ?: mainCurrency
+
     /**
      * An income or expense made directly in the wallet (plan Q1-A, Q2-A). Never touches the main
      * balance. An income keeps its value in the main currency on the day received, for history only.
@@ -719,6 +722,13 @@ class WalletService(
         }
         if (codes.remove(mainCurrency)) codes += BudgetKey.mainWallets(mainCurrency)
         return codes.sorted()
+    }
+
+    /** The wallets that have a budget of their own in some month, by plan key, A→Z. */
+    suspend fun ownPlans(): Map<String, Wallet> {
+        val keys = (store.currencyBudgets().filter { !it.isDeleted && it.amount > 0 }.map { it.currency } +
+            store.currencyAllocations().filter { !it.isDeleted && it.amount > 0 }.map { it.currency }).toSet()
+        return wallets(includeArchived = true).filter { PlanKey.wallet(it.uuid) in keys }.sortedBy { it.name.lowercase() }.associateBy { PlanKey.wallet(it.uuid) }
     }
 
     // ---- Repeat and installments (WalletSeries.swift) -------------------------------------------

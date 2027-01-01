@@ -291,6 +291,8 @@ class SyncController(private val context: Context, private val container: AppCon
                 store.currentLocalClock()?.let(clock::observe)
                 // Each applied page: reminders in the shade for rows that arrived deleted or edited go.
                 val session = SyncSession(store, cloud, clock, onApplied = {
+                    // Wallets and the person's own account choices are read by hand, not observed.
+                    container.wallets.markChanged()
                     runCatching { runBlocking { container.reminderSweep.run() } }
                         .onFailure { Log.w(TAG, "Reminder sweep after sync failed", it) }
                 })

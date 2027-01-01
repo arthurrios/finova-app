@@ -32,7 +32,7 @@ data class TransactionFilters(
     /** Port of MonthCarouselCell.applyFilters' per-row test. */
     fun matches(row: TransactionRowUi): Boolean {
         if (categories.isNotEmpty() && row.category !in categories) return false
-        if (types.isNotEmpty() && row.isIncome !in types) return false
+        if (types.isNotEmpty() && (row.isMove || row.isIncome !in types)) return false
         if (modes.isNotEmpty() && row.mode !in modes) return false
         val start = if (useGlobalFilter) null else startDay
         val end = if (useGlobalFilter) null else endDay
@@ -63,4 +63,4 @@ fun List<TransactionRowUi>.filtered(query: String, filters: TransactionFilters):
 }
 
 /** What the month card shows while filtering: income adds, expenses subtract. */
-fun List<TransactionRowUi>.filteredTotal(): Long = sumOf { if (it.isIncome) it.amount else -it.amount }
+fun List<TransactionRowUi>.filteredTotal(): Long = sumOf { if (it.isMove) 0 else if (it.isIncome) it.amount else -it.amount }

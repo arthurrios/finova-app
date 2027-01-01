@@ -2,6 +2,7 @@ package com.arthurrios.finova.ui.navigation
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,8 @@ import com.arthurrios.finova.ui.wallets.WalletsViewModel
 
 @Composable
 internal fun walletsViewModel(appContext: Context): WalletsViewModel = viewModel(
+    // One per space: a group's wallets add up with the group's own main account.
+    key = "wallets-${appContext.appContainer.activeSpace().space.collectAsState().value.groupId.orEmpty()}",
     factory = viewModelFactory {
         initializer {
             val container = appContext.appContainer
@@ -39,10 +42,24 @@ internal fun walletsViewModel(appContext: Context): WalletsViewModel = viewModel
                 settings = container.settings,
                 // Money sent to a wallet lowers the main follows-income (Q4 = b): read it again.
                 afterWrite = { container.followIncome.recompute(container.financeRepository()) },
+                allocations = container.allocationRepository(),
+                accounts = container.accountPrefs,
+                planWriter = container.allWalletsPlanWriter(),
             )
         }
     },
 )
+
+/** A plan's currency and name ("US$", "Nubank"). Null until read. */
+@Composable
+private fun planOf(appContext: Context, key: String): Pair<String, String>? {
+    val service = appContext.appContainer.wallets
+    val uuid = com.arthurrios.finova.domain.wallet.PlanKey.walletUuid(key) ?: return key to key
+    val plan by androidx.compose.runtime.produceState<Pair<String, String>?>(null, key) {
+        value = service.wallet(uuid)?.let { it.currency to it.name } ?: (service.mainCurrency to service.mainCurrency)
+    }
+    return plan
+}
 
 /** The Budgets and Wallets tabs and the wallet screens (2.0). */
 fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: Context, selectTab: (FinovaTab) -> Unit) {
@@ -154,6 +171,7 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
         val packed = entry.arguments?.getString("month")?.toIntOrNull() ?: 0
         val category = com.arthurrios.finova.domain.model.TransactionCategory.fromKey(key)
         val month = java.time.YearMonth.of(packed / 100, (packed % 100).coerceIn(1, 12))
+        val money = planOf(appContext, code)?.first ?: return@composable
         val details: com.arthurrios.finova.ui.allocation.AllocationDetailsViewModel = viewModel(
             key = "wallet-allocation-$code-$key-$packed",
             factory = viewModelFactory {
@@ -162,7 +180,7 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
                     com.arthurrios.finova.ui.allocation.AllocationDetailsViewModel(
                         container.financeRepository(), container.allocationRepository(), container.settings, category, month,
                         wallet = com.arthurrios.finova.ui.allocation.WalletAllocationSource(
-                            container.wallets, code, category, month, categoryName = { it.displayName(appContext) },
+                            container.wallets, money, category, month, categoryName = { it.displayName(appContext) }, planKey = code,
                         ),
                     )
                 }
@@ -176,13 +194,14 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
     }
     composable(Routes.WALLET_BUDGETS) { entry ->
         val code = entry.arguments?.getString("currency").orEmpty()
+        val money = planOf(appContext, code)?.first ?: return@composable
         val budgets: com.arthurrios.finova.ui.budgets.BudgetsViewModel = viewModel(
             key = "wallet-budgets-$code",
             factory = viewModelFactory {
                 initializer {
                     val container = appContext.appContainer
                     com.arthurrios.finova.ui.budgets.BudgetsViewModel(
-                        com.arthurrios.finova.ui.budgets.WalletBudgetsSource(code, container.wallets),
+                        com.arthurrios.finova.ui.budgets.WalletBudgetsSource(code, container.wallets, currencyCode = money),
                         container.settings,
                         initialMonth = null,
                     )
@@ -193,9 +212,11 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
     }
     composable(Routes.WALLET_BUDGET) { entry ->
         val code = entry.arguments?.getString("currency").orEmpty()
+        val (money, name) = planOf(appContext, code) ?: return@composable
         CurrencyBudgetScreen(
             walletsViewModel(appContext),
-            code,
+            money,
+            planKey = code, planName = name,
             onBack = { navController.popBackStack() },
             onOpenAllocation = { month, category -> navController.navigate(Routes.walletAllocation(code, month, category)) },
         )
@@ -207,7 +228,8 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
 private fun CurrencyHistory(tab: BudgetsTabViewModel, code: String, navController: NavHostController, appContext: Context) {
     val isMain = code == tab.wallets.mainCurrency
     // A key may be the main-currency wallets ("BRL+wallets"): read their plain currency.
-    val currency = com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
+    val plan = com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
+    val currency = tab.state.collectAsState().value.currency(code)
     val history: BudgetHistoryViewModel = viewModel(
         key = "history-$code",
         factory = viewModelFactory {
@@ -215,7 +237,7 @@ private fun CurrencyHistory(tab: BudgetsTabViewModel, code: String, navControlle
                 val container = appContext.appContainer
                 BudgetHistoryViewModel(
                     container.financeRepository(), container.allocationRepository(), container.settings, container.currentUid(),
-                    source = if (isMain) null else tab.walletSource(currency),
+                    source = if (isMain) null else tab.walletSource(plan),
                     currencyCode = currency,
                 )
             }
@@ -226,7 +248,7 @@ private fun CurrencyHistory(tab: BudgetsTabViewModel, code: String, navControlle
         onBack = {},
         onOpenTransaction = { id ->
             if (id > 0) navController.navigate(Routes.details(id))
-            else tab.entryUuid(currency, id)?.let { navController.navigate(Routes.walletEntry(it)) }
+            else tab.entryUuid(plan, id)?.let { navController.navigate(Routes.walletEntry(it)) }
         },
         embedded = true,
     )

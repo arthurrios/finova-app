@@ -55,7 +55,12 @@ data class BudgetsTabUiState(
     val hidden: Boolean = false,
     /** Today's rate per foreign currency, for the rate lines under the chart. */
     val todayRates: Map<String, Long> = emptyMap(),
+    /** Wallets with a budget of their own, by plan key. */
+    val ownPlans: Map<String, com.arthurrios.finova.domain.wallet.Wallet> = emptyMap(),
 ) {
+    /** The currency an item's money is in. */
+    fun currency(code: String): String = ownPlans[code]?.currency ?: com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
+
     /** The past bars on screen: the chosen span, minus leading months with nothing in them. */
     val pastMonths: List<AllCurrenciesMonth>
         get() = summary.pastMonths.takeLast(span.months).dropWhile { it.segments.isEmpty() && !it.isCurrent }
@@ -129,11 +134,12 @@ class BudgetsTabViewModel(
         val main = mainHistory ?: return
         val now = today()
         val since = YearMonth.from(now).minusMonths(BudgetHistory.MINIMUM_WINDOW_MONTHS - 1L)
-        val codes = wallets.budgetCurrencies(since)
+        val own = wallets.ownPlans()
+        val codes = wallets.budgetCurrencies(since) + own.keys
         histories = listOf(main) + codes.map { code ->
             // A key may be the main-currency wallets ("BRL+wallets"): their money is in BRL.
-            val currency = com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
-            val reader = WalletBudgetHistory(currency, wallets)
+            val currency = own[code]?.currency ?: com.arthurrios.finova.domain.wallet.BudgetKey.currency(code)
+            val reader = WalletBudgetHistory(if (code in own) code else currency, wallets)
             CurrencyBudgetHistory(currency, reader.history(now), reader.forecast(now), key = code.takeIf { it != currency })
         }
         val items = if (codes.isEmpty()) listOf<BudgetItem>(BudgetItem.Currency(main.currency))
@@ -143,6 +149,7 @@ class BudgetsTabViewModel(
         // Free opens on the main currency; "All currencies" is Plus.
         if (selected == BudgetItem.All && !allCurrencies(false)) selected = BudgetItem.Currency(main.currency)
         val cached = cachedRates()
+        _state.update { it.copy(ownPlans = own) }
         apply(cached, items, selected)
         refresh?.cancel()
         refresh = viewModelScope.launch {

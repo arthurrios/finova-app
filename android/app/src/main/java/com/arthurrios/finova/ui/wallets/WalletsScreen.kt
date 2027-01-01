@@ -83,7 +83,7 @@ fun WalletsScreen(
         ) {
             WalletListCard(stringResource(R.string.wallet_balances_by_currency), count = null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.WalletsList)) {
                 WalletRow(
-                    title = stringResource(R.string.wallet_balances_main),
+                    title = mainAccountName(),
                     subtitle = state.mainCurrency,
                     amount = WalletText.money(state.mainBalance, state.mainCurrency, hidden),
                     iconText = FxFormat.symbol(state.mainCurrency),
@@ -191,7 +191,7 @@ private fun MonthIncomeCard(
             )
             Text(stringResource(R.string.wallet_income_total, main), style = FinovaType.TextXS, color = FinovaColors.Gray500)
         }
-        val mainName = stringResource(R.string.wallet_balances_main)
+        val mainName = mainAccountName()
         val noRate = stringResource(R.string.wallet_income_no_rate_short)
         for (row in income.rows) {
             val converted = when {

@@ -839,7 +839,7 @@ private fun SplitCard(card: SplitCardUi, onOpen: (String) -> Unit) {
     val symbol = { currency: String -> com.arthurrios.finova.ui.fx.FxFormat.symbol(currency) }
     com.arthurrios.finova.ui.wallets.WalletListCard(stringResource(R.string.wallet_split_details_header), null) {
         com.arthurrios.finova.ui.wallets.WalletRow(
-            title = stringResource(R.string.wallet_balances_main) + " (" + symbol(card.mainCurrency) + ")",
+            title = com.arthurrios.finova.ui.wallets.mainAccountName() + " (" + symbol(card.mainCurrency) + ")",
             subtitle = card.restInMainMinor?.let { "→ " + money(it, card.mainCurrency) } ?: stringResource(R.string.wallet_split_rest),
             amount = money(card.restMinor, card.incomeCurrency),
             iconText = symbol(card.mainCurrency),

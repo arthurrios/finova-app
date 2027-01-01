@@ -101,6 +101,16 @@ interface DashboardActions : com.arthurrios.finova.ui.budget.AllocationSheetActi
     fun onDeleteSplitIncome(row: TransactionRowUi, option: SeriesDeleteOption, deleteParts: Boolean) = onDeleteTransaction(row, option)
 }
 
+/** The main account's forms and questions, for "All wallets", whose rows and "+" can be the main account's. */
+class WalletPageActions(
+    /** Deletes a main account's row, after the questions its own list asks. */
+    val onDeleteMain: (TransactionRowUi) -> Unit,
+    /** Opens the main account's form for a new transaction. */
+    val onAddToMain: () -> Unit,
+    /** Opens the main account's "Adjust balance". */
+    val onAdjustMain: () -> Unit,
+)
+
 /** Port of DashboardView / DashboardViewController layout on iOS. */
 @Composable
 fun DashboardScreen(
@@ -130,10 +140,9 @@ fun DashboardScreen(
     onSpaceTitle: (() -> Unit)? = null,
     /** Set while a wallet is chosen in the chip: draws that wallet's month in place of the card and list. */
     /** A wallet's month; the flag and the flip are the card's budget side, shared with the main account. */
-    walletPage: (@Composable (YearMonth, Boolean, () -> Unit) -> Unit)? = null,
-    /** Set while a wallet is chosen: the + adds to that wallet. */
-    /** The + on a wallet: an entry, or on the budget side an allocation for that month. */
-    onAddToWallet: ((budget: Boolean, month: YearMonth?) -> Unit)? = null,
+    walletPage: (@Composable (YearMonth, Boolean, () -> Unit, WalletPageActions) -> Unit)? = null,
+    /** The + on a wallet: an entry, or on the budget side an allocation for that month. [WalletPageActions] reaches the main account's forms. */
+    onAddToWallet: ((budget: Boolean, month: YearMonth?, main: WalletPageActions) -> Unit)? = null,
 ) {
     val pagerState = rememberPagerState(initialPage = state.selectedMonth) { state.months.size }
     val scope = rememberCoroutineScope()
@@ -204,6 +213,24 @@ fun DashboardScreen(
         }
     }
 
+    fun requestDelete(row: TransactionRowUi) {
+        // Family groups: a refused delete says why, before any question (iOS).
+        com.arthurrios.finova.ui.groups.GroupLocks.ensureRow(
+            scope, container, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = true,
+            owner = { currentDatabase().transactions().ownerOf(row.id) },
+        ) {
+            // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
+            if (row.isIncome && row.seriesKind == SeriesKind.Simple) {
+                actions.checkSplit(row.id) { split -> if (split) pendingSplitDelete = row to SeriesDeleteOption.ThisOnly else pendingDelete = row }
+            } else pendingDelete = row
+        }
+    }
+    val walletPageActions = WalletPageActions(
+        onDeleteMain = ::requestDelete,
+        onAddToMain = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true },
+        onAdjustMain = { adjustFrom = actions.currentBalanceToday() },
+    )
+
     com.arthurrios.finova.ui.backups.RestoreOutcomeDialog()
     Box(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         Column(Modifier.fillMaxSize()) {
@@ -239,7 +266,7 @@ fun DashboardScreen(
                 )
                 HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).pullAnywhere()) { index ->
                     if (walletPage != null) {
-                        walletPage(state.months[index].month, showingBudget) { showingBudget = !showingBudget }
+                        walletPage(state.months[index].month, showingBudget, { showingBudget = !showingBudget }, walletPageActions)
                         return@HorizontalPager
                     }
                     MonthPage(
@@ -248,18 +275,7 @@ fun DashboardScreen(
                         actions = actions,
                         filters = filtersFor(state.months[index]),
                         onOpenFilter = { filterFor = it },
-                        onRequestDelete = { row ->
-                            // Family groups: a refused delete says why, before any question (iOS).
-                            com.arthurrios.finova.ui.groups.GroupLocks.ensureRow(
-                                scope, container, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = true,
-                                owner = { currentDatabase().transactions().ownerOf(row.id) },
-                            ) {
-                                // A split one-time income asks about its parts instead (iOS SplitDeleteAlert).
-                                if (row.isIncome && row.seriesKind == SeriesKind.Simple) {
-                                    actions.checkSplit(row.id) { split -> if (split) pendingSplitDelete = row to SeriesDeleteOption.ThisOnly else pendingDelete = row }
-                                } else pendingDelete = row
-                            }
-                        },
+                        onRequestDelete = ::requestDelete,
                         onAdjustBalance = { adjustFrom = actions.currentBalanceToday() },
                         onOpenBudgets = onOpenBudgets,
                         onOpenTransaction = onOpenTransaction,
@@ -280,7 +296,7 @@ fun DashboardScreen(
         }
         // On the budget face the add button adds an allocation, as on iOS.
         val onAdd = {
-            if (onAddToWallet != null) onAddToWallet(showingBudget, state.months.getOrNull(pagerState.currentPage)?.month)
+            if (onAddToWallet != null) onAddToWallet(showingBudget, state.months.getOrNull(pagerState.currentPage)?.month, walletPageActions)
             else if (showingBudget && state.family == null) {
                 if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addBudgetLock)) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
             } else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true

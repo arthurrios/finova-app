@@ -30,6 +30,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -304,6 +305,12 @@ private fun RowContent(
                         count,
                     )
                 } ?: row.date.format(if (showsFullDate) DateFormatter else DayFormatter)
+                row.account?.let { account ->
+                    Text(
+                        "$account · ", style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
                 Text(subtitle, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1)
                 row.foreign?.let { fx ->
                     // `· US$ 5,000.00`: the first thing to cut on a narrow row. Hidden values hide
@@ -346,9 +353,9 @@ private fun RowContent(
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                Money.annotated(row.amount, currencyCode, FinovaType.TextXS, valuesHidden),
+                Money.annotated(row.amount, row.currencyCode ?: currencyCode, FinovaType.TextXS, valuesHidden),
                 style = FinovaType.TitleMD,
-                color = FinovaColors.Gray700,
+                color = if (row.isMove) FinovaColors.Gray500 else FinovaColors.Gray700,
             )
             if (row.mode == TransactionModeUi.Installments && row.installmentNumber != null) {
                 Text("(${row.installmentNumber}/${row.totalInstallments})", style = FinovaType.TextXS, color = FinovaColors.Gray500)
@@ -365,7 +372,12 @@ private fun RowContent(
             }
         }
         Spacer(Modifier.width(Spacing.S1))
-        Icon(
+        if (row.isMove) Icon(
+            androidx.compose.material.icons.Icons.Filled.SwapHoriz,
+            contentDescription = null,
+            tint = FinovaColors.Gray500,
+            modifier = Modifier.size(14.dp),
+        ) else Icon(
             painterResource(if (row.isIncome) R.drawable.ic_arrow_up else R.drawable.ic_arrow_down),
             contentDescription = null,
             tint = if (row.isIncome) FinovaColors.MainGreen else FinovaColors.MainRed,

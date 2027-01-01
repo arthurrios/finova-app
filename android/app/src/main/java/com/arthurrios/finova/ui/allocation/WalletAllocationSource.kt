@@ -29,6 +29,8 @@ class WalletAllocationSource(
     private val month: YearMonth,
     /** An untitled entry shows its category's name. */
     private val categoryName: (TransactionCategory) -> String = { it.key },
+    /** The plan it reads and writes: the currency's shared one, or one wallet's own. */
+    private val planKey: String = currency,
 ) {
     private val ids = mutableMapOf<String, Long>()
     private val entries = mutableMapOf<Long, WalletEntry>()
@@ -46,12 +48,12 @@ class WalletAllocationSource(
     )
 
     val snapshots: Flow<Snapshot> = service.changes.map {
-        val lines = service.categoryLines(currency, month)
+        val lines = service.categoryLines(planKey, month)
         val face = WalletBudgetFace.of(month, lines, null)
-        val plans = WalletPlans.read(service, currency, month)
+        val plans = WalletPlans.read(service, planKey, month)
         val allocation = face.allocations.firstOrNull { it.category == category }
             ?.copy(isRecurring = plans.of(category).repeats(month))
-        val members = service.currencyEntries(currency).filter {
+        val members = service.currencyEntries(planKey).filter {
             !it.isDeleted && it.kind == WalletEntryKind.Expense && it.monthAnchor == month &&
                 WalletText.category(it.category, false) == category
         }.sortedWith(compareByDescending<WalletEntry> { it.date }.thenByDescending { it.createdAt })
@@ -74,15 +76,15 @@ class WalletAllocationSource(
     }
 
     suspend fun create(amount: Long, repeating: Boolean, through: YearMonth?, overwrite: Boolean) =
-        service.createAllocation(currency, month, category.key, amount, repeating, through, overwrite)
+        service.createAllocation(planKey, month, category.key, amount, repeating, through, overwrite)
 
-    suspend fun previewRepeat(request: AllocationRepeatRequest) = service.previewRepeat(currency, request)
-    suspend fun saveRepeat(request: AllocationRepeatRequest) = service.saveRepeat(currency, request)
+    suspend fun previewRepeat(request: AllocationRepeatRequest) = service.previewRepeat(planKey, request)
+    suspend fun saveRepeat(request: AllocationRepeatRequest) = service.saveRepeat(planKey, request)
 
     suspend fun edit(amount: Long, scope: AllocationEditScope, through: YearMonth?) =
-        service.editAllocation(currency, month, category.key, amount, scope, through)
+        service.editAllocation(planKey, month, category.key, amount, scope, through)
 
-    suspend fun deletePlan(scope: AllocationEditScope) = service.deleteAllocation(currency, month, category.key, scope)
+    suspend fun deletePlan(scope: AllocationEditScope) = service.deleteAllocation(planKey, month, category.key, scope)
 
     suspend fun delete(row: TransactionRowUi, option: SeriesDeleteOption) {
         val e = entry(row.id) ?: return
