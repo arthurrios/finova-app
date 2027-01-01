@@ -330,6 +330,8 @@ final class PlanSplitFormViewController: WalletFormViewController {
   private let service = WalletService.shared
   private let month: Int
   private let own: AllWallets.MainMonth
+  /// The person's own view it is for: its accounts and its total. Nil: "All wallets".
+  private let ownView: WalletView?
   private let isNewCategory: Bool
   private var subject: PlanSplit.Subject?
   private var split: PlanSplit?
@@ -362,19 +364,27 @@ final class PlanSplitFormViewController: WalletFormViewController {
   private let everyTitle = WalletViews.label(nil, Fonts.textSM)
   private let everyHint = WalletViews.label(nil, Fonts.textXS, Colors.gray500, lines: 0)
   private var rows: [PlanPartRow] = []
+  /// An account keeps its colour in every view.
+  private var partColors: [UIColor] = []
 
-  init(subject: PlanSplit.Subject?, month: Int, main: AllWallets.MainMonth, opensSplit: Bool = false) {
+  init(subject: PlanSplit.Subject?, month: Int, main: AllWallets.MainMonth, view: WalletView? = nil, opensSplit: Bool = false) {
+    ownView = view
     self.subject = subject
     self.month = month
     own = main
     isNewCategory = subject == nil
-    savedPreset = WalletService.shared.splitPreset
+    // "Split every amount like this" is for "All wallets". In a view the buttons split one amount.
+    savedPreset = view == nil ? WalletService.shared.splitPreset : SplitPreset.none
     choice = savedPreset
-    isOpen = opensSplit
+    // A view of a group's wallets has no total, so its parts are all there is to set.
+    isOpen = opensSplit || (view != nil && WalletService.shared.groupId != nil)
     super.init(nibName: nil, bundle: nil)
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  /// The plan the total is saved in. A view of a group's wallets has none: only the parts are set there.
+  private var totalKey: String? { AllWallets(service: service, view: ownView).totalKey }
 
   // MARK: Building
 
@@ -382,9 +392,9 @@ final class PlanSplitFormViewController: WalletFormViewController {
     super.viewDidLoad()
     saveButton.setTitle("wallet.save".localized, for: .normal)
     if isNewCategory {
-      let month = month
+      let month = month, totalKey = totalKey
       categoryInput.useCategorySheet {
-        let planned = Set(WalletService.shared.categoryLines(currency: BudgetKey.total, month: month)
+        let planned = Set((totalKey.map { WalletService.shared.categoryLines(currency: $0, month: month) } ?? [])
           .filter { $0.allocated > 0 }.map(\.categoryKey))
         return CategoryCatalog.shared.pickable().filter { !planned.contains($0.key) }
       }
@@ -395,7 +405,11 @@ final class PlanSplitFormViewController: WalletFormViewController {
     totalInput.addDoneButtonToolbar()
     totalInput.textField.addTarget(self, action: #selector(totalTyped), for: .editingChanged)
     totalInput.textField.addTarget(self, action: #selector(totalDone), for: .editingDidEnd)
-    stack.addArrangedSubview(field("allWallets.split.totalField".localized, totalInput))
+    if totalKey != nil {
+      stack.addArrangedSubview(field(
+        ownView.map { "allWallets.split.totalFieldView".localized($0.name) } ?? "allWallets.split.totalField".localized,
+        totalInput))
+    }
     stack.addArrangedSubview(field("repeat.title".localized, repeatButton))
     buildOpenRow()
     stack.addArrangedSubview(openRow)
@@ -413,12 +427,16 @@ final class PlanSplitFormViewController: WalletFormViewController {
   }
 
   private func buildSplit() {
-    splitStack.addArrangedSubview(WalletViews.label("allWallets.split.how".localized, Fonts.textSMBold, Colors.gray600))
+    // With no total there is nothing to split: only the field of each account.
+    let hasTotal = totalKey != nil
+    if hasTotal {
+      splitStack.addArrangedSubview(WalletViews.label("allWallets.split.how".localized, Fonts.textSMBold, Colors.gray600))
+    }
     let titles = ["allWallets.preset.none", "allWallets.preset.one", "allWallets.preset.equal", "allWallets.preset.percent"]
     chips = titles.enumerated().map { index, key in
       PlanChip(key.localized, fills: true) { [weak self] in self?.chosePreset(at: index) }
     }
-    for pair in [Array(chips[0...1]), Array(chips[2...3])] {
+    for pair in [Array(chips[0...1]), Array(chips[2...3])] where hasTotal {
       splitStack.addArrangedSubview(
         UIStackView(axis: .horizontal, spacing: Metrics.spacing2, distribution: .fillEqually, arrangedSubviews: pair))
     }
@@ -443,19 +461,19 @@ final class PlanSplitFormViewController: WalletFormViewController {
     // A switch draws a little past its own frame.
     every.isLayoutMarginsRelativeArrangement = true
     every.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: Metrics.spacing1)
-    splitStack.addArrangedSubview(every)
+    if ownView == nil { splitStack.addArrangedSubview(every) }
     splitStack.addArrangedSubview(bar)
     let left = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
       WalletViews.label("allWallets.split.notInAWallet".localized, Fonts.textSMBold), leftLabel,
     ])
     leftLabel.textAlignment = .right
-    splitStack.addArrangedSubview(left)
+    if hasTotal { splitStack.addArrangedSubview(left) }
     splitStack.addArrangedSubview(partsStack)
   }
 
   private func load(_ subject: PlanSplit.Subject) {
     self.subject = subject
-    var split = service.planSplit(subject, month: month, main: own)
+    var split = service.planSplit(subject, month: month, main: own, view: ownView)
     let hasParts = split.parts.contains { $0.amount > 0 }
     if split.storedTotal == 0, !hasParts { active = choice }
     else if split.follows(choice) { active = choice }
@@ -469,8 +487,10 @@ final class PlanSplitFormViewController: WalletFormViewController {
     if hasParts { isOpen = true }
     if let total = split.typedTotal { totalInput.setCentsValue(total) } else { totalInput.clearAmount() }
 
+    let colors = PlanColors.colors(month: month)
+    partColors = split.parts.enumerated().map { colors[$1.key] ?? PlanColors.color(at: $0) }
     rows = split.parts.enumerated().map { index, part in
-      let row = PlanPartRow(index: index, part: part, color: PlanColors.color(at: index))
+      let row = PlanPartRow(index: index, part: part, color: partColors[index])
       row.amountInput.textField.addTarget(self, action: #selector(partTyped(_:)), for: .editingChanged)
       row.amountInput.textField.addTarget(self, action: #selector(partDone), for: .editingDidEnd)
       row.percentInput.textField.addTarget(self, action: #selector(partTyped(_:)), for: .editingChanged)
@@ -503,7 +523,8 @@ final class PlanSplitFormViewController: WalletFormViewController {
     case .limit: titleLabel.text = "allWallets.split.limitTitle".localized(monthName)
     case .category(let category):
       titleLabel.text = isNewCategory ? "allWallets.split.newTitle".localized
-        : "allWallets.split.categoryTitle".localized(category.displayName)
+        : ownView.map { "allWallets.split.categoryTitleView".localized(category.displayName, $0.name) }
+          ?? "allWallets.split.categoryTitle".localized(category.displayName)
     }
     titleLabel.applyStyle()
     updateRepeatMenu()
@@ -544,7 +565,7 @@ final class PlanSplitFormViewController: WalletFormViewController {
 
     let total = split.total
     bar.show(total == 0 ? [] : split.parts.indices.map {
-      (CGFloat(split.value($0)) / CGFloat(total), PlanColors.color(at: $0))
+      (CGFloat(split.value($0)) / CGFloat(total), partColors[$0])
     })
     leftLabel.text = WalletText.money(split.notInAWallet, split.mainCurrency)
     rows.forEach { $0.show(split, percents: percents) }
@@ -937,20 +958,19 @@ final class PlanCategoryViewController: WalletFormViewController {
 
 // MARK: - Which wallets count
 
-/// "Wallets in this view": this person's choice, only for "All wallets".
-final class WalletsInViewViewController: WalletFormViewController {
-  private let service = WalletService.shared
-  private var out = WalletService.shared.accountsLeftOut
+/// Every account with a box to tick. At least one stays ticked when `needsOne`.
+final class AccountChecklist: UIStackView {
+  private(set) var picked: Set<String>
+  var onChange: (() -> Void)?
+  private let needsOne: Bool
   private var boxes: [String: UIImageView] = [:]
   private var choices: [String: TapRow] = [:]
 
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    titleLabel.text = "allWallets.view.title".localized
-    titleLabel.applyStyle()
-    saveButton.setTitle("allWallets.view.done".localized, for: .normal)
-    stack.addArrangedSubview(WalletViews.label("allWallets.view.body".localized, Fonts.textSM, Colors.gray500, lines: 0))
-    let list = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [])
+  init(picked: Set<String>, needsOne: Bool) {
+    self.picked = picked
+    self.needsOne = needsOne
+    super.init(frame: .zero)
+    axis = .vertical
     for account in AccountSwitcher.accounts() {
       let id = account.id ?? WalletService.mainAccountId
       let box = UIImageView()
@@ -968,36 +988,164 @@ final class WalletsInViewViewController: WalletFormViewController {
       row.layoutMargins = UIEdgeInsets(top: Metrics.spacing3, left: 0, bottom: Metrics.spacing3, right: 0)
       row.isAccessibilityElement = true
       row.accessibilityLabel = WalletText.spoken(account.name + ", " + balance)
-      row.action = { [weak self] in self?.toggle(id) }
+      row.action = { [weak self] in self?.flip(id) }
       choices[id] = row
-      list.addArrangedSubview(row)
-      list.addArrangedSubview(WalletViews.divider())
+      addArrangedSubview(row)
+      addArrangedSubview(WalletViews.divider())
     }
-    stack.addArrangedSubview(list)
     update()
   }
 
-  private func toggle(_ id: String) {
-    if out.contains(id) { out.remove(id) } else {
-      // At least one account stays in.
-      guard out.count + 1 < boxes.count else { return Haptics.play(.invalidInput) }
-      out.insert(id)
+  required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  /// The ticked accounts that are on screen: a choice may still name a wallet that is gone.
+  var shownPicked: Set<String> { picked.intersection(boxes.keys) }
+
+  private func flip(_ id: String) {
+    if picked.contains(id) {
+      guard !needsOne || shownPicked.count > 1 else { return Haptics.play(.invalidInput) }
+      picked.remove(id)
+    } else {
+      picked.insert(id)
     }
     Haptics.play(.selection)
     update()
+    onChange?()
   }
 
   private func update() {
     for (id, box) in boxes {
-      let isIn = !out.contains(id)
+      let isIn = picked.contains(id)
       box.image = UIImage(systemName: isIn ? "checkmark.square.fill" : "square")
       box.tintColor = isIn ? Colors.mainMagenta : Colors.controlMuted
       choices[id]?.accessibilityTraits = isIn ? [.button, .selected] : .button
     }
   }
+}
+
+/// "Wallets in this view": this person's choice, only for "All wallets".
+final class WalletsInViewViewController: WalletFormViewController {
+  private let service = WalletService.shared
+  private lazy var list = AccountChecklist(picked: accounts.subtracting(service.accountsLeftOut), needsOne: true)
+  private lazy var accounts = Set(service.wallets().map(\.uuid) + [WalletService.mainAccountId])
+  /// A view made from these ticks: open it.
+  var onNewView: ((WalletView) -> Void)?
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    titleLabel.text = "allWallets.view.title".localized
+    titleLabel.applyStyle()
+    saveButton.setTitle("allWallets.view.done".localized, for: .normal)
+    stack.addArrangedSubview(WalletViews.label("allWallets.view.body".localized, Fonts.textSM, Colors.gray500, lines: 0))
+    stack.addArrangedSubview(list)
+    stack.addArrangedSubview(WalletViews.ghostButton(
+      "walletView.saveAs".localized, target: self, action: #selector(saveAsView)))
+  }
+
+  /// "All wallets" keeps the choice it had: the ticks go to the new view.
+  @objc private func saveAsView() {
+    guard let presenter = presentingViewController else { return }
+    let form = WalletViewFormViewController(view: nil, accounts: list.shownPicked)
+    form.onSaved = onNewView
+    dismiss(animated: true) { WalletNavigator.present(form, from: presenter) }
+  }
 
   override func didTapSave() {
+    let out = accounts.subtracting(list.picked)
     if out != service.accountsLeftOut { service.setAccountsLeftOut(out) }
     dismiss(animated: true)
+  }
+}
+
+// MARK: - A person's own view
+
+/// A name and the accounts of a view. `view` nil: a new one, with `accounts` ticked.
+final class WalletViewFormViewController: WalletFormViewController {
+  private let service = WalletService.shared
+  private let edited: WalletView?
+  private let list: AccountChecklist
+  private let nameInput = Input(type: .normal, placeholder: "walletView.name.placeholder".localized)
+  private let countLabel = WalletViews.label(nil, Fonts.textSM, Colors.gray500)
+  private let sumLabel = WalletViews.label(nil, Fonts.textSMBold)
+  var onSaved: ((WalletView) -> Void)?
+
+  init(view: WalletView?, accounts: Set<String> = []) {
+    edited = view
+    list = AccountChecklist(picked: view?.accounts ?? accounts, needsOne: false)
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    titleLabel.text = (edited == nil ? "walletView.new" : "walletView.edit.title").localized
+    titleLabel.applyStyle()
+    saveButton.setTitle((edited == nil ? "walletView.create" : "wallet.save").localized, for: .normal)
+    nameInput.textField.text = edited?.name
+    nameInput.textField.autocapitalizationType = .sentences
+    nameInput.textField.addTarget(self, action: #selector(nameTyped), for: .editingChanged)
+    stack.addArrangedSubview(field("walletView.name".localized, nameInput))
+    stack.addArrangedSubview(field("allWallets.view.title".localized, list))
+    sumLabel.textAlignment = .right
+    sumLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+    stack.addArrangedSubview(
+      UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [countLabel, sumLabel]))
+    if edited != nil {
+      stack.addArrangedSubview(WalletViews.ghostButton(
+        "walletView.delete".localized, target: self, action: #selector(askDelete)))
+    }
+    list.onChange = { [weak self] in self?.showSum() }
+    showSum()
+  }
+
+  private func showSum() {
+    let picked = list.shownPicked
+    countLabel.text = picked.count == 1
+      ? "walletView.count.one".localized : "walletView.count".localized(picked.count)
+    let view = WalletView(uuid: "", name: "", accounts: picked)
+    let total = AllWallets(view: view).balances().total(
+      main: TransactionLedgerService().balanceAsOf(), asOf: BalancesViewController.readDate(projectionMonths: nil))
+    let amount = WalletText.shown((total.isConverted ? "≈ " : "") + WalletText.money(total.minor, service.mainCurrency))
+    sumLabel.text = [amount, AllWallets.note(missing: total.missing)].compactMap { $0 }.joined(separator: " · ")
+    sumLabel.accessibilityLabel = WalletText.spoken(sumLabel.text ?? "")
+  }
+
+  @objc private func nameTyped() { nameInput.setError(false) }
+
+  override func didTapSave() {
+    let name = (nameInput.textField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { return nameInput.setError(true, nudge: true) }
+    guard !list.shownPicked.isEmpty else { return Haptics.play(.invalidInput) }
+    let saved: WalletView?
+    if var view = edited {
+      view.name = name
+      view.accounts = list.picked
+      saved = service.saveView(view)
+    } else {
+      saved = service.createView(name: name, accounts: list.shownPicked)
+    }
+    guard let saved else { return showFailure(WalletError.writeFailed) }
+    Haptics.play(.saved)
+    dismiss(animated: true) { [onSaved] in onSaved?(saved) }
+  }
+
+  @objc private func askDelete() {
+    guard let edited else { return }
+    let alert = UIAlertController(
+      title: "walletView.delete.title".localized(edited.name), message: "walletView.delete.body".localized,
+      preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel))
+    alert.addAction(UIAlertAction(title: "walletView.delete".localized, style: .destructive) { [weak self] _ in
+      guard let self else { return }
+      do {
+        try self.service.deleteView(edited)
+        self.dismiss(animated: true)
+      } catch {
+        logError("[WalletView] delete failed: \(error)")
+        self.showFailure(error)
+      }
+    })
+    present(alert, animated: true)
   }
 }

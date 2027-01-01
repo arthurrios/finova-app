@@ -836,6 +836,8 @@ final class GroupActivityNotifier {
     /// Rows the app makes by itself from another row. Their maker did not do anything new.
     private static func isGenerated(table: String, id: String, row: SyncRowState, kind: Kind,
                                     changedIds: [String: Set<String>], lookup: RowLookup) -> Bool {
+        // The total of a person's own view (`view:<uuid>`) says nothing to the others.
+        if let plan = text(row.values["currency"]), BudgetKey.viewUuid(plan) != nil { return true }
         switch table {
         case "transactions":
             // Recurring months and installments hang off their series row.

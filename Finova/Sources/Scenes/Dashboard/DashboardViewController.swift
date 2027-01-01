@@ -1621,12 +1621,19 @@ extension DashboardViewController: DashboardViewDelegate {
     /// Switches the dashboard in place: the header, month selector and tab bar stay; only the card
     /// and the list change (a cross-fade), with a selection haptic.
     /// `walletUuid`: nil = the main balance; `AllWallets.accountId` = every account added up. An
-    /// unknown or archived wallet falls back to the main one, and so does "all" with no wallet left.
+    /// unknown or archived wallet falls back to the main one, and so does "all" with no wallet left. A
+    /// person's own view (`WalletView.id`) that is gone falls back to "All wallets".
     func selectAccount(_ walletUuid: String?, animated: Bool) {
         // Someone who sees only a part of a group has no accounts to pick from.
         let wallets = walletUuid == nil || familySpace != nil ? [] : WalletService.shared.wallets()
-        let account = walletUuid == AllWallets.accountId
-            ? (wallets.isEmpty ? nil : walletUuid) : wallets.first { $0.uuid == walletUuid }?.uuid
+        let account: String?
+        if let walletUuid, BudgetKey.viewUuid(walletUuid) != nil {
+            account = wallets.isEmpty ? nil : WalletService.shared.view(id: walletUuid)?.id ?? AllWallets.accountId
+        } else if walletUuid == AllWallets.accountId {
+            account = wallets.isEmpty ? nil : walletUuid
+        } else {
+            account = wallets.first { $0.uuid == walletUuid }?.uuid
+        }
         activeAccount = account
         contentView.refreshAccountSwitcher(selected: account)
         guard let account else {
@@ -1657,12 +1664,12 @@ extension DashboardViewController: DashboardViewDelegate {
     }
 
     func didTapAddTransaction() {
-        if activeAccount == AllWallets.accountId, let walletView = walletAccountView {
-            // "All wallets" holds nothing of its own: pick where it goes first.
+        if let walletView = walletAccountView, walletView.isAll {
+            // "All wallets" and a person's own view hold nothing of their own: pick where it goes first.
             if walletView.isShowingBudget { walletView.splitPlan(nil) }
             else {
                 guard GroupLockedAction.ensure(.create(.transactions), from: self) else { return }
-                AccountChoice.showAccounts("allWallets.choose.add".localized, from: self) { [weak self] id in
+                AccountChoice.showAccounts("allWallets.choose.add".localized, in: walletView.ownView, from: self) { [weak self] id in
                     if let id { self?.flowDelegate?.openAddWalletTransaction(walletUuid: id) }
                     else { self?.flowDelegate?.openAddTransactionModal() }
                 }
@@ -2464,6 +2471,8 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
 
 /// The main account's side of "All wallets" (`AllWallets`): what this screen already has, and its screens.
 extension DashboardViewController: AllWalletsHost {
+    func allWalletsViewIsGone() { didSelectAccount(AllWallets.accountId, animated: false) }
+
     func allWalletsMainRows(month: Int) -> [Transaction] {
         let key = DateFormatter.keyFormatter.string(from: Date.fromMonthAnchor(month))
         return syncedViewModel.allTransactions

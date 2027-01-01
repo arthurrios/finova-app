@@ -74,7 +74,7 @@ final class AllWalletsScreensTests: XCTestCase {
 
     /// Only this class's made-up users.
     private func removeTestRows() {
-        for table in ["CurrencyBudgets", "CurrencyBudgetAllocations", "WalletEntries", "Wallets", "CreditCards"] {
+        for table in ["CurrencyBudgets", "CurrencyBudgetAllocations", "WalletEntries", "Wallets", "CreditCards", "SyncSettings"] {
             XCTAssertTrue(DBHelper.shared.runStatement("DELETE FROM \(table) WHERE user_id LIKE 'test\\_all\\_%' ESCAPE '\\';", []), table)
         }
     }
@@ -122,6 +122,7 @@ final class AllWalletsScreensTests: XCTestCase {
     private func picture(_ name: String) throws {
         let raw = texts().filter {
             $0.hasPrefix("allWallets.") || $0.hasPrefix("addCreditCard.") || $0.hasPrefix("wallet.") || $0.hasPrefix("budgetsTab.")
+                || $0.hasPrefix("walletView.")
         }
         XCTAssertEqual(raw, [], "a text has no translation")
         let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
@@ -255,6 +256,70 @@ final class AllWalletsScreensTests: XCTestCase {
         settle()
         XCTAssertTrue(texts().contains { $0.contains("Bakery") }, "the card purchase is in its wallet's list")
         try picture("dashboard-nubank")
+    }
+
+    /// Nubank and Main in a view of their own, next to "All wallets".
+    private func makeView() throws -> WalletView {
+        try XCTUnwrap(service.createView(name: "Daily banks", accounts: [WalletService.mainAccountId, nubank.uuid]))
+    }
+
+    func testTheDashboardOfAView() throws {
+        try planGroceries()
+        let view = try makeView()
+        try service.planRows(view.id).save(150_000, for: .category(.groceries), month: month, reach: .repeating(.everyMonth))
+        let flow = AppFlowController()
+        let dashboard = ViewControllersFactory().makeDashboardViewController(flowDelegate: flow)
+        show(dashboard)
+        dashboard.selectAccount(view.id, animated: false)
+        settle()
+        XCTAssertTrue(texts().contains("Daily banks"), "the chip says the view's name")
+        XCTAssertTrue(texts().contains { $0.contains("Bakery") })
+        XCTAssertFalse(texts().contains { $0.contains("Fuel") }, "Bradesco is not in it")
+        try picture("dashboard-view")
+        try service.deleteView(view)
+        settle()
+        XCTAssertTrue(texts().contains { $0.contains("Fuel") }, "All wallets opens when the view is gone")
+    }
+
+    func testTheSwitcherPutsAViewsWalletsInsideIt() throws {
+        _ = try makeView()
+        let switcher = AccountSwitcher()
+        switcher.refresh(selected: AllWallets.accountId)
+        func buttons(_ view: UIView) -> [UIButton] { [view as? UIButton].compactMap { $0 } + view.subviews.flatMap(buttons) }
+        let menu = try XCTUnwrap(buttons(switcher).first?.menu)
+        let titles = menu.children.compactMap { ($0 as? UIAction)?.title }
+        let trimmed = titles.map { $0.trimmingCharacters(in: .whitespaces) }
+        XCTAssertEqual(trimmed, ["budgetsTab.all".localized, "Daily banks", service.mainAccountName, "Nubank", "Bradesco"])
+        let steps = titles.map { title in title.prefix { $0.isWhitespace }.count }
+        XCTAssertEqual(steps.map { $0 / max(steps[1], 1) }, [0, 1, 2, 2, 1])
+    }
+
+    func testTheViewForm() throws {
+        let view = try makeView()
+        let form = WalletViewFormViewController(view: view)
+        show(form)
+        let shown = texts()
+        for text in ["Nubank", "Bradesco", "walletView.count".localized(2), "walletView.delete".localized] {
+            XCTAssertTrue(shown.contains { $0.contains(text) }, text)
+        }
+        try picture("view-form")
+        show(WalletViewFormViewController(view: nil))
+        try picture("view-form-new")
+        show(PlanSplitFormViewController(subject: .category(.groceries), month: month, main: mainMonth, view: view, opensSplit: true))
+        XCTAssertFalse(texts().contains { $0.contains("Bradesco") })
+        try picture("view-split")
+    }
+
+    func testTheBudgetsTabOfAView() throws {
+        try planGroceries()
+        let view = try makeView()
+        try service.planRows(view.id).save(300_000, for: .limit, month: month, reach: .repeating(.everyMonth))
+        let budgets = BudgetsTabViewController(allCurrenciesAllowed: { true })
+        show(budgets, height: 1_400)
+        budgets.show(.view(view.id), month: nil)
+        settle()
+        XCTAssertEqual(budgets.selected, .view(view.id))
+        try picture("budgets-tab-view")
     }
 
     func testTheBudgetsTab() throws {

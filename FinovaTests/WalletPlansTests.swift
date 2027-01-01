@@ -400,7 +400,54 @@ final class WalletPlansTests: XCTestCase {
     XCTAssertEqual(bonus(), [30_000])
   }
 
+  func testTheBudgetsTabOfAViewHasOnlyItsAccounts() throws {
+    try ownPlans()
+    final class Empty: BudgetHistoryReading {
+      func history(in scope: LedgerScope, includeWholeMonth: Bool, asOf reference: Date) -> BudgetHistory { .empty }
+      func expenses(in scope: LedgerScope) -> [Transaction] { [] }
+    }
+    func loader(_ view: WalletView?) -> AllCurrenciesBudgetLoader {
+      AllCurrenciesBudgetLoader(wallets: wallets, makeMainReader: { Empty() }, reference: { self.day(15) }, view: view)
+    }
+    let banks = try XCTUnwrap(wallets.createView(name: "Banks", accounts: [nubank.uuid, bradesco.uuid]))
+    let keys = loader(banks).currencies()
+    XCTAssertFalse(keys.contains(wallets.mainCurrency), "Main is not in it")
+    XCTAssertFalse(keys.contains("USD"))
+    XCTAssertTrue(keys.contains(BudgetKey.wallet(nubank.uuid)))
+    XCTAssertTrue(loader(nil).currencies().contains("USD"))
+
+    func used(_ view: WalletView?) -> Int {
+      let loader = loader(view)
+      return loader.currencies().filter { $0 != wallets.mainCurrency && $0 != "USD" }.reduce(0) { sum, key in
+        sum + (loader.reader(for: key).history(in: LedgerScope(groupId: nil, localUid: nil), includeWholeMonth: true, asOf: day(15))
+          .wholeMonth.month(january)?.spent ?? 0)
+      }
+    }
+    let one = try XCTUnwrap(wallets.createView(name: "One", accounts: [nubank.uuid]))
+    let other = try XCTUnwrap(wallets.createView(name: "Other", accounts: [bradesco.uuid]))
+    XCTAssertGreaterThan(used(one), 0)
+    XCTAssertEqual(used(one) + used(other), used(nil))
+    XCTAssertEqual(used(banks), used(nil))
+
+    try plan(total, limit: 900_000, [:])
+    XCTAssertEqual(loader(banks).totals()[january], nil, "the total of All wallets is not the view's")
+    try plan(banks.id, limit: 150_000, [:])
+    XCTAssertEqual(loader(banks).totals()[january], 150_000)
+    XCTAssertEqual(loader(nil).totals()[january], 900_000)
+  }
+
   // MARK: - Copies
+
+  func testAViewsTotalNeverComesAlongToAGroup() throws {
+    let view = try XCTUnwrap(wallets.createView(name: "Banks", accounts: [nubank.uuid]))
+    try plan(view.id, limit: 150_000, ["groceries": 70_000])
+    for table in ["CurrencyBudgets", "CurrencyBudgetAllocations"] {
+      let rows = db.queryRows("SELECT rowid AS r FROM \(table) WHERE currency = ?;", [view.id]).compactMap { $0["r"] as? Int }
+      XCTAssertEqual(rows.count, 1)
+      XCTAssertTrue(WalletService.relinkPlans(table, rows: rows, wallets: [:], db: db))
+      XCTAssertTrue(db.queryRows("SELECT 1 AS x FROM \(table) WHERE currency = ? AND is_deleted = 0;", [view.id]).isEmpty)
+    }
+  }
 
   func testCopiedPlansFollowTheCopiedWallets() throws {
     try ownPlans()

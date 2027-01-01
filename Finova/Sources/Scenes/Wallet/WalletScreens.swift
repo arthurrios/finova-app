@@ -1104,8 +1104,10 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   /// The screen that presents details, forms and alerts.
   weak var host: UIViewController? { didSet { if isAll { reload() } } }
 
-  /// "All wallets": every account added up, in place of one wallet.
-  var isAll: Bool { walletUuid == AllWallets.accountId }
+  /// Several accounts added up, in place of one wallet: "All wallets", or one of the person's views.
+  var isAll: Bool { walletUuid == AllWallets.accountId || BudgetKey.viewUuid(walletUuid) != nil }
+  /// The person's view on screen. Nil for "All wallets" and for one wallet.
+  var ownView: WalletView? { BudgetKey.viewUuid(walletUuid) == nil ? nil : service.view(id: walletUuid) }
   private var allHost: AllWalletsHost? { host as? AllWalletsHost }
   private var allRows: [AllWallets.Row] = []
   private var allMonth: AllWallets.Month?
@@ -1184,7 +1186,13 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main
     ) { [weak self] note in self?.keyboardChanged(note, hiding: true) })
     observers.append(NotificationCenter.default.addObserver(forName: .walletDataChanged, object: nil, queue: .main) {
-      [weak self] _ in self?.reload()
+      [weak self] _ in
+      guard let self else { return }
+      if BudgetKey.viewUuid(self.walletUuid) != nil, self.ownView == nil, let allHost = self.allHost {
+        // Deleted here or on another phone, or its last wallet is gone.
+        return allHost.allWalletsViewIsGone()
+      }
+      self.reload()
     })
     visibility = ValueVisibilityStore.shared.observe { [weak self] _ in self?.reload() }
     reload()
@@ -1915,6 +1923,8 @@ protocol AllWalletsHost: AnyObject {
   func allWalletsOpenMain(_ allocation: BudgetAllocation)
   func allWalletsOpenMain(_ spending: UnallocatedCategorySpending)
   func allWalletsAdjustMainBalance()
+  /// The person's view on screen does not exist any more.
+  func allWalletsViewIsGone()
 }
 
 /// The month card's balances: the main account's day balances plus every wallet's. Both are read once.
@@ -1969,7 +1979,7 @@ extension WalletAccountView {
 
   fileprivate func updateAllCard() {
     guard let allHost else { return }
-    let all = AllWallets()
+    let all = AllWallets(view: ownView)
     let mainCard = allHost.allWalletsMainCard(month: month)
     let source = AllWalletsBalanceSource(balances: all.balances(), card: mainCard)
     let figures = all.month(
@@ -2065,7 +2075,7 @@ extension WalletAccountView {
 
   fileprivate func reloadAllList() {
     guard let allHost else { return }
-    let all = AllWallets()
+    let all = AllWallets(view: ownView)
     let query = searchInput.textField.text ?? ""
     allRows = all.filter(
       all.rows(month: month, mainRows: allHost.allWalletsMainRows(month: month)), query: query, type: kindFilter)
@@ -2135,7 +2145,7 @@ extension WalletAccountView {
     guard let host, GroupLockedAction.ensure(.create(.budgets), from: host) else { return }
     let own = allMainMonth(month, card: allHost?.allWalletsMainCard(month: month), includesPlan: true)
     WalletNavigator.present(
-      PlanSplitFormViewController(subject: subject, month: month, main: own, opensSplit: opensSplit), from: host)
+      PlanSplitFormViewController(subject: subject, month: month, main: own, view: ownView, opensSplit: opensSplit), from: host)
   }
 
   private func open(_ part: AllWallets.Part, of category: TransactionCategory) {
@@ -2156,7 +2166,7 @@ extension WalletAccountView {
 
   fileprivate func chooseBalance() {
     guard let host else { return }
-    AccountChoice.showAccounts("allWallets.choose.balance".localized, from: host) { [weak self] id in
+    AccountChoice.showAccounts("allWallets.choose.balance".localized, in: ownView, from: host) { [weak self] id in
       if let id { self?.adjustBalance(of: id) } else { self?.allHost?.allWalletsAdjustMainBalance() }
     }
   }
@@ -2181,11 +2191,15 @@ enum AccountChoice {
     vc.present(sheet, animated: true)
   }
 
-  /// Every account: nil is the main one.
-  static func showAccounts(_ title: String, from vc: UIViewController, _ run: @escaping (String?) -> Void) {
+  /// Every account, or those of a view: nil is the main one.
+  static func showAccounts(
+    _ title: String, in view: WalletView? = nil, from vc: UIViewController, _ run: @escaping (String?) -> Void
+  ) {
     let service = WalletService.shared
-    var options: [Option] = [(name: service.mainAccountName, run: { run(nil) })]
-    for wallet in service.wallets() { options.append((name: wallet.name, run: { run(wallet.uuid) })) }
+    let out = view.map(service.accountsLeftOut(of:)) ?? []
+    var options: [Option] = out.contains(WalletService.mainAccountId)
+      ? [] : [(name: service.mainAccountName, run: { run(nil) })]
+    for wallet in service.wallets() where !out.contains(wallet.uuid) { options.append((name: wallet.name, run: { run(wallet.uuid) })) }
     show(title, options, from: vc)
   }
 }

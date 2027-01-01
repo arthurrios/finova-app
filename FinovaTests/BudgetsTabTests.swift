@@ -56,7 +56,7 @@ final class BudgetsTabTests: XCTestCase {
   }
 
   func testStorageValueRoundTripsAndChipTitles() {
-    for item in [Item.all, .currency("BRL"), .currency("USD")] {
+    for item in [Item.all, .view("view:\(UUID().uuidString)"), .currency("BRL"), .currency("USD")] {
       XCTAssertEqual(Item(storageValue: item.storageValue), item)
     }
     XCTAssertEqual(AccountSwitcher.budgetChipTitle(.all), "budgetsTab.all.short".localized)
@@ -81,6 +81,22 @@ final class BudgetsTabTests: XCTestCase {
     controller.loadViewIfNeeded()
     XCTAssertEqual(controller.items, [.all, .currency("BRL"), .currency("USD")], "All stays in the list, locked")
     XCTAssertEqual(controller.selected, .currency("BRL"))
+  }
+
+  func testAViewHasItsPageAndAllComesBackWhenItIsGone() throws {
+    let wise = try wallets.createWallet(name: "Wise", currency: "USD", openingBalanceMinor: 10_000)
+    let view = try XCTUnwrap(wallets.createView(name: "Abroad", accounts: [wise.uuid]))
+    let controller = BudgetsTabViewController(wallets: wallets, defaults: defaults, allCurrenciesAllowed: { true })
+    controller.loadViewIfNeeded()
+    XCTAssertEqual(controller.items, [.all, .currency("BRL"), .currency("USD"), .view(view.id)])
+    controller.show(.view(view.id), month: nil)
+    XCTAssertEqual(controller.selected, .view(view.id))
+    XCTAssertFalse(controller.children.last is BudgetHistoryViewController)
+
+    try wallets.deleteView(view)
+    controller.reload()
+    XCTAssertEqual(controller.items, [.all, .currency("BRL"), .currency("USD")])
+    XCTAssertEqual(controller.selected, .all)
   }
 
   func testWalletCurrencyAddsAllAndTheLastPickIsKept() throws {

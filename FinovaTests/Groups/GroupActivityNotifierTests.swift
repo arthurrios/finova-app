@@ -785,6 +785,7 @@ final class GroupStackedAlertTests: XCTestCase {
         let before: [String: SyncValue]?
         let after: [String: SyncValue]?   // nil = deleted
         let time: Int
+        var table = "transactions"
     }
 
     private func run(_ changes: [Change]) -> GroupRunChanges {
@@ -793,7 +794,7 @@ final class GroupStackedAlertTests: XCTestCase {
         var before: [SyncRowKey: SyncRowState?] = [:]
         var after: [SyncRowKey: SyncRowState] = [:]
         for change in changes {
-            let key = SyncRowKey(table: "transactions", id: change.id)
+            let key = SyncRowKey(table: change.table, id: change.id)
             keys.insert(key)
             makers[key] = maker
             before[key] = .some(change.before.map { SyncRowState(values: $0, clocks: clocks($0, at: change.time - 600)) })
@@ -823,6 +824,16 @@ final class GroupStackedAlertTests: XCTestCase {
                    after: row("Chargeblast", 12_900, parent: "cb"), time: t0 - 240)
         }
         return run(changes)
+    }
+
+    func testTheTotalOfAPersonsOwnViewIsNotNews() {
+        func budget(_ plan: String) -> [GroupActivityNotice] {
+            GroupActivityNotifier.notices(for: run([Change(
+                id: "b", before: nil, after: ["currency": .text(plan), "month_date": .int(1_796_000_000), "amount": .int(5_000)],
+                time: t0, table: "currency_budgets")]), group: group)
+        }
+        XCTAssertEqual(budget(BudgetKey.total).count, 1)
+        XCTAssertEqual(budget("view:\(UUID().uuidString)"), [])
     }
 
     func testTheWorkedExampleInPortuguese() throws {

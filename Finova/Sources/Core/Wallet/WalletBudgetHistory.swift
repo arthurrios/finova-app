@@ -31,6 +31,20 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
         self.wallets = wallets
     }
 
+    /// A plan counts in a month when an open wallet shown follows it, as in `AllWallets`.
+    private func isShown(_ month: Int) -> Bool {
+        leavingOut.isEmpty || wallets.planWallets(currency, month: month)
+            .contains { !leavingOut.contains($0.uuid) }
+    }
+
+    private func budget(_ month: Int) -> Int? {
+        isShown(month) ? wallets.budgetAmount(currency: currency, month: month) : nil
+    }
+
+    private func lines(_ month: Int) -> [WalletService.CategoryLine] {
+        isShown(month) ? wallets.categoryLines(currency: currency, month: month, leavingOut: leavingOut) : []
+    }
+
     // MARK: - Past months
 
     func history(in scope: LedgerScope, includeWholeMonth: Bool = true, asOf reference: Date = Date()) -> BudgetHistory {
@@ -46,13 +60,13 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
         var spentByCategory: [String: [Int: Int]] = [:]
         var totals: [Int: BudgetHistory.MonthTotal] = [:]
         let rescues = includeWholeMonth
-            ? wallets.entries(currency: currency)
+            ? wallets.planEntries(currency, leavingOut: leavingOut)
                 .filter { $0.kind == .income && $0.category == TransactionCategory.investments.key }
                 .reduce(into: [Int: Int]()) { $0[$1.monthAnchor, default: 0] += $1.amountMinor }
             : [:]
-        let available = rescues.isEmpty ? [:] : wallets.availableByMonth(currency: currency)
+        let available = rescues.isEmpty ? [:] : wallets.availableByMonth(currency: currency, leavingOut: leavingOut)
         for anchor in anchors {
-            for line in wallets.categoryLines(currency: currency, month: anchor) {
+            for line in lines(anchor) {
                 let category = Self.category(line.categoryKey)
                 if line.allocated > 0 {
                     allocations.append(BudgetAllocation(
@@ -64,10 +78,10 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
                 }
             }
             if includeWholeMonth {
-                let budget = wallets.budgetAmount(currency: currency, month: anchor)
+                let budget = self.budget(anchor)
                 totals[anchor] = BudgetHistory.MonthTotal(
                     budget: budget,
-                    used: wallets.usedTotal(currency: currency, month: anchor),
+                    used: wallets.usedTotal(currency: currency, month: anchor, leavingOut: leavingOut),
                     invested: spentByCategory[TransactionCategory.investments.key]?[anchor] ?? 0,
                     rescued: BudgetHistory.rescueInBudget(
                         budget: budget, income: available[anchor] ?? 0, rescued: rescues[anchor] ?? 0))
@@ -82,7 +96,7 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
     /// row has its own negative id, which never matches a main transaction.
     func expenses(in scope: LedgerScope) -> [Transaction] {
         var ids: [Int: String] = [:]
-        let rows = wallets.entries(currency: currency)
+        let rows = wallets.planEntries(currency, leavingOut: leavingOut)
             .filter { $0.kind == .expense }
             .enumerated()
             .map { index, entry -> Transaction in
@@ -114,7 +128,7 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
             through: reference.monthAnchor(offsetByMonths: BudgetForecast.monthsAhead), asOf: reference)
         let months = (1...BudgetForecast.monthsAhead).map { offset -> BudgetForecastMonth in
             let anchor = reference.monthAnchor(offsetByMonths: offset)
-            let lines = wallets.categoryLines(currency: currency, month: anchor)
+            let lines = self.lines(anchor)
             let allocations = lines.filter { $0.allocated > 0 }.map {
                 BudgetAllocation(
                     monthDate: anchor, category: Self.category($0.categoryKey), allocatedAmount: $0.allocated,
@@ -124,7 +138,7 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
                 UnallocatedCategorySpending(
                     category: Self.category($0.categoryKey), spentAmount: $0.used, monthDate: anchor)
             }
-            let budget = wallets.budgetAmount(currency: currency, month: anchor) ?? 0
+            let budget = self.budget(anchor) ?? 0
             let summary = UnallocatedBudgetSummary(
                 monthDate: anchor, totalBudget: budget,
                 totalAllocated: allocations.reduce(0) { $0 + $1.allocatedAmount },
@@ -134,7 +148,8 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
                 unallocatedSpending: outside, closingBalance: closingBalance(month: anchor),
                 deferredCardSpending: commitments[anchor]?.outstandingCard ?? 0,
                 statementsDue: wallets.cards.commitments(
-                    of: Set(wallets.planWallets(currency, month: anchor, includeArchived: true).map(\.uuid))).bills[anchor] ?? 0,
+                    of: Set(wallets.planWallets(currency, month: anchor, includeArchived: true).map(\.uuid))
+                        .subtracting(leavingOut)).bills[anchor] ?? 0,
                 reservedPlan: commitments[anchor]?.reservedPlan)
         }
         return BudgetForecast(months: months)
@@ -146,6 +161,7 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
     /// projection starts from all the money it is for, not from one wallet's.
     func closingBalance(month: Int) -> Int? {
         let uuids = wallets.planWallets(currency, month: month, includeArchived: true).map(\.uuid)
+            .filter { !leavingOut.contains($0) }
         guard !uuids.isEmpty else { return nil }
         let monthEnd = Date.fromMonthAnchor(BudgetsViewModel.monthAnchor(month, plusMonths: 1)).addingTimeInterval(-1)
         return uuids.reduce(0) { $0 + wallets.balance(walletUuid: $1, asOf: monthEnd) }
@@ -253,13 +269,17 @@ final class AllCurrenciesBudgetLoader {
     private let fx: ForeignCurrencyService
     private let makeMainReader: () -> BudgetHistoryReading
     private let reference: () -> Date
+    /// Only the accounts of a person's own view. Nil: everything.
+    private let view: WalletView?
 
     init(
         wallets: WalletService = .shared,
         fx: ForeignCurrencyService = .shared,
         makeMainReader: @escaping () -> BudgetHistoryReading = { BudgetHistoryService() },
-        reference: @escaping () -> Date = Date.init
+        reference: @escaping () -> Date = Date.init,
+        view: WalletView? = nil
     ) {
+        self.view = view
         self.wallets = wallets
         self.fx = fx
         self.makeMainReader = makeMainReader
@@ -271,12 +291,21 @@ final class AllCurrenciesBudgetLoader {
     /// Main first, then the wallet budgets A→Z (`BudgetKey`s).
     func currencies() -> [String] {
         let since = reference().monthAnchor(offsetByMonths: -(BudgetHistory.minimumWindowMonths - 1))
-        return [mainCurrency] + wallets.budgetCurrencies(since: since)
+        let all = [mainCurrency] + wallets.budgetCurrencies(since: since)
+        guard let view else { return all }
+        let members = wallets.wallets(includeArchived: true).filter { view.accounts.contains($0.uuid) }
+        return all.filter { key in
+            if key == mainCurrency { return view.accounts.contains(WalletService.mainAccountId) }
+            if let uuid = BudgetKey.walletUuid(key) { return view.accounts.contains(uuid) }
+            return members.contains { $0.currency == BudgetKey.currency(key) }
+        }
     }
 
     func reader(for key: String) -> BudgetHistoryReading {
         key == mainCurrency
-            ? makeMainReader() : WalletBudgetHistoryService(currency: BudgetKey.currency(key), wallets: wallets)
+            ? makeMainReader() : WalletBudgetHistoryService(
+                currency: BudgetKey.currency(key), wallets: wallets,
+                leavingOut: view.map(wallets.accountsLeftOut(of:)) ?? [])
     }
 
     func histories() -> [CurrencyBudgetHistory] {
@@ -292,13 +321,14 @@ final class AllCurrenciesBudgetLoader {
         }
     }
 
-    /// What was set for every account together, in the months the chart can show.
+    /// What was set for every account together (or a view's), in the months the chart can show.
     func totals() -> [Int: Int] {
+        guard let key = AllWallets(service: wallets, view: view).totalKey else { return [:] }
         let now = reference()
         return (-(BudgetHistory.maximumWindowMonths - 1)...BudgetForecast.monthsAhead)
             .reduce(into: [:]) { totals, offset in
                 let month = now.monthAnchor(offsetByMonths: offset)
-                if let total = wallets.budgetAmount(currency: BudgetKey.total, month: month), total > 0 {
+                if let total = wallets.budgetAmount(currency: key, month: month), total > 0 {
                     totals[month] = total
                 }
             }

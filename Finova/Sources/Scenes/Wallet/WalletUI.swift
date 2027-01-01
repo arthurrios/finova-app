@@ -477,8 +477,10 @@ final class AccountSwitcher: UIView {
   /// The number of accounts (1 = no wallet: nothing to switch, the chip is hidden).
   var accountCount: Int { ids.count }
 
+  typealias Account = (id: String?, currency: String, name: String, balance: Int)
+
   /// The accounts in the Carteiras order: the main balance, then each wallet grouped by currency.
-  static func accounts() -> [(id: String?, currency: String, name: String, balance: Int)] {
+  static func accounts() -> [Account] {
     let service = WalletService.shared
     var items: [(String?, String, String, Int)] = [
       (nil, service.mainCurrency, service.mainAccountName, TransactionLedgerService().balanceAsOf()),
@@ -492,11 +494,14 @@ final class AccountSwitcher: UIView {
   }
 
   /// The chip label: the currency symbol, plus the wallet's short name when another wallet has the
-  /// same currency ("US$ Wise").
+  /// same currency ("US$ Wise"). A person's view: its name, cut so the greeting beside it keeps its room.
   static func chipTitle(id: String?, in items: [(id: String?, currency: String, name: String, balance: Int)]) -> String {
     if id == AllWallets.accountId {
       let out = WalletService.shared.accountsLeftOut.count
       return out == 0 ? "budgetsTab.all.short".localized : "allWallets.view.count".localized(items.count - out, items.count)
+    }
+    if let id, let view = WalletService.shared.view(id: id) {
+      return view.name.count > 14 ? view.name.prefix(13).trimmingCharacters(in: .whitespaces) + "…" : view.name
     }
     guard let item = items.first(where: { $0.id == id }) ?? items.first else { return "" }
     let symbol = ForeignCurrencyService.symbol(for: item.currency)
@@ -514,73 +519,115 @@ final class AccountSwitcher: UIView {
     title.font = Fonts.textSMBold.font
     title.foregroundColor = Colors.gray700
     chip.configuration?.attributedTitle = title
-    // "All wallets" is the parent: the wallets that count in it stand under it, one step in. The
-    // ones this person left out come after, in their own section. Every row is one tap away.
+    // "All wallets" is the parent. Under it, one step in, each of the person's own views with its
+    // wallets inside, then the wallets in no view. The ones left out of "All wallets" come after, in
+    // their own section. Every row is one tap away.
+    let service = WalletService.shared
     let hasAll = items.count > 1
-    let out = hasAll ? WalletService.shared.accountsLeftOut : []
-    func rows(_ shown: [(id: String?, currency: String, name: String, balance: Int)], isInside: Bool) -> [UIMenuElement] {
+    let out = hasAll ? service.accountsLeftOut : []
+    let views = hasAll ? service.views : []
+    func id(_ item: Account) -> String { item.id ?? WalletService.mainAccountId }
+    func rows(_ shown: [Account], step: Int) -> [UIMenuElement] {
       shown.map { item in
         let amount = ValueMask.isActive ? ValueMask.placeholder : WalletText.money(item.balance, item.currency)
         return UIAction(
-          title: isInside ? Self.inside(item.name) : item.name, subtitle: isInside ? Self.inside(second: amount) : amount,
+          title: Self.inside(item.name, step), subtitle: Self.inside(second: amount, step),
           image: Self.glyph(item.currency), state: item.id == selected ? .on : .off
         ) { [weak self] _ in self?.onSelect?(item.id) }
       }
     }
-    let isOut = { (id: String?) in out.contains(id ?? WalletService.mainAccountId) }
-    let inside = rows(items.filter { !isOut($0.id) }, isInside: hasAll)
-    let outside = rows(items.filter { isOut($0.id) }, isInside: false)
-    var actions = (hasAll ? [allWalletsAction(main: items[0].balance, selected: selected)] : []) + inside
+    var actions: [UIMenuElement] = []
+    if hasAll { actions.append(sumAction(nil, main: items[0].balance, selected: selected)) }
+    for view in views {
+      actions.append(sumAction(view, main: items[0].balance, selected: selected))
+      actions += rows(items.filter { view.accounts.contains(id($0)) }, step: 2)
+    }
+    let rest = items.filter { item in !views.contains { $0.accounts.contains(id(item)) } }
+    actions += rows(rest.filter { !out.contains(id($0)) }, step: hasAll ? 1 : 0)
+    let outside = rows(rest.filter { out.contains(id($0)) }, step: 0)
     if !outside.isEmpty {
-      actions.append(UIMenu(title: "allWallets.view.outside".localized, options: .displayInline, children: outside))
+      actions.append(UIMenu(
+        title: (views.isEmpty ? "allWallets.view.outside" : "walletView.outsideAll").localized, options: .displayInline,
+        children: outside))
     }
-    let manage = UIAction(
+    var more: [UIAction] = []
+    if hasAll {
+      more.append(UIAction(title: "walletView.new".localized, image: UIImage(systemName: "plus")) { [weak self] _ in
+        self?.openViewForm(nil)
+      })
+    }
+    if selected == AllWallets.accountId {
+      more.append(UIAction(title: "allWallets.view.title".localized, image: UIImage(systemName: "checklist")) { [weak self] _ in
+        guard let top = self?.topPresenter else { return }
+        let choice = WalletsInViewViewController()
+        choice.onNewView = { [weak self] view in self?.onSelect?(view.id) }
+        WalletNavigator.present(choice, from: top)
+      })
+    } else if let view = views.first(where: { $0.id == selected }) {
+      more.append(UIAction(
+        title: "walletView.edit".localized(view.name), image: UIImage(systemName: "pencil")
+      ) { [weak self] _ in self?.openViewForm(view) })
+    }
+    more.append(UIAction(
       title: "wallet.switcher.manage".localized, image: UIImage(systemName: "wallet.bifold")
-    ) { [weak self] _ in self?.onManage?() }
-    let choose = UIAction(
-      title: "allWallets.view.title".localized, image: UIImage(systemName: "checklist")
-    ) { [weak self] _ in
-      if let top = self?.topPresenter { WalletNavigator.present(WalletsInViewViewController(), from: top) }
-    }
-    let more = selected == AllWallets.accountId ? [choose, manage] : [manage]
+    ) { [weak self] _ in self?.onManage?() })
     chip.menu = UIMenu(children: actions + [UIMenu(options: .displayInline, children: more)])
   }
 
-  /// A row under "All wallets" starts one step to the right. A system menu has no other way to say it.
-  /// The second line is set smaller, so it needs more space to start under the first.
-  private static func inside(_ title: String) -> String { "\u{2003}\u{2002}" + title }
-  private static func inside(second line: String) -> String { "\u{2003}\u{2003}" + line }
+  /// A new view opens once it is saved.
+  private func openViewForm(_ view: WalletView?) {
+    guard let top = topPresenter else { return }
+    let form = WalletViewFormViewController(view: view)
+    form.onSaved = { [weak self] view in self?.onSelect?(view.id) }
+    WalletNavigator.present(form, from: top)
+  }
 
-  /// "All wallets", first in the menu, with what every account adds up to.
-  private func allWalletsAction(main: Int, selected: String?) -> UIAction {
-    let total = AllWallets().balances().total(main: main, asOf: BalancesViewController.readDate(projectionMonths: nil))
+  /// A row under "All wallets" starts a step to the right, one under a view two. A system menu has no
+  /// other way to say it. The second line is set smaller, so it needs more space to start under the first.
+  private static func inside(_ title: String, _ step: Int = 1) -> String {
+    String(repeating: "\u{2003}\u{2002}", count: step) + title
+  }
+  private static func inside(second line: String, _ step: Int = 1) -> String {
+    String(repeating: "\u{2003}\u{2003}", count: step) + line
+  }
+
+  /// "All wallets" (`view` nil) or a person's view, with what its accounts add up to.
+  private func sumAction(_ view: WalletView?, main: Int, selected: String?) -> UIAction {
+    let total = AllWallets(view: view).balances()
+      .total(main: main, asOf: BalancesViewController.readDate(projectionMonths: nil))
     let amount = ValueMask.isActive ? ValueMask.placeholder
       : (total.isConverted ? "≈ " : "") + WalletText.money(total.minor, WalletService.shared.mainCurrency)
+    let id = view?.id ?? AllWallets.accountId, step = view == nil ? 0 : 1
     return UIAction(
-      title: "budgetsTab.all".localized,
-      subtitle: [amount, AllWallets.note(missing: total.missing)].compactMap { $0 }.joined(separator: " · "),
-      image: UIImage(systemName: "square.stack"), state: selected == AllWallets.accountId ? .on : .off
-    ) { [weak self] _ in self?.onSelect?(AllWallets.accountId) }
+      title: Self.inside(view?.name ?? "budgetsTab.all".localized, step),
+      subtitle: Self.inside(
+        second: [amount, AllWallets.note(missing: total.missing)].compactMap { $0 }.joined(separator: " · "), step),
+      image: UIImage(systemName: view == nil ? "square.stack" : "rectangle.stack"), state: selected == id ? .on : .off
+    ) { [weak self] _ in self?.onSelect?(id) }
   }
 
   // MARK: - Budgets tab mode (docs/plans/all-wallets-budget-tab-2.0.md §2a, Q6 = A, Q7 = A)
 
   /// What a row of the switcher in the Budgets tab opens: every wallet together, or one currency's
-  /// budget. Budgets are per currency, so two USD wallets give one row.
+  /// budget. Budgets are per currency, so two USD wallets give one row. `view`: a person's own view.
   enum BudgetItem: Equatable, Hashable {
     case all
+    case view(String)
     case currency(String)
 
     /// Saved as the last item used (Q2 = B).
     var storageValue: String {
       switch self {
       case .all: return "all"
+      case .view(let id): return id
       case .currency(let code): return code
       }
     }
 
     init(storageValue: String) {
-      self = storageValue == "all" ? .all : .currency(storageValue)
+      if storageValue == "all" { self = .all }
+      else if BudgetKey.viewUuid(storageValue) != nil { self = .view(storageValue) }
+      else { self = .currency(storageValue) }
     }
   }
 
@@ -589,6 +636,8 @@ final class AccountSwitcher: UIView {
     let title: String
     /// The month's spending of its plan, already masked when values are hidden.
     let subtitle: String?
+    /// 0: "All wallets", or the only row. 1: under it. 2: under a view.
+    var step = 0
   }
 
   /// The rows of the Budgets tab switcher: "All wallets" first, then the main currency, then each
@@ -603,6 +652,7 @@ final class AccountSwitcher: UIView {
   static func budgetChipTitle(_ item: BudgetItem) -> String {
     switch item {
     case .all: return "budgetsTab.all.short".localized
+    case .view(let id): return chipTitle(id: id, in: [])
     case .currency(let code):
       return BudgetKey.walletUuid(code) != nil
         ? WalletService.shared.planName(code)
@@ -624,13 +674,13 @@ final class AccountSwitcher: UIView {
       let image: UIImage?
       switch row.item {
       case .all: image = UIImage(systemName: "square.stack")
+      case .view: image = UIImage(systemName: "rectangle.stack")
       case .currency(let code): image = Self.glyph(WalletService.shared.planCurrency(code))
       }
       // Same order as the dashboard's menu: each budget is a part of "All wallets".
-      let isInside = row.item != .all && rows.contains { $0.item == .all }
       return UIAction(
-        title: isInside ? Self.inside(row.title) : row.title,
-        subtitle: isInside ? row.subtitle.map { Self.inside(second: $0) } : row.subtitle, image: image, state: row.item == selected ? .on : .off
+        title: Self.inside(row.title, row.step),
+        subtitle: row.subtitle.map { Self.inside(second: $0, row.step) }, image: image, state: row.item == selected ? .on : .off
       ) { _ in onSelect(row.item) }
     }
     let manage = UIAction(

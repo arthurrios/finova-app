@@ -37,14 +37,34 @@ final class BudgetsTabViewController: UIViewController {
     private(set) var selected: Item = .all
     private(set) var items: [Item] = []
 
-    private lazy var allViewModel: AllCurrenciesBudgetViewModel = {
+    private lazy var allViewModel = makeSumModel(loader, view: nil)
+    /// The person's own views: the same screen as "All", with only their accounts.
+    private var views: [WalletView] = []
+    private var viewPages: [String: (view: WalletView, model: AllCurrenciesBudgetViewModel, controller: UIViewController)] = [:]
+
+    private func makeSumModel(_ loader: AllCurrenciesBudgetLoader, view: WalletView?) -> AllCurrenciesBudgetViewModel {
         let viewModel = AllCurrenciesBudgetViewModel(loader: loader)
         viewModel.onOpenCurrency = { [weak self] code, month in
-            guard code != BudgetKey.total else { self?.splitTotal(month: month); return }
+            guard code != BudgetKey.total else { self?.splitTotal(month: month, view: view); return }
             self?.show(.currency(code), month: month)
         }
         return viewModel
-    }()
+    }
+
+    private func loadViews() {
+        views = items.contains(.all) ? wallets.views : []
+        for view in views {
+            // A changed view gets a new page: its accounts are fixed when it is made.
+            if viewPages[view.id]?.view != view {
+                let model = makeSumModel(AllCurrenciesBudgetLoader(wallets: wallets, view: view), view: view)
+                viewPages[view.id] = (view, model, UIHostingController(rootView: AllCurrenciesBudgetContentView(viewModel: model)))
+            }
+            viewPages[view.id]?.model.load()
+        }
+        let ids = Set(views.map(\.id))
+        viewPages = viewPages.filter { ids.contains($0.key) }
+        items += views.map { .view($0.id) }
+    }
     private lazy var allController = UIHostingController(rootView: AllCurrenciesBudgetContentView(viewModel: allViewModel))
     private var historyControllers: [String: BudgetHistoryViewController] = [:]
     private weak var currentChild: UIViewController?
@@ -181,10 +201,11 @@ final class BudgetsTabViewController: UIViewController {
     func reload() {
         let currencies = loader.currencies()
         items = AccountSwitcher.budgetItems(mainCurrency: mainCurrency, walletCurrencies: Array(currencies.dropFirst()))
+        loadViews()
         let saved = defaults.string(forKey: selectionKey).map(Item.init(storageValue:)) ?? .all
         var target = items.contains(saved) ? saved : (items.first ?? .currency(mainCurrency))
         // Subscriptions (2.0): "All currencies" is Plus. Free opens on the main currency.
-        if target == .all, !allCurrenciesAllowed() { target = .currency(mainCurrency) }
+        if Self.isSum(target), !allCurrenciesAllowed() { target = .currency(mainCurrency) }
         // Read every currency once: "All" shows it, and the switcher's rows say each month's figures.
         allViewModel.load()
         display(target, month: nil, animated: false)
@@ -194,15 +215,21 @@ final class BudgetsTabViewController: UIViewController {
     /// Opens an item, optionally on a month. Saved as the last item used.
     func show(_ item: Item, month: Int?) {
         guard items.contains(item) else { return }
-        if item == .all, !Entitlements.shared.requirePlus(
+        if Self.isSum(item), !Entitlements.shared.requirePlus(
             .allCurrencyBudgets, allowed: allCurrenciesAllowed(), from: self) { return }
         defaults.set(item.storageValue, forKey: selectionKey)
         display(item, month: month, animated: true)
         refreshSwitcher()
     }
 
+    private static func isSum(_ item: Item) -> Bool {
+        if case .view = item { return true }
+        return item == .all
+    }
+
     private func display(_ item: Item, month: Int?, animated: Bool) {
-        let changed = item != selected || currentChild == nil
+        var changed = item != selected || currentChild == nil
+        if case .view(let id) = item, viewPages[id]?.controller !== currentChild { changed = true }
         selected = item
         subtitleLabel.text = Self.subtitle(for: item, mainCurrency: mainCurrency)
 
@@ -211,6 +238,10 @@ final class BudgetsTabViewController: UIViewController {
         case .all:
             child = allController
             if let month { allViewModel.select(month: month) }
+        case .view(let id):
+            guard let page = viewPages[id] else { return }
+            child = page.controller
+            if let month { page.model.select(month: month) }
         case .currency(let code):
             let history = historyController(for: code)
             child = history
@@ -266,9 +297,22 @@ final class BudgetsTabViewController: UIViewController {
     }
 
     private func refreshSwitcher() {
-        let rows = items.map { item in
+        // "All", then each view with its budgets inside, then the budgets in no view.
+        func row(_ item: Item, step: Int) -> AccountSwitcher.BudgetRow {
             AccountSwitcher.BudgetRow(item: item, title: Self.title(for: item, mainCurrency: mainCurrency),
-                                      subtitle: monthLine(for: item))
+                                      subtitle: monthLine(for: item), step: step)
+        }
+        let hasAll = items.contains(.all)
+        var rows = hasAll ? [row(.all, step: 0)] : []
+        var inside = Set<String>()
+        for view in views {
+            rows.append(row(.view(view.id), step: 1))
+            let codes = Set(AllCurrenciesBudgetLoader(wallets: wallets, view: view).currencies())
+            inside.formUnion(codes)
+            for case .currency(let code) in items where codes.contains(code) { rows.append(row(.currency(code), step: 2)) }
+        }
+        for case .currency(let code) in items where !inside.contains(code) {
+            rows.append(row(.currency(code), step: hasAll ? 1 : 0))
         }
         accountSwitcher.refreshBudgets(selected: selected, rows: rows) { [weak self] item in
             self?.show(item, month: nil)
@@ -280,9 +324,11 @@ final class BudgetsTabViewController: UIViewController {
     /// currency's row reads its own money, so it does not need a rate.
     private func monthLine(for item: Item) -> String? {
         if ValueMask.isActive { return ValueMask.placeholder }
-        guard let month = allViewModel.summary.month(allViewModel.summary.currentAnchor) else { return nil }
+        var summary = allViewModel.summary
+        if case .view(let id) = item, let own = viewPages[id]?.model.summary { summary = own }
+        guard let month = summary.month(summary.currentAnchor) else { return nil }
         switch item {
-        case .all:
+        case .all, .view:
             guard month.hasPlan || month.totalUsed > 0 else { return nil }
             let prefix = month.isApproximate ? "≈ " : ""
             return String(
@@ -307,6 +353,7 @@ final class BudgetsTabViewController: UIViewController {
     static func title(for item: Item, mainCurrency: String) -> String {
         switch item {
         case .all: return "budgetsTab.all".localized
+        case .view(let id): return WalletService.shared.view(id: id)?.name ?? "budgetsTab.all".localized
         case .currency(let code) where code == mainCurrency: return WalletService.shared.mainAccountName
         case .currency(let code) where BudgetKey.isMainWallets(code):
             return "wallet.balances.currencyGroup".localized(ForeignCurrencyService.symbol(for: BudgetKey.currency(code)))
@@ -318,7 +365,7 @@ final class BudgetsTabViewController: UIViewController {
     /// Under ORÇAMENTOS: "Todas as carteiras", "Conta principal · R$", "Dólar americano · US$".
     static func subtitle(for item: Item, mainCurrency: String) -> String {
         switch item {
-        case .all: return "budgetsTab.all".localized
+        case .all, .view: return title(for: item, mainCurrency: mainCurrency)
         case .currency(let code) where BudgetKey.isMainWallets(code):
             return title(for: item, mainCurrency: mainCurrency)
         case .currency(let code):
@@ -338,6 +385,9 @@ final class BudgetsTabViewController: UIViewController {
         switch selected {
         case .currency(let code):
             openSettings(for: code)
+        case .view(let id):
+            guard let view = viewPages[id]?.view else { return }
+            splitTotal(month: Date().monthAnchor, view: view)
         case .all:
             let sheet = UIAlertController(
                 title: "budgetsTab.settings.pick".localized, message: nil, preferredStyle: .actionSheet)
@@ -357,14 +407,14 @@ final class BudgetsTabViewController: UIViewController {
         }
     }
 
-    /// The month limit for every wallet, and the part of each.
-    private func splitTotal(month: Int) {
+    /// The month limit for every wallet, or for a view's, and the part of each.
+    private func splitTotal(month: Int, view: WalletView? = nil) {
         guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
         let limit = BudgetRepository().fetchBudgets().first { $0.monthDate == month }?.amount
         var own = AllWallets.MainMonth()
         own.limit = limit.flatMap { $0 > 0 ? $0 : nil }
         own.used = allViewModel.summary.month(month)?.ownFigures(mainCurrency)?.used ?? 0
-        WalletNavigator.present(PlanSplitFormViewController(subject: .limit, month: month, main: own), from: self)
+        WalletNavigator.present(PlanSplitFormViewController(subject: .limit, month: month, main: own, view: view), from: self)
     }
 
     func openSettings(for code: String) {

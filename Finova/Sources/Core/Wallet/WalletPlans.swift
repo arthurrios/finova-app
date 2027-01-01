@@ -213,7 +213,7 @@ extension WalletService {
 extension WalletService {
   /// Copied plan rows still name the wallets they came from: point them at the copies (`wallets`: old
   /// row → new row). A row whose wallet did not come along is deleted, and so is one whose month the
-  /// wallet already has.
+  /// wallet already has. A view is one person's, so its total never comes along.
   static func relinkPlans(_ table: String, rows: [Int], wallets: [Int: Int], db: DBHelper) -> Bool {
     func uuid(_ row: Int) -> String? {
       db.queryRows("SELECT uuid FROM Wallets WHERE rowid = ?;", [row]).first?["uuid"] as? String
@@ -221,8 +221,13 @@ extension WalletService {
     var copies: [String: String] = [:]
     for (old, new) in wallets { if let old = uuid(old), let new = uuid(new) { copies[old] = new } }
     for row in rows {
-      guard let key = db.queryRows("SELECT currency FROM \(table) WHERE rowid = ?;", [row]).first?["currency"] as? String,
-            let wallet = BudgetKey.walletUuid(key) else { continue }
+      guard let key = db.queryRows("SELECT currency FROM \(table) WHERE rowid = ?;", [row]).first?["currency"] as? String
+      else { continue }
+      if BudgetKey.viewUuid(key) != nil {
+        guard db.runStatement("UPDATE \(table) SET is_deleted = 1 WHERE rowid = ?;", [row]) else { return false }
+        continue
+      }
+      guard let wallet = BudgetKey.walletUuid(key) else { continue }
       let moved = copies[wallet].map { BudgetKey.wallet($0) }
       let isTaken = table == "CurrencyBudgets" && moved != nil && !db.queryRows("""
         SELECT 1 AS taken FROM CurrencyBudgets a, CurrencyBudgets b

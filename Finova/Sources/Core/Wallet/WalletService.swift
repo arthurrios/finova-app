@@ -708,10 +708,10 @@ extension WalletService {
   }
 
   /// Money available per month in a wallet currency (all its wallets together).
-  func availableByMonth(currency: String) -> [Int: Int] {
+  func availableByMonth(currency: String, leavingOut: Set<String> = []) -> [Int: Int] {
     var inflow: [Int: Int] = [:]
     var outflow: [Int: Int] = [:]
-    for e in entries(currency: currency) {
+    for e in planEntries(currency, leavingOut: leavingOut) {
       switch e.kind {
       case .income, .transferIn: inflow[e.monthAnchor, default: 0] += e.amountMinor
       case .transferOut: outflow[e.monthAnchor, default: 0] += e.amountMinor
