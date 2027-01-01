@@ -217,6 +217,13 @@ enum FamilyParts {
         return copy
     }
 
+    /// A deleted row of the person's own, for a place that holds one whole copy (Google Drive): who made it,
+    /// and that it is gone.
+    static func tombstone(_ row: SyncRowState) -> SyncRowState { keeping([GroupWire.createdBy, syncDeletedField], of: row) }
+
+    /// The person's own member row, as their part holds it.
+    static func ownMemberRow(_ row: SyncRowState) -> SyncRowState { keeping(ownMemberFields, of: row) }
+
     /// A group expense as the rules see it. Nil for a row that is not one: a card statement, its
     /// payment, a move between wallets, an installment already paid early.
     static func entry(_ id: String, _ row: SyncRowState, visibility: [String: Bool] = [:]) -> FamilyEntry? {

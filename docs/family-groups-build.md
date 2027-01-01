@@ -229,7 +229,10 @@ while it is open, also one from another screen at the same moment (rare, accepte
   allocation details, tabs and balance alert read `FamilySpace`, never sums of the local rows.
 - Alerts (`FamilyAlerts`): the owner picks them per person (`access.alertNames`; missing: the usual ones), only
   the kinds that fit what the person sees. Their own phone makes them from their part; no push is sent to them.
-- No wallets or group budgets for a limited person yet. Google Drive groups keep the switches.
+- No wallets or group budgets for a limited person yet.
+- People who came in through Google Drive have their part there (`FamilyDriveParts`, both apps; format in
+  docs/sync-wire-format.md). On iPhone only the owner's side, for an iCloud group also kept in Drive: an iPhone can
+  not join a group through Drive yet. `FamilyPartService` leaves these people alone.
 - When access changes, the old zone of that person stays one day (`FamilyPartService.partStays`). Their phone
   follows the group to its new zone, takes what was not sent with it, and keeps the group on the phone until
   iCloud answers. A group that was lost is looked for during 14 days. Save waits until everything is sent
@@ -247,4 +250,4 @@ while it is open, also one from another screen at the same moment (rare, accepte
   Partners would read it. Never in the group's balance.
 - Shared card (`access.cards`): the person gets the card without its limit, and the dates of its statements. They see
   their own purchases and installments (`FamilyCardViewController`), never the bill.
-- Needs the same currency on both sides. Android: not built.
+- Needs the same currency on both sides. Android: built for version 33.

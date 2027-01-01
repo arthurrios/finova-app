@@ -53,6 +53,8 @@ struct FamilyNotes: Equatable, Codable {
     var answers: [String: Answer]?
     /// Requests this person said no to (the owner or a Partner).
     var refused: [String]?
+    /// In Google Drive: the folder this person's phone reads the group from, so the owner's phone knows it moved.
+    var at: String?
 
     var isEmpty: Bool { (requests ?? []).isEmpty && (answers ?? [:]).isEmpty && (refused ?? []).isEmpty }
 }

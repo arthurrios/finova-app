@@ -178,6 +178,13 @@ final class GroupSyncController {
         FamilyPartService(db: db, backend: backend, cloud: { [unowned self] in self.cloud($0) },
                           cloudIdentity: cloudIdentity, backup: backup, ledgers: familyLedgers)
     }
+    /// The same for people who came in through Google Drive. Nil without Google.
+    private lazy var driveParts: FamilyDriveParts? = driveBackend.map { [unowned self] google in
+        FamilyDriveParts(db: db, google: google, keys: keys, ledgers: familyLedgers, onNewKey: { [relay] groupId, chain in
+            guard let key = chain.currentKey else { return }
+            relay.rotateJoinSecret(groupId, joinHash: GroupDriveCrypto.joinHash(secret: GroupDriveCrypto.joinSecret(groupKey: key)))
+        })
+    }
     /// A group's months as its owner sees them, for the amounts a limited person gets. Tests set their own.
     var familyLedgers: (_ groupId: String, _ account: String, _ withBalance: Bool) -> [String: FamilyLedger] = { _, _, _ in [:] }
     private let makeCloud: (GroupZoneTarget) -> GroupZoneCloud
@@ -392,27 +399,47 @@ final class GroupSyncController {
 
     /// The owner's phone: the group's copy in Google Drive, right after iCloud. What came from Drive goes on
     /// to iCloud in the same pass. A failure stays on the copy: iCloud's sync is not touched by it.
-    private func runDriveCopy(of main: GroupZoneTarget, account: String) {
+    /// Returns what stopped it.
+    @discardableResult
+    private func runDriveCopy(of main: GroupZoneTarget, account: String) -> Error? {
         let groupId = main.groupId
         guard let copy = GroupDriveCopy.target(groupId: groupId, account: account, db: db), driveBackend != nil,
-              isHydrated(groupId: groupId, account: account) else { return }
-        guard driveConnected() else { return noteCopy(.needsGoogle, groupId) }
-        guard keys.load(groupId: groupId) != nil else { return noteCopy(.needsKey, groupId) }
+              isHydrated(groupId: groupId, account: account) else { return nil }
+        guard driveConnected() else {
+            noteCopy(.needsGoogle, groupId)
+            return DriveSyncError.notConnected
+        }
+        guard keys.load(groupId: groupId) != nil else {
+            noteCopy(.needsKey, groupId)
+            return DriveGroupError.noKey
+        }
         do {
             // Who may open the files, on every pass: a change made without Google is caught up here. First, so
             // a removed person does not get what this pass sends.
             let permissions = Result { try driveService.applyFolderPermissions(groupId: groupId, account: account) }
+            // What limited people changed in their own parts comes first, so the runs below send it on.
+            let fromParts = driveParts?.collect(copy, account: account) ?? []
+            for changes in fromParts {
+                Self.afterApply(changes.changed, db: db)
+                GroupChangeLog.record(changes, db: db)
+                onChanges?(changes)
+            }
             let report = try run(copy, account: account)
-            guard driveCopyState(groupId: groupId) != .gone else { return }
+            guard driveCopyState(groupId: groupId) != .gone else { return DriveGroupError.folderNotReachable }
             try permissions.get()
             if report.changed.contains(where: { $0.table == GroupWire.membersTable }) {
                 try driveService.applyFolderPermissions(groupId: groupId, account: account)
             }
+            // Every limited person's part follows the group. Their row says where it is: sent after the part is whole.
+            let hasNews = !fromParts.isEmpty || !report.changed.isEmpty || report.pushedChanges > 0
+            if driveParts?.fill(copy, account: account, hasNews: hasNews) == true { _ = try run(copy, account: account) }
             let store = GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, place: main.place, variant: main.storeVariant)
             if store.dirtyFieldCount() > 0 { _ = try run(main, account: account) }
+            return nil
         } catch {
             logWarning("[Groups] \(groupId.prefix(8)) Drive copy waits: \(error)")
             noteCopy(DriveRESTClient.needsReconnect(error) ? .needsGoogle : .failed, groupId)
+            return error
         }
     }
 
@@ -544,6 +571,9 @@ final class GroupSyncController {
         do {
             try work()
             _ = try run(target, account: account)
+            // People who came in through Google Drive get the change there.
+            if target.ownedHere, FamilyGroupStore.members(groupId: groupId, db: db).contains(where: { $0.isOnDrive && !$0.isRemoved }),
+               let problem = runDriveCopy(of: target, account: account) { throw problem }
             return nil
         } catch {
             logError("[Groups] \(groupId.prefix(8)) not sent after Save: \(error)")

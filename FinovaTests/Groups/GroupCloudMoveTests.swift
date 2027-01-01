@@ -68,6 +68,14 @@ final class MoveDrive {
     /// New groups get slot files (`DriveSlotPlace`), which a member can open only after choosing them.
     var makesSlots = false
     var picked: Set<String> = []
+    /// The files of limited people's parts (`FamilyDriveParts`), by folder: whose, and every version.
+    final class Slot {
+        let id: String
+        var person: String?
+        var versions: [(id: String, writer: String, data: Data)] = []
+        init(id: String, person: String?) { self.id = id; self.person = person }
+    }
+    var parts: [String: [Slot]] = [:]
     /// Set to make sharing fail, as with no internet.
     var sharingFails = false
     private var counter = 0
@@ -90,6 +98,20 @@ final class MoveDriveUser: DriveGroupBackend {
         let id = drive.nextId("folder-")
         drive.lock.withLock { drive.folders[id] = .init(owner: me, groupId: groupId, access: [me: "owner"]) }
         return drive.makesSlots ? DriveSlotPlace(folder: id, slots: (1...6).map { "\(id)-\($0)" }).text : id
+    }
+
+    func createPart(name: String, groupId: String) throws -> String {
+        let id = drive.nextId("part-"), slots = ["\(id)-1", "\(id)-2"]
+        drive.lock.withLock {
+            drive.folders[id] = .init(owner: me, groupId: groupId, access: [me: "owner"])
+            drive.parts[id] = [.init(id: slots[0], person: me), .init(id: slots[1], person: nil)]
+            for slot in drive.parts[id]! { slot.versions = [(drive.nextId("v"), me, Data())] }
+        }
+        return DriveSlotPlace(folder: id, slots: slots).text
+    }
+
+    func slotStore(_ folderId: String) throws -> DriveSlotStore {
+        MovePartFiles(drive: drive, folder: DriveSlotPlace.folderId(folderId), me: me)
     }
 
     func folderOwner(_ folderId: String) throws -> String? {
@@ -122,7 +144,10 @@ final class MoveDriveUser: DriveGroupBackend {
         guard drive.role(me, folderId) == "owner", let person = drive.lock.withLock({ drive.emails[email] }) else {
             throw DriveSyncError.http(403, "no")
         }
-        drive.lock.withLock { drive.folders[folderId]?.access[person] = role.rawValue }
+        drive.lock.withLock {
+            drive.folders[folderId]?.access[person] = role.rawValue
+            drive.parts[folderId]?.first { $0.person == nil }?.person = person
+        }
         return person
     }
 
@@ -142,7 +167,51 @@ final class MoveDriveUser: DriveGroupBackend {
 
     func trashFolder(_ folderId: String) throws { drive.lock.withLock { drive.folders[DriveSlotPlace.folderId(folderId)] = nil } }
 
-    func files(in folderId: String) -> DriveAPI { MoveFolderView(drive: drive, folder: DriveSlotPlace.folderId(folderId), me: me) }
+    func files(in folderId: String) -> DriveAPI {
+        if DriveSlotPlace(text: folderId)?.isPart == true, let store = try? slotStore(folderId) {
+            return SlotDriveFolder(store: store, me: { [me] in me }, journal: { _ in MoveJournal() })
+        }
+        return MoveFolderView(drive: drive, folder: DriveSlotPlace.folderId(folderId), me: me)
+    }
+}
+
+private final class MoveJournal: DriveSlotJournal {
+    private var entries: [DriveSlotEntry] = []
+    func load() -> [DriveSlotEntry] { entries }
+    func save(_ entries: [DriveSlotEntry]) throws { self.entries = entries }
+}
+
+private final class MovePartFiles: DriveSlotStore {
+    let drive: MoveDrive
+    let folder: String
+    let me: String
+    init(drive: MoveDrive, folder: String, me: String) { self.drive = drive; self.folder = folder; self.me = me }
+
+    private func open() throws -> [MoveDrive.Slot] {
+        guard drive.role(me, folder) != nil, let slots = drive.lock.withLock({ drive.parts[folder] }) else {
+            throw DriveSyncError.http(404, "not found")
+        }
+        return slots
+    }
+    private func slot(_ id: String) throws -> MoveDrive.Slot {
+        guard let slot = try open().first(where: { $0.id == id }) else { throw DriveSyncError.http(404, "no slot") }
+        return slot
+    }
+    func slots() throws -> [DriveSlot] {
+        try open().map { DriveSlot(id: $0.id, person: $0.person, revision: $0.versions.last!.id, lastWriter: $0.versions.last!.writer) }
+    }
+    func revisions(slot: String) throws -> [DriveSlotRevision] {
+        try self.slot(slot).versions.map { DriveSlotRevision(id: $0.id, writer: $0.writer) }
+    }
+    func read(slot: String, revision: String) throws -> Data {
+        guard let version = try self.slot(slot).versions.first(where: { $0.id == revision }) else { throw DriveSyncError.http(404, "no version") }
+        return version.data
+    }
+    func write(slot: String, data: Data) throws -> String {
+        let id = drive.nextId("v")
+        try self.slot(slot).versions.append((id, me, data))
+        return id
+    }
 }
 
 final class MoveFolderView: DriveAPI {
@@ -1135,5 +1204,170 @@ final class GroupCloudMoveTests: XCTestCase {
         let person = FamilyPerson(id: "uid-teen", name: "", email: "", hasJoined: true, access: FamilyAccess(preset: .teen))
         let part = FamilyParts.project([key: row], for: person, visibility: [:], view: "", mirror: [:]) { clock }
         XCTAssertEqual(part[key]?.values[GroupWire.alsoIn], SyncValue.null)
+    }
+
+    // MARK: - Limited people who came in through Google Drive (`FamilyDriveParts`)
+
+    /// Carla's Android phone in her own part. There is no such app here: this reads and writes the files the way
+    /// docs/sync-wire-format.md says.
+    private struct Part {
+        let invite: DriveGroupInvite
+        let google: MoveDriveUser
+        var folder: String { DriveSlotPlace.folderId(invite.folderId) }
+
+        func copy() throws -> [SyncRowKey: SyncRowState] {
+            let store = try google.slotStore(invite.folderId)
+            let owners = try XCTUnwrap(store.slots().first { $0.person == "g-ana" })
+            return try XCTUnwrap(FamilyPartCopy.rows(DriveSlotContent.decode(
+                store.read(slot: owners.id, revision: owners.revision), slot: owners.id), part: invite))
+        }
+
+        func titles() throws -> Set<String> {
+            Set(try copy().filter { $0.key.table == "transactions" && !$0.value.isDeleted }.compactMap { FamilyParts.text($0.value.values["title"]) })
+        }
+
+        func send(_ changes: [SyncChange], seq: Int) throws {
+            let files = SealedDriveFolder(inner: google.files(in: invite.folderId), groupId: invite.groupId, packs: true) {
+                GroupKeyChain(key: invite.key, epoch: invite.epoch)
+            }
+            let store = MemoryDriveSeqStore()
+            store.save(seq)
+            try DriveSyncCloud(api: files, space: DriveGroupCloud.space(groupId: invite.groupId), device: "0000000c", seqStore: store)
+                .push(changes, from: "0000000c")
+        }
+    }
+
+    private func limitCarla(_ access: FamilyAccess) {
+        XCTAssertTrue(FamilyGroupStore.save(access, uid: carla.account, groupId: Self.groupId, db: ana.db))
+        ana.syncAll()
+    }
+
+    private func carlasPart() throws -> Part {
+        let place = try XCTUnwrap(FamilyGroupStore.member(carla.account, groupId: Self.groupId, db: ana.db)?.place)
+        XCTAssertEqual(place.zone, FamilyParts.zoneName(groupId: Self.groupId, uid: carla.account))
+        return Part(invite: try XCTUnwrap(DriveGroupInvite(url: XCTUnwrap(URL(string: place.url)))), google: carla.google)
+    }
+
+    private func clock(_ seconds: TimeInterval = 0) -> HybridLogicalClock {
+        HybridLogicalClock(millis: Int64((Date().timeIntervalSince1970 + seconds) * 1000), counter: 0, device: "0000000c")
+    }
+
+    private func change(_ table: String, _ id: String, _ values: [String: SyncValue], _ at: HybridLogicalClock) -> SyncChange {
+        SyncChange(table: table, id: id, values: values, clocks: values.mapValues { _ in at }, schema: 1)
+    }
+
+    private func carlasNotes(at folder: String, _ clock: HybridLogicalClock) -> SyncChange {
+        var notes = FamilyNotes()
+        notes.at = folder
+        return change(GroupWire.membersTable, GroupWire.memberRowUuid(groupId: Self.groupId, uid: carla.account),
+                      [GroupWire.notes: .text(FamilyText.write(notes)!)], clock)
+    }
+
+    func testALimitedPersonOnDriveGetsTheirOwnFilesAndTheGroupCloses() throws {
+        drive.makesSlots = true
+        let groceries = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try joinCarlaOnDrive()
+        ana.syncAll()
+        let main = try XCTUnwrap(GroupDriveCopy.target(groupId: Self.groupId, account: ana.account, db: ana.db)?.driveFolderId)
+        let epoch = try XCTUnwrap(ana.keys.load(groupId: Self.groupId)).current
+
+        // She may see nobody else's expenses: not even the title.
+        limitCarla(FamilyAccess(preset: .child))
+        let part = try carlasPart()
+        XCTAssertEqual(try part.titles(), [])
+        XCTAssertNotNil(FamilyParts.text(try part.copy()[SyncRowKey(table: GroupWire.groupsTable, id: Self.groupId)]?.values[GroupWire.partView]))
+        XCTAssertEqual(drive.folders[part.folder]?.access, ["g-ana": "owner", "g-carla": "writer"])
+        XCTAssertEqual(drive.role("g-carla", main), "writer", "the group stays open until her phone moved")
+        carla.syncAll()
+        XCTAssertEqual(FamilyGroupStore.member(carla.account, groupId: Self.groupId, db: carla.db)?.place,
+                       FamilyGroupStore.member(carla.account, groupId: Self.groupId, db: ana.db)?.place,
+                       "the group's files tell her phone where to go")
+
+        // Her phone reads the part, says so, and adds an expense. Everyone gets it in one pass.
+        let busId = UUID().uuidString.lowercased(), at = clock()
+        let template = try XCTUnwrap(store(ana).row(SyncRowKey(table: "transactions", id: groceries)))
+        var bus = template.values
+        bus["title"] = .text("Bus")
+        bus[GroupWire.createdBy] = .text(carla.account)
+        try part.send([carlasNotes(at: part.folder, at), change("transactions", busId, bus, at)], seq: 1)
+        ana.syncAll()
+        bruno.syncAll()
+        XCTAssertEqual(bruno.title(busId), "Bus")
+        XCTAssertEqual(try part.titles(), ["Bus"])
+
+        // The group's own files are closed to her, with a new key.
+        XCTAssertNil(drive.role("g-carla", main))
+        XCTAssertEqual(ana.keys.load(groupId: Self.groupId)?.current, epoch + 1)
+        XCTAssertEqual(part.invite.epoch, 0)
+        XCTAssertNil(ana.keys.load(groupId: Self.groupId)?.keys.values.first { $0 == part.invite.key }, "a key of its own")
+
+        // She can change her own expense, never someone else's.
+        let later = clock(1)
+        try part.send([change("transactions", busId, ["title": .text("Bus card")], later),
+                       change("transactions", groceries, ["title": .text("Hacked")], later)], seq: 2)
+        ana.syncAll()
+        XCTAssertEqual(ana.title(busId), "Bus card")
+        XCTAssertEqual(ana.title(groceries), "Groceries")
+
+        // Nothing changed: nothing is written.
+        ana.syncAll()
+        let writes = drive.parts[part.folder]!.map(\.versions.count)
+        ana.syncAll()
+        ana.syncAll()
+        XCTAssertEqual(drive.parts[part.folder]!.map(\.versions.count), writes)
+
+        // Deleted by someone else: the whole copy says so.
+        delete(busId, on: ana)
+        ana.syncAll()
+        XCTAssertEqual(try part.copy()[SyncRowKey(table: "transactions", id: busId)]?.isDeleted, true)
+    }
+
+    private func store(_ phone: Phone) -> DatabaseSyncStore {
+        GroupSpaceStore.syncStore(db: phone.db, account: phone.account, groupId: Self.groupId)
+    }
+
+    func testAPersonOnDriveWhoSeesEverythingAgainIsLetBackIn() throws {
+        drive.makesSlots = true
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try joinCarlaOnDrive()
+        ana.syncAll()
+        let main = try XCTUnwrap(GroupDriveCopy.target(groupId: Self.groupId, account: ana.account, db: ana.db)?.driveFolderId)
+        limitCarla(FamilyAccess(preset: .teen))
+        let part = try carlasPart()
+        try part.send([carlasNotes(at: part.folder, clock())], seq: 1)
+        ana.syncAll()
+        XCTAssertNil(drive.role("g-carla", main))
+
+        limitCarla(FamilyAccess(preset: .partner))
+        XCTAssertEqual(drive.role("g-carla", main), "writer")
+        let mine = SyncRowKey(table: GroupWire.membersTable, id: GroupWire.memberRowUuid(groupId: Self.groupId, uid: carla.account))
+        let place = try XCTUnwrap(FamilyPlace(text: FamilyParts.text(part.copy()[mine]?.values[GroupWire.place])))
+        XCTAssertEqual(place.zone, "Group-\(Self.groupId)")
+        let invite = try XCTUnwrap(DriveGroupInvite(url: XCTUnwrap(URL(string: place.url))))
+        XCTAssertEqual(DriveSlotPlace.folderId(invite.folderId), DriveSlotPlace.folderId(main))
+        XCTAssertEqual(invite.key, ana.keys.load(groupId: Self.groupId)?.currentKey, "the way back opens the group as it is now")
+        XCTAssertNotNil(drive.folders[part.folder], "the part stays for her other phones")
+
+        // A day after she is back the part goes.
+        XCTAssertTrue(FamilyGroupStore.setNotes({ var notes = FamilyNotes(); notes.at = DriveSlotPlace.folderId(main); return notes }(),
+                                                uid: carla.account, groupId: Self.groupId, db: ana.db))
+        FamilyGroupStore.setBack(Date().addingTimeInterval(-25 * 3600), uid: carla.account, groupId: Self.groupId, db: ana.db)
+        ana.syncAll()
+        XCTAssertNil(drive.folders[part.folder])
+    }
+
+    func testDeletingTheGroupTakesThePartsToo() throws {
+        drive.makesSlots = true
+        _ = try iCloudCasaOfTwo()
+        try ana.service.keepInDriveToo(groupId: Self.groupId, account: ana.account)
+        try joinCarlaOnDrive()
+        ana.syncAll()
+        limitCarla(FamilyAccess(preset: .teen))
+        let part = try carlasPart()
+        let copy = try XCTUnwrap(GroupDriveCopy.target(groupId: Self.groupId, account: ana.account, db: ana.db))
+        try ana.service.deleteCopy(copy, account: ana.account)
+        XCTAssertNil(drive.folders[part.folder])
     }
 }

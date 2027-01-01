@@ -15,9 +15,8 @@
 //  - The group row says where the copy is (`also_in`: a `DriveSlotPlace`, never the key), so the owner's
 //    other phones carry too once they have the key (iCloud Keychain) and the Google login.
 //  - Drive is as new as the last sync of one of the owner's phones.
-//  - Limited people (`FamilyParts`) stay in iCloud: each has their own part, and the files in Drive are
-//    never opened to them. Someone who came in through Drive sees the whole group, so the owner can not
-//    limit them (`GroupFamilyStore.save`).
+//  - Limited people (`FamilyParts`) have their own part, where they came in: in iCloud (`FamilyPartService`)
+//    or in Drive (`FamilyDriveParts`). The group's own files in Drive are closed to them.
 //
 
 import CryptoKit
@@ -44,8 +43,10 @@ enum GroupDriveCopy {
 
     /// Came in through Google Drive: iCloud does not know this person. iCloud user names start with "_",
     /// Google ids do not.
-    static func isOnDrive(_ member: GroupMember) -> Bool {
-        guard let id = member.cloudId, !id.isEmpty else { return false }
+    static func isOnDrive(_ member: GroupMember) -> Bool { isGoogle(member.cloudId) }
+
+    static func isGoogle(_ cloudId: String?) -> Bool {
+        guard let id = cloudId, !id.isEmpty else { return false }
         return !id.hasPrefix("_")
     }
 
@@ -144,7 +145,10 @@ extension GroupDriveService {
     /// The files of the copy and what opens them.
     func deleteCopy(_ copy: GroupZoneTarget, account: String) throws {
         guard let folder = copy.driveFolderId else { return }
-        try backend().trashFolder(folder)
+        let backend = try backend()
+        // Limited people's own parts too, first: the group's rows say where they are.
+        for part in FamilyDriveParts.places(groupId: copy.groupId, db: db) { try backend.trashFolder(part) }
+        try backend.trashFolder(folder)
         relay.deleteGroup(copy.groupId)
         GroupWebAccess.remove(groupId: copy.groupId, account: account, files: personalFiles())
         keys.remove(groupId: copy.groupId)

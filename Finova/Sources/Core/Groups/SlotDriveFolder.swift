@@ -26,6 +26,8 @@ import Foundation
 struct DriveSlotPlace: Equatable {
     /// The owner and up to 5 people (the Family plan).
     static let slotCount = 6
+    /// A limited person's part (`FamilyDriveParts`): the owner's file and theirs. A group always has more.
+    static let partSlots = 2
     private static let prefix = "slots:"
 
     let folder: String
@@ -40,6 +42,8 @@ struct DriveSlotPlace: Equatable {
         guard parts.count >= 2 else { return nil }
         self.init(folder: parts[0], slots: Array(parts.dropFirst()))
     }
+
+    var isPart: Bool { slots.count == Self.partSlots }
 
     var text: String { Self.prefix + ([folder] + slots).joined(separator: ",") }
 

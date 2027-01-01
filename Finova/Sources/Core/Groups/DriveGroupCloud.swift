@@ -50,6 +50,11 @@ protocol DriveGroupBackend: AnyObject {
     /// Makes the group's folder and slot files in this account's Drive; returns their place
     /// (`DriveSlotPlace`). Every `folderId` below is such a place, or the folder id of an older group.
     func createFolder(name: String, groupId: String) throws -> String
+    /// Makes the two files of one limited person's part (`FamilyDriveParts`): the owner's, and a free one.
+    /// Never listed by `groupFolders`.
+    func createPart(name: String, groupId: String) throws -> String
+    /// The slot files themselves: the owner's file of a part is written as a whole.
+    func slotStore(_ folderId: String) throws -> DriveSlotStore
     /// The folder's owner (Google permission id), or nil when the folder is gone for this account
     /// (deleted, trashed, or no access any more). Throws on any other failure.
     func folderOwner(_ folderId: String) throws -> String?
@@ -73,6 +78,8 @@ protocol DriveGroupBackend: AnyObject {
 }
 
 extension DriveGroupBackend {
+    func createPart(name: String, groupId: String) throws -> String { throw DriveSlotError.noSlot }
+    func slotStore(_ folderId: String) throws -> DriveSlotStore { throw DriveSlotError.noSlot }
     func filesToPick(_ folderId: String) throws -> [String] { DriveSlotPlace(text: folderId)?.slots ?? [] }
     func notePicked(_ folderId: String) throws {}
     func currentPlace(_ folderId: String) throws -> String { folderId }
@@ -281,14 +288,21 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
     }
 
     func createFolder(name: String, groupId: String) throws -> String {
+        try makeFiles(name: name, groupId: groupId, mark: "nituvaGroup", kind: "slot", count: DriveSlotPlace.slotCount)
+    }
+
+    func createPart(name: String, groupId: String) throws -> String {
+        try makeFiles(name: name, groupId: groupId, mark: "nituvaPart", kind: "part", count: DriveSlotPlace.partSlots)
+    }
+
+    private func makeFiles(name: String, groupId: String, mark: String, kind: String, count: Int) throws -> String {
         let me = try myPermissionId()
-        let folder = try make(["name": name, "mimeType": Self.folderMime,
-                               "appProperties": ["nituvaGroup": "1", "groupId": groupId]])
+        let folder = try make(["name": name, "mimeType": Self.folderMime, "appProperties": [mark: "1", "groupId": groupId]])
         do {
             // The owner has the first slot. The others wait, free, until the owner shares the group.
-            let slots = try Array(0..<DriveSlotPlace.slotCount).concurrentMap { index in
+            let slots = try Array(0..<count).concurrentMap { index in
                 try make(["name": "Nituva \(index + 1)", "mimeType": "application/json", "parents": [folder],
-                          "appProperties": ["kind": "slot", "nituvaSlot": String(index + 1), "groupId": groupId, "folder": folder,
+                          "appProperties": ["kind": kind, "nituvaSlot": String(index + 1), "groupId": groupId, "folder": folder,
                                             DriveSlotRESTStore.personKey: index == 0 ? me : ""]])
             }
             let place = DriveSlotPlace(folder: folder, slots: slots)
@@ -311,6 +325,11 @@ final class DriveGroupRESTBackend: DriveGroupBackend, @unchecked Sendable {
 
     private func slotStore(_ place: DriveSlotPlace) -> DriveSlotRESTStore {
         DriveSlotRESTStore(ids: place.slots) { [client] in try client.send($0) }
+    }
+
+    func slotStore(_ folderId: String) throws -> DriveSlotStore {
+        guard let place = DriveSlotPlace(text: folderId) else { throw DriveSlotError.noSlot }
+        return slotStore(place)
     }
 
     func folderOwner(_ folderId: String) throws -> String? {

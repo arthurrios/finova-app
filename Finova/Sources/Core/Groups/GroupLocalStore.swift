@@ -56,7 +56,9 @@ struct GroupZoneTarget: Hashable {
     var isOlderDrive: Bool { isDrive && !isSlots }
     var storeVariant: String {
         if isPart { return "-part-\(partFields.first ?? "")" }
-        return isSlots ? Self.slotsVariant : ""
+        guard let slots = driveFolderId.flatMap(DriveSlotPlace.init(text:)) else { return "" }
+        // A limited person's own files (`FamilyDriveParts`): every part counts its files from 1.
+        return slots.isPart ? "-part-\(slots.folder)" : Self.slotsVariant
     }
 
     private var driveParts: [String] {
