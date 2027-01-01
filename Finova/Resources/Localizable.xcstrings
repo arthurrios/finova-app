@@ -41820,6 +41820,23 @@
         }
       }
     },
+    "allWallets.view.outside": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not in this view"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fora desta visão"
+          }
+        }
+      }
+    },
     "groups.error.generic": {
       "extractionState": "manual",
       "localizations": {
