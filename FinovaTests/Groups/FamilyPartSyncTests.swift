@@ -63,18 +63,30 @@ private final class PretendZone: GroupZoneCloud {
     let cloud: PretendICloud
     let name: String
     let user: String
-    init(_ cloud: PretendICloud, name: String, user: String) {
+    let fails: () -> Bool
+    init(_ cloud: PretendICloud, name: String, user: String, fails: @escaping () -> Bool = { false }) {
         self.cloud = cloud
         self.name = name
+        self.fails = fails
         self.user = user
     }
     func accountMarker() throws -> String? { nil }
     func claim(account: String) throws {}
-    func push(_ changes: [SyncChange], from device: String) throws { try cloud.open(name, as: user).push(changes, saver: user) }
-    func pull(after token: String?, limit: Int) throws -> SyncPullPage { try cloud.open(name, as: user).pull(after: token) }
+    func push(_ changes: [SyncChange], from device: String) throws {
+        if fails() { throw CKError(.networkFailure) }
+        try cloud.open(name, as: user).push(changes, saver: user)
+    }
+    /// As `CloudKitSyncCloud`: a zone that is gone is a mark, not an error.
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage {
+        guard let zone = try? cloud.open(name, as: user) else {
+            zoneWasDeleted = true
+            return SyncPullPage(changes: [], nextToken: token ?? "0", hasMore: false)
+        }
+        return zone.pull(after: token)
+    }
     func removeRows(_ keys: [SyncRowKey]) throws { try cloud.open(name, as: user).remove(keys) }
-    var zoneWasDeleted: Bool { false }
-    func clearFlags() {}
+    private(set) var zoneWasDeleted = false
+    func clearFlags() { zoneWasDeleted = false }
     func beginRun() {}
 }
 
@@ -83,6 +95,7 @@ private final class PretendBackend: GroupCloudBackend {
     let user: String
     /// The next call that lets someone in, or takes them out, fails once.
     var failsOnce = false
+    var listFails = false
     init(_ cloud: PretendICloud, user: String) {
         self.cloud = cloud
         self.user = user
@@ -105,7 +118,8 @@ private final class PretendBackend: GroupCloudBackend {
     func leaveShare(zoneID: CKRecordZone.ID) throws { cloud.zones[zoneID.zoneName]?.accepted.remove(user) }
     func accept(_ metadata: CKShare.Metadata) throws {}
     func sharedZoneIDs() throws -> [CKRecordZone.ID] {
-        cloud.zones.filter { $0.value.accepted.contains(user) }.map { id($0.key, $0.value) }
+        if listFails { throw CKError(.networkFailure) }
+        return cloud.zones.filter { $0.value.accepted.contains(user) }.map { id($0.key, $0.value) }
     }
     func ownGroupZoneIDs() throws -> [CKRecordZone.ID] {
         cloud.zones.filter { $0.value.owner == user && $0.key.hasPrefix("Group-") }.map { id($0.key, $0.value) }
@@ -147,6 +161,8 @@ final class FamilyPartSyncTests: XCTestCase {
         let backend: PretendBackend
         let controller: GroupSyncController
         private(set) var backups: [String] = []
+        /// Sending fails (no internet).
+        var pushFails = false
 
         init(_ deviceId: String, account: String, user: String, cloud: PretendICloud) {
             self.deviceId = deviceId
@@ -156,9 +172,11 @@ final class FamilyPartSyncTests: XCTestCase {
             db = DBHelper(path: path, syncDeviceId: deviceId)
             backend = PretendBackend(cloud, user: user)
             var note: (String) -> Void = { _ in }
+            var fails: () -> Bool = { false }
             controller = GroupSyncController(
                 db: db, backend: backend, backup: { note($0); return true }, cloudIdentity: { user },
-                makeCloud: { PretendZone(cloud, name: $0.zoneID.zoneName, user: user) })
+                makeCloud: { PretendZone(cloud, name: $0.zoneID.zoneName, user: user, fails: { fails() }) })
+            fails = { [unowned self] in self.pushFails }
             controller.familyLedgers = { [db] in FamilyLedgerReader.ledgers(groupId: $0, account: $1, withBalance: $2, db: db) }
             note = { [unowned self] in self.backups.append($0) }
         }
@@ -219,6 +237,7 @@ final class FamilyPartSyncTests: XCTestCase {
     }
 
     override func tearDown() {
+        FamilyPartService.partStays = 24 * 3600
         GroupOwnershipGate.ownerForTests = nil
         TransactionRepository.invalidateCache()
         ([dad, ana] + extra).forEach { $0?.remove() }
@@ -336,12 +355,191 @@ final class FamilyPartSyncTests: XCTestCase {
         for _ in 0..<3 { dad.sync(); ana.sync() }
         XCTAssertEqual(ana.zone(group), mainZone)
         XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market", "Snack"])
+        XCTAssertNotNil(cloud.zones[partZone], "the part waits a day for their other phones")
+        FamilyPartService.partStays = 0
+        for _ in 0..<2 { dad.sync() }
         XCTAssertNil(cloud.zones[partZone], "the part is gone")
         XCTAssertEqual(cloud.zones[mainZone]?.accepted, [ana.user])
         // And limited once more.
         limit()
         XCTAssertEqual(ana.zone(group), partZone)
         XCTAssertEqual(ana.titles(group), ["Market", "Snack"])
+    }
+
+    /// The same with nothing waiting to be sent, and a phone whose personal sync is off: only a login that
+    /// holds a group is run.
+    func testPartnerAgainSoonAfterTeenWithNothingToSend() throws {
+        for stays in [FamilyPartService.partStays, 0] {
+            FamilyPartService.partStays = stays
+            XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: dad.db))
+            dad.sync()
+            ana.sync()
+            XCTAssertEqual(ana.zone(group), partZone)
+            XCTAssertTrue(FamilyGroupStore.save(FamilyAccess(preset: .partner), uid: ana.account, groupId: group, db: dad.db))
+            for _ in 0..<2 { dad.sync() }
+            XCTAssertEqual(cloud.zones[partZone] == nil, stays == 0)
+            XCTAssertTrue(ana.controller.holdsGroup(account: ana.account))
+            ana.controller.runAll(account: ana.account)
+            XCTAssertEqual(ana.zone(group), mainZone)
+            XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market"])
+            XCTAssertFalse(ana.backups.contains("pre-group-gone"))
+            for _ in 0..<2 { dad.sync() }
+        }
+    }
+
+    /// The owner's older build deletes the part at once. What Ana's phone had not sent, and what reached only
+    /// the part, both come along.
+    func testAPartDeletedTooEarlyLosesNothing() throws {
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        ana.sync()
+        try ana.add("Snack", 1_500, .groceries, group: group)
+        ana.sync()
+        try ana.add("Bus", 400, .groceries, group: group)
+        cloud.zones[partZone] = nil
+        ana.controller.runAll(account: ana.account)
+        XCTAssertEqual(ana.zone(group), mainZone)
+        XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market", "Snack", "Bus"])
+        ana.sync()
+        XCTAssertTrue(cloud.zones[mainZone]!.rows.values.contains { $0.row.values["title"] == .text("Bus") })
+        XCTAssertTrue(cloud.zones[mainZone]!.rows.values.contains { $0.row.values["title"] == .text("Snack") })
+    }
+
+    /// The app stops right after the old copy went: the next run downloads the group and still has the row.
+    func testAMoveThatStopsHalfWayLosesNothing() throws {
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        ana.sync()
+        try ana.add("Bus", 400, .groceries, group: group)
+        cloud.zones[partZone] = nil
+        ana.pushFails = true
+        ana.controller.runAll(account: ana.account)
+        XCTAssertEqual(ana.zone(group), mainZone)
+        ana.pushFails = false
+        for _ in 0..<2 { ana.controller.runAll(account: ana.account) }
+        XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market", "Bus"])
+        XCTAssertTrue(cloud.zones[mainZone]!.rows.values.contains { $0.row.values["title"] == .text("Bus") })
+    }
+
+    /// No answer about where the group is must never remove it.
+    func testAFailedListNeverRemovesTheGroup() throws {
+        limit()
+        cloud.zones[partZone] = nil
+        ana.backend.listFails = true
+        ana.sync()
+        XCTAssertEqual(ana.titles(group), ["Market"])
+        XCTAssertEqual(ana.zone(group), partZone)
+    }
+
+    /// A phone that lost the group keeps looking, and it comes back by itself. Not after the two weeks.
+    func testALostGroupComesBackByItself() throws {
+        cloud.zones[mainZone]?.accepted = []
+        ana.sync()
+        XCTAssertNil(ana.zone(group))
+        XCTAssertTrue(ana.controller.holdsGroup(account: ana.account))
+        XCTAssertFalse(GroupLocalStore.looksForLostGroup(account: ana.account, db: ana.db, now: Date(timeIntervalSinceNow: 15 * 86_400)))
+        cloud.zones[mainZone]?.accepted = [ana.user]
+        ana.sync()
+        XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market"])
+        XCTAssertFalse(GroupLocalStore.looksForLostGroup(account: ana.account, db: ana.db))
+        // A phone that lost it before this build: only the group its screens were on is known.
+        ana.db.runStatement("DELETE FROM SyncState WHERE key = ?;", ["group_zone:\(ana.account):\(group)"])
+        XCTAssertFalse(ana.controller.holdsGroup(account: ana.account))
+        ana.controller.shownGroup = { [group] _ in group }
+        XCTAssertTrue(ana.controller.holdsGroup(account: ana.account))
+    }
+
+    /// Back and forth, with the phones meeting at every point in between.
+    func testAnyOrderOfChangesEndsInTheRightPlace() throws {
+        for pattern in 0..<32 {
+            for step in 0..<4 {
+                let access = step % 2 == 0 ? self.access() : FamilyAccess(preset: .partner)
+                XCTAssertTrue(FamilyGroupStore.save(access, uid: ana.account, groupId: group, db: dad.db))
+                dad.sync()
+                if pattern & (1 << step) != 0 { ana.controller.runAll(account: ana.account) }
+                if pattern & 16 != 0 { dad.sync() }
+            }
+            for _ in 0..<3 { ana.controller.runAll(account: ana.account); dad.sync() }
+            XCTAssertEqual(ana.zone(group), mainZone, "pattern \(pattern)")
+            XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market"], "pattern \(pattern)")
+            limit()
+            XCTAssertEqual(ana.zone(group), partZone, "pattern \(pattern)")
+            XCTAssertEqual(ana.titles(group), ["Market"], "pattern \(pattern)")
+            XCTAssertEqual(cloud.zones[mainZone]?.accepted, [], "pattern \(pattern)")
+        }
+    }
+
+    /// The full sync screen: one start, one end, whatever happens inside.
+    func testAMoveAndASaveShowTheirSteps() throws {
+        var steps: [SyncProgress] = []
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: dad.db))
+        dad.controller.onProgress = { steps.append($0) }
+        XCTAssertNil(dad.controller.runForSave(groupId: group, account: dad.account))
+        XCTAssertEqual(steps.first, .started(firstSync: true))
+        XCTAssertEqual(steps.last, .finished)
+        XCTAssertEqual(steps.filter { $0 == .finished }.count, 1)
+        XCTAssertTrue(steps.contains { if case .sending(let sent, let total) = $0 { return sent == total && total > 0 } else { return false } })
+        steps = []
+        dad.sync()
+        XCTAssertEqual(steps, [], "a normal run shows nothing")
+        ana.controller.onProgress = { steps.append($0) }
+        ana.sync()
+        XCTAssertEqual(ana.zone(group), partZone)
+        XCTAssertEqual(steps.first, .started(firstSync: true))
+        XCTAssertEqual(steps.last, .finished)
+        XCTAssertEqual(steps.filter { $0 == .started(firstSync: true) }.count, 1)
+        steps = []
+        ana.sync()
+        XCTAssertEqual(steps, [])
+    }
+
+    /// Save waits for iCloud, says when it did not work, and never longer than the limit.
+    func testSaveWaitsUntilEverythingIsSent() async throws {
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: dad.db))
+        try dad.add("Bakery", 900, .groceries, group: group)
+        dad.pushFails = true
+        let failed = await dad.controller.sendSavedAccess(groupId: group, account: dad.account)
+        XCTAssertEqual(failed, .offline)
+        dad.pushFails = false
+        let sent = await dad.controller.sendSavedAccess(groupId: group, account: dad.account)
+        XCTAssertNil(sent)
+        XCTAssertNotNil(cloud.zones[partZone])
+        let started = Date()
+        let slow = await dad.controller.sendSavedAccess(groupId: group, account: dad.account, limit: 0.2) { Thread.sleep(forTimeInterval: 1) }
+        XCTAssertNil(slow)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.9)
+        try await Task.sleep(nanoseconds: 1_500_000_000)  // the run ends before the phones are removed
+    }
+
+    func testAHiddenSyncScreenStaysAwayUntilTheNextRun() {
+        var shown: [SyncProgressDisplay?] = []
+        let screen = GroupSyncScreen { shown.append($0) }
+        screen.handle(.started(firstSync: true))
+        XCTAssertNotNil(shown.last ?? nil)
+        screen.hide()
+        screen.handle(.sending(sent: 1, total: 2))
+        XCTAssertEqual(shown.count, 2)
+        XCTAssertNil(shown[1])
+        screen.handle(.finished)
+        screen.handle(.started(firstSync: true))
+        XCTAssertNotNil(shown.last ?? nil)
+    }
+
+    /// Arthur, 2027-01-01: Partner, then Teen, then Partner again before Dad's phone had seen that Ana's
+    /// phone took its part. The part went at once, and with it the group on Ana's phone.
+    func testPartnerAgainSoonAfterTeenKeepsTheGroup() throws {
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(ana.zone(group), partZone)
+        try ana.add("Snack", 1_500, .groceries, group: group)  // not sent yet
+        XCTAssertTrue(FamilyGroupStore.save(FamilyAccess(preset: .partner), uid: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        // A normal run of Ana's phone: no fresh list of zones.
+        for _ in 0..<2 { ana.controller.runAll(account: ana.account); dad.sync() }
+        XCTAssertEqual(ana.zone(group), mainZone)
+        XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market", "Snack"])
+        XCTAssertTrue(dad.titles(group).contains("Snack"))
     }
 
     func testAnExpenseMadeDuringTheMoveIsNotLost() throws {

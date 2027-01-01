@@ -429,9 +429,9 @@ extension FamilyStackViewController {
         guard store.isReal else { return }
 
         let button = Button(variant: .base, label: "groups.save".localized)
-        button.addAction(UIAction { [weak self, weak store] _ in
-            guard let self, let store else { return }
-            self.confirmSave(store, close: close)
+        button.addAction(UIAction { [weak self, weak store, weak button] _ in
+            guard let self, let store, let button else { return }
+            self.confirmSave(store, button: button, close: close)
         }, for: .touchUpInside)
         bottom.addArrangedSubview(button)
         let update = { [weak self, weak store, weak button] in
@@ -443,13 +443,21 @@ extension FamilyStackViewController {
         update()
     }
 
-    private func confirmSave(_ store: FamilyStore, close: @escaping () -> Void) {
+    /// From the tap until everything is sent, nothing else can be tapped: not the screen, not Back, and the
+    /// sheet can not be pulled down.
+    private func confirmSave(_ store: FamilyStore, button: Button, close: @escaping () -> Void) {
         view.endEditing(true)
         let save = { [weak self] in
             guard let self else { return }
-            self.view.isUserInteractionEnabled = false
+            let screen: UIView = self.navigationController?.view ?? self.view
+            screen.isUserInteractionEnabled = false
+            self.navigationController?.isModalInPresentation = true
+            button.startLoading()
             Task { @MainActor in
-                defer { self.view.isUserInteractionEnabled = true }
+                defer {
+                    button.stopLoading()
+                    screen.isUserInteractionEnabled = true
+                }
                 do {
                     try await store.save()
                     UINotificationFeedbackGenerator().notificationOccurred(.success)

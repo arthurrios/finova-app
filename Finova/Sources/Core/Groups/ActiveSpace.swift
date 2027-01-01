@@ -83,6 +83,9 @@ final class ActiveSpace {
         return space(for: uid).groupId
     }
 
+    /// The group `uid` picked last, also when this phone no longer holds it. Nil for personal.
+    func savedGroupId(for uid: String) -> String? { defaults.string(forKey: Self.keyPrefix + uid) }
+
     /// Runs `work` with the personal space active, whatever the user picked: one-time launch
     /// migrations and repairs that were written for the personal ledger. Posts nothing.
     func performInPersonalSpace<T>(_ work: () throws -> T) rethrows -> T {

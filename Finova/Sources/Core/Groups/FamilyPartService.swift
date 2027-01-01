@@ -11,7 +11,8 @@
 //  2. `fill`: makes the part (zone, share, only this person), and sends what changed in it.
 //  3. Once it holds everything, says so on the person's member row (`FamilyPlace`).
 //  4. Once the person's phone took the part, takes them out of the group's own share.
-//  A person who sees everything again goes back the same way, and their part is deleted.
+//  A person who sees everything again goes back the same way. Their part stays a day more, so each of
+//  their phones finds the way back, and is then deleted.
 //
 //  The person's phone (`movePlace`): takes the share the owner's phone wrote down, checks that it holds
 //  the group, drops its whole copy of the group and reads the part from the start. So nothing that is
@@ -53,6 +54,16 @@ final class FamilyPartInbox: SyncCloud {
     }
 }
 
+/// Rows this phone already has in hand, merged like a download.
+private final class FixedPage: SyncCloud {
+    private let page: SyncPullPage
+    init(_ page: SyncPullPage) { self.page = page }
+    func accountMarker() throws -> String? { nil }
+    func claim(account: String) throws {}
+    func push(_ changes: [SyncChange], from device: String) throws {}
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage { page }
+}
+
 final class FamilyPartService {
     private let db: DBHelper
     private let backend: GroupCloudBackend
@@ -62,6 +73,11 @@ final class FamilyPartService {
     /// The group's months as the owner sees them (`FamilyLedgerReader`), by month (`FamilyPartView.monthKey`).
     private let ledgers: (_ groupId: String, _ account: String, _ withBalance: Bool) -> [String: FamilyLedger]
     private static let batch = 100
+    /// How long a part stays after the person got the whole group back. Deleted at once, it took the group
+    /// off a phone that had not read where to go (Arthur, 2027-01-01). Tests shorten it.
+    static var partStays: TimeInterval = 24 * 3600
+    /// Rows sent to a part, and how many there are (the full sync screen after Save).
+    var onSend: ((_ sent: Int, _ total: Int) -> Void)?
 
     init(db: DBHelper, backend: GroupCloudBackend, cloud: @escaping (GroupZoneTarget) -> GroupZoneCloud,
          cloudIdentity: @escaping () -> String?, backup: @escaping (String) -> Bool,
@@ -171,7 +187,7 @@ final class FamilyPartService {
                     shared = data
                     changed = try fill(member, main: main, rows: data.rows, ledgers: data.ledgers, account: account) || changed
                 } else if usesPart(member, groupId) || member.place != nil && FamilyGroupStore.isClosed(uid: member.uid, groupId: groupId, db: db) {
-                    changed = try bringBack(member, main: main, account: account) || changed
+                    changed = try bringBack(member, main: main, account: account, today: today) || changed
                 }
             } catch {
                 isDone = false
@@ -212,9 +228,15 @@ final class FamilyPartService {
             try backend.addShareParticipant(userRecordName: cloudId, readOnly: false, zoneID: target.zoneID)
             if FamilyGroupStore.setPlace(FamilyPlace(zone: zoneName, url: url.absoluteString), uid: member.uid, groupId: groupId, db: db) {
                 changed = true
-                // Limited again before they were back in the group: the open invite to it goes.
+                FamilyGroupStore.setBack(nil, uid: member.uid, groupId: groupId, db: db)
                 if FamilyGroupStore.isClosed(uid: member.uid, groupId: groupId, db: db) {
-                    try backend.removeShareParticipant(userRecordName: cloudId, zoneID: main.zoneID)
+                    if try backend.hasAccepted(userRecordName: cloudId, zoneID: main.zoneID) {
+                        // Their phone may be back in the group already: it moves again before the group closes.
+                        FamilyGroupStore.setClosed(false, uid: member.uid, groupId: groupId, db: db)
+                    } else {
+                        // Limited again before they were back in the group: the open invite to it goes.
+                        try backend.removeShareParticipant(userRecordName: cloudId, zoneID: main.zoneID)
+                    }
                 }
                 try sendOwnRow(member.uid, target: target, account: account)
             }
@@ -270,12 +292,13 @@ final class FamilyPartService {
             let rows = Array(changes.send[start..<min(start + Self.batch, changes.send.count)])
             try zone.push(rows, from: db.syncDeviceId)
             try FamilyPartMirror.note(rows, removed: [], zone: zoneName, db: db)
+            onSend?(start + rows.count, changes.send.count)
         }
         logInfo("[Family] \(target.groupId.prefix(8)) part: sent \(changes.send.count), took out \(changes.remove.count)")
     }
 
     /// The person sees everything again: back into the group's share, then their part goes.
-    private func bringBack(_ member: FamilyGroupStore.Member, main: GroupZoneTarget, account: String) throws -> Bool {
+    private func bringBack(_ member: FamilyGroupStore.Member, main: GroupZoneTarget, account: String, today: Date) throws -> Bool {
         guard let cloudId = member.cloudId else { return false }
         let groupId = main.groupId
         if usesPart(member, groupId) {
@@ -285,16 +308,26 @@ final class FamilyPartService {
             let changed = FamilyGroupStore.setPlace(FamilyPlace(zone: main.zoneID.zoneName, url: url.absoluteString),
                                                     uid: member.uid, groupId: groupId, db: db)
             try sendOwnRow(member.uid, target: part(groupId, member.uid), account: account)
-            // Never left the group's own share: they are already there.
-            if !FamilyGroupStore.isClosed(uid: member.uid, groupId: groupId, db: db) {
+            if !FamilyGroupStore.isClosed(uid: member.uid, groupId: groupId, db: db),
+               try !backend.hasAccepted(userRecordName: cloudId, zoneID: part(groupId, member.uid).zoneID) {
+                // No phone of theirs ever took the part: they never left the group.
                 try deletePart(member, groupId: groupId, account: account)
+            } else {
+                // A phone of theirs may be in the part: it stays until they had time to come back.
+                FamilyGroupStore.setClosed(true, uid: member.uid, groupId: groupId, db: db)
+                FamilyGroupStore.setBack(today, uid: member.uid, groupId: groupId, db: db)
             }
             return changed
         }
         // Their last changes in the part, before it goes.
         let accepted = try backend.hasAccepted(userRecordName: cloudId, zoneID: main.zoneID)
         let more = try collectLeftover(member, groupId: groupId, account: account) != nil
-        if accepted { try deletePart(member, groupId: groupId, account: account) }
+        // No date: an older build gave the group back.
+        guard let back = FamilyGroupStore.back(uid: member.uid, groupId: groupId, db: db) else {
+            FamilyGroupStore.setBack(today, uid: member.uid, groupId: groupId, db: db)
+            return more
+        }
+        if accepted, today.timeIntervalSince(back) >= Self.partStays { try deletePart(member, groupId: groupId, account: account) }
         return more
     }
 
@@ -310,6 +343,7 @@ final class FamilyPartService {
         try backend.deleteZone(target.zoneID)
         FamilyPartMirror.forget(zone: target.zoneID.zoneName, db: db)
         FamilyGroupStore.setClosed(false, uid: member.uid, groupId: groupId, db: db)
+        FamilyGroupStore.setBack(nil, uid: member.uid, groupId: groupId, db: db)
         let suffix = "\(target.place.rawValue)\(target.storeVariant)\(SyncSpace.group(groupId).stateSuffix):\(account)"
         for name in ["pull_token", "first_pull_done"] { db.runStatement("DELETE FROM SyncState WHERE key = ?;", ["sync_\(name)@\(suffix)"]) }
         db.runStatement("DELETE FROM SyncSent WHERE place = ?;",
@@ -321,12 +355,13 @@ final class FamilyPartService {
 
     /// Where the owner's phone says this login's phone must sync the group, when that is not where it
     /// syncs now and everything it changed is sent. Takes the share. Nil: stay.
-    func nextPlace(_ current: GroupZoneTarget, account: String) throws -> GroupZoneTarget? {
+    /// `leavesUnsent`: the current place is gone, so nothing can be sent there; `movePlace` takes it along.
+    func nextPlace(_ current: GroupZoneTarget, account: String, leavesUnsent: Bool = false) throws -> GroupZoneTarget? {
         let groupId = current.groupId
         guard !current.ownedHere, !current.isDrive,
               let place = FamilyGroupStore.member(account, groupId: groupId, db: db)?.place,
               place.zone != current.zoneID.zoneName, let url = URL(string: place.url) else { return nil }
-        guard GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, variant: current.storeVariant)
+        guard leavesUnsent || GroupSpaceStore.syncStore(db: db, account: account, groupId: groupId, variant: current.storeVariant)
             .dirtyChanges().isEmpty else { return nil }
         let zoneID: CKRecordZone.ID
         do { zoneID = try backend.acceptShare(url: url) } catch let error as CKError where error.isNotAParticipantYet { return nil }
@@ -338,19 +373,110 @@ final class FamilyPartService {
 
     /// Drops this phone's whole copy of the group and uses `next` instead. Only when `next` holds the group
     /// and this login in it; false otherwise, and nothing changed.
-    func movePlace(to next: GroupZoneTarget, account: String, run: (GroupZoneTarget) throws -> Void) throws -> Bool {
+    /// What this phone did not send, and its person's own rows that never reached the group, go along.
+    func movePlace(from old: GroupZoneTarget, to next: GroupZoneTarget, look: GroupZoneCloud, account: String,
+                   run: (GroupZoneTarget, SyncPullPage) throws -> Void) throws -> Bool {
         let groupId = next.groupId
-        // Looks first. A cloud of its own: this read must not move the pull position of the real one.
-        let page = try cloud(next).pull(after: nil, limit: 500)
+        // Looks first: nothing leaves this phone before the new place is here.
+        let page = try look.pull(after: nil, limit: 500)
         let myRow = GroupWire.memberRowUuid(groupId: groupId, uid: account)
         guard page.hasMore || (page.changes.contains { $0.table == GroupWire.groupsTable && $0.id == groupId }
                                && page.changes.contains { $0.table == GroupWire.membersTable && $0.id == myRow }) else { return false }
+        // On disk before anything goes: an app that stops in the middle puts it back later.
+        try keep(unsent(old, next: next, account: account), groupId: groupId, account: account)
         // No backup: it would keep a copy of what this person may no longer see.
         let gone = try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db,
-                                                          backup: { _ in true }, reason: "family-place")
+                                                          backup: { _ in true }, reason: "family-place",
+                                                          keepsRecordsOf: next.zoneID.zoneName)
         GroupChangeLog.forget(gone, db: db)
         GroupLocalStore.registerZone(next, account: account, db: db)
-        try run(next)
+        try run(next, page)
+        if try putBack(next, account: account) { try run(next, SyncPullPage(changes: [], nextToken: "", hasMore: false)) }
         return true
+    }
+
+    private struct Unsent: Codable {
+        let table: String
+        let id: String
+        let payload: String
+        let clocks: String
+        /// The fields no cloud has yet. Empty: the row was sent to the old place, and may never have left it.
+        let fields: Set<String>
+
+        init(_ change: SyncChange, fields: Set<String>) {
+            table = change.table
+            id = change.id
+            payload = SyncCloudRecordFormat.encodePayload(change.values)
+            clocks = SyncCloudRecordFormat.encodeClocks(change.clocks)
+            self.fields = fields
+        }
+
+        var key: SyncRowKey { SyncRowKey(table: table, id: id) }
+        var change: SyncChange? {
+            SyncCloudRecordFormat.decode(payload: payload, clocks: clocks).map {
+                SyncChange(table: table, id: id, values: $0.values, clocks: $0.clocks, schema: 1)
+            }
+        }
+    }
+
+    private static func unsentKey(_ groupId: String, _ account: String) -> String { "family_unsent:\(account):\(groupId)" }
+
+    private func keep(_ rows: [Unsent], groupId: String, account: String) throws {
+        // Rows of a move that stopped are still there: both.
+        let all = kept(groupId: groupId, account: account).filter { old in !rows.contains { $0.key == old.key } } + rows
+        guard !all.isEmpty else { return }
+        guard let text = String(data: try JSONEncoder().encode(all), encoding: .utf8),
+              db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);", [Self.unsentKey(groupId, account), text]) else {
+            throw SyncStoreError.writeFailed("unsent rows of a move")
+        }
+    }
+
+    private func kept(groupId: String, account: String) -> [Unsent] {
+        (db.queryRows("SELECT value FROM SyncState WHERE key = ?;", [Self.unsentKey(groupId, account)]).first?["value"] as? String)
+            .flatMap { try? JSONDecoder().decode([Unsent].self, from: Data($0.utf8)) } ?? []
+    }
+
+    private func unsent(_ old: GroupZoneTarget, next: GroupZoneTarget, account: String) -> [Unsent] {
+        let store = store(old, account: account)
+        let dirty = store.dirtyChanges()
+        var all = dirty.map { change in
+            Unsent(change, fields: Set(db.queryRows(
+                "SELECT field FROM SyncFieldState WHERE tbl = ? AND uuid = ? AND dirty = 1;", [change.table, change.id])
+                .compactMap { $0["field"] as? String }))
+        }
+        // Back to the whole group: a row of theirs that is not there was lost with the part.
+        guard old.isPart, !next.isPart else { return all }
+        let known = Set(dirty.map { SyncRowKey(table: $0.table, id: $0.id) })
+        all += store.allRows().filter { key, row in
+            !known.contains(key) && key.table == "transactions" && row.values["created_by_uid"] == .text(account)
+        }.map { key, row in
+            Unsent(SyncChange(table: key.table, id: key.id, values: row.values, clocks: row.clocks, schema: 1), fields: [])
+        }
+        return all
+    }
+
+    /// What a move took along, back into the group once it is here. True when something must be sent.
+    func putBack(_ target: GroupZoneTarget, account: String) throws -> Bool {
+        let held = kept(groupId: target.groupId, account: account)
+        guard !held.isEmpty else { return false }
+        let store = store(target, account: account)
+        guard store.firstPullDone, let token = store.pullToken else { return false }
+        let missing = Set(held.map(\.key).filter { store.row($0) == nil })
+        let wanted = held.filter { !$0.fields.isEmpty || missing.contains($0.key) }
+        if !wanted.isEmpty {
+            let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)
+            if let local = store.currentLocalClock() { clock.observe(local) }
+            var options = SyncRunOptions()
+            options.pullOnly = true
+            let page = SyncPullPage(changes: wanted.compactMap(\.change), nextToken: token, hasMore: false)
+            _ = try SyncSession(store: store, cloud: FixedPage(page), clock: clock).run(options)
+            for item in wanted {
+                let fields = missing.contains(item.key) ? item.change.map { Set($0.values.keys) } ?? [] : item.fields
+                GroupLocalStore.restamp(item.key, fields: fields, clock: clock, db: db)
+            }
+            logInfo("[Family] \(target.groupId.prefix(8)) took \(wanted.count) unsent rows along")
+        }
+        db.runStatement("DELETE FROM SyncState WHERE key = ?;", [Self.unsentKey(target.groupId, account)])
+        return !wanted.isEmpty
     }
 }

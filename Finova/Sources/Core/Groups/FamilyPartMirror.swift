@@ -71,6 +71,8 @@ enum FamilyPartMirror {
         db.runStatement("DELETE FROM SyncState WHERE key = ?;", [FamilyGroupStore.filledPrefix + groupId])
         let closed = "\(FamilyGroupStore.closedPrefix)\(groupId):"
         db.runStatement("DELETE FROM SyncState WHERE substr(key, 1, ?) = ?;", [closed.count, closed])
+        let back = "\(FamilyGroupStore.backPrefix)\(groupId):"
+        db.runStatement("DELETE FROM SyncState WHERE substr(key, 1, ?) = ?;", [back.count, back])
     }
 }
 
@@ -166,6 +168,19 @@ enum FamilyGroupStore {
 
     static let closedPrefix = "family_closed:"
     static let filledPrefix = "family_filled:"
+    static let backPrefix = "family_back:"
+
+    /// When the person got the whole group back, while their part still stays.
+    static func back(uid: String, groupId: String, db: DBHelper) -> Date? {
+        (db.queryRows("SELECT value FROM SyncState WHERE key = ?;", ["\(backPrefix)\(groupId):\(uid)"]).first?["value"] as? String)
+            .flatMap(TimeInterval.init).map(Date.init(timeIntervalSince1970:))
+    }
+
+    static func setBack(_ date: Date?, uid: String, groupId: String, db: DBHelper) {
+        let key = "\(backPrefix)\(groupId):\(uid)"
+        guard let date else { db.runStatement("DELETE FROM SyncState WHERE key = ?;", [key]); return }
+        db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);", [key, String(date.timeIntervalSince1970)])
+    }
 
     /// The day every part was last brought up to date with nothing left to do. Nil: do it again.
     static func filledDay(groupId: String, db: DBHelper) -> String? {

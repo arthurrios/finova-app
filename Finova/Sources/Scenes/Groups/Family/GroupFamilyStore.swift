@@ -99,10 +99,18 @@ final class GroupFamilyStore: FamilyStore {
             }
             saved[person.id] = access
         }
-        // Someone who sees the whole group may have been View only, which iCloud holds too.
-        for person in people where person.seesEverything {
-            try await GroupCloudKitService.shared.updatePermissions(
-                groupId: groupId, memberUid: person.id, permissions: person.access?.permissions ?? .fullAccess, account: account)
+        // Sent while the person waits, with the full sync screen. Saved on this phone already: without
+        // iCloud it goes with the next sync, and the toast says so.
+        if db === DBHelper.shared {
+            let groupId = groupId, account = account
+            let problem = await GroupSyncController.shared.sendSavedAccess(groupId: groupId, account: account) {
+                // Someone who sees the whole group may have been View only, which iCloud holds too.
+                for person in people where person.seesEverything {
+                    try GroupCloudKitService.shared.updatePermissions(
+                        groupId: groupId, memberUid: person.id, permissions: person.access?.permissions ?? .fullAccess, account: account)
+                }
+            }
+            if let problem { await MainActor.run { SyncToastWindow.shared.show(.problem(problem.message(place: .icloud))) } }
         }
         tellTheApp()
     }

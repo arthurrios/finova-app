@@ -107,8 +107,29 @@ enum GroupLocalStore {
     static func registerZone(_ target: GroupZoneTarget, account: String, db: DBHelper) {
         db.runStatement("INSERT OR REPLACE INTO SyncState (key, value) VALUES (?, ?);",
                         [zoneKey(account: account, groupId: target.groupId), target.zoneOwner])
+        db.runStatement("DELETE FROM SyncState WHERE key = ?;", [lostKey(account: account, groupId: target.groupId)])
         // The local-only column the screens read (`GroupSpaceStore.zoneOwner`), once the row exists.
         db.runStatement("UPDATE FamilyGroups SET ck_zone_owner = ? WHERE uuid = ?;", [target.zoneOwner, target.groupId])
+    }
+
+    // MARK: - A group this phone lost
+
+    private static func lostKey(account: String, groupId: String) -> String { "group_lost:\(account):\(groupId)" }
+    private static let looksFor: TimeInterval = 14 * 24 * 3600
+
+    /// A joined iCloud group left this phone and the person did not ask for it. For two weeks the phone
+    /// still looks in iCloud, so a group that opens again comes back by itself. Noted once per loss.
+    static func noteLost(groupId: String, account: String, db: DBHelper, now: Date = Date()) {
+        db.runStatement("INSERT OR IGNORE INTO SyncState (key, value) VALUES (?, ?);",
+                        [lostKey(account: account, groupId: groupId), String(Int(now.timeIntervalSince1970))])
+    }
+
+    static func looksForLostGroup(account: String, db: DBHelper, now: Date = Date()) -> Bool {
+        let prefix = lostKey(account: account, groupId: "")
+        return db.queryRows("SELECT value FROM SyncState WHERE substr(key, 1, ?) = ?;", [prefix.count, prefix]).contains { row in
+            guard let text = row["value"] as? String, let time = TimeInterval(text) else { return false }
+            return now.timeIntervalSince1970 - time < looksFor
+        }
     }
 
     static func unregisterZone(groupId: String, account: String, db: DBHelper) {
@@ -161,9 +182,10 @@ enum GroupLocalStore {
     }
 
     /// Removes one group's rows from this device only. Returns the removed rows.
+    /// `keepsRecordsOf`: a zone this phone just read, whose CloudKit change tags stay.
     @discardableResult
     static func removeGroupLocally(groupId: String, account: String, db: DBHelper,
-                                   backup: (String) -> Bool, reason: String) throws -> Set<SyncRowKey> {
+                                   backup: (String) -> Bool, reason: String, keepsRecordsOf kept: String? = nil) throws -> Set<SyncRowKey> {
         guard backup("pre-group-\(reason)") else { throw SyncStoreError.writeFailed("backup before removing group") }
         var removed = Set<SyncRowKey>()
         var transactionIds: [Int] = []
@@ -206,9 +228,11 @@ enum GroupLocalStore {
         }
         // The CloudKit change tags of the zone (only a cache; the table may not exist yet).
         let zonePrefix = SyncSpace.group(groupId).cloudKitZoneName + "|"
-        db.runStatement("DELETE FROM SyncCloudRecords WHERE substr(name, 1, ?) = ?;", [zonePrefix.count, zonePrefix])
+        let keptPrefix = (kept ?? "") + "|"
+        let forget = "DELETE FROM SyncCloudRecords WHERE substr(name, 1, ?) = ? AND substr(name, 1, ?) <> ?;"
+        db.runStatement(forget, [zonePrefix.count, zonePrefix, keptPrefix.count, keptPrefix])
         let partPrefix = "\(FamilyParts.zonePrefix)\(groupId)-"
-        db.runStatement("DELETE FROM SyncCloudRecords WHERE substr(name, 1, ?) = ?;", [partPrefix.count, partPrefix])
+        db.runStatement(forget, [partPrefix.count, partPrefix, keptPrefix.count, keptPrefix])
         FamilyPartMirror.forgetAll(groupId: groupId, db: db)
 
         TransactionRepository.invalidateCache()

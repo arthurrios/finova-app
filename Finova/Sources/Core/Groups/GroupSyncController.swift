@@ -27,13 +27,45 @@ protocol GroupZoneCloud: SyncCloud {
     func beginRun()
     /// Takes rows out of the cloud for good (a limited person's part, `FamilyPartService`).
     func removeRows(_ keys: [SyncRowKey]) throws
+    /// Called while a pull runs, with the rows received so far. Nil stops it.
+    func reportFetched(_ tell: ((Int) -> Void)?)
 }
 
 extension GroupZoneCloud {
     func removeRows(_ keys: [SyncRowKey]) throws { throw GroupServiceError.noShare }
+    func reportFetched(_ tell: ((Int) -> Void)?) {}
 }
 
-extension CloudKitSyncCloud: GroupZoneCloud {}
+extension CloudKitSyncCloud: GroupZoneCloud {
+    func reportFetched(_ tell: ((Int) -> Void)?) { onFetched = tell }
+}
+
+/// A zone whose first page was already read (`FamilyPartService.movePlace` looks before it moves), so the
+/// move does not download the group twice.
+private final class PrefetchedZone: GroupZoneCloud {
+    private let inner: GroupZoneCloud
+    private var page: SyncPullPage?
+
+    init(_ inner: GroupZoneCloud, page: SyncPullPage) {
+        self.inner = inner
+        self.page = page
+    }
+
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage {
+        defer { page = nil }
+        if token == nil, let page { return page }
+        return try inner.pull(after: token, limit: limit)
+    }
+
+    func accountMarker() throws -> String? { try inner.accountMarker() }
+    func claim(account: String) throws { try inner.claim(account: account) }
+    func push(_ changes: [SyncChange], from device: String) throws { try inner.push(changes, from: device) }
+    var zoneWasDeleted: Bool { inner.zoneWasDeleted }
+    func clearFlags() { inner.clearFlags() }
+    func beginRun() { inner.beginRun() }
+    func removeRows(_ keys: [SyncRowKey]) throws { try inner.removeRows(keys) }
+    func reportFetched(_ tell: ((Int) -> Void)?) { inner.reportFetched(tell) }
+}
 
 struct GroupSyncStatus: Equatable {
     var lastRun: Date?
@@ -110,7 +142,9 @@ final class GroupSyncController {
         #endif
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
         controller.noticeSender = defaultNoticeSender
+        controller.onProgress = { GroupSyncScreen.shared.handle($0) }
         controller.familyLedgers = { FamilyLedgerReader.ledgers(groupId: $0, account: $1, withBalance: $2) }
+        controller.shownGroup = { ActiveSpace.shared.savedGroupId(for: $0) }
         controller.pushToken = { GroupNoticeData.savedPushToken() }
         controller.deviceKeys = KeychainGroupDeviceKeys.shared
         controller.profilePhoto = { ProfileImageManager.shared.imageData(for: $0) }
@@ -161,8 +195,16 @@ final class GroupSyncController {
     /// How often the zone list is read from iCloud on a normal pass (a push or launch reads it at once).
     static let listInterval: TimeInterval = 300
 
+    /// The steps of a run the person waits for (any thread): a group's first download, a move to another
+    /// place, and the owner's Save (`runForSave`). `SyncController` shows them on the full sync screen.
+    var onProgress: ((SyncProgress) -> Void)?
+    /// How many of those are going on inside each other: only the outer one starts and ends the screen.
+    private var progressDepth = 0
+
     /// Called after a group run that changed rows on this device (any thread).
     var onChanges: ((GroupRunChanges) -> Void)?
+    /// The group this login's screens were on last, also when this phone no longer holds it.
+    var shownGroup: (_ account: String) -> String? = { _ in nil }
     /// This phone's FCM push address, for the member row (`GroupNoticeData`). Only the app's
     /// `shared` controller reads the saved one; a test sets its own (the simulator may hold a real one).
     var pushToken: () -> String? = { nil }
@@ -226,8 +268,17 @@ final class GroupSyncController {
     }
 
     /// A group zone is registered on this device for `account`.
+    /// Or one was lost a short time ago: this phone keeps looking for it (`GroupLocalStore.noteLost`).
     func holdsGroup(account: String) -> Bool {
-        !GroupLocalStore.registeredZones(account: account, db: db).isEmpty
+        !GroupLocalStore.registeredZones(account: account, db: db).isEmpty || looksForLostGroup(account: account)
+    }
+
+    private func looksForLostGroup(account: String) -> Bool {
+        // A phone that lost its group before this build: the group its screens were on is still noted.
+        if let shown = shownGroup(account), GroupLocalStore.zone(groupId: shown, account: account, db: db) == nil {
+            GroupLocalStore.noteLost(groupId: shown, account: account, db: db)
+        }
+        return GroupLocalStore.looksForLostGroup(account: account, db: db)
     }
 
     // MARK: - Status
@@ -364,6 +415,8 @@ final class GroupSyncController {
     private func memberPlaceStep(_ target: GroupZoneTarget, account: String) {
         guard let parts, GroupLocalStore.zone(groupId: target.groupId, account: account, db: db) == target else { return }
         do {
+            // A move that stopped half way: what it took along goes back first, and is sent.
+            if try parts.putBack(target, account: account) { _ = try run(target, account: account) }
             guard let next = try parts.nextPlace(target, account: account) else { return }
             try move(from: target, to: next, account: account)
         } catch {
@@ -373,8 +426,16 @@ final class GroupSyncController {
 
     @discardableResult
     private func move(from old: GroupZoneTarget, to next: GroupZoneTarget, account: String) throws -> Bool {
-        guard let parts, try parts.movePlace(to: next, account: account, run: { [unowned self] target in
-            self.clouds[target] = nil
+        guard let parts else { return false }
+        progressStarted()
+        defer { progressEnded() }
+        // A cloud of its own: this read must not move the pull position of the one in use.
+        let zone = makeCloud(next)
+        zone.beginRun()
+        zone.reportFetched { [onProgress] in onProgress?(.downloading(received: $0)) }
+        defer { zone.reportFetched(nil) }
+        guard try parts.movePlace(from: old, to: next, look: zone, account: account, run: { [unowned self] target, page in
+            self.clouds[target] = PrefetchedZone(zone, page: page)
             self.clouds[old] = nil
             self.statusByGroup[target.groupId] = nil
             _ = try self.run(target, account: account)
@@ -382,6 +443,58 @@ final class GroupSyncController {
         logInfo("[Family] \(next.groupId.prefix(8)) this phone now uses \(next.isPart ? "its own part" : "the whole group")")
         DispatchQueue.main.async { NotificationCenter.default.post(name: .familyGroupsChanged, object: nil) }
         return true
+    }
+
+    /// The place this phone syncs `target`'s group with is closed or gone. The group itself may still be
+    /// open to this login somewhere else: the owner gave it a part, or the whole group back, before this
+    /// phone took it. Follows it there. False only when this login reaches the group nowhere.
+    /// Throws when that is not known yet: the group stays on this phone and the next run looks again.
+    private func follow(_ target: GroupZoneTarget, account: String, listed: Set<GroupZoneTarget>? = nil) throws -> Bool {
+        guard let backend, let parts, !target.isDrive, !target.ownedHere else { return false }
+        let listed = try listed ?? Set(backend.sharedZoneIDs().compactMap(GroupZoneTarget.init(zoneID:)))
+        if listed.contains(target) {
+            // Still open (left and let in again): read it from the start.
+            clouds[target] = nil
+            db.runStatement("DELETE FROM SyncState WHERE key = ?;", [FamilyPartService.tokenKey(target, account: account)])
+            return true
+        }
+        guard let next = try listed.first(where: { $0.groupId == target.groupId && !$0.ownedHere })
+            ?? parts.nextPlace(target, account: account, leavesUnsent: true) else { return false }
+        guard try move(from: target, to: next, account: account) else { throw GroupServiceError.noShare }
+        return true
+    }
+
+    // MARK: - The full sync screen
+
+    private func progressStarted() {
+        progressDepth += 1
+        if progressDepth == 1 { onProgress?(.started(firstSync: true)) }
+    }
+
+    private func progressEnded() {
+        progressDepth -= 1
+        if progressDepth == 0 { onProgress?(.finished) }
+    }
+
+    /// The owner saved what people may see: this group's run now, with the steps on the sync screen. Nil
+    /// when everything was sent; otherwise why not (`runAll` sends it later).
+    /// `first`: what goes before the run, in the same wait.
+    func runForSave(groupId: String, account: String, first work: () throws -> Void = {}) -> SyncCloudProblem? {
+        // The screen first: another group run may hold the lock for a while.
+        onProgress?(.started(firstSync: true))
+        runLock.lock()
+        defer { runLock.unlock() }
+        progressDepth += 1
+        defer { progressEnded() }
+        guard let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return nil }
+        do {
+            try work()
+            _ = try run(target, account: account)
+            return nil
+        } catch {
+            logError("[Groups] \(groupId.prefix(8)) not sent after Save: \(error)")
+            return SyncCloudProblem.classify(error)
+        }
     }
 
     /// The zones to run: the ones this device registered, plus any the iCloud lists show (a group
@@ -404,7 +517,9 @@ final class GroupSyncController {
         defer { runLock.unlock() }
         guard let target = GroupLocalStore.zone(groupId: groupId, account: account, db: db) else { return [] }
         do {
-            return try run(target, account: account).changed
+            let changed = try run(target, account: account).changed
+            if !target.ownedHere { memberPlaceStep(target, account: account) }
+            return changed
         } catch {
             logError("[Groups] \(groupId.prefix(8)) first run failed: \(error)")
             return []
@@ -433,25 +548,26 @@ final class GroupSyncController {
             let listed = Set(joined + owned)
             // Another phone of this login already moved to its own part, or back to the whole group, and
             // the old place is closed: this phone follows.
+            // A joined group this device holds in full and that is open to this login nowhere: removed from
+            // the group, or the group was deleted. Never a Drive group: iCloud does not list those.
             for old in known where !old.isDrive && !old.ownedHere && !listed.contains(old) {
-                guard let next = listed.first(where: { $0.groupId == old.groupId && !$0.ownedHere }),
-                      (try? move(from: old, to: next, account: account)) == true else { continue }
-                known.removeAll { $0 == old }
-                known.append(next)
+                do {
+                    if try follow(old, account: account, listed: listed) {
+                        known.removeAll { $0 == old }
+                        if let now = GroupLocalStore.zone(groupId: old.groupId, account: account, db: db) { known.append(now) }
+                    } else if isHydrated(groupId: old.groupId, account: account) {
+                        removeGone(old, account: account)
+                        known.removeAll { $0 == old }
+                    }
+                } catch {
+                    logWarning("[Family] \(old.groupId.prefix(8)) the new place waits: \(error)")
+                }
             }
             // A group id this login already syncs elsewhere (moved to Google Drive) keeps that place.
             // Its own part first: a limited person's new phone may still see the group's zone for a moment.
             for target in listed.sorted(by: { $0.isPart && !$1.isPart }) where !known.contains(where: { $0.groupId == target.groupId }) {
                 GroupLocalStore.registerZone(target, account: account, db: db)
                 known.append(target)
-            }
-            // A joined group this device holds in full, no longer in the shared database: removed
-            // from the group, or the group was deleted.
-            // Never a Drive group: iCloud does not list those.
-            for target in known where !target.isDrive && !target.ownedHere && !listed.contains(target)
-                && isHydrated(groupId: target.groupId, account: account) {
-                removeGone(target, account: account)
-                known.removeAll { $0 == target }
             }
         } catch {
             logWarning("[Groups] Could not list group zones: \(error)")
@@ -477,6 +593,7 @@ final class GroupSyncController {
         }
         clouds[target] = nil
         statusByGroup[target.groupId] = nil
+        if !target.ownedHere, !target.isDrive { GroupLocalStore.noteLost(groupId: target.groupId, account: account, db: db) }
         if !target.ownedHere, let group {
             onGroupRemoved?(group.id, group.name, group.ownerUid, account)
         }
@@ -527,7 +644,32 @@ final class GroupSyncController {
         let session = SyncSession(store: store, cloud: guarded, clock: clock) { [db] changed in
             Self.afterApply(changed, db: db)
         }
-        var report = try session.run()
+        // The person waits for a group's first download: the full sync screen.
+        // Not for a group this phone just made, and not for Drive, which has screens of its own.
+        let isFirstDownload = !wasHydrated && !target.isDrive && GroupSpaceStore.load(groupId: groupId, db: db) == nil
+        let showsProgress = !bridge && (isFirstDownload || progressDepth > 0)
+        if showsProgress {
+            progressStarted()
+            session.onProgress = { [onProgress] progress in
+                switch progress {
+                case .started, .finished: break  // the outer one
+                default: onProgress?(progress)
+                }
+            }
+            zone.reportFetched { [onProgress] in onProgress?(.downloading(received: $0)) }
+        }
+        defer {
+            if showsProgress {
+                zone.reportFetched(nil)
+                progressEnded()
+            }
+        }
+        var report: SyncRunReport
+        do { report = try session.run() } catch {
+            // Sending into a zone that is gone fails: the same as a gone zone.
+            guard zone.zoneWasDeleted else { throw error }
+            report = SyncRunReport()
+        }
 
         if zone.zoneWasDeleted {
             zone.clearFlags()
@@ -536,7 +678,7 @@ final class GroupSyncController {
                 GroupLocalStore.endMoveBridge(groupId: groupId, account: account, db: db)
                 return report
             }
-            removeGone(target, account: account)
+            if try !follow(target, account: account) { removeGone(target, account: account) }
             return report
         }
         if !bridge { GroupLocalStore.registerZone(target, account: account, db: db) }
@@ -616,6 +758,7 @@ final class GroupSyncController {
         }
         // Every limited person's part follows the group.
         let hasNews = !fromParts.isEmpty || restamped || !report.changed.isEmpty || report.pushedChanges > 0
+        parts?.onSend = progressDepth > 0 ? { [onProgress] in onProgress?(.sending(sent: $0, total: $1)) } : nil
         if isFamilyOwner, parts?.fill(target, account: account, hasNews: hasNews) == true { restamped = true }
         if guarded.needsRepull {
             // Phones became known in this pull: read the zone again so their changes are judged anew.
