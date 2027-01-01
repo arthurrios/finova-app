@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Row, Tables } from './drive';
-import { allWallets } from './all';
+import { allWallets, planned } from './all';
 import { ledger } from './model';
 import { digits, realData } from './real';
-import { addTx, addWallet, AHEAD, deleteTxs, deleteWallet, editWallet, nameMain, reverse, transfer, transferBetween, type Change, type Ground } from './write';
+import { addTx, addWallet, AHEAD, deleteTxs, deleteWallet, editWallet, leaveOut, nameMain, planKey, reverse, setPlanAllocation, setPlanBudget, transfer, transferBetween, type Change, type Ground } from './write';
 
 const today = '2027-01-10';
 const ground = (tables: Tables): Ground => ({ tables, space: 'login1', today, keyOf: (c) => c.toLowerCase() });
@@ -31,6 +31,35 @@ describe('wallets on the web', () => {
     expect(realData(t, 'BRL').data.wallets[0].name).toBe('Itaú');
     put(t, nameMain(''));
     expect(realData(t, 'BRL').data.wallets[0].name).toBe('Main');
+  });
+  it('writes a total and a wallet’s own plan, month by month like the phone', () => {
+    const { t, ids } = two(), own = `wallet:${ids[1]}`;
+    const at = (key: string, m: string) => { const x = planned(realData(t, 'BRL').data.purses?.find((p) => planKey(p) === key), m); return [x.budget, x.cats.get('Meals') ?? 0]; };
+    put(t, setPlanBudget(ground(t), 'all', '2027-01', 900)); put(t, setPlanBudget(ground(t), 'all', '2027-01', 950)); put(t, setPlanBudget(ground(t), 'all', '2027-03', 0));
+    put(t, setPlanAllocation(ground(t), 'all', '2027-01', 'Meals', 100, true));
+    put(t, setPlanAllocation(ground(t), 'all', '2027-02', 'Meals', 70, false));
+    expect(['2027-01', '2027-02', '2027-03'].map((m) => at('all', m))).toEqual([[950, 100], [950, 70], [0, 100]]);
+    expect([t.currency_budgets.size, t.currency_budget_allocations.size]).toEqual([2, 2]);
+    // One month without it, then from a month on, and then a new amount that goes on.
+    put(t, setPlanAllocation(ground(t), 'all', '2027-02', 'Meals', null, false)); expect(['2027-02', '2027-03'].map((m) => at('all', m)[1])).toEqual([0, 100]);
+    const stop = setPlanAllocation(ground(t), 'all', '2027-02', 'Meals', null, true), back = reverse(t, stop);
+    put(t, stop); expect(['2027-01', '2027-02', '2027-05'].map((m) => at('all', m)[1])).toEqual([100, 0, 0]);
+    put(t, back); expect(at('all', '2027-05')[1]).toBe(100);
+    put(t, setPlanBudget(ground(t), own, '2027-01', 50)); put(t, setPlanAllocation(ground(t), own, '2027-01', 'Meals', 20, true));
+    expect(at(own, '2027-04')).toEqual([50, 20]);
+    // A deleted wallet takes its plan along. The total stays.
+    put(t, deleteWallet(ground(t), ids[1]));
+    expect([at(own, '2027-01'), at('all', '2027-01')]).toEqual([[0, 0], [950, 100]]);
+  });
+  it('reads the total, a wallet’s own plan and who is left out', () => {
+    const { t, ids } = two(), m = 202701;
+    put(t, leaveOut(['main', ids[1]]));
+    put(t, [...[['all', 9000], [`wallet:${ids[1]}`, 50], ['brl', 700]].map(([currency, amount], k) => ({ t: 'currency_budgets', id: `B${k}`, v: { currency, amount, month_date: m } })), { t: 'currency_budget_allocations', id: 'A', v: { currency: `wallet:${ids[1]}`, category_key: 'meals', allocated_amount: 20, month_date: m, is_recurring: true } }]);
+    const d = realData(t, 'BRL').data;
+    expect(d.out).toEqual(['main', ids[1]]);
+    expect(d.purses!.map((p) => [p.currency, p.wallet, p.total, p.budgets['2027-01'], p.plans.length])).toEqual([['BRL', undefined, true, 9000, 0], ['USD', ids[1], undefined, 50, 1], ['BRL', undefined, undefined, 700, 0]]);
+    put(t, leaveOut([]));
+    expect(realData(t, 'BRL').data.out).toBeUndefined();
   });
   it('moves money between two wallets without the main one', () => {
     const { t, ids } = two(), at = (k: number) => realData(t, 'BRL').data.wallets.find((w) => w.id === ids[k])!;

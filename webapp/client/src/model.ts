@@ -32,6 +32,8 @@ export interface Tx {
   joined?: boolean;
   /** Counts in the balance, but is not a row of the list: see `listed`. */
   unlisted?: 'head' | 'leg' | 'received';
+  /** One part of a split income: the id of that income. */
+  partOf?: string;
   /** An income split between wallets: what went out of the main one. */
   sent?: number;
   /** Card installments: the day and the full value of the whole purchase. */
@@ -55,14 +57,16 @@ export interface Tx {
 }
 export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean; /** Deleted, but its statements still count. */ gone?: boolean }
 export interface Wallet { id: string; name: string; currency: string; opening: number; main?: boolean }
-/** The budget that all wallets of one currency share, apart from Main's (WalletBudgets.swift). */
-export interface Purse { currency: string; /** The month an amount was set. It holds until the next one. */ budgets: Record<Month, number>; plans: { month: Month; cat: string; cents: number; /** Holds from its month on. */ on: boolean }[] }
+/** A plan that is not Main's: the one that wallets of a currency share (WalletBudgets.swift), a wallet's own, or the total for every wallet together. */
+export interface Purse { /** Of its money. */ currency: string; /** One wallet's own plan. */ wallet?: string; /** For all wallets together. */ total?: boolean; /** The month an amount was set. It holds until the next one. */ budgets: Record<Month, number>; plans: { month: Month; cat: string; cents: number; /** Holds from its month on. */ on: boolean }[] }
 export interface Tag { id: string; name: string; color: string; cats: string[] }
 export interface Data {
   txs: Tx[]; cards: Card[]; wallets: Wallet[]; tags: Tag[];
   budgets: Record<Month, number>;
   allocations: Record<Month, Record<string, number>>;
   purses?: Purse[];
+  /** Wallets that the person took out of "All wallets". */
+  out?: string[];
   /** Spending of archived wallets: it still counts in the budget of its currency, and nowhere else. */
   closed?: Tx[];
   /** Statement id to the day it was, or will be, paid. */

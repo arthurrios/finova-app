@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allWallets } from './all';
+import { allWallets, partsOf } from './all';
 import { ledger, listed, matches, NO_FILTER, plan, sumListed, type Data, type Tx } from './model';
 
 // The made-up sample of all-wallets/sample.json: three banks in reais and one account in dollars.
@@ -50,5 +50,46 @@ describe('all wallets', () => {
     const s = sample(), before = JSON.stringify(s), more = allWallets({ ...s, closed: [T('z', 'old', '2027-01-03', 'Old', 'Groceries', -1000, { was: { cents: -1000, cur: 'BRL' } })] }, today).data;
     expect(JSON.stringify(s)).toBe(before);
     expect([balance(more, today), Math.round(plan(more, '2027-01', 'main').used), plan(s, '2027-01', 'main').budget]).toEqual([868200, 316800, 400000]);
+  });
+});
+
+// The "cases" of sample.json: a total for everything, a plan of its own for a wallet, and wallets left out.
+type Plan = { budget: number; cats?: Record<string, number> };
+const M = '2027-01';
+const purse = (p: Plan, more: object) => ({ currency: 'BRL', budgets: { [M]: p.budget }, plans: Object.entries(p.cats ?? {}).map(([cat, cents]) => ({ month: M, cat, cents, on: true })), ...more });
+const run = ({ total, own = {}, out = [], noShared }: { total?: Plan; own?: Record<string, Plan>; out?: string[]; noShared?: boolean }) => {
+  const s = sample();
+  s.purses = [...s.purses!.filter((p) => !(noShared && p.currency === 'BRL')), ...Object.entries(own).map(([w, p]) => purse(p, { wallet: w })), ...(total ? [purse(total, { total: true })] : [])];
+  const r = allWallets(s, today, new Set(out)), p = plan(r.data, M, 'main'), rows = january(r.data), c = (cat: string) => { const a = p.allocations.find((x) => x.cat === cat); return a && [Math.round(a.planned), Math.round(a.used), Math.round(r.loose[M]?.get(cat) ?? 0)]; };
+  return { s, balance: balance(r.data, today), used: Math.round(p.used), limit: Math.round(p.budget), loose: Math.round(r.loose[M]?.get('') ?? 0), rows: [rows.length, rows.filter((t) => t.joined).length], c };
+};
+const OWN = { n: { budget: 60000, cats: { Groceries: 50000 } }, b: { budget: 40000, cats: { Transportation: 30000 } } };
+
+describe('a total, and a part for each wallet', () => {
+  it('the typed total counts when it is above the parts, and never below them', () => {
+    const up = run({ total: { budget: 700000, cats: { Groceries: 200000 } } }), low = run({ total: { budget: 500000, cats: { Groceries: 100000 } } });
+    expect([up.limit, up.loose, up.c('Groceries')]).toEqual([700000, 146000, [200000, 115800, 70000]]);
+    expect([low.limit, low.loose, low.c('Groceries')]).toEqual([554000, 0, [130000, 115800, 0]]);
+  });
+  it('a wallet with its own plan leaves the shared one, which stays for the others', () => {
+    const each = run({ own: OWN, noShared: true }), one = run({ own: { n: { budget: 60000, cats: { Groceries: 45000 } } } });
+    expect([each.limit, each.used]).toEqual([554000, 315800]);
+    expect([one.limit, one.used, one.c('Groceries')]).toEqual([614000, 315800, [175000, 115800, 0]]);
+    expect(partsOf(one.s, M).map((p) => [p.kind, p.wallets, p.budget])).toEqual([['main', ['main'], 400000], ['own', ['n'], 60000], ['shared', ['b'], 100000], ['shared', ['w'], 10000]]);
+    // Another month has no plan of its own, so the wallet is back in the shared one.
+    expect(partsOf({ ...one.s, purses: one.s.purses!.map((p) => (p.wallet ? { ...p, budgets: { ...p.budgets, '2027-02': 0 }, plans: [] } : p)) }, '2027-02').find((p) => p.currency === 'BRL' && p.kind === 'shared')!.wallets).toEqual(['n', 'b']);
+  });
+  it('a wallet that is left out takes its own part along, and not what is in no wallet yet', () => {
+    const b = run({ out: ['b'] }), n = run({ out: ['n'], own: OWN, noShared: true, total: { budget: 700000, cats: { Groceries: 200000 } } }), m = run({ out: ['main'] });
+    expect([b.balance, b.used, b.limit, b.rows, b.c('Transportation')]).toEqual([818200, 295800, 554000, [8, 2], [30000, 0, 0]]);
+    expect([n.balance, n.used, n.limit, n.rows, n.c('Groceries')]).toEqual([733200, 270800, 640000, [8, 2], [150000, 70800, 70000]]);
+    expect([m.balance, m.used, m.limit, m.rows]).toEqual([228200, 75800, 154000, [5, 2]]);
+  });
+  it('a split income keeps only what the shown wallets got', () => {
+    const s = sample();
+    s.txs = [T('1', 'main', '2027-01-05', 'Salary', 'Salary', 800000, { sent: 300000 }), T('2', 'main', '2027-01-05', 'To Nubank', 'Transfer', -300000, { transfer: true, move: 'x', unlisted: 'leg', partOf: '1' }), T('3', 'n', '2027-01-05', 'From Itaú', 'Transfer', 300000, { transfer: true, move: 'x' })];
+    const rows = (out: string) => january(allWallets(s, today, new Set([out])).data).map((t) => [t.title, t.cents, Math.round(t.after), !!t.transfer]);
+    expect(rows('n')).toEqual([['Salary', 500000, 654000, false]]);
+    expect(rows('main')).toEqual([['Salary', 300000, 404000, false]]);
   });
 });

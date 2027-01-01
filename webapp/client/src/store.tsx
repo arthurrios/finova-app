@@ -47,8 +47,11 @@ function useStoreValue(me: Me, source: Source) {
   const viewKey = `view-${!real ? 'sample' : real.place.kind === 'group' ? real.place.record.group : real.place.space.id}`;
   const [view, chooseView] = useState(() => localStorage.getItem(viewKey) ?? 'main');
   const setView = useCallback((v: string) => { localStorage.setItem(viewKey, v); chooseView(v); }, [viewKey]);
-  const [skip, chooseSkip] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-skip`) ?? '[]') as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } });
-  const setSkip = useCallback((v: string[]) => { localStorage.setItem(`${viewKey}-skip`, JSON.stringify(v)); chooseSkip(v); }, [viewKey]);
+  // The choice for Personal is saved with the data. In a group it stays on this computer: a group's data is for everyone in it.
+  const shared = can && real?.place.kind !== 'group';
+  const [local, chooseSkip] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-skip`) ?? '[]') as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } });
+  const keepSkip = useCallback((v: string[]) => { localStorage.setItem(`${viewKey}-skip`, JSON.stringify(v)); chooseSkip(v); }, [viewKey]);
+  const skip = useMemo(() => (shared ? data.out ?? [] : local), [shared, data.out, local]);
   const [hide, setHide] = useState(() => localStorage.getItem('hide') === '1');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') ?? 'system');
 
@@ -136,6 +139,7 @@ function useStoreValue(me: Me, source: Source) {
         return write.transfer(main.currency, w, out, out ? sent : received, out ? received : sent, date, digits);
       });
     },
+    setSkip(ids: string[]) { if (shared) change('Saved', (d) => ({ ...d, out: ids }), () => write.leaveOut(ids)); else keepSkip(ids); },
     addWallet(w: write.WalletForm) { change(`${w.name} was added`, (d) => ({ ...d, wallets: [...d.wallets, { id: crypto.randomUUID(), name: w.name, currency: w.currency, opening: w.opening }] }), (g) => write.addWallet(g, w)); },
     editWallet(id: string, to: { name: string; opening: number }) { change('Saved', (d) => ({ ...d, wallets: d.wallets.map((w) => (w.id === id ? { ...w, ...to } : w)) }), (g) => write.editWallet(g, id, to)); },
     nameMain(name: string) { change('Saved', (d) => ({ ...d, wallets: d.wallets.map((w) => (w.main ? { ...w, name: name || 'Main' } : w)) }), () => write.nameMain(name)); },
@@ -145,7 +149,7 @@ function useStoreValue(me: Me, source: Source) {
       try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency, saver.member?.group).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
     },
     reset() { change('Made-up data is back to the start', () => sample(today), () => []); },
-  }), [change, first, today, saver, real]);
+  }), [change, first, today, saver, real, shared, keepSkip]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const leave = source.leave && (async (close: boolean) => {
@@ -155,7 +159,7 @@ function useStoreValue(me: Me, source: Source) {
   });
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
-  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, setSkip, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, skipShared: shared, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

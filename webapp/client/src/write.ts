@@ -218,6 +218,26 @@ export function setBudget(g: Ground, m: Month, cents: number): Change[] {
   return [old ? change('budgets', old[0], { amount: cents }) : make('budgets', derived(`budget|${g.space}|${g.group ?? ''}|${yyyymm(m)}`), { month_date: monthValue(m), amount: cents })];
 }
 
+/** Where a plan that is not Main's is kept: the total ("all"), a wallet's own ("wallet:<id>"), or what a currency shares. */
+export const planKey = (p: { currency: string; wallet?: string; total?: boolean }) => (p.total ? 'all' : p.wallet ? `wallet:${p.wallet}` : p.currency);
+
+/** From this month on, until another amount is set. 0 ends it. WalletBudgets.setBudget. */
+export function setPlanBudget(g: Ground, plan: string, m: Month, cents: number): Change[] {
+  const old = [...(g.tables.currency_budgets ?? [])].find(([, r]) => str(r.currency) === plan && monthFrom(r.month_date) === m);
+  return [old ? change('currency_budgets', old[0], { amount: cents }) : make('currency_budgets', derived(`currencybudget|${g.group ? `group:${g.group}` : g.space}|${plan}|${yyyymm(m)}`), { currency: plan, month_date: monthValue(m), amount: cents, created_at: seconds() })];
+}
+
+/** `cents` null takes it away. `later`: one row that goes on from this month. If not, a row for this month only, which wins over one that goes on. */
+export function setPlanAllocation(g: Ground, plan: string, m: Month, cat: string, cents: number | null, later: boolean): Change[] {
+  const key = g.keyOf(cat), T = 'currency_budget_allocations', on = (r: Row) => r.is_recurring == null || yes(r.is_recurring);
+  const all = [...(g.tables[T] ?? [])].filter(([, r]) => str(r.currency) === plan && str(r.category_key).replace(/^category\./, '') === key).map(([id, r]) => ({ id, r, m: monthFrom(r.month_date) }));
+  const here = all.filter((a) => a.m === m && on(a.r) === later), out = all.filter((a) => later && (a.m > m || (a.m === m && !on(a.r)))).map((a) => gone(T, a.id));
+  // Taken away while an earlier row still goes on: a zero stops it. Nothing goes on: the row can go.
+  const goesOn = all.some((a) => on(a.r) && (later ? a.m < m : a.m <= m));
+  if (cents == null && !goesOn) return [...out, ...here.map((a) => gone(T, a.id))];
+  return [...out, ...(here.length ? here.map((a) => change(T, a.id, { allocated_amount: cents ?? 0 })) : [make(T, fresh(), { currency: plan, category_key: key, month_date: monthValue(m), allocated_amount: cents ?? 0, is_recurring: later, created_at: seconds() })])];
+}
+
 export function addCard(g: Ground, c: Card): Change[] {
   const others = [...(g.tables.credit_cards ?? [])], main = !!c.main || !others.length;
   return [...(main ? others.filter(([, r]) => yes(r.is_default)).map(([id]) => change('credit_cards', id, { is_default: false })) : []),
@@ -258,10 +278,14 @@ export function editWallet(g: Ground, id: string, to: { name: string; opening: n
 /** The wallet, all that is in it, and both sides of its transfers: the other side goes back as if they never happened. */
 export function deleteWallet(g: Ground, id: string): Change[] {
   const ids = [...(g.tables.wallet_entries ?? [])].filter(([, r]) => str(r.wallet_uuid) === id).map(([k]) => k);
-  return [...deleteTxs(g, ids, false), gone('wallets', id)];
+  const own = ['currency_budgets', 'currency_budget_allocations'].flatMap((t) => [...(g.tables[t] ?? [])].filter(([, r]) => str(r.currency) === `wallet:${id}`).map(([k]) => gone(t, k)));
+  return [...deleteTxs(g, ids, false), ...own, gone('wallets', id)];
 }
 /** The main balance has no row of its own, so its name is a setting. Empty: "Main" again. */
 export const nameMain = (name: string): Change[] => [make('settings', SETTING.mainName, { value: name.trim().slice(0, 40) })];
+
+/** Which wallets "All wallets" leaves out. It goes along to the person's phones. */
+export const leaveOut = (ids: string[]): Change[] => [make('settings', SETTING.walletsOut, { value: ids.join(',') })];
 
 /** What takes a list of changes back. A row that was made is deleted, a field that changed gets its old value. */
 export const reverse = (tables: Tables, changes: Change[]): Change[] => changes.map(({ t, id, v }) => {

@@ -7,7 +7,7 @@ import { iso, ledger, monthOf, type Card, type Data, type Month, type Purse, typ
 export interface Real { data: Data; currency: string; /** False: no device saved it, so it is a guess. */ currencyKnown: boolean; categories: { name: string; icon: string; tint?: number; /** What the phone calls it in its rows. */ key?: string }[]; counts: { transactions: number; cards: number; wallets: number }; /** A family group: its people, the owner first. */ people: Person[]; /** Who asks for money and waits for an answer. */ asks: Ask[] }
 
 /** DeterministicIdentity.v5("setting|<name>"): the same on every phone. */
-export const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC', mainName: '1BAB99CE-90BD-599A-A6CE-E496BD3E5ADF' };
+export const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC', mainName: '1BAB99CE-90BD-599A-A6CE-E496BD3E5ADF', walletsOut: '38579733-0FA1-5D5D-A1B4-E8DCB6676482' };
 /** BuiltInCategory, in its order. */
 const BUILT_IN = ['market', 'meals', 'gifts', 'salary', 'utilities', 'entertainment', 'transportation', 'healthcare', 'subscriptions', 'education', 'travel', 'groceries', 'insurance', 'savings', 'investments', 'taxes', 'loans', 'donations', 'miscellaneous', 'clothing', 'personalCare', 'homeMaintenance', 'communication', 'fitness', 'transfer', 'bankSlip', 'creditCard'];
 const BRAND: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', elo: 'Elo', hipercard: 'Hipercard', other: '' };
@@ -98,7 +98,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
       // Left out of spending, kept in the balance: wallet transfers and the debits that pay a statement.
       ...(str(r.wallet_transfer_uuid) || yes(r.is_statement_payment) ? { transfer: true } : {}),
       ...(lock ? { locked: lock } : {}), ...(str(r.fx_currency) ? { rated: true } : {}),
-      ...(unlisted ? { unlisted } : {}), ...(sign > 0 && sent.get(id) ? { sent: sent.get(id) } : {}), ...(paidEarly ? { early: true } : {}),
+      ...(unlisted ? { unlisted } : {}), ...(unlisted === 'leg' ? { partOf: splitOf.get(str(r.wallet_transfer_uuid)) } : {}), ...(sign > 0 && sent.get(id) ? { sent: sent.get(id) } : {}), ...(paidEarly ? { early: true } : {}),
       ...(card && part && parent && (head || full) ? { purchase: { date: head ? day(head.date) : date, cents: full ? sign * full : 0 } } : {}),
     });
   }
@@ -122,12 +122,17 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
 
   const rates: Record<string, number> = {}, rated: Record<string, number> = {};
   const open = new Map(wallets.map((w) => [w.id, w])), closed: Tx[] = [], purses = new Map<string, Purse>();
-  const purse = (c: unknown) => { const k = str(c).toUpperCase(); if (!purses.has(k)) purses.set(k, { currency: k, budgets: {}, plans: [] }); return purses.get(k)!; };
+  // "all" is the total for every wallet, "wallet:<id>" one wallet's own plan, and a currency what its wallets share.
+  const purse = (c: unknown) => {
+    const raw = str(c), own = raw.startsWith('wallet:') ? raw.slice(7) : undefined, k = own || raw === 'all' ? raw : raw.toUpperCase();
+    if (!purses.has(k)) purses.set(k, { currency: own ? str(tables.wallets?.get(own)?.currency).toUpperCase() : raw === 'all' ? currency : k, ...(own ? { wallet: own } : raw === 'all' ? { total: true } : {}), budgets: {}, plans: [] });
+    return purses.get(k)!;
+  };
   for (const [id, r] of entries) {
     const w = open.get(str(r.wallet_uuid));
     if (!w) {
       const old = tables.wallets?.get(str(r.wallet_uuid)), when = r.series_period == null ? monthOf(day(r.date)) : monthFrom(r.series_period);
-      if (old && str(r.kind) === 'expense') closed.push({ id, date: day(r.date), title: str(r.title), cat: cat(r.category), cents: -num(r.amount_minor), wallet: id, month: when, was: { cents: -num(r.amount_minor), cur: str(old.currency).toUpperCase() } });
+      if (old && str(r.kind) === 'expense') closed.push({ id, date: day(r.date), title: str(r.title), cat: cat(r.category), cents: -num(r.amount_minor), wallet: str(r.wallet_uuid), month: when, was: { cents: -num(r.amount_minor), cur: str(old.currency).toUpperCase() } });
       continue;
     }
     const kind = str(r.kind), move = kind === 'transfer_in' || kind === 'transfer_out', from = kind === 'transfer_in' ? sender.get(str(r.transfer_uuid)) : undefined;
@@ -153,7 +158,8 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   // Newest last, so it wins over an older one for the same month.
   for (const [, r] of rows('currency_budget_allocations').sort(([, a], [, b]) => num(a.created_at) - num(b.created_at))) purse(r.currency).plans.push({ month: monthFrom(r.month_date), cat: cat(r.category_key), cents: num(r.allocated_amount), on: r.is_recurring == null || yes(r.is_recurring) });
 
-  const data: Data = { ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
+  const out = group ? '' : str(tables.settings?.get(SETTING.walletsOut)?.value);
+  const data: Data = { ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
   // The balance starts from the adjusted amount and, on older accounts, only counts from a fixed month (BalanceHistoryStart).
   const start = group ? 0 : tables.settings?.get(SETTING.start)?.value;
   const from = typeof start === 'number' && start > 0 ? monthFrom(start) : '';

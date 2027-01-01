@@ -448,10 +448,10 @@ export function WalletWindow({ id }: { id?: string }) {
 export function ChooseWindow() {
   const s = useStore(), [out, setOut] = useState<ReadonlySet<string>>(s.skipped), left = s.data.wallets.length - out.size;
   const turn = (id: string) => setOut((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
-  const save = () => { if (!left) return; s.setSkip([...out]); s.setView('all'); s.close(); };
+  const save = () => { if (!left) return; s.setView('all'); if ([...out].join() !== [...s.skipped].join()) s.setSkip([...out]); s.close(); };
   return <Modal title="What “All wallets” counts" sub="Balance, transactions and budgets add up only these." onClose={s.close} onSubmit={save} width={440} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={!left}>Show {left === s.data.wallets.length ? 'all' : left || 'none'}</Button></>}>
     <div>{s.data.wallets.map((w) => <label key={w.id} className="li" style={{ cursor: 'pointer', paddingLeft: 0, paddingRight: 0 }}><Box n={currencyIcon(w.currency)} /><span className="tx"><b>{w.name}</b><span className="xs mut">{currencyName(w.currency)}</span></span><Switch label={w.name} on={!out.has(w.id)} onChange={() => turn(w.id)} /></label>)}</div>
     {!left && <p className="err" role="alert">Leave at least one wallet on.</p>}
-    <p className="xs mut">A new wallet counts from the start. This choice stays on this computer.</p>
+    <p className="xs mut">A new wallet counts from the start. {s.skipShared ? 'Your phones will follow this choice too, after their next update.' : 'In a family group this choice stays on this computer.'}</p>
   </Modal>;
 }
