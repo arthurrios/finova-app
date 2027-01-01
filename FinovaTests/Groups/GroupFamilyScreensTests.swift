@@ -192,7 +192,7 @@ final class GroupFamilyScreensTests: XCTestCase {
     // MARK: - An adult with their own money
 
     private func money(_ account: String) -> FamilyMoneyService {
-        let space = ActiveSpace(db: db, defaults: UserDefaults(suiteName: "GroupFamilyScreens-\(UUID().uuidString)")!,
+        let space = ActiveSpace(db: self.db, defaults: UserDefaults(suiteName: "GroupFamilyScreens-\(UUID().uuidString)")!,
                                 account: { account }, isHydrated: { _, _ in true })
         XCTAssertTrue(space.switchTo(.group(group)))
         UIDUserDefaultsManager.shared.currentUserUID = account
