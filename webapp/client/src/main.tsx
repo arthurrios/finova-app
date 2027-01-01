@@ -4,6 +4,7 @@ import './nituva.css';
 import { addMonths, dateLabel, monthLabel, monthName, monthOf, weekday } from './model';
 import { Door, placeId, type Opened, type Place, type Session } from './door';
 import { AllocationDetails, AllocationWindow, CardWindow, PayWindow, TransferWindow, TxDetails, TxWindow } from './parts';
+import { People } from './people';
 import { go, usePath } from './router';
 import { showCategories } from './sample';
 import { NAV, rememberFirst, Waiting } from './skeleton';
@@ -44,6 +45,7 @@ function App() {
   else if (path === '/cards') { const n = s.data.cards.filter((c) => !c.gone).length; sub = `${n} credit ${n === 1 ? 'card' : 'cards'}`; months = false; screen = <Cards />; if (!s.real) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'card' })}>Add card</Button>; }
   else if (path.startsWith('/cards/')) { title = statement ? `${statement.card.name} Statement` : 'Statement'; sub = statement ? `Due ${dateLabel(statement.due)}` : ''; back = '/cards'; months = false; screen = <StatementScreen id={path.slice(7)} />; }
   else if (inside(path, '/wallets')) { months = false; if (!s.real) end = <Button look="sm o" icon="arrow-right-left" onClick={() => s.open({ kind: 'transfer' })}>Transfer</Button>; if (path === '/wallets') { sub = `${s.data.wallets.length} ${s.data.wallets.length === 1 ? 'wallet' : 'wallets'}`; screen = <Wallets />; } else { title = wallet?.name ?? 'Wallet'; back = '/wallets'; screen = <WalletScreen id={path.slice(9)} />; } }
+  else if (path === '/people') { title = 'People'; sub = s.real?.place.kind === 'group' ? s.real.place.name : ''; screen = <People />; }
   else if (path === '/settings') { months = false; screen = <Settings logout={logout} />; }
   else { months = false; screen = <p className="mut">This page does not exist. <a className="lk" href="/">Go to Home</a></p>; }
 
@@ -72,7 +74,7 @@ function App() {
         <aside className="side">
           <a className="brand" href="/" aria-label="Nituva home" onClick={(e) => { e.preventDefault(); go('/'); }}><Mark /><span>Nituva</span></a>
           {!s.real && <button type="button" className="btn sm w" aria-expanded={adding} onClick={() => setAdding(true)}><Icon n="plus" s={18} w={2} /><span className="lb">New</span></button>}
-          <nav className="nav" aria-label="Main">{NAV.map((n) => link(...n))}</nav><span className="sp" />
+          <nav className="nav" aria-label="Main">{NAV.map((n) => link(...n))}{!!s.real?.people.length && link('/people', 'People', 'users')}</nav><span className="sp" />
           <nav className="nav" aria-label="Account">{link('/settings', 'Settings', 'settings')}</nav>
         </aside>
         <main className="main" ref={main}>

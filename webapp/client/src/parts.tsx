@@ -1,7 +1,8 @@
 // The parts the screens share: month card, budget ring, rows, windows.
 import { useRef, useState } from 'react';
-import { addMonths, budgetMonth, dailyBalance, dateLabel, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Tx } from './model';
+import { addMonths, budgetMonth, dailyBalance, dateLabel, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Missing, type Tx } from './model';
 import { CATEGORIES, EUR_RATE, INCOME_CATEGORIES, TINTS } from './sample';
+import { divided, seesAll, type Link, type Log, type Person } from './family';
 import { useTween } from './motion';
 import { FREE, hover, pin, sliceAt, tagKey, usePick, useUnpin, type Slice } from './pick';
 import { useStore } from './store';
@@ -137,6 +138,36 @@ export function useSlice(cat: string) {
 }
 
 export const openRow = (t: Tx, open: ReturnType<typeof useStore>['open']) => (t.statement ? go(`/cards/${t.statement}`) : open({ kind: 'details', id: t.id }));
+/** A member's photo, or the first letters of their name. */
+export const Face = ({ p, s = 32 }: { p?: Person; s?: number }) => (p?.photo ? <img className={`av ${p.gone ? 'off' : ''}`} src={p.photo} width={s} height={s} alt="" /> : <span className={`ini ${!p || p.gone ? 'off' : ''}`} aria-hidden style={{ width: s, height: s, fontSize: Math.max(8, Math.round(s * 0.38)) }}>{p?.initials ?? '?'}</span>);
+export const usePeople = () => { const { real, me } = useStore(), people = real?.people ?? [], self = people.find((p) => p.id === me.id); return { people, /** Whether this login may see how the group is set up. */ all: !self || seesAll(self), find: (id?: string) => people.find((p) => p.id === id), /** How a sentence starts with this person. */ who: (id?: string) => (id && id === me.id ? 'You' : people.find((p) => p.id === id)?.name ?? (id ? 'Former member' : 'Someone')) }; };
+/** Who added a row of a family group: only the face, the name is in the details. */
+export function By({ t, s = 18 }: { t: Tx; s?: number }) {
+  const { people, find, who } = usePeople();
+  return people.length && t.log?.by ? <span style={{ flex: 'none', display: 'inline-flex' }} title={`Added by ${who(t.log.by)}`}><Face p={find(t.log.by)} s={s} /><span className="sr">Added by {who(t.log.by)}, </span></span> : null;
+}
+const moment = (t: number) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+/** Who added a row of a family group, and who changed what. */
+function InGroup({ log }: { log?: Log }) {
+  const { people, find, who } = usePeople();
+  const [all, setAll] = useState(false);
+  if (!log || !people.length) return null;
+  const line = (key: string, id: string | undefined, text: string, at?: number) => <li key={key}><Face p={find(id)} /><div className="sp"><b>{text}</b>{at && <div className="xs mut">{moment(at)}</div>}</div></li>;
+  return <section className="card" style={{ background: 'var(--surface)', flex: 'none' }}><div className="ch"><h2 className="cap">In the group</h2><span className="sp" />{log.changes.length > 0 && <button type="button" className="lk" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Hide changes' : `Show changes (${log.changes.length})`}</button>}</div>
+    <ul className="steps">{line('made', log.by, log.by ? `Added by ${who(log.by) === 'You' ? 'you' : who(log.by)}` : 'Added before the group kept who adds', log.at)}{all && [...log.changes].reverse().map((c, k) => line(String(k), c.by, c.text ? `${who(c.by)} changed ${c.text}` : `${who(c.by)} brought it back`, c.at))}</ul>
+    {all && <p className="xs mut" style={{ padding: '0 20px 16px' }}>Shows the last change of each detail.</p>}</section>;
+}
+/** A person's limit, with what is used and left. */
+export function Limit({ icon, name, limit, used, go }: { icon: string; name: string; limit: number; used: number; go?: () => void }) {
+  const inside = <><Box n={icon} /><span className="tx"><b>{name}</b><span className="xs mut v n">{cash(used)} / {cash(limit)}</span><Bar part={limit ? used / limit : used ? 2 : 0} /></span><span className="col" style={{ alignItems: 'flex-end' }}><Money c={Math.abs(limit - used)} /><span className="xs mut">{used > limit ? 'over' : 'left'}</span></span></>;
+  return go ? <button type="button" className="li" onClick={go}>{inside}</button> : <div className="li">{inside}</div>;
+}
+/** A repeating expense whose category has no allocation in the month. */
+export function MissingRow({ m }: { m: Missing }) {
+  const s = useStore();
+  return <button type="button" className="li" onClick={() => s.open(s.real ? { kind: 'details', id: m.id } : { kind: 'allocation', cat: m.cat })}><Box {...look(m.cat)} off /><span className="tx"><b>{m.title}</b><span className="xs mut">No allocation · {m.every}</span></span><Money c={m.cents} /></button>;
+}
+
 export function TxRow({ t, full, cur }: { t: Tx; full?: boolean; cur?: string }) {
   const { open, plan, statements } = useStore();
   const count = t.statement ? statements.find((s) => s.id === t.statement)?.txs.length : 0;
@@ -144,8 +175,9 @@ export function TxRow({ t, full, cur }: { t: Tx; full?: boolean; cur?: string })
   return (
     <button type="button" className="li" onClick={() => openRow(t, open)}>
       <Box {...look(t.cat, t.transfer)} off={off} />
-      <span className="tx"><b>{t.title}</b><span className="xs mut">{full ? dateLabel(t.date) : dayOf(t.date)}{count ? ` · ${count} transactions` : ''}</span></span>
-      {t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}
+      <span className="tx"><b>{t.title}</b><span className="xs mut by"><By t={t} /><span>{full ? dateLabel(t.date) : dayOf(t.date)}{count ? ` · ${count} transactions` : ''}</span></span></span>
+      {t.fx && <span className="xs mut v n hide-s" title={`Received in ${t.fx.cur}`}>{cash(t.fx.cents, t.fx.cur)}</span>}
+      {t.repeats && <span className="mut" title={t.every ?? 'Repeats'}><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}
       <Money c={t.cents} cur={cur} /><Arrow up={t.cents > 0} />
     </button>
   );
@@ -213,6 +245,13 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
   );
 }
 
+/** Money between Personal and a family group: the two sides are one transfer. */
+function LinkNote({ link }: { link: Link }) {
+  const { real, places } = useStore(), { find } = usePeople();
+  const group = real?.place.kind === 'group' ? real.place.name : places.find((p) => p.kind === 'group' && p.record.group === link.groupId)?.name ?? 'a family group';
+  return <div className="bn m lines" style={{ flex: 'none' }}><span className="acc"><Icon n="arrow-right-left" /></span><span>{link.note && <b style={{ display: 'block' }}>{link.note}</b>}{link.waiting && <span style={{ display: 'block' }}>{find(link.to)?.name ?? 'This person'} has not added it to Personal yet.</span>}Linked between Personal and {group}. On the phone, a change on one side changes the other.</span></div>;
+}
+
 export function TxDetails({ id }: { id: string }) {
   const s = useStore();
   const [asking, setAsking] = useState(false);
@@ -233,8 +272,10 @@ export function TxDetails({ id }: { id: string }) {
         : <><Button look="sm r" icon="trash-2" onClick={() => (t.whole ? remove(later.map((x) => x.id), `“${t.title}” was deleted`) : later.length > 1 ? setAsking(true) : remove([t.id], `“${t.title}” was deleted`))}>Delete</Button><span className="sp" />{!t.transfer && !t.whole && <Button look="sm" icon="pencil" onClick={() => s.open({ kind: 'tx', edit: t })}>Edit</Button>}</>}>
       <div className="row"><Box big {...look(t.cat, t.transfer)} /><div className="sp"><b className="t-md">{t.title}</b><p className="mut">{t.transfer ? 'Transfer' : t.cat}</p></div><span className="pill">{t.installment || t.whole ? 'Installments' : t.repeats ? 'Recurring' : 'Normal'}</span></div>
       <div className="t-lg row g8"><Money roll c={t.cents} cur={wallet.currency} /><Arrow up={t.cents > 0} s={20} /></div>
-      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Date', dateLabel(t.date)], ['Type', t.transfer ? 'Transfer' : t.cents > 0 ? 'Income' : 'Expense'], ['Payment method', card ? card.name : 'Cash / Debit'], ...(t.installment ? [['Installment', `${t.installment[0]} of ${t.installment[1]}`] as [string, string]] : []), ...(t.whole ? [['Installments', `${t.whole}x`] as [string, string]] : []), ...(t.early ? [['Status', 'Paid early, not counted again'] as [string, string]] : []), ...(t.sent ? [['Sent to other wallets', cash(t.sent)], ['Stayed here', cash(Math.max(0, t.cents - t.sent))]] as [string, string][] : []), ...(due ? [['Statement due', dateLabel(due)] as [string, string]] : []), ['Wallet', `${wallet.name} · ${wallet.currency}`]]} /></div>
+      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Date', dateLabel(t.date)], ['Type', t.transfer ? 'Transfer' : t.cents > 0 ? 'Income' : 'Expense'], ['Payment method', card ? card.name : 'Cash / Debit'], ...(t.every ? [['Repeats', t.every] as [string, string]] : []), ...(t.fx ? [['Received in', `${cash(t.fx.cents, t.fx.cur)} ${t.fx.cur}`], [t.fx.typed ? 'Rate received' : 'Rate', t.fx.rate ? `${sign(t.fx.cur)}1 = ${sign()}${t.fx.rate.toFixed(4)}` : 'Follows the market until payday'], ...(t.fx.typed ? [['Final value', 'Typed by hand, rates do not change it']] : [])] as [string, string][] : []), ...(t.installment ? [['Installment', `${t.installment[0]} of ${t.installment[1]}`] as [string, string]] : []), ...(t.whole ? [['Installments', `${t.whole}x`] as [string, string]] : []), ...(t.early ? [['Status', 'Paid early, not counted again'] as [string, string]] : []), ...(t.sent ? [['Sent to other wallets', cash(t.sent)], ['Stayed here', cash(Math.max(0, t.cents - t.sent))]] as [string, string][] : []), ...(due ? [['Statement due', dateLabel(due)] as [string, string]] : []), ['Wallet', `${wallet.name} · ${wallet.currency}`]]} /></div>
       {a && t.cents < 0 && <button type="button" className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface)' }} onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><span className="row"><b className="sp">{a.cat} allocation</b><span className="v">{cash(a.planned - a.used)} {a.used > a.planned ? 'over' : 'left'}</span></span><Bar part={a.planned ? a.used / a.planned : 2} /><span className="xs mut v n">{cash(a.used)} of {cash(a.planned)} used in {monthName(s.month)}</span></button>}
+      {t.link && <LinkNote link={t.link} />}
+      <InGroup log={t.log} />
     </Drawer>
   );
 }
@@ -275,13 +316,16 @@ export function AllocationDetails({ cat }: { cat: string }) {
   const jump = (k: number) => (order[at + k] ? () => s.open({ kind: 'allocationDetails', cat: order[at + k] }) : undefined);
   const mine = txs.filter((t) => budgetMonth(t) === s.month).sort((x, y) => y.date.localeCompare(x.date));
   const part = a.planned ? a.used / a.planned : 2;
+  const about = s.data.about?.[s.month]?.[cat], { people, all } = usePeople(), parts = all ? divided(s.data, people, s.month, cat) : [];
   return (
     <Drawer title={`${cat} Budget`} onClose={s.close} step={[jump(-1), jump(1)]} foot={s.real ? undefined : <><Button look="sm r" onClick={() => { s.setAllocation(s.month, cat, null, false); s.close(); }}>Delete</Button><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'allocation', cat })}>Edit Allocation</Button></>}>
-      <div className="row"><Box big {...look(cat)} /><div className="sp"><b className="t-md">{cat}</b>{s.data.tags.length > 0 && <div className="row mut" style={{ gap: 6 }}><span className="dot" style={{ background: tag.color }} />{tag.name}</div>}</div>{part >= 0.75 && <span className={`pill ${part > 1 ? 'r' : 'a'}`}>{part > 1 ? 'Over' : 'Near'}</span>}</div>
+      <div className="row"><Box big {...look(cat)} /><div className="sp"><b className="t-md">{cat}</b>{s.data.tags.length > 0 && <div className="row mut" style={{ gap: 6 }}><span className="dot" style={{ background: tag.color }} />{tag.name}</div>}{about?.every && <div className="row mut" style={{ gap: 6 }}><Icon n="reload" s={14} />{about.every}</div>}</div>{part >= 0.75 && <span className={`pill ${part > 1 ? 'r' : 'a'}`}>{part > 1 ? 'Over' : 'Near'}</span>}</div>
       <div><div className="mut xs">{a.used > a.planned ? 'Over by' : 'Remaining'}</div><div className="t-lg"><Money c={a.planned - a.used} /></div></div>
       <div><Bar part={part} /><div className="row xs mut" style={{ marginTop: 6 }}><span className="v n">Used {cash(a.used)}</span><span className="sp" /><span className="v n">Allocated {cash(a.planned)}</span></div></div>
+      {parts.length > 0 && <div style={{ flex: 'none' }}><Panel title="Divided between people">{parts.map((x) => <div className="li" key={x.person?.id ?? 'rest'}>{x.person ? <Face p={x.person} s={40} /> : <Box n="users" off />}<span className="tx"><b>{x.person?.first ?? 'Everyone else'}</b><span className="xs mut v n">{cash(x.used)} / {cash(x.limit)}</span></span><Money c={x.limit - x.used} /><Arrow up={x.limit >= x.used} /></div>)}</Panel></div>}
       <div style={{ flex: 'none' }}><Panel title="Transactions" n={mine.length}>{mine.length ? mine.map((t) => <TxRow key={t.id} t={t} />) : <p className="mut pad">Nothing spent yet.</p>}</Panel></div>
       <div style={{ flex: 'none' }}><Panel title="Last months"><div className="pad" style={{ display: 'flex', gap: 12 }}>{history.map((h) => <div key={h.m} style={{ flex: 1, textAlign: 'center' }} title={`${cash(h.used)}`}><div style={{ height: 72, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max((h.used / top) * 100, 2)}%`, borderRadius: '4px 4px 0 0', background: h.used > h.planned ? 'var(--red)' : 'var(--mag)' }} /></div><span className="xs mut">{monthShort(h.m)}</span></div>)}</div></Panel></div>
+      <InGroup log={about?.log} />
     </Drawer>
   );
 }

@@ -1,6 +1,8 @@
 // The rules of the app with no screen in them: months, card statements, balances, allocations.
 // Money is always whole cents, like in the app's database. Dates are text, YYYY-MM-DD.
 
+import type { Link, Log } from './family';
+
 export type Month = string; // YYYY-MM
 export interface Tx {
   id: string; date: string; title: string; cat: string;
@@ -32,6 +34,14 @@ export interface Tx {
   whole?: number;
   /** An installment that was paid early: shown, never counted. */
   early?: boolean;
+  /** How often it repeats, in words. Real data only. */
+  every?: string;
+  /** In a family group: who added it, and who changed what. */
+  log?: Log;
+  /** One side of money moved between Personal and a family group. Unlike `transfer`, it counts. */
+  link?: Link;
+  /** Received in another currency. `cents` is always in the wallet's own. */
+  fx?: { cur: string; cents: number; rate?: number; /** The value was typed, so no rate changes it. */ typed: boolean };
 }
 export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean; /** Deleted, but its statements still count. */ gone?: boolean }
 export interface Wallet { id: string; name: string; currency: string; opening: number; main?: boolean }
@@ -48,6 +58,8 @@ export interface Data {
   rates: Record<string, number>;
   /** Real data: installments paid early. Only for the lists. */
   early?: Tx[];
+  /** Real data: how an allocation repeats, and who made it. By month and category. */
+  about?: Record<Month, Record<string, { every?: string; log?: Log }>>;
 }
 export const budgetMonth = (t: Tx): Month => t.month ?? monthOf(t.date);
 
@@ -198,6 +210,19 @@ export function plan(data: Data, month: Month, wallet: string) {
   const budget = data.budgets[month] ?? 0;
   const allocated = sum(allocations.map((a) => a.planned));
   return { allocations, outside, budget, allocated, unallocated: budget - allocated, /** Dated in this month. */ used, /** Planned in this month. */ spent: sum(Object.values(spent)) };
+}
+
+export interface Missing { key: string; id: string; title: string; cat: string; every: string; cents: number }
+/** Repeating and installment expenses of this month or a later one whose category has no allocation (BudgetAllocationService.missingAllocations). */
+export function missing(data: Data, month: Month, today: string, wallet: string): Missing[] {
+  if (month < monthOf(today)) return [];
+  const planned = data.allocations[month] ?? {}, found = new Map<string, Missing & { date: string }>();
+  for (const t of data.txs) {
+    if (t.cents >= 0 || t.transfer || t.wallet !== wallet || budgetMonth(t) !== month || t.cat in planned || t.cat === 'Credit Card' || !(t.repeats || t.installment)) continue;
+    const key = `${t.series ?? t.id}|${t.cat}`, old = found.get(key), first = !old || t.date < old.date ? t : undefined;
+    found.set(key, { key, cat: t.cat, cents: (old?.cents ?? 0) - t.cents, ...(first ? { id: t.id, title: t.title, date: t.date, every: t.installment ? 'Installments' : t.every ?? 'Every month' } : { id: old!.id, title: old!.title, date: old!.date, every: old!.every }) });
+  }
+  return [...found.values()].sort((a, b) => b.cents - a.cents || a.title.localeCompare(b.title));
 }
 
 export interface Filter { type: 'all' | 'income' | 'expense'; cat: string; method: 'all' | 'cash' | 'card'; repeats: boolean; installments: boolean; unplanned: boolean; text: string }

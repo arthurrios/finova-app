@@ -1,8 +1,9 @@
 // One function per screen.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AllocationRow, useSlice, CardFace, catIcon, look, openRow, TxRow, useTagOf, MonthCard, BudgetCard } from './parts';
-import { addMonths, dateLabel, dayOf, ledger, listed, matches, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, sumListed, type Filter, type Month } from './model';
+import { AllocationRow, useSlice, CardFace, catIcon, look, openRow, TxRow, By, MissingRow, useTagOf, MonthCard, BudgetCard } from './parts';
+import { addMonths, dateLabel, dayOf, ledger, listed, matches, missing, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, sumListed, type Filter, type Month } from './model';
 import { placeId } from './door';
+import { PeopleCard, WaitingPanel } from './people';
 import { usePick } from './pick';
 import { go } from './router';
 import { CATEGORIES } from './sample';
@@ -44,6 +45,7 @@ export function Home() {
   const allocations = s.plan.allocations.filter((a) => tag == null || tagOf(a.cat).id === tag);
   // A slice chosen in the ring puts its row on top, right below the ring.
   const { pinned } = usePick(), chosen = s.plan.allocations.find((a) => a.cat === pinned), shown = (chosen ? [chosen, ...allocations.filter((a) => a !== chosen)] : allocations).slice(0, 7);
+  const without = tag == null ? missing(s.data, s.month, s.today, s.main.id) : [];
   const history = useHistory(addMonths(monthOf(s.today), -1), 6).filter((h) => h.budget);
   const good = history.filter((h) => h.used <= h.budget).length, used = history.map((h) => h.used), top = Math.max(...used, 1);
   return <>
@@ -55,9 +57,10 @@ export function Home() {
         {list.slice(0, 10).map((t) => <TxRow key={t.id} t={t} />)}{!list.length && <Empty>{show === 'next' ? 'Nothing else is coming up this month.' : 'No transactions here yet.'}</Empty>}
       </Panel>
       <div className="col g20">
+        <WaitingPanel /><PeopleCard />
         <Panel title="Allocations" n={s.plan.allocations.length} end={<>{s.data.tags.length > 0 && <Link to="/budgets/tags">Tags</Link>}<Link to="/budgets">See all</Link></>}>
           <div className="row g8 wrap" style={{ padding: '12px 20px', borderBottom: '1px solid var(--g300)', display: s.data.tags.length ? undefined : 'none' }}>{[...sums].map(([id, t]) => <button key={id} type="button" className={`chip ${tag === id ? 'on' : ''}`} aria-pressed={tag === id} onClick={() => setTag(tag === id ? null : id)}><span className="dot" style={{ background: t.color }} />{t.name}<b className="v">{short(t.sum)}</b></button>)}</div>
-          {shown.map((a) => <AllocationRow key={a.cat} a={a} />)}{!shown.length && <Empty>No allocations in {monthName(s.month)}.</Empty>}
+          {shown.map((a) => <AllocationRow key={a.cat} a={a} />)}{without.slice(0, 4).map((m) => <MissingRow key={m.key} m={m} />)}{without.length > 4 && <div className="li"><Link to="/budgets">{without.length - 4} more without an allocation</Link></div>}{!shown.length && !without.length && <Empty>No allocations in {monthName(s.month)}.</Empty>}
         </Panel>
         {history.length > 0 && <Link className="card pad row g16 hist" to="/budgets/history"><div><h2 className="cap">Budget history</h2><p className="t-md" style={{ marginTop: 6 }}>{good} of {history.length} months on plan</p><p className="mut">You usually spend between <span className="v n">{short(Math.min(...used))}</span> and <span className="v n">{short(Math.max(...used))}</span>.</p></div>
           <div className="row" style={{ alignItems: 'flex-end', gap: 8 }}>{history.map((h) => <div key={h.m} className="col" style={{ alignItems: 'center', gap: 4 }}><div style={{ width: 22, height: (h.used / top) * 52, borderRadius: '4px 4px 0 0', background: h.used > h.budget ? 'var(--red)' : 'var(--mag)' }} /><span className="xs mut">{monthShort(h.m)[0]}</span></div>)}</div><span className="mut"><Icon n="chevron-right" s={18} /></span></Link>}
@@ -107,10 +110,10 @@ export function Transactions({ text, setText }: { text: string; setText: (t: str
         <div className="row"><div className="sp"><div className="xs mut">Filtered total</div><Money c={sum(list)} className={sum(list) < 0 ? 'rd' : 'gr'} /></div><Button look="sm" onClick={() => setAsking(false)}>Done</Button></div></Popover>}
     </div>
     {!list.length ? <div className="card"><Empty>{filtered ? 'Nothing matches these filters.' : `No transactions in ${monthName(s.month)} yet.`}</Empty></div> : <>
-      <div className="card scr hide-s" style={{ flex: 'none' }}><table className="tb" style={{ minWidth: 720 }}><thead><tr><th style={{ width: s.real ? 12 : 40 }}>{!s.real && <Check label="Select all" on={can.length > 0 && can.every((t) => picked.has(t.id))} onChange={(on) => setPicked(new Set(on ? can.map((t) => t.id) : []))} />}</th><th scope="col" style={{ width: 88 }}>Day</th><th scope="col">Transaction</th><th scope="col" className="hide-m">Category</th><th scope="col" className="r">Amount</th>{!filtered && <th scope="col" className="r">Balance after</th>}</tr></thead>
-        <tbody>{list.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{!s.real && !t.statement && !t.transfer && !t.whole && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}>{monthShort(s.month)} {dayOf(t.date)}</td>
+      <div className="card scr hide-s" style={{ flex: 'none' }}><table className="tb" style={{ minWidth: 720 }}><thead><tr><th style={{ width: s.real ? 12 : 40 }}>{!s.real && <Check label="Select all" on={can.length > 0 && can.every((t) => picked.has(t.id))} onChange={(on) => setPicked(new Set(on ? can.map((t) => t.id) : []))} />}</th><th scope="col" style={{ width: s.real?.people.length ? 120 : 88 }}>Day</th><th scope="col">Transaction</th><th scope="col" className="hide-m">Category</th><th scope="col" className="r">Amount</th>{!filtered && <th scope="col" className="r">Balance after</th>}</tr></thead>
+        <tbody>{list.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{!s.real && !t.statement && !t.transfer && !t.whole && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}><span className="row g8">{!!s.real?.people.length && <span style={{ width: 24, display: 'inline-flex' }}><By t={t} s={24} /></span>}<span>{monthShort(s.month)} {dayOf(t.date)}</span></span></td>
           <td><div className="row"><Box {...look(t.cat, t.transfer)} off={t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned)} /><button type="button" className="b" style={{ textAlign: 'left' }}>{t.title}</button>{t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}</div></td>
-          <td className="mut hide-m">{t.transfer ? 'Transfer' : t.cat}{t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned) && <span className="xs"> (no allocation)</span>}</td><td className="r"><span className="row g8" style={{ justifyContent: 'flex-end' }}><Money c={t.cents} /><Arrow up={t.cents > 0} /></span></td>{!filtered && <td className="r mut">{t.card ? <span className="xs">On the card</span> : <Money c={t.after} className="n" sign />}</td>}</tr>)}</tbody></table></div>
+          <td className="mut hide-m">{t.transfer ? 'Transfer' : t.cat}{t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned) && <span className="xs"> (no allocation)</span>}</td><td className="r"><span className="row g8" style={{ justifyContent: 'flex-end' }}>{t.fx && <span className="xs mut v n" title={`Received in ${t.fx.cur}`}>{cash(t.fx.cents, t.fx.cur)}</span>}<Money c={t.cents} /><Arrow up={t.cents > 0} /></span></td>{!filtered && <td className="r mut">{t.card ? <span className="xs">On the card</span> : <Money c={t.after} className="n" sign />}</td>}</tr>)}</tbody></table></div>
       <div className="card only-s" style={{ flexDirection: 'column', flex: 'none' }}>{list.map((t) => <TxRow key={t.id} t={t} />)}</div></>}
   </>;
 }
@@ -130,10 +133,12 @@ function Plan() {
   const tagOf = useTagOf();
   const groups = [...s.data.tags, { id: '', name: s.data.tags.length ? 'Untagged' : 'Allocations', color: '#7E807E' }].map((g) => ({ ...g, list: s.plan.allocations.filter((a) => tagOf(a.cat).id === g.id) })).filter((g) => g.list.length);
   const sum = (x: number[]) => x.reduce((a, b) => a + b, 0);
+  // Repeating expenses without an allocation have their own list. A category they cover in full is not said twice.
+  const without = missing(s.data, s.month, s.today, s.main.id), outside = s.plan.outside.filter((o) => sum(without.filter((m) => m.cat === o.cat).map((m) => m.cents)) < o.used);
   return <div className="cols mr"><div className="col g20">{groups.map((g) => <section className="card" key={g.name}><div className="ch"><span className="dot" style={{ background: g.color }} /><h2 className="cap">{g.name}</h2><span className="count">{g.list.length}</span><span className="sp" /><span className="xs mut v n">{cash(sum(g.list.map((a) => a.used)))} / {cash(sum(g.list.map((a) => a.planned)))}</span></div>
-    {g.list.map((a) => <PlanRow key={a.cat} cat={a.cat}><Box {...look(a.cat)} /><span className="tx" style={{ flex: '1 0 130px' }}><b>{a.cat}</b><span className="xs mut only-s v n">{cash(a.used)} / {cash(a.planned)}</span></span><span className="hide-s" style={{ flex: '0 1 200px', minWidth: 60 }}><Bar part={a.planned ? a.used / a.planned : 2} /></span><span className="xs mut v n hide-s" style={{ width: 140, textAlign: 'right' }}>{cash(a.used)} / {cash(a.planned)}</span><span style={{ minWidth: 96, textAlign: 'right' }}><Money c={a.planned - a.used} /></span><Arrow up={a.planned >= a.used} /></PlanRow>)}</section>)}
+    {g.list.map((a) => <PlanRow key={a.cat} cat={a.cat}><Box {...look(a.cat)} /><span className="tx" style={{ flex: '1 0 130px' }}><b>{a.cat}</b>{s.data.about?.[s.month]?.[a.cat]?.every && <span className="xs mut">{s.data.about[s.month][a.cat].every}</span>}<span className="xs mut only-s v n">{cash(a.used)} / {cash(a.planned)}</span></span><span className="hide-s" style={{ flex: '0 1 200px', minWidth: 60 }}><Bar part={a.planned ? a.used / a.planned : 2} /></span><span className="xs mut v n hide-s" style={{ width: 140, textAlign: 'right' }}>{cash(a.used)} / {cash(a.planned)}</span><span style={{ minWidth: 96, textAlign: 'right' }}><Money c={a.planned - a.used} /></span><Arrow up={a.planned >= a.used} /></PlanRow>)}</section>)}
     {!groups.length && <div className="card"><Empty>No allocations in {monthName(s.month)} yet.</Empty></div>}</div>
-    <div className="col g20"><BudgetCard />{s.plan.outside.length > 0 && <Panel title="Spent outside the plan" n={s.plan.outside.length} end={<Money c={sum(s.plan.outside.map((o) => o.used))} />}>{s.plan.outside.map((o) => <div className="li" key={o.cat}><Box {...look(o.cat)} off /><span className="tx"><b>{o.cat}</b><span className="xs mut">No allocation</span></span><Money c={o.used} />{!s.real && <button type="button" className="lk" onClick={() => s.open({ kind: 'allocation', cat: o.cat })}>Create</button>}</div>)}</Panel>}</div></div>;
+    <div className="col g20"><BudgetCard />{without.length > 0 && <Panel title="Repeating, no allocation" n={without.length} end={<Money c={sum(without.map((m) => m.cents))} />}>{without.map((m) => <MissingRow key={m.key} m={m} />)}</Panel>}{outside.length > 0 && <Panel title="Spent outside the plan" n={outside.length} end={<Money c={sum(outside.map((o) => o.used))} />}>{outside.map((o) => <div className="li" key={o.cat}><Box {...look(o.cat)} off /><span className="tx"><b>{o.cat}</b><span className="xs mut">No allocation</span></span><Money c={o.used} />{!s.real && <button type="button" className="lk" onClick={() => s.open({ kind: 'allocation', cat: o.cat })}>Create</button>}</div>)}</Panel>}</div></div>;
 }
 function History() {
   const s = useStore();
@@ -234,6 +239,7 @@ export function Settings({ logout }: { logout: () => void }) {
   const keys = [...(s.real ? [] : [['New transaction', 'N']]), ['Search', '/'], ['Previous and next month', ''], ['Hide values', 'H']];
   return <div className="col g20" style={{ maxWidth: 720 }}>
     <div className="card pad row"><span className="ini" style={{ width: 56, height: 56, fontSize: 28 }}>{s.me.name[0]?.toUpperCase()}</span><div className="sp" style={{ minWidth: 0 }}><b className="t-md">{s.me.name}</b><p className="mut" style={{ overflowWrap: 'anywhere' }}>{s.me.email} · signed in with Google</p></div></div>
+    <PeopleCard />
     {s.real ? <Panel title="Your data from Google Drive" end={<span className="pill m">Only viewing</span>}>
       <Facts rows={[['Showing', s.real.place.name], ['Read at', clock(s.real.readAt)], ['Last change sent by a phone', s.real.sentAt ? clock(new Date(s.real.sentAt)) : 'Unknown'], ['Transactions', s.real.counts.transactions.toLocaleString('en-US')], ['Currency', s.real.currencyKnown ? s.main.currency : `${s.main.currency} (no phone saved it, so this is a guess)`]]} />
       {s.real.missing > 0 && <p className="mut pad" style={{ paddingTop: 0 }}>{s.real.missing} {s.real.missing === 1 ? 'file' : 'files'} could not be read yet, so some changes may be missing.</p>}

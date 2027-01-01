@@ -186,3 +186,9 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 .dk .sk{background-image:linear-gradient(90deg,rgba(255,255,255,.09) 30%,rgba(255,255,255,.2) 50%,rgba(255,255,255,.09) 70%)}
 .sk.hole{width:170px;height:170px;border-radius:50%;mask:radial-gradient(circle,transparent 54px,#000 55px)}
 @keyframes shine{from{background-position:100% 0}to{background-position:0 0}}
+/* People of a family group */
+.ini.off{background:var(--g300);color:var(--g700)}.av.off{filter:grayscale(1)}.by{display:flex!important;align-items:center;gap:6px}
+.steps{list-style:none;padding:16px 20px;margin:0}.steps li{display:flex;gap:12px;position:relative;padding-bottom:16px}.steps li:last-child{padding-bottom:0}.steps li:not(:last-child)::before{content:'';position:absolute;left:15px;top:36px;bottom:4px;width:2px;border-radius:2px;background:var(--g300)}.steps b{font-weight:600;overflow-wrap:anywhere}.steps .sp{min-width:0}
+.faces{display:flex;gap:8px;overflow-x:auto;padding:4px;margin:-4px}.face{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:96px;max-width:140px;padding:12px 8px;border-radius:12px;border:1px solid transparent;flex:none}.face b{max-width:100%}.face:hover{background:var(--lowmag)}.face[aria-pressed=true]{background:var(--lowmag);border-color:var(--mag)}
+.stack{display:flex;flex:none}.stack>*{box-shadow:0 0 0 2px var(--g100)}.stack>*+*{margin-left:-10px}
+.li .tx .in-b{display:inline;font-weight:inherit}.li .tx .bar{margin-top:6px}

@@ -88,6 +88,10 @@ export async function readSpace(space: Space, token: string, onProgress: (done: 
   return merge(texts);
 }
 
+/** When, and on which phone, each field of a row was last written. Needed to say who changed what in a group. */
+const clocks = new WeakMap<Row, Record<string, string>>();
+export const clocksOf = (row: Row) => clocks.get(row) ?? {};
+
 /** Field by field, the newest clock wins. The same rule as SyncFieldMerge.swift. */
 export function merge(files: string[]): Tables {
   const tables: Record<string, Map<string, { v: Row; c: Record<string, string> }>> = {};
@@ -110,6 +114,6 @@ export function merge(files: string[]): Tables {
     }
   }
   const out: Tables = {};
-  for (const [t, rows] of Object.entries(tables)) out[t] = new Map([...rows].filter(([, r]) => r.v._deleted !== true).map(([id, r]) => [id, r.v]));
+  for (const [t, rows] of Object.entries(tables)) out[t] = new Map([...rows].filter(([, r]) => r.v._deleted !== true).map(([id, r]) => { clocks.set(r.v, r.c); return [id, r.v]; }));
   return out;
 }
