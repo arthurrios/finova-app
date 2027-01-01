@@ -610,6 +610,10 @@ extension AppFlowController: CoachMarkGuidesFlowDelegate, CoachMarkNavigating {
         navigationController?.popToViewController(dashboard, animated: true)
         dashboard.prepareForGuide()
     }
+
+    func guideDidEnd() {
+        navigationController?.viewControllers.compactMap { $0 as? DashboardViewController }.last?.guideDidEnd()
+    }
 }
 
 // MARK: - Budgets Flow

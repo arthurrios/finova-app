@@ -197,12 +197,18 @@ final class DashboardViewController: UIViewController {
 
     /// A guide started from Settings starts from the same place each time: this month, month face.
     /// View state only.
+    /// The account is only shown, not saved: `guideDidEnd` brings the person's own one back.
     func prepareForGuide() {
+        selectAccount(nil, animated: false)
         syncedViewModel.selectMonth(at: todayMonthIndex, animated: false)
         if isGlobalBudgetViewActive {
             isGlobalBudgetViewActive = false
             flipAllVisibleCellsToGlobalState()
         }
+    }
+
+    func guideDidEnd() {
+        if activeAccount != savedAccount { selectAccount(savedAccount, animated: false) }
     }
 
     /// Restores the budget view state for the currently visible cell if it was showing budget view

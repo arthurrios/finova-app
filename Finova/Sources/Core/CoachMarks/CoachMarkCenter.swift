@@ -8,8 +8,11 @@ import UIKit
 /// What the engine needs from navigation.
 protocol CoachMarkNavigating: AnyObject {
     var isDashboardOnTop: Bool { get }
-    /// Brings the dashboard to the front on the current month, for a guide started from Settings.
+    /// Brings the dashboard to the front on the current month and the main account: "+" and the gear
+    /// ask for a wallet first anywhere else. The person's own choice of account stays saved.
     func prepareDashboardForGuide()
+    /// The guide is over: back to the account the person had open.
+    func guideDidEnd()
 }
 
 /// Runs the guides: decides what starts, shows one mark at a time, and moves on when the user acts.
@@ -260,6 +263,7 @@ final class CoachMarkCenter {
     private func endSession(_ ending: Ending) {
         guard let finished = session else { return }
         session = nil
+        navigator?.guideDidEnd()
         stopTicking()
         fadeOut(removingWindow: true)
 

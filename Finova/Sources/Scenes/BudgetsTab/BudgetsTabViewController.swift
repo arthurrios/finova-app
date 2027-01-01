@@ -185,6 +185,8 @@ final class BudgetsTabViewController: UIViewController {
         var target = items.contains(saved) ? saved : (items.first ?? .currency(mainCurrency))
         // Subscriptions (2.0): "All currencies" is Plus. Free opens on the main currency.
         if target == .all, !allCurrenciesAllowed() { target = .currency(mainCurrency) }
+        // The guide about the history walks through one plan's chart, which "All" does not have.
+        if CoachMarkCenter.shared.session?.guide == .budgetHistory { target = .currency(mainCurrency) }
         // Read every currency once: "All" shows it, and the switcher's rows say each month's figures.
         allViewModel.load()
         display(target, month: nil, animated: false)
