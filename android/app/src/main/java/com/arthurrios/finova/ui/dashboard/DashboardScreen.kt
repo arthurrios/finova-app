@@ -710,7 +710,9 @@ internal fun BudgetFace(
                     }
                     itemsIndexed(unplanned, key = { _, d -> "t${d.transactionId}" }) { index, draft ->
                         if (index > 0 || allocations.isNotEmpty()) HorizontalDivider(color = FinovaColors.Gray300)
-                        com.arthurrios.finova.ui.budget.UnplannedRowView(draft, state.currencyCode, state.valuesHidden) { onPlan(draft) }
+                        Box(Modifier.coachMarkTarget(CoachMarkTarget.DashboardMissingAllocation, enabled = index == 0)) {
+                            com.arthurrios.finova.ui.budget.UnplannedRowView(draft, state.currencyCode, state.valuesHidden) { onPlan(draft) }
+                        }
                     }
                     itemsIndexed(offPlan, key = { _, o -> "o${o.category.key}" }) { index, spending ->
                         if (index > 0 || allocations.isNotEmpty() || unplanned.isNotEmpty()) HorizontalDivider(color = FinovaColors.Gray300)

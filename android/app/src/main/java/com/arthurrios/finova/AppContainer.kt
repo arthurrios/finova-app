@@ -268,10 +268,13 @@ class AppContainer(private val context: Context) {
             data = {
                 com.arthurrios.finova.data.CoachMarkLedger.facts(
                     financeRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), cardRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL), allocationRepository(com.arthurrios.finova.data.db.DataSpace.PERSONAL),
+                    group = groups.coachMarkFact(),
+                    canCreateGroup = entitlements.canOwnGroup,
                 )
             },
             currentUid = ::currentUid,
             scope = kotlinx.coroutines.MainScope(),
+            isInGroup = { spaceNow().isGroup },
         )
     }
 

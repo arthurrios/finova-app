@@ -81,7 +81,7 @@ fun DashboardHeader(
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = if (onSpaceTitle != null) Modifier.clickable(onClickLabel = stringResource(R.string.groups_switcher_title), onClick = onSpaceTitle) else Modifier,
+                    modifier = if (onSpaceTitle != null) Modifier.clickable(onClickLabel = stringResource(R.string.groups_switcher_title), onClick = onSpaceTitle).coachMarkTarget(CoachMarkTarget.DashboardSpace) else Modifier,
                 ) {
                     Text(
                         text = spaceTitle ?: stringResource(R.string.dashboard_context_label),

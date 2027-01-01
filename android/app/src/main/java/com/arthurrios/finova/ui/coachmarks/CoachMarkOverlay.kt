@@ -173,7 +173,7 @@ internal class CoachMarkLayerView(
                 isActive = shown != null,
                 card = card,
                 hole = hole,
-                isHoleTouchable = true,
+                isHoleTouchable = shown?.isHoleTouchable != false,
                 area = area,
                 isBetweenSteps = shown?.isBetweenSteps == true,
             )

@@ -31,6 +31,9 @@ object CoachMarkGuides {
         Guide.CreditCard -> creditCard(facts)
         Guide.BudgetHistory -> budgetHistory()
         Guide.DashboardTour -> dashboardTour()
+        Guide.Wallets -> wallets()
+        Guide.FamilyGroup -> familyGroup(facts)
+        Guide.YourData -> yourData()
     }
 
     private fun key(guide: Guide, step: String) = "coachMarks.${guide.key}.$step"
@@ -62,7 +65,7 @@ object CoachMarkGuides {
 
     /**
      * One step per field, each moving on when the field is filled or with Next. Saving stays the
-     * user's own act: only a real save ends the form. Leaving the form goes back to `add`.
+     * user's own act: only a real save ends the form. Leaving the form goes back to [returnTo].
      */
     private fun formSteps(
         guide: Guide,
@@ -71,26 +74,29 @@ object CoachMarkGuides {
         save: Target,
         until: CoachMarkEvent,
         area: Target,
+        returnTo: String = "add",
     ): List<CoachMarkStep> = fields.map { (id, target) ->
         CoachMarkStep(
             id = id, target = target, textKey = key(guide, id), kind = CoachMarkStepKind.Info,
-            returnTo = "add", ownsKeyboard = true,
+            returnTo = returnTo, ownsKeyboard = true,
             triedBy = if (target in waitsForNext) null else Event(FieldFilled(target)),
             touchArea = area,
         )
     } + CoachMarkStep(
         id = "save", target = save, textKey = key(guide, "save"),
-        kind = CoachMarkStepKind.Action(Event(until)), returnTo = "add", ownsKeyboard = true,
+        kind = CoachMarkStepKind.Action(Event(until)), returnTo = returnTo, ownsKeyboard = true,
         touchArea = area,
     )
 
-    private fun transactionForm(guide: Guide) = formSteps(
+    private fun transactionForm(guide: Guide, repeats: Boolean = false) = formSteps(
         guide,
-        fields = listOf(
+        fields = listOfNotNull(
             "title" to Target.TransactionTitle, "category" to Target.TransactionCategory,
             "amount" to Target.TransactionAmount, "date" to Target.TransactionDate,
-            "dateRule" to Target.TransactionDateRule, "type" to Target.TransactionType,
+            "dateRule" to Target.TransactionDateRule,
+            ("repeat" to Target.TransactionRepeat).takeIf { repeats }, "type" to Target.TransactionType,
         ),
+        waitsForNext = setOf(Target.TransactionRepeat),
         save = Target.TransactionSave,
         until = CoachMarkEvent.TransactionSaved,
         area = Target.TransactionSheet,
@@ -137,6 +143,7 @@ object CoachMarkGuides {
         val steps = mutableListOf(budgetFace)
         if (facts.hasAllocationThisMonth) {
             steps += info(guide, "existingList", Target.DashboardAllocations, optional = true)
+            steps += info(guide, "existingMissing", Target.DashboardMissingAllocation, skipsWhenAbsent = true)
             steps += info(guide, "existingAdd", Target.DashboardAdd)
         } else {
             steps += tap(guide, "add", Target.DashboardAdd, until = TargetVisible(Target.AllocationSheet))
@@ -168,7 +175,7 @@ object CoachMarkGuides {
         } else {
             steps += tap(guide, "add", Target.DashboardAdd, until = TargetVisible(Target.TransactionSheet))
             steps += tap(guide, "mode", Target.TransactionMode, until = Event(CoachMarkEvent.TransactionModeRecurring))
-            steps += transactionForm(guide)
+            steps += transactionForm(guide, repeats = true)
             steps += info(guide, "note", Target.DashboardAdd)
         }
         return steps
@@ -245,8 +252,76 @@ object CoachMarkGuides {
             monthFace(guide),
             info(guide, "transactions", Target.DashboardTransactions, optional = true),
             info(guide, "add", Target.DashboardAdd),
+            info(guide, "space", Target.DashboardSpace),
             info(guide, "notifications", Target.DashboardNotifications),
+            info(guide, "budgets", Target.DashboardBudgetsTab),
+            info(guide, "wallets", Target.DashboardWallets),
             info(guide, "avatar", Target.DashboardAvatar),
+        )
+    }
+
+    private fun wallets(): List<CoachMarkStep> {
+        val guide = Guide.Wallets
+        return listOf(
+            tap(guide, "open", Target.DashboardWallets, until = TargetVisible(Target.WalletsList)),
+            // A tap on a balance opens that account, which would end the guide here.
+            info(guide, "list", Target.WalletsList).copy(isLookOnly = true),
+            info(guide, "total", Target.WalletsTotal, skipsWhenAbsent = true),
+            info(guide, "transfer", Target.WalletsTransfer, skipsWhenAbsent = true).copy(isLookOnly = true),
+            info(guide, "new", Target.WalletsNew),
+        )
+    }
+
+    private fun familyGroup(facts: CoachMarkFacts): List<CoachMarkStep> {
+        val guide = Guide.FamilyGroup
+        val open = tap(guide, "open", Target.DashboardSpace, until = TargetVisible(Target.SpacesList))
+        // Inside the spaces sheet: closing it goes back to the name that opens it.
+        fun inSheet(step: CoachMarkStep) = step.copy(returnTo = open.id)
+        val people = info(guide, "people", Target.GroupPeople)
+
+        return when {
+            facts.group == CoachMarkGroupFact.Limited -> listOfNotNull(
+                monthFace(guide),
+                info(guide, "memberCard", Target.DashboardMonthCard),
+                info(guide, "memberLimits", Target.DashboardBudgetToggle, tried = TargetVisible(Target.DashboardFlipBack)),
+                monthFace(guide),
+                info(guide, "memberAdd", Target.DashboardAdd).takeIf { facts.canAddInGroup },
+                info(guide, "memberSpace", Target.DashboardSpace),
+            )
+            facts.group == CoachMarkGroupFact.Member -> listOf(
+                open,
+                inSheet(info(guide, "spaces", Target.SpacesList).copy(isLookOnly = true)),
+                inSheet(tap(guide, "info", Target.SpacesInfo, until = TargetVisible(Target.GroupPeople))),
+                people,
+            )
+            // No step for the place: on Android a group always lives in Google Drive. Creating one
+            // opens its screen, so the last note is there and not on the dashboard as on iOS.
+            facts.canCreateGroup -> listOf(
+                open,
+                inSheet(tap(guide, "create", Target.SpacesCreate, until = TargetVisible(Target.GroupCreateName))),
+            ) + formSteps(
+                guide,
+                fields = listOf("name" to Target.GroupCreateName, "copy" to Target.GroupCreateCopy),
+                // A switch: what it does should be seen before moving on.
+                waitsForNext = setOf(Target.GroupCreateCopy),
+                save = Target.GroupCreateSave,
+                until = CoachMarkEvent.GroupCreated,
+                area = Target.GroupCreateForm,
+                returnTo = open.id,
+            ) + people
+            else -> listOf(open, inSheet(info(guide, "createPlan", Target.SpacesCreate).copy(isLookOnly = true)))
+        }
+    }
+
+    private fun yourData(): List<CoachMarkStep> {
+        val guide = Guide.YourData
+        return listOf(
+            tap(guide, "avatar", Target.DashboardAvatar, until = TargetVisible(Target.ProfileSettings)),
+            // Backups, not sync: a login that can't sync has no sync row.
+            tap(guide, "settings", Target.ProfileSettings, until = TargetVisible(Target.SettingsBackups)),
+            info(guide, "sync", Target.SettingsSync, skipsWhenAbsent = true),
+            info(guide, "backups", Target.SettingsBackups),
+            info(guide, "import", Target.SettingsImport, skipsWhenAbsent = true),
         )
     }
 }

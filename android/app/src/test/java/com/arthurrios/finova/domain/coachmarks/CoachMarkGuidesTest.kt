@@ -62,7 +62,7 @@ class CoachMarkGuidesTest {
         CoachMarkGuideId.entries.forEach { guide ->
             val list = steps(guide, everything)
             assertFalse("$guide asks to save", list.any(::writesData))
-            assertFalse("$guide opens a form", list.any { it.returnTo != null })
+            assertFalse("$guide opens a form", list.any { it.ownsKeyboard })
             assertTrue(list.isNotEmpty())
         }
     }
@@ -80,7 +80,7 @@ class CoachMarkGuidesTest {
 
     @Test fun salaryGuideWalksEveryFieldThenTheSave() {
         assertEquals(
-            listOf("monthFace", "add", "mode", "title", "category", "amount", "date", "dateRule", "type", "save", "note"),
+            listOf("monthFace", "add", "mode", "title", "category", "amount", "date", "dateRule", "repeat", "type", "save", "note"),
             ids(CoachMarkGuideId.SalaryAndExpenses),
         )
     }
@@ -126,7 +126,7 @@ class CoachMarkGuidesTest {
 
     @Test fun tourCoversTheDashboard() {
         assertEquals(
-            listOf("monthFace", "months", "card", "budgetToggle", "monthFace", "transactions", "add", "notifications", "avatar"),
+            listOf("monthFace", "months", "card", "budgetToggle", "monthFace", "transactions", "add", "space", "notifications", "budgets", "wallets", "avatar"),
             ids(CoachMarkGuideId.DashboardTour),
         )
     }
@@ -150,6 +150,46 @@ class CoachMarkGuidesTest {
                 assertTrue("$guide.${step.id}", writesData(step) || step.returnTo != null)
             }
         }
+    }
+
+    // Groups, wallets and data ----------------------------------------------------------------------
+
+    private val member = CoachMarkFacts(group = CoachMarkGroupFact.Member)
+    private val limited = CoachMarkFacts(group = CoachMarkGroupFact.Limited, canAddInGroup = true)
+    private val owner = CoachMarkFacts(canCreateGroup = true)
+
+    @Test fun familyGuideFitsHowThePersonStandsWithGroups() {
+        val guide = CoachMarkGuideId.FamilyGroup
+        assertEquals(listOf("open", "createPlan"), ids(guide))
+        assertEquals(listOf("open", "create", "name", "copy", "save", "people"), ids(guide, owner))
+        assertEquals(listOf("open", "spaces", "info", "people"), ids(guide, member))
+        assertEquals(listOf("monthFace", "memberCard", "memberLimits", "monthFace", "memberAdd", "memberSpace"), ids(guide, limited))
+        assertEquals(listOf("monthFace", "memberCard", "memberLimits", "monthFace", "memberSpace"), ids(guide, limited.copy(canAddInGroup = false)))
+    }
+
+    @Test fun onlyARealGroupEndsTheCreateForm() {
+        val save = session(CoachMarkGuideId.FamilyGroup, owner).at("save")
+        assertTrue(save.isSatisfied(by = CoachMarkEvent.GroupCreated))
+        assertEquals("open", save.wentBack(save.step.returnTo!!).step.id)
+    }
+
+    @Test fun someoneWithAPartOfAGroupOnlySeesGuidesThatFit() {
+        assertEquals(CoachMarkGuideId.entries, CoachMarkGuideId.available(member))
+        assertEquals(listOf(CoachMarkGuideId.FamilyGroup, CoachMarkGuideId.FirstTransaction), CoachMarkGuideId.available(limited))
+        assertEquals(listOf(CoachMarkGuideId.FamilyGroup), CoachMarkGuideId.available(limited.copy(canAddInGroup = false)))
+    }
+
+    @Test fun walletAndDataGuides() {
+        assertEquals(listOf("open", "list", "total", "transfer", "new"), ids(CoachMarkGuideId.Wallets))
+        assertEquals(listOf("avatar", "settings", "sync", "backups", "import"), ids(CoachMarkGuideId.YourData))
+    }
+
+    @Test fun aListWhereATapWouldLeaveTheGuideIsOnlyToLookAt() {
+        assertTrue(steps(CoachMarkGuideId.Wallets).first { it.id == "list" }.isLookOnly)
+        assertTrue(steps(CoachMarkGuideId.FamilyGroup, member).first { it.id == "spaces" }.isLookOnly)
+        // A step that waits for a tap must take it.
+        (allFacts.flatMap { facts -> CoachMarkGuideId.entries.flatMap { steps(it, facts) } }).filter { it.isAction }
+            .forEach { assertFalse(it.textKey, it.isLookOnly) }
     }
 
     // Moving through a session -----------------------------------------------------------------
@@ -200,7 +240,7 @@ class CoachMarkGuidesTest {
 
     // Text -------------------------------------------------------------------------------------
 
-    private val allFacts = listOf(nothing, CoachMarkFacts(hasIncomeThisMonth = true), withBudget, everything)
+    private val allFacts = listOf(nothing, CoachMarkFacts(hasIncomeThisMonth = true), withBudget, everything, owner, member, limited)
 
     private fun allStepKeys() = CoachMarkGuideId.entries.flatMap { guide ->
         allFacts.flatMap { facts ->
@@ -235,7 +275,8 @@ class CoachMarkGuidesTest {
     }
 
     @Test fun noGuideMentionsWhatThisVersionDoesNotHave() {
-        val forbidden = listOf("sync", "family", "famíl", "group", "grupo", "import", "icloud")
+        // A group's place is always Google Drive on Android.
+        val forbidden = listOf("icloud", "csv", "excel", "open finance", "iphone")
         listOf("values", "values-pt-rBR").forEach { folder ->
             val strings = strings(folder)
             allStepKeys().forEach { key ->

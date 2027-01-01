@@ -370,7 +370,7 @@ fun AddTransactionSheet(
             }
 
             AnimatedVisibility(visible = repeatAvailable) {
-                RepeatRow(shownRepeat.summary(repeatDate)) {
+                RepeatRow(shownRepeat.summary(repeatDate), Modifier.coachMarkTarget(CoachMarkTarget.TransactionRepeat)) {
                     closeKeyboard()
                     showRepeat = true
                 }
@@ -883,10 +883,10 @@ private fun PaymentMethodSection(
 
 /** "Every month · day 15 ›": how a recurring transaction repeats. */
 @Composable
-internal fun RepeatRow(summary: String, onClick: () -> Unit) {
+internal fun RepeatRow(summary: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val title = stringResource(R.string.repeat_title)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .heightIn(min = Spacing.InputHeight)
             .clip(RoundedCornerShape(CornerRadius.Large))

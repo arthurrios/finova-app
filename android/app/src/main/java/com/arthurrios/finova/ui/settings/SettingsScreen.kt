@@ -1,5 +1,7 @@
 package com.arthurrios.finova.ui.settings
 
+import com.arthurrios.finova.domain.coachmarks.CoachMarkTarget
+import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Contrast
@@ -149,14 +151,14 @@ fun SettingsScreen(
                 }
                 Row(Icons.Outlined.Category, stringResource(R.string.settings_categories), onClick = onCategories) { Chevron() }
                 Section(stringResource(R.string.settings_section_data))
-                Row(Icons.Outlined.Backup, stringResource(R.string.settings_backups_title), onClick = onBackups) { Chevron() }
+                Row(Icons.Outlined.Backup, stringResource(R.string.settings_backups_title), target = CoachMarkTarget.SettingsBackups, onClick = onBackups) { Chevron() }
                 // Google Drive sync: every login in Release; test logins (sync-test…) in Debug.
                 if (LocalContext.current.appContainer.sync.loginMaySync) {
-                    Row(Icons.Outlined.Sync, stringResource(R.string.sync_settings_title), onClick = onSync) { Chevron() }
+                    Row(Icons.Outlined.Sync, stringResource(R.string.sync_settings_title), target = CoachMarkTarget.SettingsSync, onClick = onSync) { Chevron() }
                     Row(Icons.Outlined.Groups, stringResource(R.string.groups_settings_row), onClick = onGroups) { Chevron() }
                 }
                 if (STATEMENT_IMPORT_ENABLED) {
-                    Row(Icons.Outlined.FileDownload, stringResource(R.string.settings_import_title), onClick = onImport) { Chevron() }
+                    Row(Icons.Outlined.FileDownload, stringResource(R.string.settings_import_title), target = CoachMarkTarget.SettingsImport, onClick = onImport) { Chevron() }
                 }
                 Section(stringResource(R.string.settings_section_notifications))
                 Row(Icons.Outlined.Notifications, stringResource(R.string.settings_notifications), onClick = onNotifications) { Chevron() }
@@ -368,12 +370,13 @@ private fun Row(
     icon: ImageVector,
     label: String,
     tint: Color = FinovaColors.Gray600,
+    target: CoachMarkTarget? = null,
     onClick: (() -> Unit)? = null,
     trailing: @Composable () -> Unit,
 ) {
     androidx.compose.foundation.layout.Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = (if (target != null) Modifier.coachMarkTarget(target) else Modifier)
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(CornerRadius.Large))
