@@ -26,6 +26,9 @@ struct SyncPullPage {
     let changes: [SyncChange]
     let nextToken: String
     let hasMore: Bool
+    /// Records taken out of the cloud space, not marked deleted. Only a limited person's part of a family
+    /// group uses them (`FamilyParts`); everywhere else a missing record deletes nothing (plan R2).
+    var removed: [SyncRowKey] = []
 }
 
 /// The cloud side of sync.

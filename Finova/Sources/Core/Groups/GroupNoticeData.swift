@@ -44,11 +44,13 @@ enum GroupNoticeData {
 
     private static func membersStateKey(_ groupId: String) -> String { "notice_members:\(groupId)" }
 
-    /// The uids of the group's active members (removed and deleted rows are out).
+    /// The uids of the group's active members (removed and deleted rows are out). On the owner's phone also
+    /// without the people who have only their own part: they get no notices and may not keep the key.
     static func activeMemberUids(groupId: String, db: DBHelper) -> Set<String> {
         Set(db.queryRows("""
             SELECT uid FROM FamilyGroupMembers WHERE shared_group_id = ? AND is_deleted = 0 AND is_removed = 0;
             """, [groupId]).compactMap { $0["uid"] as? String })
+            .filter { !FamilyGroupStore.isClosed(uid: $0, groupId: groupId, db: db) }
     }
 
     /// Owner's phone: when a member who could read the current notice key is no longer active
@@ -145,12 +147,14 @@ enum GroupNoticeData {
     /// The push addresses of every OTHER active member's phones: the maker is never alerted.
     static func otherMembersTokens(groupId: String, me: String, db: DBHelper) -> [String] {
         let rows = db.queryRows("""
-            SELECT uid, push_tokens FROM FamilyGroupMembers
+            SELECT uid, push_tokens, access FROM FamilyGroupMembers
              WHERE shared_group_id = ? AND is_deleted = 0 AND is_removed = 0 AND uid <> ?
              ORDER BY joined_at, uid;
             """, [groupId, me])
         var seen = Set<String>()
-        return rows.flatMap { decodeTokens($0["push_tokens"] as? String).sorted { $0.key < $1.key }.map(\.value) }
+        // Never to a limited person: an alert says what they may not see.
+        return rows.filter { FamilyAccess(text: $0["access"] as? String)?.seesEverything ?? true }
+            .flatMap { decodeTokens($0["push_tokens"] as? String).sorted { $0.key < $1.key }.map(\.value) }
             .filter { seen.insert($0).inserted }
     }
 

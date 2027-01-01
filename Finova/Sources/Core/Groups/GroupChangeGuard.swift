@@ -50,6 +50,15 @@ enum GroupWire {
     static let deviceKeys = "device_keys"
     /// The member's small profile photo: a JPEG as base64 text (`GroupMemberPhotos`).
     static let photo = "photo"
+    // Private family sharing (`FamilyParts`)
+    /// Member row: what this person sees and may do (`FamilyAccess`), set by the owner.
+    static let access = "access"
+    /// Member row: the zone this person's phone must use (`FamilyPlace`), set by the owner's phone.
+    static let place = "place"
+    /// Group row of a person's part: amounts worked out on the owner's phone (`FamilyPartView`).
+    static let partView = "part_view"
+    /// Group row: single expenses shown to or hidden from a person. Never in a part.
+    static let visibility = "family_visibility"
     /// Fields that decide where a member's alerts go and which phone may ask for them. The cloud
     /// must prove the save: the member themself or the group's owner (`GroupChangeGuard`).
     static let addressFields: Set<String> = [pushTokens, deviceKeys]

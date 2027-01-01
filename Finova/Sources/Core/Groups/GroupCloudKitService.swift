@@ -29,6 +29,8 @@ enum GroupServiceError: Error, Equatable, CustomStringConvertible {
     case backupFailed
     /// The phone uses another iCloud account than the one the delete was planned with.
     case otherICloudAccount
+    /// Google Drive has no separate parts yet (`FamilyParts`): a move would show limited people everything.
+    case hasLimitedPeople
 
     var description: String {
         switch self {
@@ -39,6 +41,7 @@ enum GroupServiceError: Error, Equatable, CustomStringConvertible {
         case .notAGroupShare: return "This iCloud share is not a Nituva family group"
         case .notSignedIn: return "Sign in to Nituva to join the group"
         case .backupFailed: return "Could not take a backup first"
+        case .hasLimitedPeople: return "Some people see only a part of this group, which needs iCloud"
         case .otherICloudAccount: return "Another iCloud account is signed in"
         }
     }
@@ -310,6 +313,7 @@ final class GroupCloudKitService {
         try decide(.deleteGroup, account: account, group: group)
         guard target.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
         guard backup("pre-group-delete") else { throw GroupServiceError.backupFailed }
+        for part in try backend.ownPartZoneIDs(groupId: groupId) { try backend.deleteZone(part) }
         try backend.deleteZone(target.zoneID)
         notices.deleteOwner(groupId: groupId)
         try GroupLocalStore.removeGroupLocally(groupId: groupId, account: account, db: db,
@@ -494,6 +498,7 @@ final class GroupCloudKitService {
         // False on a retry after this phone's data was cleared: the zone ID is all that is needed.
         let held = GroupLocalStore.zone(groupId: exit.groupId, account: account, db: db) != nil
         if exit.deletes {
+            for part in try backend.ownPartZoneIDs(groupId: exit.groupId) { try backend.deleteZone(part) }
             try backend.deleteZone(target.zoneID)
         } else {
             if held, GroupSpaceStore.load(groupId: exit.groupId, db: db) != nil {

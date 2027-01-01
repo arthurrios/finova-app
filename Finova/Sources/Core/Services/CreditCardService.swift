@@ -767,7 +767,7 @@ class CreditCardService {
     ///
     /// Found through the purchases that still point at a card, so a deleted card nobody used adds
     /// nothing. A card that is live but not in `liveCards` is left out, as it always was.
-    private func deletedCards(
+    func deletedCards(
         chargedBy transactions: [Transaction], liveCards: [CreditCard], userId: String
     ) -> [CreditCard] {
         let liveCardIds = Set(liveCards.compactMap(\.id))

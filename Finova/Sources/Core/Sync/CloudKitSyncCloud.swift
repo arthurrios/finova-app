@@ -114,6 +114,7 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
     private var engineToken: String?
     private var latestToken: String?
     private var fetched: [SyncChange] = []
+    private var fetchedRemovals: Set<SyncRowKey> = []
     private var fetchProblems: [String] = []
     /// Called while a pull runs, with the number of records received so far (progress screen).
     /// Set from the sync queue, read on CloudKit's callback thread: always under `lock`.
@@ -413,14 +414,15 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
 
     func pull(after token: String?, limit: Int) throws -> SyncPullPage {
         let engine = engine(for: token)
-        lock.withLock { fetched = []; fetchProblems = [] }
+        lock.withLock { fetched = []; fetchProblems = []; fetchedRemovals = [] }
         // Only this login's zone: another login's zone in the same iCloud is never fetched.
         try waitForEngine { try await engine.fetchChanges(.init(scope: .zoneIDs([self.zoneID]))) }
         return lock.withLock {
             if !fetchProblems.isEmpty { logError("[Sync] CloudKit fetch: \(fetchProblems.joined(separator: "; "))") }
             let next = latestToken ?? token ?? ""
             engineToken = next
-            return SyncPullPage(changes: fetched, nextToken: next, hasMore: false)
+            return SyncPullPage(changes: fetched.filter { !fetchedRemovals.contains(SyncRowKey(table: $0.table, id: $0.id)) },
+                                nextToken: next, hasMore: false, removed: Array(fetchedRemovals))
         }
     }
 
@@ -505,6 +507,23 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
             if lock.withLock({ storageFull }) { throw SyncCloudError.storageFull }
             if let gaveUpWaiting { throw SyncCloudError.rateLimited(retryAfter: gaveUpWaiting) }
             throw CloudKitSyncError.sendFailed(failures)
+        }
+    }
+
+    /// Takes records out of the zone for good. Only for a limited person's part of a family group
+    /// (`FamilyPartService`): everywhere else a delete is a mark with a clock.
+    func removeRows(_ keys: [SyncRowKey]) throws {
+        let all = keys.map { CKRecord.ID(recordName: SyncCloudRecordFormat.recordName(table: $0.table, id: $0.id), zoneID: zoneID) }
+        // CloudKit takes at most 400 records in one request.
+        for start in stride(from: 0, to: all.count, by: 200) {
+            let ids = Array(all[start..<min(start + 200, all.count)])
+            let result = try wait { try await self.database.modifyRecords(saving: [], deleting: ids, atomically: false) }
+            for id in ids {
+                if case .failure(let error)? = result.deleteResults[id] {
+                    guard let code = (error as? CKError)?.code, code == .unknownItem || code == .zoneNotFound else { throw error }
+                }
+                systemFields.remove(id)
+            }
         }
     }
 
@@ -607,8 +626,17 @@ final class CloudKitSyncCloud: SyncCloud, CKSyncEngineDelegate, @unchecked Senda
                 decoded.append(SyncChange(table: table, id: id, values: row.values, clocks: row.clocks, schema: schema,
                                           savedBy: record.lastModifiedUserRecordID?.recordName))
             }
-            // A record deleted in the cloud deletes nothing here (plan R2).
+            // A record deleted in the cloud deletes nothing here (plan R2). It is only reported: a
+            // limited person's part of a group is the one place that acts on it.
+            let gone = changes.deletions.filter { $0.recordID.zoneID == zoneID }.map(\.recordID)
+            for id in gone { systemFields.remove(id) }
+            let goneKeys = gone.compactMap { id in
+                SyncCloudRecordFormat.split(recordName: id.recordName).map { SyncRowKey(table: $0.table, id: $0.id) }
+            }
             let (received, report) = lock.withLock { () -> (Int, ((Int) -> Void)?) in
+                // The last word on a record counts: taken out and put back is there.
+                fetchedRemovals.subtract(decoded.map { SyncRowKey(table: $0.table, id: $0.id) })
+                fetchedRemovals.formUnion(goneKeys)
                 fetched.append(contentsOf: decoded)
                 fetchProblems.append(contentsOf: problems)
                 return (fetched.count, fetchedHandler)

@@ -108,6 +108,9 @@ struct FamilyAccess: Equatable, Codable {
         }
     }
 
+    /// The categories with a choice other than hidden.
+    var sharedKeys: [String] { shares.compactMap { $0.value == .hidden ? nil : $0.key } }
+
     mutating func setSimpleLimit(_ amount: Int?) { simpleLimit = amount.map { max(0, $0) } }
 
     /// What the person may spend in the month, over all their limits. Nil when nobody set one.

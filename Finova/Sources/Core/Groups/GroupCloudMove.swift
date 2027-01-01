@@ -284,6 +284,8 @@ extension GroupDriveService {
         guard icloud.ownedHere else { throw GroupServiceError.notAllowed(.onlyOwner) }
         let group = try group(groupId)
         try decide(.moveCloud, account: account, group: group)
+        guard !FamilyGroupStore.members(groupId: groupId, db: db).contains(where: { !$0.isRemoved && ($0.isLimited || FamilyGroupStore.isClosed(uid: $0.uid, groupId: groupId, db: db)) })
+        else { throw GroupServiceError.hasLimitedPeople }
         let backend = try backend()
         guard backup("pre-group-move") else { throw GroupServiceError.backupFailed }
 

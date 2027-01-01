@@ -40,9 +40,32 @@ protocol GroupCloudBackend: AnyObject {
     /// Owner: the URL of the zone-wide share of an owned group zone, made if missing (no one is
     /// added to it).
     func groupShareURL(zoneID: CKRecordZone.ID, title: String) throws -> URL
+    /// Owner: this iCloud user took the share of an owned zone.
+    func hasAccepted(userRecordName: String, zoneID: CKRecordZone.ID) throws -> Bool
+    /// Owner: takes an iCloud user out of the share of an owned zone.
+    func removeShareParticipant(userRecordName: String, zoneID: CKRecordZone.ID) throws
+    /// Owner: the zones made for the limited people of a group (`FamilyParts`).
+    func ownPartZoneIDs(groupId: String) throws -> [CKRecordZone.ID]
 }
 
 extension GroupCloudBackend {
+    private func participant(_ name: String, in share: CKShare?) -> CKShare.Participant? {
+        share?.participants.first { $0.role != .owner && $0.userIdentity.userRecordID?.recordName == name }
+    }
+
+    func hasAccepted(userRecordName: String, zoneID: CKRecordZone.ID) throws -> Bool {
+        participant(userRecordName, in: try fetchShare(zoneID: zoneID, scope: .private))?.acceptanceStatus == .accepted
+    }
+
+    func removeShareParticipant(userRecordName: String, zoneID: CKRecordZone.ID) throws {
+        guard let share = try fetchShare(zoneID: zoneID, scope: .private),
+              let person = participant(userRecordName, in: share) else { return }
+        share.removeParticipant(person)
+        try saveShare(share, scope: .private)
+    }
+
+    func ownPartZoneIDs(groupId: String) throws -> [CKRecordZone.ID] { [] }
+
     func addShareParticipant(userRecordName: String, readOnly: Bool, zoneID: CKRecordZone.ID) throws {
         throw GroupServiceError.noShare
     }
@@ -221,6 +244,12 @@ final class CloudKitGroupBackend: GroupCloudBackend, @unchecked Sendable {
         let db = container.privateCloudDatabase
         return try GroupCloudWait.run { try await db.allRecordZones() }.map(\.zoneID)
             .filter { $0.zoneName.hasPrefix("Group-") }
+    }
+
+    func ownPartZoneIDs(groupId: String) throws -> [CKRecordZone.ID] {
+        let db = container.privateCloudDatabase
+        return try GroupCloudWait.run { try await db.allRecordZones() }.map(\.zoneID)
+            .filter { FamilyParts.groupId(ofZone: $0.zoneName) == groupId }
     }
 
     func ensureSharedSubscription() throws {

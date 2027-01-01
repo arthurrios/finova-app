@@ -1,0 +1,440 @@
+//
+//  FamilyPartSyncTests.swift
+//  FinovaTests
+//
+//  Private family sharing between phones: each limited person's own part of an iCloud group, filled and read
+//  by the real sync (`GroupSyncController`, `FamilyPartService`). CloudKit can not run in tests, so iCloud is
+//  a fake with zones, shares, people let in and out, and records that can be taken out.
+//
+
+import CloudKit
+import XCTest
+@testable import Finova
+
+/// iCloud as all phones share it. A zone is known by its name; its owner is who made it.
+private final class PretendICloud {
+    final class Zone {
+        let owner: String
+        private(set) var rows: [SyncRowKey: (row: SyncRowState, saver: String, seq: Int)] = [:]
+        private var removals: [SyncRowKey: Int] = [:]
+        private var seq = 0
+        var invited: Set<String> = []
+        var accepted: Set<String> = []
+        init(owner: String) { self.owner = owner }
+
+        func push(_ changes: [SyncChange], saver: String) {
+            for change in changes {
+                let key = SyncRowKey(table: change.table, id: change.id)
+                seq += 1
+                rows[key] = (SyncCloudRecordFormat.merge(server: rows[key]?.row ?? SyncRowState(), ours: change), saver, seq)
+                removals[key] = nil
+            }
+        }
+
+        func remove(_ keys: [SyncRowKey]) {
+            for key in keys where rows[key] != nil {
+                seq += 1
+                rows[key] = nil
+                removals[key] = seq
+            }
+        }
+
+        func pull(after token: String?) -> SyncPullPage {
+            let from = Int(token ?? "0") ?? 0
+            var page = SyncPullPage(
+                changes: rows.filter { $0.value.seq > from }.sorted { $0.value.seq < $1.value.seq }.map {
+                    SyncChange(table: $0.key.table, id: $0.key.id, values: $0.value.row.values, clocks: $0.value.row.clocks,
+                               schema: 1, savedBy: $0.value.saver)
+                }, nextToken: String(seq), hasMore: false)
+            page.removed = token == nil ? [] : removals.filter { $0.value > from }.map(\.key)
+            return page
+        }
+    }
+
+    var zones: [String: Zone] = [:]
+
+    func open(_ name: String, as user: String) throws -> Zone {
+        guard let zone = zones[name], zone.owner == user || zone.accepted.contains(user) else { throw CKError(.zoneNotFound) }
+        return zone
+    }
+}
+
+private final class PretendZone: GroupZoneCloud {
+    let cloud: PretendICloud
+    let name: String
+    let user: String
+    init(_ cloud: PretendICloud, name: String, user: String) {
+        self.cloud = cloud
+        self.name = name
+        self.user = user
+    }
+    func accountMarker() throws -> String? { nil }
+    func claim(account: String) throws {}
+    func push(_ changes: [SyncChange], from device: String) throws { try cloud.open(name, as: user).push(changes, saver: user) }
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage { try cloud.open(name, as: user).pull(after: token) }
+    func removeRows(_ keys: [SyncRowKey]) throws { try cloud.open(name, as: user).remove(keys) }
+    var zoneWasDeleted: Bool { false }
+    func clearFlags() {}
+    func beginRun() {}
+}
+
+private final class PretendBackend: GroupCloudBackend {
+    let cloud: PretendICloud
+    let user: String
+    /// The next call that lets someone in, or takes them out, fails once.
+    var failsOnce = false
+    init(_ cloud: PretendICloud, user: String) {
+        self.cloud = cloud
+        self.user = user
+    }
+    private func id(_ name: String, _ zone: PretendICloud.Zone) -> CKRecordZone.ID {
+        CKRecordZone.ID(zoneName: name, ownerName: zone.owner == user ? CKCurrentUserDefaultName : zone.owner)
+    }
+    private func failOnce() throws {
+        guard failsOnce else { return }
+        failsOnce = false
+        throw CKError(.networkFailure)
+    }
+    func currentUserRecordName() throws -> String { user }
+    func createZone(_ zoneID: CKRecordZone.ID) throws {
+        if cloud.zones[zoneID.zoneName] == nil { cloud.zones[zoneID.zoneName] = .init(owner: user) }
+    }
+    func deleteZone(_ zoneID: CKRecordZone.ID) throws { cloud.zones[zoneID.zoneName] = nil }
+    func fetchShare(zoneID: CKRecordZone.ID, scope: CKDatabase.Scope) throws -> CKShare? { nil }
+    func saveShare(_ share: CKShare, scope: CKDatabase.Scope) throws -> CKShare { share }
+    func leaveShare(zoneID: CKRecordZone.ID) throws { cloud.zones[zoneID.zoneName]?.accepted.remove(user) }
+    func accept(_ metadata: CKShare.Metadata) throws {}
+    func sharedZoneIDs() throws -> [CKRecordZone.ID] {
+        cloud.zones.filter { $0.value.accepted.contains(user) }.map { id($0.key, $0.value) }
+    }
+    func ownGroupZoneIDs() throws -> [CKRecordZone.ID] {
+        cloud.zones.filter { $0.value.owner == user && $0.key.hasPrefix("Group-") }.map { id($0.key, $0.value) }
+    }
+    func ownPartZoneIDs(groupId: String) throws -> [CKRecordZone.ID] {
+        cloud.zones.filter { $0.value.owner == user && FamilyParts.groupId(ofZone: $0.key) == groupId }.map { id($0.key, $0.value) }
+    }
+    func ensureSharedSubscription() throws {}
+    var container: CKContainer { fatalError("no iCloud in tests") }
+    func addShareParticipant(userRecordName: String, readOnly: Bool, zoneID: CKRecordZone.ID) throws {
+        try failOnce()
+        cloud.zones[zoneID.zoneName]?.invited.insert(userRecordName)
+    }
+    func acceptShare(url: URL) throws -> CKRecordZone.ID {
+        guard let zone = cloud.zones[url.lastPathComponent], zone.invited.contains(user) else { throw CKError(.unknownItem) }
+        zone.accepted.insert(user)
+        return id(url.lastPathComponent, zone)
+    }
+    func groupShareURL(zoneID: CKRecordZone.ID, title: String) throws -> URL {
+        URL(string: "https://www.icloud.com/share/\(zoneID.zoneName)")!
+    }
+    func hasAccepted(userRecordName: String, zoneID: CKRecordZone.ID) throws -> Bool {
+        cloud.zones[zoneID.zoneName]?.accepted.contains(userRecordName) ?? false
+    }
+    func removeShareParticipant(userRecordName: String, zoneID: CKRecordZone.ID) throws {
+        try failOnce()
+        cloud.zones[zoneID.zoneName]?.invited.remove(userRecordName)
+        cloud.zones[zoneID.zoneName]?.accepted.remove(userRecordName)
+    }
+}
+
+final class FamilyPartSyncTests: XCTestCase {
+    private final class Phone {
+        let db: DBHelper
+        let path: URL
+        let account: String
+        let deviceId: String
+        let user: String
+        let backend: PretendBackend
+        let controller: GroupSyncController
+        private(set) var backups: [String] = []
+
+        init(_ deviceId: String, account: String, user: String, cloud: PretendICloud) {
+            self.deviceId = deviceId
+            self.account = account
+            self.user = user
+            path = FileManager.default.temporaryDirectory.appendingPathComponent("FinovaPart-\(deviceId)-\(UUID().uuidString).sqlite")
+            db = DBHelper(path: path, syncDeviceId: deviceId)
+            backend = PretendBackend(cloud, user: user)
+            var note: (String) -> Void = { _ in }
+            controller = GroupSyncController(
+                db: db, backend: backend, backup: { note($0); return true }, cloudIdentity: { user },
+                makeCloud: { PretendZone(cloud, name: $0.zoneID.zoneName, user: user) })
+            controller.familyLedgers = { [db] in FamilyLedgerReader.ledgers(groupId: $0, account: $1, withBalance: $2, db: db) }
+            note = { [unowned self] in self.backups.append($0) }
+        }
+
+        func sync() { controller.runAll(account: account, refreshList: true) }
+
+        @discardableResult
+        func add(_ title: String, _ amount: Int, _ category: TransactionCategory = .groceries, type: String = "expense",
+                 group: String) throws -> String {
+            UIDUserDefaultsManager.shared.currentUserUID = account
+            let id = try TransactionRepository(db: db).insertTransactionAndGetId(
+                TransactionTestFixtures.makeTransactionModel(title: title, category: category.key, amount: amount, type: type))
+            XCTAssertTrue(db.runStatement(
+                "UPDATE Transactions SET shared_group_id = ?, user_id = ?, created_by_uid = ? WHERE id = ?;", [group, account, account, id]))
+            return value("SELECT uuid FROM Transactions WHERE id = ?;", [id]) as! String
+        }
+
+        func value(_ sql: String, _ bindings: [Any?] = []) -> Any? { db.queryRows(sql, bindings).first?.values.first }
+        func titles(_ group: String) -> Set<String> {
+            Set(db.queryRows("SELECT title FROM Transactions WHERE shared_group_id = ? AND is_deleted = 0;", [group]).compactMap { $0["title"] as? String })
+        }
+        func zone(_ group: String) -> String? { GroupLocalStore.zone(groupId: group, account: account, db: db)?.zoneID.zoneName }
+        func remove() { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) } }
+    }
+
+    private let group = "group-one"
+    private var cloud: PretendICloud!
+    private var dad: Phone!
+    private var ana: Phone!
+    private var extra: [Phone] = []
+    private var mainZone: String { "Group-\(group)" }
+    private var partZone: String { FamilyParts.zoneName(groupId: group, uid: ana.account) }
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        GroupOwnershipGate.ownerForTests = true
+        TransactionRepository.invalidateCache()
+        cloud = PretendICloud()
+        dad = Phone("0000000a", account: "acct-dad-\(UUID().uuidString)", user: "_dad", cloud: cloud)
+        ana = Phone("0000000b", account: "acct-ana-\(UUID().uuidString)", user: "_ana", cloud: cloud)
+        // Today's group: both hold all of it.
+        var family = FamilyGroup(id: group, name: "Casa", ownerUid: dad.account, ownerName: "Dad",
+                                 createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+        family.members[0].deviceIds = [dad.deviceId]
+        family.members[0].cloudId = dad.user
+        family.members.append(GroupMember(uid: ana.account, name: "Ana", joinedAt: Date(timeIntervalSince1970: 1_790_000_100),
+                                          deviceIds: [ana.deviceId], cloudId: ana.user))
+        XCTAssertTrue(GroupSpaceStore.save(family, db: dad.db, account: dad.account, zoneOwner: CKCurrentUserDefaultName))
+        cloud.zones[mainZone] = .init(owner: dad.user)
+        cloud.zones[mainZone]?.invited = [ana.user]
+        cloud.zones[mainZone]?.accepted = [ana.user]
+        try dad.add("Salary", 912_345, .salary, type: "income", group: group)
+        try dad.add("Rent", 300_000, .utilities, group: group)
+        try dad.add("Market", 20_000, .groceries, group: group)
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market"], "before: everyone has everything")
+    }
+
+    override func tearDown() {
+        GroupOwnershipGate.ownerForTests = nil
+        TransactionRepository.invalidateCache()
+        ([dad, ana] + extra).forEach { $0?.remove() }
+        extra = []
+        dad = nil
+        ana = nil
+        cloud = nil
+        super.tearDown()
+    }
+
+    private func access(_ key: String = TransactionCategory.groceries.key, others: Bool = true) -> FamilyAccess {
+        var access = FamilyAccess(preset: .teen)
+        access.seesOthersExpenses = others
+        access.setShare(.ownLimit(50_000), for: key)
+        return access
+    }
+
+    /// Dad limits Ana, and the phones meet often enough for the move to end.
+    private func limit(_ access: FamilyAccess? = nil) {
+        XCTAssertTrue(FamilyGroupStore.save(access ?? self.access(), uid: ana.account, groupId: group, db: dad.db))
+        for _ in 0..<2 { dad.sync(); ana.sync() }
+        dad.sync()
+    }
+
+    private func everyText(in zone: String) -> String {
+        (cloud.zones[zone]?.rows.values.map { SyncCloudRecordFormat.encodePayload($0.row.values) } ?? []).joined()
+    }
+
+    func testALimitedPersonsPhoneMovesToItsPartAndKeepsNothingElse() throws {
+        limit()
+        XCTAssertEqual(ana.zone(group), partZone)
+        XCTAssertEqual(ana.titles(group), ["Market"])
+        XCTAssertFalse(everyText(in: partZone).contains("Salary"))
+        XCTAssertFalse(everyText(in: partZone).contains("Rent"))
+        XCTAssertFalse(everyText(in: partZone).contains("912345"))
+        XCTAssertEqual(cloud.zones[mainZone]?.accepted, [], "no longer in the group's own share")
+        XCTAssertEqual(cloud.zones[mainZone]?.invited, [])
+        XCTAssertEqual(ana.backups.filter { $0.contains("family") || $0.contains("gone") }, [], "no copy of what they may not see")
+        XCTAssertEqual(dad.titles(group), ["Salary", "Rent", "Market"])
+        // Nothing left to do: the phones stay quiet.
+        let before = cloud.zones.mapValues { $0.pull(after: nil).nextToken }
+        for _ in 0..<3 { dad.sync(); ana.sync() }
+        XCTAssertEqual(cloud.zones.mapValues { $0.pull(after: nil).nextToken }, before)
+    }
+
+    func testTheirPhoneHoldsNothingHiddenAnywhere() throws {
+        limit()
+        for table in ana.db.queryRows("SELECT name FROM sqlite_master WHERE type = 'table';", []).compactMap({ $0["name"] as? String }) {
+            for row in ana.db.queryRows("SELECT * FROM \"\(table)\";", []) {
+                let text = row.values.map { "\($0)" }.joined(separator: " ")
+                XCTAssertFalse(text.contains("Salary") || text.contains("Rent"), "\(table): \(text.prefix(200))")
+            }
+        }
+    }
+
+    func testTheirExpenseReachesTheGroupAndOthersExpensesReachThem() throws {
+        limit()
+        let snack = try ana.add("Snack", 1_500, .groceries, group: group)
+        ana.sync()
+        dad.sync()
+        XCTAssertEqual(dad.titles(group), ["Salary", "Rent", "Market", "Snack"])
+        XCTAssertEqual(dad.value("SELECT created_by_uid FROM Transactions WHERE uuid = ?;", [snack]) as? String, ana.account)
+        XCTAssertTrue(everyText(in: mainZone).contains("Snack"), "for the people who see everything")
+
+        try dad.add("Bakery", 900, .groceries, group: group)
+        try dad.add("Gift for Ana", 8_000, .utilities, group: group)
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(ana.titles(group), ["Market", "Snack", "Bakery"])
+
+        // An edit and a delete of their own.
+        XCTAssertTrue(ana.db.runStatement("UPDATE Transactions SET amount = 1700 WHERE uuid = ?;", [snack]))
+        ana.sync()
+        dad.sync()
+        XCTAssertEqual(dad.value("SELECT amount FROM Transactions WHERE uuid = ?;", [snack]) as? Int, 1_700)
+        XCTAssertTrue(ana.db.runStatement("UPDATE Transactions SET is_deleted = 1 WHERE uuid = ?;", [snack]))
+        ana.sync()
+        dad.sync()
+        XCTAssertFalse(dad.titles(group).contains("Snack"))
+    }
+
+    func testTheyCannotChangeSomeoneElsesExpenseOrTheirOwnLimits() throws {
+        limit()
+        XCTAssertTrue(ana.db.runStatement("UPDATE Transactions SET amount = 1 WHERE title = 'Market';", []))
+        XCTAssertTrue(FamilyGroupStore.save(FamilyAccess(preset: .partner), uid: ana.account, groupId: group, db: ana.db))
+        ana.sync()
+        dad.sync()
+        XCTAssertEqual(dad.value("SELECT amount FROM Transactions WHERE title = 'Market';") as? Int, 20_000)
+        XCTAssertTrue(FamilyGroupStore.isLimited(uid: ana.account, groupId: group, db: dad.db))
+        XCTAssertFalse(everyText(in: partZone).contains("Salary"))
+    }
+
+    func testAnExpenseHiddenLaterLeavesTheirPhone() throws {
+        limit()
+        let market = try XCTUnwrap(dad.value("SELECT uuid FROM Transactions WHERE title = 'Market';") as? String)
+        XCTAssertTrue(FamilyGroupStore.setVisibility(false, of: market, for: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(ana.titles(group), [])
+        XCTAssertFalse(everyText(in: partZone).contains("Market"))
+        dad.sync()
+        XCTAssertTrue(dad.titles(group).contains("Market"), "it only left Ana's phone")
+        // And shown again.
+        XCTAssertTrue(FamilyGroupStore.setVisibility(nil, of: market, for: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        ana.sync()
+        XCTAssertEqual(ana.titles(group), ["Market"])
+    }
+
+    func testSeeingEverythingAgainBringsBackTheWholeGroup() throws {
+        limit()
+        try ana.add("Snack", 1_500, .groceries, group: group)
+        ana.sync()
+        XCTAssertTrue(FamilyGroupStore.save(FamilyAccess(preset: .partner), uid: ana.account, groupId: group, db: dad.db))
+        for _ in 0..<3 { dad.sync(); ana.sync() }
+        XCTAssertEqual(ana.zone(group), mainZone)
+        XCTAssertEqual(ana.titles(group), ["Salary", "Rent", "Market", "Snack"])
+        XCTAssertNil(cloud.zones[partZone], "the part is gone")
+        XCTAssertEqual(cloud.zones[mainZone]?.accepted, [ana.user])
+        // And limited once more.
+        limit()
+        XCTAssertEqual(ana.zone(group), partZone)
+        XCTAssertEqual(ana.titles(group), ["Market", "Snack"])
+    }
+
+    func testAnExpenseMadeDuringTheMoveIsNotLost() throws {
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        try ana.add("Snack", 1_500, .groceries, group: group)
+        for _ in 0..<3 { ana.sync(); dad.sync() }
+        XCTAssertEqual(ana.zone(group), partZone)
+        XCTAssertTrue(dad.titles(group).contains("Snack"))
+        XCTAssertTrue(ana.titles(group).contains("Snack"))
+    }
+
+    func testAFailedCallIsTriedAgain() throws {
+        dad.backend.failsOnce = true
+        XCTAssertTrue(FamilyGroupStore.save(access(), uid: ana.account, groupId: group, db: dad.db))
+        dad.sync()
+        XCTAssertEqual(ana.zone(group), mainZone)
+        for _ in 0..<2 { dad.sync(); ana.sync() }
+        dad.backend.failsOnce = true
+        for _ in 0..<2 { dad.sync(); ana.sync() }
+        XCTAssertEqual(ana.zone(group), partZone)
+        XCTAssertEqual(cloud.zones[mainZone]?.accepted, [])
+    }
+
+    func testTheOwnersOtherPhoneFillsThePartToo() throws {
+        let tablet = Phone("0000000c", account: dad.account, user: dad.user, cloud: cloud)
+        extra = [tablet]
+        tablet.sync()
+        dad.sync()
+        limit()
+        for _ in 0..<2 { tablet.sync(); dad.sync() }
+        try ana.add("Snack", 1_500, .groceries, group: group)
+        ana.sync()
+        tablet.sync()
+        XCTAssertTrue(tablet.titles(group).contains("Snack"))
+        try tablet.add("Bakery", 900, .groceries, group: group)
+        tablet.sync()
+        ana.sync()
+        XCTAssertEqual(ana.titles(group), ["Market", "Snack", "Bakery"])
+        dad.sync()
+        XCTAssertEqual(dad.titles(group), tablet.titles(group))
+    }
+
+    func testTheirOtherPhoneFollows() throws {
+        let ipad = Phone("0000000d", account: ana.account, user: ana.user, cloud: cloud)
+        extra = [ipad]
+        ipad.sync()
+        dad.sync()
+        XCTAssertEqual(ipad.titles(group), ["Salary", "Rent", "Market"])
+        limit()
+        ipad.sync()
+        XCTAssertEqual(ipad.zone(group), partZone)
+        XCTAssertEqual(ipad.titles(group), ["Market"])
+    }
+
+    func testRemovingALimitedPersonDeletesTheirPart() throws {
+        limit()
+        XCTAssertTrue(dad.db.runStatement("UPDATE FamilyGroupMembers SET is_removed = 1 WHERE uid = ?;", [ana.account]))
+        dad.sync()
+        XCTAssertNil(cloud.zones[partZone])
+        ana.sync()
+        XCTAssertNil(ana.zone(group))
+        XCTAssertEqual(ana.titles(group), [])
+        XCTAssertEqual(dad.titles(group), ["Salary", "Rent", "Market"])
+    }
+
+    func testSomeoneWhoSeesEverythingIsNotTouched() throws {
+        let mom = Phone("0000000e", account: "acct-mom-\(UUID().uuidString)", user: "_mom", cloud: cloud)
+        extra = [mom]
+        var family = try XCTUnwrap(GroupSpaceStore.load(groupId: group, db: dad.db))
+        family.members.append(GroupMember(uid: mom.account, name: "Mom", joinedAt: Date(timeIntervalSince1970: 1_790_000_200),
+                                          deviceIds: [mom.deviceId], cloudId: mom.user))
+        XCTAssertTrue(GroupSpaceStore.save(family, db: dad.db, account: dad.account, zoneOwner: CKCurrentUserDefaultName))
+        cloud.zones[mainZone]?.accepted.insert(mom.user)
+        dad.sync()
+        mom.sync()
+        limit()
+        try ana.add("Snack", 1_500, .groceries, group: group)
+        ana.sync()
+        dad.sync()
+        mom.sync()
+        XCTAssertEqual(mom.zone(group), mainZone)
+        XCTAssertEqual(mom.titles(group), ["Salary", "Rent", "Market", "Snack"])
+        XCTAssertEqual(cloud.zones[mainZone]?.accepted, [mom.user])
+    }
+
+    func testWhatTheirCardShowsIsWorkedOutOnTheOwnersPhone() throws {
+        var mine = access()
+        mine.seesBalance = true
+        limit(mine)
+        let view = FamilyGroupStore.partView(groupId: group, db: ana.db).months[FamilyPartView.monthKey(Date())]
+        XCTAssertEqual(view?.forecast, 912_345 - 300_000 - 20_000)
+        XCTAssertEqual(view?.balance, 912_345 - 300_000 - 20_000)
+        XCTAssertNil(FamilyGroupStore.partView(groupId: group, db: dad.db).months.first, "only the part carries it")
+    }
+}

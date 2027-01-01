@@ -40,7 +40,9 @@ enum SyncFieldClocks {
     /// heard of it", not "empty on purpose": such a field is left out of the row, so the cloud's value
     /// is taken and no phone sends its own emptiness. Without this, two people who only updated erased
     /// each other's photo: the "keep a local value from before sync" rule kept the new empty column.
-    static let lateFields: [String: Set<String>] = ["group_members": ["photo"]]
+    static let lateFields: [String: Set<String>] = [
+        "group_members": ["photo", "access", "place"], "groups": ["part_view", "family_visibility"],
+    ]
 
     /// Wire name of a local column.
     static func wireField(forColumn column: String) -> String {
@@ -113,11 +115,13 @@ enum SyncFieldClocks {
         // personal one (`SyncSpace.includes`). Wire names match `GroupWire`. The local members table
         // is `FamilyGroupMembers`: `GroupMembers` is the old (unused) 1.6.0 groups table.
         SyncedTable(wire: "groups", local: "FamilyGroups", columns: [
-            "name", "currency", "owner_uid", "created_at", "balance_offset", "moved_to", "notice_key", "is_deleted",
+            "name", "currency", "owner_uid", "created_at", "balance_offset", "moved_to", "notice_key",
+            "part_view", "family_visibility", "is_deleted",
         ]),
         SyncedTable(wire: "group_members", local: "FamilyGroupMembers", columns: [
             "uid", "name", "role", "permissions", "publishes", "device_ids", "cloud_id", "is_removed",
-            "joined_at", "move_account", "moved_for", "push_tokens", "device_keys", "photo", "is_deleted",
+            "joined_at", "move_account", "moved_for", "push_tokens", "device_keys", "photo",
+            "access", "place", "is_deleted",
         ]),
     ]
 

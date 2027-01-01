@@ -25,6 +25,12 @@ protocol GroupZoneCloud: SyncCloud {
     var zoneWasDeleted: Bool { get }
     func clearFlags()
     func beginRun()
+    /// Takes rows out of the cloud for good (a limited person's part, `FamilyPartService`).
+    func removeRows(_ keys: [SyncRowKey]) throws
+}
+
+extension GroupZoneCloud {
+    func removeRows(_ keys: [SyncRowKey]) throws { throw GroupServiceError.noShare }
 }
 
 extension CloudKitSyncCloud: GroupZoneCloud {}
@@ -104,6 +110,7 @@ final class GroupSyncController {
         #endif
         controller.onChanges = { GroupActivityNotifier.shared.handle($0) }
         controller.noticeSender = defaultNoticeSender
+        controller.familyLedgers = { FamilyLedgerReader.ledgers(groupId: $0, account: $1, withBalance: $2) }
         controller.pushToken = { GroupNoticeData.savedPushToken() }
         controller.deviceKeys = KeychainGroupDeviceKeys.shared
         controller.profilePhoto = { ProfileImageManager.shared.imageData(for: $0) }
@@ -131,6 +138,13 @@ final class GroupSyncController {
                              runGroup: { [unowned self] in try self.run($0, account: $1) },
                              drive: { [unowned self] in self.driveService })
     }
+    /// Limited people's own parts of an iCloud group. Nil with no iCloud backend.
+    private lazy var parts: FamilyPartService? = backend.map { [unowned self] backend in
+        FamilyPartService(db: db, backend: backend, cloud: { [unowned self] in self.cloud($0) },
+                          cloudIdentity: cloudIdentity, backup: backup, ledgers: familyLedgers)
+    }
+    /// A group's months as its owner sees them, for the amounts a limited person gets. Tests set their own.
+    var familyLedgers: (_ groupId: String, _ account: String, _ withBalance: Bool) -> [String: FamilyLedger] = { _, _, _ in [:] }
     private let makeCloud: (GroupZoneTarget) -> GroupZoneCloud
     private let backup: (String) -> Bool
     private let cloudIdentity: () -> String?
@@ -270,6 +284,7 @@ final class GroupSyncController {
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastError = "\(error)"
                 statusByGroup[target.groupId, default: GroupSyncStatus()].lastProblem = SyncCloudProblem.classify(error)
             }
+            if !target.ownedHere { memberPlaceStep(target, account: account) }
             if target.ownedHere { ownerMoveStep(target, account: account) } else { memberMoveStep(target, account: account) }
         }
         // After the Drive runs: a member's "on Drive" note may have just come in.
@@ -345,6 +360,30 @@ final class GroupSyncController {
         }
     }
 
+    /// A person's phone: the owner gave this login its own part of the group, or the whole group back.
+    private func memberPlaceStep(_ target: GroupZoneTarget, account: String) {
+        guard let parts, GroupLocalStore.zone(groupId: target.groupId, account: account, db: db) == target else { return }
+        do {
+            guard let next = try parts.nextPlace(target, account: account) else { return }
+            try move(from: target, to: next, account: account)
+        } catch {
+            logWarning("[Family] \(target.groupId.prefix(8)) move to the new place waits: \(error)")
+        }
+    }
+
+    @discardableResult
+    private func move(from old: GroupZoneTarget, to next: GroupZoneTarget, account: String) throws -> Bool {
+        guard let parts, try parts.movePlace(to: next, account: account, run: { [unowned self] target in
+            self.clouds[target] = nil
+            self.clouds[old] = nil
+            self.statusByGroup[target.groupId] = nil
+            _ = try self.run(target, account: account)
+        }) else { return false }
+        logInfo("[Family] \(next.groupId.prefix(8)) this phone now uses \(next.isPart ? "its own part" : "the whole group")")
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .familyGroupsChanged, object: nil) }
+        return true
+    }
+
     /// The zones to run: the ones this device registered, plus any the iCloud lists show (a group
     /// joined on another phone of this login, or owned and made there). Gone joined zones go.
     /// A group of this login has changes this phone did not send yet. A run iOS stopped at the
@@ -392,8 +431,17 @@ final class GroupSyncController {
             let owned = try backend.ownGroupZoneIDs().compactMap(GroupZoneTarget.init(zoneID:))
             lastListed = Date()
             let listed = Set(joined + owned)
+            // Another phone of this login already moved to its own part, or back to the whole group, and
+            // the old place is closed: this phone follows.
+            for old in known where !old.isDrive && !old.ownedHere && !listed.contains(old) {
+                guard let next = listed.first(where: { $0.groupId == old.groupId && !$0.ownedHere }),
+                      (try? move(from: old, to: next, account: account)) == true else { continue }
+                known.removeAll { $0 == old }
+                known.append(next)
+            }
             // A group id this login already syncs elsewhere (moved to Google Drive) keeps that place.
-            for target in listed where !known.contains(where: { $0.groupId == target.groupId }) {
+            // Its own part first: a limited person's new phone may still see the group's zone for a moment.
+            for target in listed.sorted(by: { $0.isPart && !$1.isPart }) where !known.contains(where: { $0.groupId == target.groupId }) {
                 GroupLocalStore.registerZone(target, account: account, db: db)
                 known.append(target)
             }
@@ -453,6 +501,14 @@ final class GroupSyncController {
         if !bridge {
             GroupMemberPhotos.publishBeforeRun(profilePhoto(account), store: store, groupId: groupId, uid: account, db: db)
         }
+        // What limited people changed in their own parts comes first, so this run sends it on.
+        let isFamilyOwner = !bridge && !target.isDrive && target.ownedHere && wasHydrated
+        let fromParts = isFamilyOwner ? parts?.collect(groupId: groupId, account: account) ?? [] : []
+        for changes in fromParts {
+            Self.afterApply(changes.changed, db: db)
+            GroupChangeLog.record(changes, db: db)
+            onChanges?(changes)
+        }
         let zone = cloud(target)
         zone.beginRun()
         let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)
@@ -461,6 +517,13 @@ final class GroupSyncController {
                                         myCloudId: target.isDrive ? driveIdentity() : cloudIdentity(),
                                         zoneOwnerCloudId: target.cloudOwner, store: store, clock: clock,
                                         loadGroup: { [db] in GroupSpaceStore.load(groupId: groupId, db: db) })
+        if target.isPart {
+            guarded.trustsSpace = true
+            guarded.onRemoved = { [db] keys in
+                try GroupLocalStore.removeRows(keys, groupId: groupId, db: db)
+                Self.afterApply(Set(keys), db: db)
+            }
+        }
         let session = SyncSession(store: store, cloud: guarded, clock: clock) { [db] changed in
             Self.afterApply(changed, db: db)
         }
@@ -506,7 +569,8 @@ final class GroupSyncController {
         }
         // Encrypted notices: the owner's phone makes the group's notice key once; every phone puts
         // its push address on its own member row (`GroupNoticeData`). Not on the iCloud bridge.
-        if store.firstPullDone, !bridge {
+        // Not in a limited person's own part: no alerts there, and the owner's phone closed the addresses.
+        if store.firstPullDone, !bridge, !FamilyGroupStore.isLimited(uid: account, groupId: groupId, db: db) {
             // An owner's new phone may not have the key yet: it must not make another one.
             if target.ownedHere, !guarded.needsRepull, GroupNoticeData.ensureNoticeKey(groupId: groupId, db: db) { restamped = true }
             // A member left or was removed: a new key, so their copy of the old one stops working.
@@ -549,6 +613,9 @@ final class GroupSyncController {
                 logWarning("[Groups] Category copies not added: \(error)")
             }
         }
+        // Every limited person's part follows the group.
+        let hasNews = !fromParts.isEmpty || restamped || !report.changed.isEmpty || report.pushedChanges > 0
+        if isFamilyOwner, parts?.fill(target, account: account, hasNews: hasNews) == true { restamped = true }
         if guarded.needsRepull {
             // Phones became known in this pull: read the zone again so their changes are judged anew.
             db.runStatement("DELETE FROM SyncState WHERE key = ?;",

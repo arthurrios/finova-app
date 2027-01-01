@@ -37066,6 +37066,23 @@
         }
       }
     },
+    "family.error.driveLimits": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Someone in this group only sees part of it, and that only works in iCloud. Let everyone see everything before you move the group."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguém deste grupo vê só uma parte dele, e isso só funciona no iCloud. Deixe todos verem tudo antes de mudar o grupo de lugar."
+          }
+        }
+      }
+    },
     "groups.error.generic": {
       "extractionState": "manual",
       "localizations": {

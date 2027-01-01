@@ -39,6 +39,12 @@ final class GroupGuardedCloud: SyncCloud {
     private let loadGroup: () -> FamilyGroup?
     private let clock: HybridLogicalClockGenerator?
 
+    /// A limited person's phone reading their own part (`FamilyParts`): only they and the group's owner can
+    /// write there, and the owner's phone already judged the rest, so every change is taken.
+    var trustsSpace = false
+    /// Called with the rows taken out of the part, before the pull position is saved.
+    var onRemoved: (([SyncRowKey]) throws -> Void)?
+
     /// Refused fields per row, for logs and tests.
     private(set) var refusals: [SyncRowKey: [String: GroupChangeRefusal]] = [:]
     /// Owner's phones: fields to restamp with a new clock after the run, so the allowed value wins.
@@ -108,13 +114,20 @@ final class GroupGuardedCloud: SyncCloud {
 
     func pull(after token: String?, limit: Int) throws -> SyncPullPage {
         var all: [SyncChange] = []
+        var removed = Set<SyncRowKey>()
         var next = token
         var page: SyncPullPage
         repeat {
             page = try inner.pull(after: next, limit: limit)
             all.append(contentsOf: page.changes)
+            removed.subtract(page.changes.map { SyncRowKey(table: $0.table, id: $0.id) })
+            removed.formUnion(page.removed)
             next = page.nextToken
         } while page.hasMore
+        if !removed.isEmpty, let onRemoved {
+            try onRemoved(Array(removed))
+            all.removeAll { removed.contains(SyncRowKey(table: $0.table, id: $0.id)) }
+        }
         return SyncPullPage(changes: judge(all), nextToken: page.nextToken, hasMore: false)
     }
 
@@ -167,7 +180,9 @@ final class GroupGuardedCloud: SyncCloud {
             let local = working[key] ?? store.row(key)
 
             var verdict: GroupChangeVerdict
-            if let known = group {
+            if trustsSpace, group != nil {
+                verdict = GroupChangeVerdict(accepted: change, refused: [:])
+            } else if let known = group {
                 verdict = check(change, local: local, group: known)
             } else if let started = bootstrap(change) {
                 group = started

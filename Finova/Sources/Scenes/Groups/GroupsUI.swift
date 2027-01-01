@@ -83,6 +83,7 @@ enum GroupsUI {
         switch error {
         case .notAllowed(let denial): return GroupLockedAction.message(for: denial, action: .rename, group: nil)
         case .cannotOwnGroups: return "groups.create.gate".localized
+        case .hasLimitedPeople: return "family.error.driveLimits".localized
         case .backupFailed: return "groups.error.backup".localized
         case .notSignedIn: return "groups.join.error.signIn".localized
         case .unknownGroup, .noShare, .notAGroupShare, .otherICloudAccount: return "groups.error.generic".localized

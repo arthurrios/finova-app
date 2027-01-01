@@ -34,6 +34,18 @@ struct GroupZoneTarget: Hashable {
                         zoneOwner: "\(drivePrefix)\(folderId)|\(ownerCloudId ?? CKCurrentUserDefaultName)")
     }
 
+    /// A limited person's own copy of the group (`FamilyParts`): `part|<zone name>|<owner>`.
+    static let partPrefix = "part|"
+
+    static func part(groupId: String, zoneName: String, ownerCloudId: String = CKCurrentUserDefaultName) -> GroupZoneTarget {
+        GroupZoneTarget(groupId: groupId, zoneOwner: "\(partPrefix)\(zoneName)|\(ownerCloudId)")
+    }
+
+    var isPart: Bool { zoneOwner.hasPrefix(Self.partPrefix) }
+    private var partFields: [String] {
+        zoneOwner.dropFirst(Self.partPrefix.count).split(separator: "|", maxSplits: 1).map(String.init)
+    }
+
     var isDrive: Bool { zoneOwner.hasPrefix(Self.drivePrefix) }
     var place: SyncPlace { isDrive ? .drive : .icloud }
 
@@ -42,7 +54,10 @@ struct GroupZoneTarget: Hashable {
     static let slotsVariant = "-slots"
     var isSlots: Bool { driveFolderId.map { DriveSlotPlace(text: $0) != nil } ?? false }
     var isOlderDrive: Bool { isDrive && !isSlots }
-    var storeVariant: String { isSlots ? Self.slotsVariant : "" }
+    var storeVariant: String {
+        if isPart { return "-part-\(partFields.first ?? "")" }
+        return isSlots ? Self.slotsVariant : ""
+    }
 
     private var driveParts: [String] {
         zoneOwner.dropFirst(Self.drivePrefix.count).split(separator: "|", maxSplits: 1).map(String.init)
@@ -54,6 +69,7 @@ struct GroupZoneTarget: Hashable {
     /// Who owns the space, as the cloud names that person (the join proof): the zone owner's
     /// CloudKit user, or the folder owner's Google permission id. `CKCurrentUserDefaultName` = me.
     var cloudOwner: String {
+        if isPart { return partFields.count == 2 ? partFields[1] : CKCurrentUserDefaultName }
         guard isDrive else { return zoneOwner }
         let parts = driveParts
         return parts.count == 2 ? parts[1] : CKCurrentUserDefaultName
@@ -62,7 +78,8 @@ struct GroupZoneTarget: Hashable {
     var ownedHere: Bool { cloudOwner == CKCurrentUserDefaultName }
     var scope: CKDatabase.Scope { ownedHere ? .private : .shared }
     var zoneID: CKRecordZone.ID {
-        CKRecordZone.ID(zoneName: SyncSpace.group(groupId).cloudKitZoneName, ownerName: zoneOwner)
+        CKRecordZone.ID(zoneName: isPart ? partFields.first ?? "" : SyncSpace.group(groupId).cloudKitZoneName,
+                        ownerName: isPart ? cloudOwner : zoneOwner)
     }
 
     init(groupId: String, zoneOwner: String) {
@@ -72,6 +89,10 @@ struct GroupZoneTarget: Hashable {
 
     /// A zone CloudKit listed, if it is a group zone.
     init?(zoneID: CKRecordZone.ID) {
+        if let id = FamilyParts.groupId(ofZone: zoneID.zoneName) {
+            self = .part(groupId: id, zoneName: zoneID.zoneName, ownerCloudId: zoneID.ownerName)
+            return
+        }
         guard case .group(let id)? = SyncSpace(cloudKitZoneName: zoneID.zoneName) else { return nil }
         self.init(groupId: id, zoneOwner: zoneID.ownerName)
     }
@@ -172,7 +193,7 @@ enum GroupLocalStore {
             // Sent marks and state (pull position, first pull) of this group's space, every cloud.
             for place in SyncPlace.allCases {
                 let tag = SyncSpace.group(groupId).sentTag(place)
-                db.runStatement("DELETE FROM SyncSent WHERE place IN (?, ?);", [tag, tag + GroupZoneTarget.slotsVariant])
+                db.runStatement("DELETE FROM SyncSent WHERE place = ? OR substr(place, 1, ?) = ?;", [tag, tag.count + 1, tag + "-"])
             }
             let suffix = "\(SyncSpace.group(groupId).stateSuffix):\(account)"
             for row in db.queryRows("SELECT key FROM SyncState WHERE substr(key, 1, 5) = 'sync_';", []) {
@@ -186,6 +207,9 @@ enum GroupLocalStore {
         // The CloudKit change tags of the zone (only a cache; the table may not exist yet).
         let zonePrefix = SyncSpace.group(groupId).cloudKitZoneName + "|"
         db.runStatement("DELETE FROM SyncCloudRecords WHERE substr(name, 1, ?) = ?;", [zonePrefix.count, zonePrefix])
+        let partPrefix = "\(FamilyParts.zonePrefix)\(groupId)-"
+        db.runStatement("DELETE FROM SyncCloudRecords WHERE substr(name, 1, ?) = ?;", [partPrefix.count, partPrefix])
+        FamilyPartMirror.forgetAll(groupId: groupId, db: db)
 
         TransactionRepository.invalidateCache()
         if db === DBHelper.shared {
@@ -203,6 +227,32 @@ enum GroupLocalStore {
         logWarning("[Groups] Removed group \(groupId.prefix(8)) from this device (\(reason)): \(removed.count) rows, backup taken")
         GroupPersonalMerge.forgetLinks(groupId: groupId, db: db)
         return removed
+    }
+
+    /// Rows the owner's phone took out of this login's part (`FamilyParts`): they leave this phone with
+    /// their clocks, and no delete is recorded, so nothing is sent. Only rows of `groupId`.
+    static func removeRows(_ keys: [SyncRowKey], groupId: String, db: DBHelper) throws {
+        let tables = Dictionary(groupTables(db: db).map { ($0.wire, $0.local) }) { first, _ in first }
+        try db.inTransaction {
+            guard db.runStatement("UPDATE SyncClock SET applying = 1 WHERE id = 1;", []) else {
+                throw SyncStoreError.writeFailed("applying flag")
+            }
+            defer { db.runStatement("UPDATE SyncClock SET applying = 0 WHERE id = 1;", []) }
+            for key in keys {
+                // The group itself and its people are never taken out one by one.
+                guard let local = tables[key.table], ![GroupWire.groupsTable, GroupWire.membersTable].contains(key.table)
+                else { continue }
+                guard db.runStatement("DELETE FROM \(local) WHERE uuid = ? AND shared_group_id = ?;", [key.id, groupId]) else {
+                    throw SyncStoreError.writeFailed("take out \(key.table)")
+                }
+                guard !db.uuidIsHeld(key.id, in: local) else { continue }  // a row of another space
+                for table in ["SyncFieldState", "SyncSent", "SyncExtraFields"] {
+                    db.runStatement("DELETE FROM \(table) WHERE tbl = ? AND uuid = ?;", [key.table, key.id])
+                }
+            }
+        }
+        GroupChangeLog.forget(Set(keys), db: db)
+        TransactionRepository.invalidateCache()
     }
 
     // MARK: - Owner restore and endorsement

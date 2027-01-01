@@ -73,6 +73,13 @@ enum GroupChangeLog {
 
     /// Inbound changes of one group run: one line per field whose value changed. New rows are not
     /// changes (the timeline starts with "Added by"), and a first pull has no "before".
+    /// The history of rows that left this phone: it says what they held.
+    static func forget(_ rows: Set<SyncRowKey>, db: DBHelper) {
+        for key in rows where key.table == table {
+            db.runStatement("DELETE FROM GroupChangeLog WHERE tbl = ? AND uuid = ?;", [key.table, key.id])
+        }
+    }
+
     static func record(_ run: GroupRunChanges, db: DBHelper) {
         guard !run.wasFirstPull else { return }
         for key in run.changed where key.table == table {

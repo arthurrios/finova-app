@@ -7128,6 +7128,11 @@ class DBHelper {
         // their own member row. A build without the columns kept them in `SyncExtraFields`.
         for (table, wire, field) in [("FamilyGroups", "groups", "notice_key"),
                                      ("FamilyGroupMembers", "group_members", "push_tokens"),
+                                     // Private family sharing (`FamilyParts`).
+                                     ("FamilyGroupMembers", "group_members", "access"),
+                                     ("FamilyGroupMembers", "group_members", "place"),
+                                     ("FamilyGroups", "groups", "part_view"),
+                                     ("FamilyGroups", "groups", "family_visibility"),
                                      // Each phone's public signing key (`GroupDeviceKeys`).
                                      ("FamilyGroupMembers", "group_members", "device_keys")] {
             let had = sqlite3_exec(db, "SELECT \(field) FROM \(table) LIMIT 0;", nil, nil, nil) == SQLITE_OK
