@@ -93,6 +93,22 @@ class BackupService(
     fun importBackup(context: Context, uri: Uri): BackupInfo =
         importBackup(context.contentResolver.openInputStream(uri) ?: throw BackupException(BackupError.COPY_FAILED))
 
+    // Delete
+
+    /**
+     * Deletes one backup and the allocation tags saved next to it. Returns false, and deletes nothing,
+     * for a file that is not a backup in this folder or the one a staged restore is about to use.
+     */
+    fun delete(backup: File): Boolean {
+        if (BackupNaming.parse(backup.name) == null || backup.name == pendingRestoreName) return false
+        val file = File(directory, backup.name)
+        // The database first: if that fails, the backup must keep its tags.
+        if (file.exists() && !file.delete()) return false
+        sidecar(file).delete()
+        deleteWithCompanions(file)
+        return true
+    }
+
     // Restore
 
     /** Checks the backup, then asks for it on the next open of the database. Nothing changes yet. */
@@ -103,6 +119,9 @@ class BackupService(
     }
 
     val hasPendingRestore: Boolean get() = marker.exists()
+
+    /** The file name of the backup a staged restore will use. Null when none is waiting. */
+    val pendingRestoreName: String? get() = if (marker.exists()) marker.readText().trim() else null
 
     fun cancelPendingRestore() {
         marker.delete()

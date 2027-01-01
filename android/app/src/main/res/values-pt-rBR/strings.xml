@@ -1190,6 +1190,13 @@
     <string name="backups_action_restore">Restaurar</string>
     <string name="backups_action_share">Compartilhar</string>
     <string name="backups_action_import">Importar arquivo de backup</string>
+    <string name="backups_action_select">Selecionar</string>
+    <string name="backups_delete_automatic">O app fez um backup automático antes de uma mudança grande. Sem ele, não dá para voltar a como seus dados estavam.</string>
+    <string name="backups_delete_failed">Não foi possível excluir alguns backups.</string>
+    <string name="backups_delete_message">Isso não pode ser desfeito. Seus dados atuais não mudam.</string>
+    <string name="backups_delete_selected">Excluir (%1$d)</string>
+    <string name="backups_delete_title_many">Excluir %1$d backups?</string>
+    <string name="backups_delete_title_one">Excluir este backup?</string>
     <string name="backups_restore_title">Restaurar este backup?</string>
     <string name="backups_restore_message">Seus dados atuais são salvos como backup antes, então você pode voltar. O app reinicia para terminar a restauração.</string>
     <string name="backups_pending">Uma restauração está esperando. Feche o app e abra de novo para terminar.</string>
