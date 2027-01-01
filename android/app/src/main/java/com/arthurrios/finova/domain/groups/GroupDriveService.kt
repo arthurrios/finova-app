@@ -245,6 +245,7 @@ class GroupDriveRunner(
         val guarded = GroupGuardedCloud(
             inner = zone, groupId = groupId, me = account, myCloudId = google.myPermissionId(),
             zoneOwnerCloudId = target.cloudOwner, store = store, clock = clock, log = log, trustsSpace = target.isPart,
+            takesHistory = !bridge, hasRows = GroupCopying.isOn(local, groupId, account),
             onNeedsRepull = { if (!bridge) GroupReread.start(groupId, account, local) },
             loadGroup = { local.load(groupId) },
         )

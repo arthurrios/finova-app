@@ -50,6 +50,8 @@ class GroupGuardedCloud(
     private val trustsSpace: Boolean = false,
     /** False for a limited person's own files: nothing in them is history, all of it is judged by today's rules. */
     private val takesHistory: Boolean = true,
+    /** The group only moved to another place: its rows are here already, so this is no first download. */
+    private val hasRows: Boolean = false,
     /** Called when [needsRepull] is set, before the session saves anything. */
     private val onNeedsRepull: () -> Unit = {},
     private val loadGroup: () -> FamilyGroup?,
@@ -171,7 +173,7 @@ class GroupGuardedCloud(
             } else if (known != null) {
                 // The first download, and in a later read from the start the rows this phone never had.
                 val isHistory = takesHistory && change.table != GroupWire.GROUPS_TABLE && change.table != GroupWire.MEMBERS_TABLE &&
-                    (!store.firstPullDone || fromStart && store.row(key) == null)
+                    (!store.firstPullDone && !hasRows || fromStart && store.row(key) == null)
                 if (isHistory && left == null) left = leftAt(known, working)
                 check(change, local, known, left.takeIf { isHistory })
             } else {
