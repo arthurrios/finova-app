@@ -39,7 +39,7 @@ function Login() {
       const res = await fetch('/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: await user.getIdToken() }) });
       // From here the cookie is the session; this page keeps nothing.
       await signOut(auth);
-      if (res.ok) { location.replace('/'); return; }
+      if (res.ok) { location.replace(`/${/^#d2\.[\w-]+$/.test(location.hash) ? location.hash : ''}`); return; }
       const why = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? '';
       setError(why in SAY ? why : 'failed');
     } catch (e) {

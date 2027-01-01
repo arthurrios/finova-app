@@ -5,6 +5,8 @@ import './nituva.css';
 import { addMonths, dateLabel, monthLabel, monthName, monthOf, weekday } from './model';
 import { Door, placeId, type Opened, type Place, type Session } from './door';
 import { AllocationDetails, AllocationWindow, CardWindow, PayWindow, TransferWindow, TxDetails, TxWindow, WalletWindow } from './parts';
+import { readInvite, type Invite } from './invite';
+import { InviteWindow } from './join';
 import { People } from './people';
 import { askKey, forget } from './key';
 import { go, usePath } from './router';
@@ -13,6 +15,10 @@ import { NAV, rememberFirst, Waiting } from './skeleton';
 import { Budgets, Cards, Home, PlaceButton, Settings, StatementScreen, Transactions, ViewButton, Wallets, WalletScreen } from './screens';
 import { StoreProvider, useStore, type Me } from './store';
 import { Button, Icon, IconButton, Mark, Popover, showIn } from './ui';
+
+// An invite link holds the key of a group. It leaves the address bar before anything else happens.
+const linked = readInvite(location.hash);
+if (linked) history.replaceState(null, '', '/');
 
 const inside = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`));
 
@@ -72,7 +78,7 @@ function App() {
   else if (path === '/cards') { const n = s.data.cards.filter((c) => !c.gone).length; sub = `${n} credit ${n === 1 ? 'card' : 'cards'}`; months = false; screen = <Cards />; if (s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'card' })}>Add card</Button>; }
   else if (path.startsWith('/cards/')) { title = statement ? `${statement.card.name} Statement` : 'Statement'; sub = statement ? `Due ${dateLabel(statement.due)}` : ''; back = '/cards'; months = false; screen = <StatementScreen id={path.slice(7)} />; }
   else if (inside(path, '/wallets')) { months = false; if (s.data.wallets.length > 1 && s.can) end = <Button look="sm o" icon="arrow-right-left" onClick={() => s.open({ kind: 'transfer' })}>Transfer</Button>; if (path === '/wallets') { if (s.manages) end = <>{end}<Button look="sm" icon="plus" onClick={() => s.open({ kind: 'wallet' })}>New wallet</Button></>; sub = `${s.data.wallets.length} ${s.data.wallets.length === 1 ? 'wallet' : 'wallets'}`; screen = <Wallets />; } else { title = wallet?.name ?? 'Wallet'; back = '/wallets'; screen = <WalletScreen id={path.slice(9)} />; } }
-  else if (path === '/people') { title = 'People'; sub = s.real?.place.kind === 'group' ? s.real.place.name : ''; screen = <People />; }
+  else if (path === '/people') { title = 'People'; sub = s.real?.place.kind === 'group' ? s.real.place.name : ''; screen = <People />; end = s.real?.invite && <Button look="sm" icon="user-plus" onClick={() => s.open({ kind: 'invite' })}>Invite</Button>; }
   else if (path === '/settings') { months = false; screen = <Settings logout={logout} />; }
   else { months = false; screen = <p className="mut">This page does not exist. <a className="lk" href="/">Go to Home</a></p>; }
 
@@ -91,7 +97,7 @@ function App() {
   });
 
   const l = s.layer;
-  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'allocation' ? <AllocationWindow cat={l.cat} /> : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'card' ? <CardWindow /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
+  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'allocation' ? <AllocationWindow cat={l.cat} /> : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'card' ? <CardWindow /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
   const link = (to: string, t: string, i: string) => <a key={to} href={to} title={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(to); }}><Icon n={i} /><span className="lb">{t}</span></a>;
   const mine: [string, string, () => void][] = [['arrow-left-right', 'Transaction', () => s.open({ kind: 'tx' })], ['chart-pie', 'Allocation', () => s.open({ kind: 'allocation' })], ...(!s.can || s.data.wallets.length < 2 ? [] : [['arrow-right-left', 'Transfer', () => s.open({ kind: 'transfer' })] as [string, string, () => void]]), ['credit-card', 'Credit card', () => s.open({ kind: 'card' })], ...(!s.manages ? [] : [['wallet', 'Wallet', () => s.open({ kind: 'wallet' })] as [string, string, () => void]])];
 
@@ -126,8 +132,8 @@ function App() {
 function Root({ me }: { me: Me }) {
   const can = me.features.includes('drive');
   const [session, setSession] = useState<Session | null>(null);
-  const [target, setTarget] = useState<Place>();
-  const [view, setView] = useState<'door' | 'sample' | Opened>(() => (can && sessionStorage.getItem('source') !== 'sample' ? 'door' : 'sample'));
+  const [target, setTarget] = useState<Place>(), [invited, setInvited] = useState<Invite | null>(linked);
+  const [view, setView] = useState<'door' | 'sample' | Opened>(() => (can && (linked || sessionStorage.getItem('source') !== 'sample') ? 'door' : 'sample'));
   const theme = useTheme(localStorage.getItem('theme') ?? 'system');
   const to = (v: typeof view) => {
     const real = typeof v === 'object' ? v : null;
@@ -137,9 +143,9 @@ function Root({ me }: { me: Me }) {
     setView(v);
   };
   useEffect(() => rememberFirst(can ? 'door' : 'app'), [can]);
-  if (view === 'door') return <div className="nv app" data-theme={theme}><Door me={me} session={session} target={target} onOpen={(r, from) => { setSession(from); setTarget(undefined); to(r); }} onSample={() => { setSession(null); setTarget(undefined); to('sample'); }} /></div>;
+  if (view === 'door') return <div className="nv app" data-theme={theme}><Door me={me} invited={invited} onInvite={setInvited} session={session} target={target} onOpen={(r, from) => { setSession(from); setTarget(undefined); to(r); }} onSample={() => { setSession(null); setTarget(undefined); to('sample'); }} /></div>;
   const real = view === 'sample' ? null : view;
-  return <StoreProvider key={real ? placeId(real.place) : 'sample'} me={me} source={{ real, leave: can ? (close) => { if (close) forget(); setSession(null); setTarget(undefined); to('door'); } : undefined, places: real && session ? session.places : [], goTo: (p) => { setTarget(p); to('door'); } }}><App /></StoreProvider>;
+  return <StoreProvider key={real ? placeId(real.place) : 'sample'} me={me} source={{ real, leave: can ? (close) => { if (close) forget(); setSession(null); setTarget(undefined); to('door'); } : undefined, places: real && session ? session.places : [], goTo: (p) => { setTarget(p); to('door'); }, join: can && me.id && me.features.includes('save-group') ? (i) => { setInvited(i); setSession(null); setTarget(undefined); to('door'); } : undefined }}><App /></StoreProvider>;
 }
 
 const root = createRoot(document.getElementById('root')!);

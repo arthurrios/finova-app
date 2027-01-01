@@ -11,7 +11,7 @@ export interface DriveFile { id: string; name: string; createdTime?: string; app
 export interface Space { id: string; files: DriveFile[]; last: string; waiting: boolean; missing: number; /** It began here, on the web, not on a phone. */ web: boolean; /** Changes when a phone starts the whole copy again. */ generation: string }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file' | 'group' | 'update' | 'waiting' | 'exists' | 'full' | 'restarted';
+export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file' | 'group' | 'update' | 'waiting' | 'exists' | 'full' | 'restarted' | 'share' | 'owner' | 'crowd' | 'stranger' | 'removed' | 'icloud' | 'login';
 /** `detail` is Google's short reason, such as "403 accessNotConfigured". It never holds data. */
 export class DriveError extends Error { constructor(readonly why: Trouble, readonly detail = '') { super(why); } }
 const reason = (body: string) => /"reason":\s*"(\w+)"/.exec(body)?.[1] ?? '';

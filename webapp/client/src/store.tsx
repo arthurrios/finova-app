@@ -6,13 +6,14 @@ import type { Opened, Place } from './door';
 import { digits, realData } from './real';
 import { sample, todayIso } from './sample';
 import { Refused, type Saving } from './save';
+import type { Invite } from './invite';
 import * as write from './write';
 import { ALL, allWallets } from './all';
 
 export interface Me { id?: string; name: string; email: string; features: string[] }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'wallet'; id?: string } | { kind: 'card' } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'card' } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string }
 
 const KEY = 'nituva-test-data-1';
@@ -26,10 +27,10 @@ function load(today: string): Data {
   return sample(today);
 }
 
-export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void }
+export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void; /** Opens the page of an invite link. Missing when this person may not join on the web. */ join?: (i: Invite) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
-const EDITS = ['tx', 'allocation', 'card', 'pay', 'transfer', 'wallet', 'new'];
+const EDITS = ['tx', 'allocation', 'card', 'pay', 'transfer', 'wallet', 'invite', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
   const real = source.real, saver = real?.saver;
@@ -152,7 +153,7 @@ function useStoreValue(me: Me, source: Source) {
   });
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
-  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, setView, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

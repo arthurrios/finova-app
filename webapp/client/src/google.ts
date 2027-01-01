@@ -16,6 +16,16 @@ export async function prepare() {
   auth = initializeAuth(initializeApp(await r.json()), { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver });
 }
 
+/** Google's list of the group's files. The person ticks them once, and Nituva may open them from then on. */
+export async function pickFiles(email: string, ids: string[]): Promise<void> {
+  const provider = new GoogleAuthProvider();
+  provider.addScope(SCOPES[1]);
+  provider.setCustomParameters({ login_hint: email, prompt: 'consent', trigger_onepick: 'true', allow_multiple: 'true', file_ids: ids.join(',') });
+  await signInWithPopup(auth!, provider);
+  // The key that comes back is not used: the one from before opens the same files now.
+  await signOut(auth!);
+}
+
 export async function askGoogle(email: string): Promise<string> {
   const provider = new GoogleAuthProvider();
   for (const s of SCOPES) provider.addScope(s);

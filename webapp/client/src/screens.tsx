@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Amount, AllocationRow, useSlice, CardFace, catIcon, look, openRow, TxRow, By, MissingRow, useTagOf, MonthCard, BudgetCard } from './parts';
 import { addMonths, dateLabel, dayOf, ledger, listed, matches, missing, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, sumListed, type Filter, type Month } from './model';
 import { placeId } from './door';
+import { LinkField } from './join';
 import { PeopleCard, WaitingPanel } from './people';
 import { usePick } from './pick';
 import { go } from './router';
@@ -256,6 +257,18 @@ function TakeBack() {
   return <div className="bn lines" style={{ margin: '0 20px 16px' }}><span className="acc"><Icon n="history" /></span><span className="sp"><b>{group ? 'Take back everything you changed on the web' : 'Take back everything the web changed'}</b><span className="mut" style={{ display: 'block' }}>{group ? 'The group goes back to what the phones saved. What other people change stays.' : 'Your data goes back to what your phones saved. What you add on a phone stays.'}</span>
     <span className="row g8" style={{ marginTop: 10 }}>{step === 'ask' ? <><Button look="sm r" onClick={async () => { setStep('busy'); await s.takeBack(); setStep(''); }}>Yes, take it all back</Button><Button look="sm q" onClick={() => setStep('')}>Cancel</Button></> : <Button look="sm o" disabled={step === 'busy'} onClick={() => setStep('ask')}>{step === 'busy' ? 'Taking it back…' : 'Take back'}</Button>}</span></span></div>;
 }
+/** How people get into a group, from here. */
+function FamilyPanel() {
+  const s = useStore(), group = s.real?.place.kind === 'group', other = s.places.find((p) => p.kind === 'group');
+  if (!s.real || (!s.join && !group)) return null;
+  return <Panel title="Family group"><div className="pad col g16">
+    {s.real.invite ? <div className="row wrap"><p className="sp mut" style={{ minWidth: 220 }}>Invite someone who uses the website or Android. They need a Google account.</p><Button look="sm" icon="user-plus" onClick={() => s.open({ kind: 'invite' })}>Invite someone</Button></div>
+      : group ? <p className="mut">Only the owner of this group can invite people on the website.</p>
+        : other ? <div className="row wrap"><p className="sp mut" style={{ minWidth: 220 }}>To invite someone, open your family group first.</p><Button look="sm o" icon="users" onClick={() => s.goTo?.(other)}>Open {other.name}</Button></div>
+          : <p className="mut">A family group starts on a phone. On the iPhone, open the group and turn on “Also keep in Google Drive”. Then you can open it here and invite people.</p>}
+    {s.join && <div><p className="b" style={{ marginBottom: 8 }}>Did someone invite you?</p><LinkField onInvite={async (i) => { if (s.saver?.unsent) await s.saver.send(); if (!s.saver?.unsent) s.join!(i); }} /></div>}
+  </div></Panel>;
+}
 const clock = (d: Date) => d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 export function Settings({ logout }: { logout: () => void }) {
   const s = useStore();
@@ -263,6 +276,7 @@ export function Settings({ logout }: { logout: () => void }) {
   return <div className="col g20" style={{ maxWidth: 720 }}>
     <div className="card pad row"><span className="ini" style={{ width: 56, height: 56, fontSize: 28 }}>{s.me.name[0]?.toUpperCase()}</span><div className="sp" style={{ minWidth: 0 }}><b className="t-md">{s.me.name}</b><p className="mut" style={{ overflowWrap: 'anywhere' }}>{s.me.email} · signed in with Google</p></div></div>
     <PeopleCard />
+    <FamilyPanel />
     {s.real ? <Panel title={s.own ? 'Your data in Google Drive' : 'Your data from Google Drive'} end={s.own ? undefined : <span className="pill m">Only viewing</span>}>
       <Facts rows={[['Showing', s.real.place.name], ['Read at', clock(s.real.readAt)], [s.own ? 'Last change before that' : 'Last change sent by a phone', s.real.sentAt ? clock(new Date(s.real.sentAt)) : 'Unknown'], ['Transactions', s.real.counts.transactions.toLocaleString('en-US')], ['Currency', s.real.currencyKnown ? s.main.currency : `${s.main.currency} (no phone saved it, so this is a guess)`]]} />
       {s.real.missing > 0 && <p className="mut pad" style={{ paddingTop: 0 }}>{s.real.missing} {s.real.missing === 1 ? 'file' : 'files'} could not be read yet, so some changes may be missing.</p>}

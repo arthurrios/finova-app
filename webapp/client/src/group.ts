@@ -52,14 +52,19 @@ async function readSlot(id: string, token: string, fetcher: Fetch): Promise<Read
   const about = json<DriveFile>(await get(`${url}?fields=id,appProperties`, token, fetcher)), props = about.appProperties ?? {};
   if (!props.person) return null;
   type Revision = { id: string; modifiedTime?: string; lastModifyingUser?: { permissionId?: string } };
-  let newest: Revision | undefined, page = '';
+  let newest: Revision | undefined, page = '', wrote = false;
   do {
     const r = json<{ revisions?: Revision[]; nextPageToken?: string }>(await get(`${url}/revisions?pageSize=1000&fields=nextPageToken,revisions(id,modifiedTime,lastModifyingUser(permissionId))${page && `&pageToken=${encodeURIComponent(page)}`}`, token, fetcher));
+    for (const x of r.revisions ?? []) wrote ||= x.lastModifyingUser?.permissionId === props.person;
     for (const x of r.revisions ?? []) if (!newest || (x.modifiedTime ?? '') >= (newest.modifiedTime ?? '')) newest = x;
     page = r.nextPageToken ?? '';
   } while (page);
-  if (!newest || newest.lastModifyingUser?.permissionId !== props.person) return 'skip';
+  if (!newest) return 'skip';
+  const theirs = newest.lastModifyingUser?.permissionId === props.person;
+  if (!theirs && wrote) return 'skip';
   const text = await get(`${url}/revisions/${encodeURIComponent(newest.id)}?alt=media`, token, fetcher);
+  // The owner makes each file empty. Until the person writes in it there is nothing to miss.
+  if (!theirs && text.trim()) return 'skip';
   const more = Object.keys(props).filter((k) => /^more\d+$/.test(k)).map((k) => props[k]).filter((x) => ID.test(x));
   if (!text.trim()) return { id, person: props.person, entries: [], at: '', more };
   const slot = json<Slot>(text);

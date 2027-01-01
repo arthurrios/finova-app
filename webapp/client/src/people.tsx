@@ -31,7 +31,7 @@ export function People() {
     <div className="faces" role="group" aria-label="People">{[...here, ...gone].map((x) => <button type="button" key={x.id} className="face" aria-pressed={x === p} onClick={() => setId(x.id)}><Face p={x} s={64} /><b className="cut">{x.id === s.me.id ? 'You' : x.first}</b><span className="xs mut">{x.role}</span></button>)}</div>
     <WaitingPanel />
     {p.gone ? <Panel title={p.name}><Empty>{p.role}. What this person added stays in the group.</Empty></Panel> : all || p.id === s.me.id ? <Details key={p.id} p={p} /> : <Panel title={p.name}><Empty>Only people who see the whole group can see this.</Empty></Panel>}
-    <p className="xs mut">To change what someone sees or spends, use the group screen on the iPhone. The website only shows it.</p></>;
+    <p className="xs mut">To change what someone sees or spends, use the group screen on the iPhone. The website shows it, and the owner can invite people here.</p></>;
 }
 
 function Details({ p }: { p: Person }) {

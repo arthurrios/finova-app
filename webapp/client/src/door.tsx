@@ -10,6 +10,8 @@ import { realData, type Real } from './real';
 import { HomeSkeleton, PlacesSkeleton } from './skeleton';
 import type { Me } from './store';
 import { askKey, dropKey, keepPlace, kept, lastPlace } from './key';
+import { invite as giveAccess, type Invite } from './invite';
+import { Join, LinkField } from './join';
 import { Button, Icon, Mark } from './ui';
 
 const SAY: Record<string, string> = {
@@ -46,19 +48,20 @@ export type Place = { kind: 'personal'; name: string; space: Space } | { kind: '
 export const placeId = (p: Place) => (p.kind === 'group' ? p.record.group : p.space.id);
 /** What the Google window gave. The places hold group keys, so they live in this tab's memory only. */
 export interface Session { token: string; places: Place[]; /** This Drive has no Nituva data yet, so the person may start here. */ fresh?: boolean }
-export interface Opened extends Real { place: Place; readAt: Date; sentAt: string; missing: number; /** For people who may save: this data can be changed here. */ saver?: Saver }
+export interface Opened extends Real { place: Place; readAt: Date; sentAt: string; missing: number; /** For people who may save: this data can be changed here. */ saver?: Saver; /** For the owner of a group in Google Drive: lets one Google account in and gives back the secret part of its link. */ invite?: (email: string, key: string) => Promise<string> }
 
-export function Door({ me, session, target, onOpen, onSample }: { me: Me; session?: Session | null; target?: Place; onOpen: (r: Opened, s: Session) => void; onSample: () => void }) {
+export function Door({ me, session, target, invited, onInvite, onOpen, onSample }: { me: Me; session?: Session | null; target?: Place; /** Someone opened an invite link. */ invited?: Invite | null; onInvite: (i: Invite | null) => void; onOpen: (r: Opened, s: Session) => void; onSample: () => void }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState('');
   /** A place was chosen, so its screens are on the way. True from the first frame after a switch. */
-  const [back] = useState(() => (!session && me.id ? kept(me.id) : ''));
+  const [back] = useState(() => (!session && !invited && me.id ? kept(me.id) : ''));
   const [opening, setOpening] = useState(!!(session && target) || !!back);
   const [[error, detail], setError] = useState<[string, string]>(['', '']);
   const [looking, setLooking] = useState(false);
   const [part, setPart] = useState(0);
   const [choice, setChoice] = useState<Session | null>(session ?? null);
-  const canSave = me.features.includes('save');
+  const canSave = me.features.includes('save'), canJoin = !!me.id && me.features.includes('save-group');
+  const [starting, setStarting] = useState(false), [pasting, setPasting] = useState(false);
   const load = () => import('./google');
   useEffect(() => { load().then((g) => g.prepare()).then(() => setReady(true), (e) => setError(why(e))); }, []);
 
@@ -71,7 +74,7 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
       const copy = await readGroup(place.record, from.token, progress), { tables, last, missing } = copy, id = place.record.group;
       const device = me.features.includes('save-group') && me.id ? await browserDevice(me.id) : '', member = device && !missing ? memberOf(copy, id, me.id!, device) : undefined;
       const saver = member && new Saver(tables, me.id!, groupBox(place.record, copy), from.token, member, device, 1500, lastSeq(copy, device));
-      return onOpen({ ...realData(tables, guess(), id), place, readAt: new Date(), sentAt: last, missing, saver }, from);
+      return onOpen({ ...realData(tables, guess(), id), place, readAt: new Date(), sentAt: last, missing, saver, invite: saver?.member && tables.groups?.get(id)?.owner_uid === me.id ? (email, key) => giveAccess(place.record, copy, email, me.name, key) : undefined }, from);
     }
     if (place.space.waiting) throw 'waiting';
     const tables = await readSpace(place.space, from.token, progress);
@@ -91,10 +94,11 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
     // The newest login comes first. Another one that is newer than this login may be the one the phone uses now, so ask.
     const mine = spaces.length === 1 || spaces[0]?.id === me.id ? [spaces[0]] : spaces;
     const places: Place[] = [...mine.filter(Boolean).map((space, k): Place => ({ kind: 'personal', space, name: mine.length === 1 ? 'Personal' : `Personal, login ${k + 1}${space.id === me.id ? ' (this one)' : ''}` })), ...records.map((record): Place => ({ kind: 'group', record, name: record.name || 'Family group' }))];
-    if (!places.length && me.id && me.features.includes('save') && isEmpty(files, me.id)) { setBusy(''); setOpening(false); return setChoice({ token, places, fresh: true }); }
+    const fresh = !spaces.length && !!me.id && canSave && isEmpty(files, me.id);
+    if (!places.length && fresh) { setBusy(''); setOpening(false); setStarting(true); return setChoice({ token, places, fresh }); }
     if (!places.length) throw 'empty';
-    const now = { token, places };
-    const last = me.id ? lastPlace(me.id) : '', again = places.length === 1 ? places[0] : places.find((p) => placeId(p) === last);
+    const now = { token, places, fresh };
+    const last = me.id ? lastPlace(me.id) : '', again = places.length === 1 && !fresh ? places[0] : places.find((p) => placeId(p) === last);
     if (again) return open(again, now);
     setOpening(false);
     setBusy('');
@@ -108,13 +112,14 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
   const start = (currency: string, cents: number) => run(async () => {
     setOpening(true);
     setBusy('Making your space in Google Drive…');
-    const now = { token: choice!.token, places: spacesOf(await begin(me.id!, startRows(currency, cents), choice!.token)).filter((s) => s.id === me.id).map((space): Place => ({ kind: 'personal', space, name: 'Personal' })) };
+    const now = { token: choice!.token, places: [...spacesOf(await begin(me.id!, startRows(currency, cents), choice!.token)).filter((s) => s.id === me.id).map((space): Place => ({ kind: 'personal', space, name: 'Personal' })), ...choice!.places] };
     await open(now.places[0], now);
   });
 
   const progress = <><div className="row"><span className="b">{busy || 'Opening…'}</span><span className="sp" />{part > 0 && <span className="mut">{Math.round(part * 100)}%</span>}</div><div className={`bar ${part ? '' : 'idle'}`} style={{ marginTop: 10 }}><i style={{ width: part ? `${part * 100}%` : '35%' }} /></div></>;
   if (opening) return <HomeSkeleton note={progress} />;
-  if (choice?.fresh) return <Start guess={guess()} error={error && SAY[error]} onStart={start} onBack={() => { setError(['', '']); setChoice(null); }} />;
+  if (invited && canJoin) return <Join me={me} invite={invited} onBack={() => onInvite(null)} onDone={(group, key) => { keepPlace(me.id!, group); onInvite(null); void connect(key); }} />;
+  if (choice?.fresh && starting) return <Start guess={guess()} error={error && SAY[error]} onStart={start} onBack={() => { setError(['', '']); setStarting(false); if (!choice.places.length) setChoice(null); }} />;
   return (
     <main className="door"><div className="doorbox">
       <div className="row"><Mark s={40} /><span className="t-lg">Nituva</span></div>
@@ -125,9 +130,11 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
         <li><Icon n="cloud" />Nituva can open only its own files, not the rest of your Drive.</li>
       </ul>
       {error && <div className={`bn lines ${error === 'empty' || error === 'waiting' ? 'm' : 'a'}`} role="alert"><span className={error === 'empty' || error === 'waiting' ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}
-      {choice && !busy ? <><p className="b">What do you want to open?</p>{choice.places.map((p) => <button key={placeId(p)} type="button" className="opt" onClick={() => run(() => open(p, choice))}><span><b style={{ display: 'block' }}>{p.name}</b><span className="xs mut">{p.kind === 'group' ? 'Family group' : p.space.last ? `Last change sent ${when(p.space.last)}` : 'Your own data'}</span></span></button>)}</>
+      {choice && !busy ? <><p className="b">What do you want to open?</p>{choice.places.map((p) => <button key={placeId(p)} type="button" className="opt" onClick={() => run(() => open(p, choice))}><span><b style={{ display: 'block' }}>{p.name}</b><span className="xs mut">{p.kind === 'group' ? 'Family group' : p.space.last ? `Last change sent ${when(p.space.last)}` : 'Your own data'}</span></span></button>)}{choice.fresh && <button type="button" className="opt" onClick={() => setStarting(true)}><span><b style={{ display: 'block' }}>Start my own space</b><span className="xs mut">Personal, only for you</span></span></button>}</>
         : busy ? <><div role="status">{progress}</div>{looking && <PlacesSkeleton />}</>
           : <Button look="w" icon="cloud" onClick={() => connect()} disabled={!ready && !error}>{me.id && lastPlace(me.id) ? 'Open my data again' : 'Connect Google Drive'}</Button>}
+      {!busy && canJoin && (pasting ? <LinkField onInvite={onInvite} /> : <Button look="w q" icon="users" onClick={() => setPasting(true)}>I have an invite link</Button>)}
+      {invited && !canJoin && <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp">You opened an invite to a family group. Joining on the website is not on for your account yet. Ask the person who invited you.</span></div>}
       {!busy && <Button look="w q" onClick={onSample}>Use made-up data</Button>}
     </div></main>
   );

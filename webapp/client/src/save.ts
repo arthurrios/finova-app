@@ -35,7 +35,7 @@ const line = (c: Change, clock: string) => JSON.stringify({ t: c.t, id: c.id, v:
   // The smallest number of 64 bits has more digits than JavaScript writes, and a phone can not read the rounded one.
   .replaceAll(String(ALL_HISTORY), '-9223372036854775808');
 
-async function upload(name: string, props: Record<string, string>, body: string, type: string, token: string, fetcher: Fetch) {
+export async function upload(name: string, props: Record<string, string>, body: string, type: string, token: string, fetcher: Fetch) {
   const edge = `nituva-${newDevice()}${newDevice()}`;
   const meta = JSON.stringify({ name, parents: ['appDataFolder'], appProperties: props });
   let r: Response;
@@ -52,7 +52,9 @@ async function upload(name: string, props: Record<string, string>, body: string,
 }
 
 /** True when nobody saved Nituva data in this Drive yet. A start on the web that stopped half way does not count. */
-export const isEmpty = (files: DriveFile[], space: string) => files.every((f) => f.appProperties?.space === space && f.appProperties.kind === 'owner' && f.appProperties.from === 'web');
+/** A family group that the person joined is not data of their own. */
+const own = (files: DriveFile[]) => files.filter((f) => f.appProperties?.kind !== 'group-access');
+export const isEmpty = (files: DriveFile[], space: string) => own(files).every((f) => f.appProperties?.space === space && f.appProperties.kind === 'owner' && f.appProperties.from === 'web');
 
 /**
  * Makes the space of someone who has no data. It looks at the Drive again right before, so a phone that
@@ -61,7 +63,7 @@ export const isEmpty = (files: DriveFile[], space: string) => files.every((f) =>
 export async function begin(space: string, first: Change[], token: string, fetcher: Fetch = fetch): Promise<DriveFile[]> {
   const files = await listFiles(token, fetcher);
   if (!isEmpty(files, space)) throw new DriveError('exists');
-  if (!files.length) await upload(`${space}.owner.json`, { space, kind: 'owner', account: space, from: 'web' }, JSON.stringify({ account: space }), 'application/json', token, fetcher);
+  if (!own(files).length) await upload(`${space}.owner.json`, { space, kind: 'owner', account: space, from: 'web' }, JSON.stringify({ account: space }), 'application/json', token, fetcher);
   const device = newDevice(), clock = new Clock(device).next();
   await upload(fileName(space, device, 1), { space, kind: 'changes', device, seq: '1', from: 'web' }, first.map((c) => line(c, clock)).join('\n'), 'application/x-ndjson', token, fetcher);
   return listFiles(token, fetcher);
