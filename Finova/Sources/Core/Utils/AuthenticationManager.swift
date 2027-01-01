@@ -284,6 +284,16 @@ class AuthenticationManager: NSObject {
     
     // MARK: - Google Profile Image Download
     
+    /// Someone who signed in with Google but has no saved photo (the download failed, or the photo was
+    /// added to the Google account later) gets it now, so a family group does not show their initials.
+    func fetchMissingProfileImage() {
+        guard let user = currentUser, user.uid == UIDUserDefaultsManager.shared.currentUserUID,
+              let url = user.providerData.first(where: { $0.providerID == "google.com" })?.photoURL else { return }
+        // Google's link asks for 96 px. The size is the end of it ("=s96-c").
+        let larger = URL(string: url.absoluteString.replacingOccurrences(of: "=s96-c", with: "=s200-c")) ?? url
+        downloadAndSaveGoogleProfileImage(larger, for: user.uid)
+    }
+
     private func downloadAndSaveGoogleProfileImage(_ imageURL: URL, for userUID: String) {
         if ProfileImageManager.shared.loadProfileImage() != nil {
             return
@@ -300,7 +310,14 @@ class AuthenticationManager: NSObject {
                 return
             }
 
-            ProfileImageManager.shared.saveProfileImage(image)
+            DispatchQueue.main.async {
+                // Another login, or a photo picked while this one was on its way: keep that.
+                guard UIDUserDefaultsManager.shared.currentUserUID == userUID,
+                      ProfileImageManager.shared.loadProfileImage() == nil else { return }
+                ProfileImageManager.shared.saveProfileImage(image)
+                GroupFaces.shared.reset()
+                SyncController.shared.requestSync(reason: "profile photo")
+            }
         }.resume()
     }
     

@@ -22,10 +22,6 @@ object LocaleDates {
     fun numericDayMonth(locale: Locale = Locale.getDefault()): DateTimeFormatter =
         DateTimeFormatter.ofPattern(pattern(locale, withYear = false), locale)
 
-    /** Day and short month, as iOS `displayMonthDay`: en_US "Dec 28", pt_BR "28 de dez.". */
-    fun monthDay(locale: Locale = Locale.getDefault()): DateTimeFormatter =
-        DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMd"), locale)
-
     internal fun pattern(locale: Locale, withYear: Boolean): String {
         val short = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
             FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale,

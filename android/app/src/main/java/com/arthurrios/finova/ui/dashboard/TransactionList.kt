@@ -291,7 +291,7 @@ private fun RowContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            // Family groups: who added it, before the date ("Ana · Dec 28"). A statement is many people's
+            // Family groups: who added it, before the date ("Ana · 28"). A statement is many people's
             // purchases, so it has no one.
             val face = LocalGroupFaces.current.listFace(row.addedByUid).takeUnless { isStatement }
             MemberLine(face?.let { { MemberName(it) } }, plainDate = row.date.format(if (showsFullDate) DateFormatter else DayFormatter)) {
@@ -300,14 +300,7 @@ private fun RowContent(
                         if (count == 1) R.string.credit_card_statement_subtitle_singular else R.string.credit_card_statement_subtitle,
                         count,
                     )
-                } ?: row.date.format(
-                    when {
-                        showsFullDate -> DateFormatter
-                        // "Ana · 28" does not read as a date, so next to a name the day carries its month.
-                        face != null -> com.arthurrios.finova.ui.format.LocaleDates.monthDay()
-                        else -> DayFormatter
-                    },
-                )
+                } ?: row.date.format(if (showsFullDate) DateFormatter else DayFormatter)
                 Text(subtitle, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = if (face == null) 1 else 2, softWrap = face != null)
                 row.foreign?.let { fx ->
                     // `· US$ 5,000.00`: the first thing to cut on a narrow row. Hidden values hide
@@ -438,7 +431,7 @@ private fun MemberName(face: GroupFace) = Row(verticalAlignment = Alignment.Cent
 /**
  * The member, a dot and the date on one line. The date is never cut: the name is shortened first, and
  * when the room is still short (small phone, large text) the member gets a line of its own above it.
- * Where not even "Dec" fits, the date is [plainDate], the day number of a row without a member.
+ * Where a full date does not fit even there, it is [plainDate].
  */
 @Composable
 private fun MemberLine(member: (@Composable () -> Unit)?, plainDate: String, date: @Composable RowScope.() -> Unit) {

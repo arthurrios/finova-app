@@ -170,7 +170,8 @@ App bookkeeping fields (`budget_month_date`, statement links, ...) are never lis
 - A new column is empty on every old row. `SyncFieldClocks.lateFields` says that an empty photo with no
   clock means "never heard of it", so the cloud's photo is taken. Otherwise the rule that keeps local
   values from before sync would erase the other person's photo (`GroupPhotosAfterUpdateTests`).
-- List rows: photo (or initials), first name, date: "Ana · Dec 28". The date is never cut. The name is
+- List rows: photo (or initials), first name, date: "Ana · 28" (the list is one
+  month; lists that can cross months show the full date). The date is never cut. The name is
   shortened first, then the member gets a line above the date. An iPhone row has a fixed height, so
   with very large text the name, then the photo, give way (`GroupMemberLine`). A row with no known
   maker, and a card statement, look as before.

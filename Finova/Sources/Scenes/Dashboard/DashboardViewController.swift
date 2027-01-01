@@ -1423,7 +1423,8 @@ final class DashboardViewController: UIViewController {
         
         // Check if budget migration is needed (run once)
         checkAndRunBudgetMigrationIfNeeded()
-        
+        AuthenticationManager.shared.fetchMissingProfileImage()
+
         DispatchQueue.global(qos: .userInitiated).async {
             let userImage = ProfileImageManager.shared.loadProfileImage()
             if let image = userImage {

@@ -113,6 +113,7 @@ final class GroupMemberPhotosTests: XCTestCase {
     XCTAssertEqual(line(width: 130), .oneLine)
     XCTAssertEqual(line(width: 130, name: 200), .oneLine, "a long name is shortened")
     XCTAssertEqual(line(width: 63, date: 55), .twoLines, "small phone")
+    XCTAssertEqual(line(width: 106, name: 34, date: 14), .oneLine, "recurring, with a badge: the whole name and the day")
     XCTAssertEqual(line(width: 90, date: 60, tall: 90), .photoAndDate, "large text in a fixed row")
     XCTAssertEqual(line(width: 63, date: 60, tall: 90), .dateOnly)
     XCTAssertEqual(line(width: 30, date: 60), .dateOnly, "no room at all: the plain day, as before")

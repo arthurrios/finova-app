@@ -70,7 +70,7 @@ public final class TransactionCell: UITableViewCell {
   }()
 
   /// Family groups: the photo (or initials) and name of the member who added the row, before the date:
-  /// "Ana · Dec 28". The name can be shortened, never the date: see `GroupMemberLine`.
+  /// "Ana · 28". The name can be shortened, never the date: see `GroupMemberLine`.
   private let memberAvatar = GroupAvatarView(size: 18)
   private let memberStackView: UIStackView = {
     let stack = UIStackView()
@@ -87,15 +87,6 @@ public final class TransactionCell: UITableViewCell {
     label.textColor = Colors.gray500
     label.numberOfLines = 1
     label.lineBreakMode = .byTruncatingTail
-    label.translatesAutoresizingMaskIntoConstraints = false
-    return label
-  }()
-  private let memberDotLabel: UILabel = {
-    let label = UILabel()
-    label.text = "·"
-    label.font = Fonts.textXS.font
-    label.textColor = Colors.gray500
-    label.isAccessibilityElement = false
     label.translatesAutoresizingMaskIntoConstraints = false
     return label
   }()
@@ -325,9 +316,7 @@ public final class TransactionCell: UITableViewCell {
     titleStackView.addArrangedSubview(titleLabel)
     memberStackView.addArrangedSubview(memberAvatar)
     memberStackView.addArrangedSubview(memberNameLabel)
-    memberDotLabel.isHidden = true
     dateStackView.addArrangedSubview(memberStackView)
-    dateStackView.addArrangedSubview(memberDotLabel)
     dateStackView.addArrangedSubview(dateLabel)
     dateStackView.addArrangedSubview(fxAmountLabel)
     dateStackView.addArrangedSubview(creditCardIndicator)
@@ -376,7 +365,6 @@ public final class TransactionCell: UITableViewCell {
     dateLabel.setContentHuggingPriority(.required, for: .horizontal)
     fxAmountLabel.setContentCompressionResistancePriority(.defaultLow - 1, for: .horizontal)
     memberNameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    memberDotLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
     for icon in [creditCardIndicator, splitIndicator] {
       icon.setContentCompressionResistancePriority(.required, for: .horizontal)
     }
@@ -468,7 +456,7 @@ public final class TransactionCell: UITableViewCell {
     hasMember = face != nil
     guard let face else {
       place(.dateOnly)
-      dateLabel.text = dateText(configuration, besideMember: false)
+      setDate(configuration, afterName: false)
       return
     }
     memberAvatar.configure(initials: face.initials, muted: face.isFormer)
@@ -476,28 +464,42 @@ public final class TransactionCell: UITableViewCell {
     memberNameLabel.text = face.shortName
     memberNameLabel.accessibilityLabel = "groups.history.addedBy".localized(face.name)
     memberAvatar.accessibilityLabel = memberNameLabel.accessibilityLabel
-    dateLabel.text = dateText(configuration, besideMember: true)
+    setDate(configuration, afterName: false)
     setNeedsLayout()
   }
 
-  /// "Ana · 28" does not read as a date, so beside a member the day carries its month.
-  private func dateText(_ configuration: TransactionCellConfiguration, besideMember: Bool) -> String {
-    let formatter: DateFormatter =
-      configuration.showsFullDate ? .displayDate : besideMember ? .displayMonthDay : .dayFormatter
-    return formatter.string(from: configuration.date)
+  /// The dashboard list is one month, so its rows say only the day, also after a name: "Ana · 28"
+  /// (Arthur, 2026-12-31).
+  private func dateText(_ configuration: TransactionCellConfiguration) -> String {
+    (configuration.showsFullDate ? DateFormatter.displayDate : .dayFormatter).string(from: configuration.date)
+  }
+
+  /// The dot after the name is part of the date's text, so a full row can not lose it.
+  private func setDate(_ configuration: TransactionCellConfiguration, afterName: Bool) {
+    let date = dateText(configuration)
+    let text = afterName ? "· " + date : date
+    if dateLabel.text != text { dateLabel.text = text }
+    dateLabel.accessibilityLabel = date
+  }
+
+  /// The amount side as it is drawn: each visible part at its full width.
+  private var valueWidth: CGFloat {
+    let texts = [valueLabel, installmentLabel, changeBadgeLabel].filter { !$0.isHidden }
+      .map { $0.intrinsicContentSize.width }
+    let recurring = recurringIcon.isHidden ? 0 : 16 + Metrics.spacing1
+    return ceil(texts.max() ?? 0) + recurring + Metrics.spacing1 + 14
   }
 
   /// Picks where the member goes, from the room left by the amount. Measured rather than left to
   /// Auto Layout, which would cut the date on a small phone or with large text.
   private func fitMember() {
     guard hasMember, let configuration, contentView.bounds.width > 0 else { return }
-    let valueWidth = valueRowStackView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
     let left = Metrics.spacing5 + Metrics.spacing8 + Metrics.spacing4
     let right = Metrics.spacing4 + valueWidth + Metrics.spacing3 + Metrics.spacing4 + Metrics.spacing5
-    let date = dateText(configuration, besideMember: true) as NSString
-    let extras = [fxAmountLabel, creditCardIndicator, splitIndicator].filter { !$0.isHidden }
-      .map { $0.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width + Metrics.spacing1 }
-      .reduce(0, +)
+    let date = dateText(configuration) as NSString
+    let extras: CGFloat = (fxAmountLabel.isHidden ? 0 : fxAmountLabel.intrinsicContentSize.width + Metrics.spacing1)
+      + (creditCardIndicator.isHidden ? 0 : 16 + Metrics.spacing1)
+      + (splitIndicator.isHidden ? 0 : 14 + Metrics.spacing1)
     let font = Fonts.textXS.font
     let line = GroupMemberLine.fitting(
       width: contentView.bounds.width - left - right,
@@ -505,14 +507,13 @@ public final class TransactionCell: UITableViewCell {
       photo: 18 + Metrics.spacing1,
       name: memberNameLabel.intrinsicContentSize.width,
       shortestName: font.pointSize * 4,
-      dot: memberDotLabel.intrinsicContentSize.width + Metrics.spacing1 * 2,
+      dot: ceil(("· " as NSString).size(withAttributes: [.font: font]).width) + Metrics.spacing1,
       date: ceil(date.size(withAttributes: [.font: font]).width),
       extras: extras,
       twoLineHeight: titleLabel.intrinsicContentSize.height + Metrics.spacing1
         + max(18, font.lineHeight) + font.lineHeight + 2)
     place(line)
-    let text = dateText(configuration, besideMember: line != .dateOnly)
-    if dateLabel.text != text { dateLabel.text = text }
+    setDate(configuration, afterName: line == .oneLine)
   }
 
   private func place(_ line: GroupMemberLine) {
@@ -526,7 +527,6 @@ public final class TransactionCell: UITableViewCell {
     memberStackView.isHidden = line == .dateOnly
     memberNameLabel.isHidden = line == .photoAndDate
     memberAvatar.isAccessibilityElement = line == .photoAndDate
-    memberDotLabel.isHidden = line != .oneLine
   }
 
   func configure(with configuration: TransactionCellConfiguration) {
@@ -567,6 +567,7 @@ public final class TransactionCell: UITableViewCell {
           ? "creditCard.statement.subtitle.singular"
           : "creditCard.statement.subtitle"
         self.dateLabel.text = String(format: key.localized, count)
+        self.dateLabel.accessibilityLabel = nil
       }
     } else {
       let iconName = configuration.category.iconName(for: configuration.transactionType)
