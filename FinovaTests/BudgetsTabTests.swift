@@ -64,6 +64,17 @@ final class BudgetsTabTests: XCTestCase {
     XCTAssertNotEqual("budgetsTab.all".localized, "budgetsTab.all", "string is in the catalog")
   }
 
+  func testALongRowKeepsItsStepOnEveryLine() {
+    let font = UIFont.systemFont(ofSize: 17)
+    let lines = AccountSwitcher.stepped("Everyday accounts and the shared savings", "\u{2003}", font).components(separatedBy: "\n")
+    XCTAssertGreaterThan(lines.count, 1)
+    XCTAssertTrue(lines.allSatisfy { $0.hasPrefix("\u{2003}") })
+    XCTAssertEqual(
+      lines.map { $0.dropFirst() }.joined(separator: " "), "Everyday accounts and the shared savings")
+    XCTAssertEqual(AccountSwitcher.stepped("Nubank", "\u{2003}", font), "\u{2003}Nubank")
+    XCTAssertEqual(AccountSwitcher.stepped("A long name that the menu wraps itself", "", font), "A long name that the menu wraps itself")
+  }
+
   // MARK: - The screen
 
   func testOnlyTheMainCurrencyShowsItsHistoryWithNoSwitch() {

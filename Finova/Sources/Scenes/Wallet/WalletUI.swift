@@ -585,10 +585,28 @@ final class AccountSwitcher: UIView {
   /// A row under "All wallets" starts a step to the right, one under a view two. A system menu has no
   /// other way to say it. The second line is set smaller, so it needs more space to start under the first.
   private static func inside(_ title: String, _ step: Int = 1) -> String {
-    String(repeating: "\u{2003}\u{2002}", count: step) + title
+    stepped(title, String(repeating: "\u{2003}\u{2002}", count: step), .preferredFont(forTextStyle: .body))
   }
   private static func inside(second line: String, _ step: Int = 1) -> String {
-    String(repeating: "\u{2003}\u{2003}", count: step) + line
+    stepped(line, String(repeating: "\u{2003}\u{2003}", count: step), .preferredFont(forTextStyle: .footnote))
+  }
+
+  /// The width a menu row leaves for its text, beside the check mark and the symbol.
+  private static let menuTextWidth: CGFloat = 150
+
+  /// Every line of a long text starts at the step: the menu would put its own second line at the left edge.
+  static func stepped(_ text: String, _ step: String, _ font: UIFont) -> String {
+    guard !step.isEmpty else { return text }
+    var lines: [String] = []
+    for word in text.split(separator: " ").map(String.init) {
+      if let last = lines.last,
+         (step + last + " " + word as NSString).size(withAttributes: [.font: font]).width <= menuTextWidth {
+        lines[lines.count - 1] = last + " " + word
+      } else {
+        lines.append(word)
+      }
+    }
+    return lines.map { step + $0 }.joined(separator: "\n")
   }
 
   /// "All wallets" (`view` nil) or a person's view, with what its accounts add up to.

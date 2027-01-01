@@ -334,6 +334,9 @@ final class BudgetsTabViewController: UIViewController {
         case .all, .view:
             guard month.hasPlan || month.totalUsed > 0 else { return nil }
             let prefix = month.isApproximate ? "≈ " : ""
+            guard month.totalBudget > 0 else {
+                return prefix + AccountSwitcher.whole(month.totalUsed, mainCurrency) + " " + "budgetsTab.all.noLimit".localized
+            }
             return String(
                 format: "budgetsTab.all.ofPlain".localized,
                 prefix + AccountSwitcher.whole(month.totalUsed, mainCurrency),
