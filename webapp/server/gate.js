@@ -16,7 +16,8 @@ const path = require("path");
 
 /** Firebase Hosting passes only the cookie with this exact name on to a function. */
 const COOKIE = "__session";
-const SESSION_MS = 5 * 24 * 60 * 60 * 1000;
+/** The longest Google allows. Taking someone off the list still closes the app for them at once. */
+const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
 /** A token older than this is not "signed in just now". */
 const FRESH_SECONDS = 5 * 60;
 /** How long an answer of the list is reused, per server. */

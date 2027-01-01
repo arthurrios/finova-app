@@ -1,5 +1,5 @@
 // The first page for people who may try their real data: connect Google Drive, or use the made-up data.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DriveError, listFiles, readSpace, spacesOf, type Space } from './drive';
 import { begin, isEmpty, personalBox, Saver } from './save';
 import { browserDevice, groupBox, lastSeq, memberOf } from './groupsave';
@@ -9,6 +9,7 @@ import { readGroup, readRecords, type GroupRecord } from './group';
 import { realData, type Real } from './real';
 import { HomeSkeleton, PlacesSkeleton } from './skeleton';
 import type { Me } from './store';
+import { askKey, dropKey, keepPlace, kept, lastPlace } from './key';
 import { Button, Icon, Mark } from './ui';
 
 const SAY: Record<string, string> = {
@@ -43,7 +44,7 @@ const when = (t: string) => (t ? new Date(t).toLocaleString('en-US', { month: 's
 /** Personal data of one login, or one family group. */
 export type Place = { kind: 'personal'; name: string; space: Space } | { kind: 'group'; name: string; record: GroupRecord };
 export const placeId = (p: Place) => (p.kind === 'group' ? p.record.group : p.space.id);
-/** What the Google window gave. It lives in this tab's memory only. */
+/** What the Google window gave. The places hold group keys, so they live in this tab's memory only. */
 export interface Session { token: string; places: Place[]; /** This Drive has no Nituva data yet, so the person may start here. */ fresh?: boolean }
 export interface Opened extends Real { place: Place; readAt: Date; sentAt: string; missing: number; /** For people who may save: this data can be changed here. */ saver?: Saver }
 
@@ -51,7 +52,8 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState('');
   /** A place was chosen, so its screens are on the way. True from the first frame after a switch. */
-  const [opening, setOpening] = useState(!!(session && target));
+  const [back] = useState(() => (!session && me.id ? kept(me.id) : ''));
+  const [opening, setOpening] = useState(!!(session && target) || !!back);
   const [[error, detail], setError] = useState<[string, string]>(['', '']);
   const [looking, setLooking] = useState(false);
   const [part, setPart] = useState(0);
@@ -63,6 +65,7 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
   const open = async (place: Place, from: Session) => {
     const progress = (done: number, all: number) => setPart(all ? done / all : 1);
     setOpening(true);
+    if (me.id) keepPlace(me.id, placeId(place));
     setBusy(place.kind === 'group' ? `Opening ${place.name}…` : 'Reading your data…');
     if (place.kind === 'group') {
       const copy = await readGroup(place.record, from.token, progress), { tables, last, missing } = copy, id = place.record.group;
@@ -77,27 +80,30 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
   };
   const run = async (work: () => Promise<void>) => {
     setError(['', '']); setPart(0); setLooking(false);
-    try { await work(); } catch (e) { const [w, d] = why(e); setError([w, d]); setBusy(''); setOpening(false); if (w === 'sign_in' || w === 'exists') setChoice(null); }
+    try { await work(); } catch (e) { const [w, d] = why(e); setError([w, d]); setBusy(''); setOpening(false); if (w === 'sign_in') dropKey(); if (w === 'sign_in' || w === 'exists') setChoice(null); }
   };
-  useEffect(() => { if (session && target) run(() => open(target, session)); }, []);
-  const connect = () => run(async () => {
-    setBusy('Waiting for Google…');
-    const g = await load();
-    await g.prepare();
-    const token = await g.askGoogle(me.email);
+  const connect = (key = '') => run(async () => {
+    setBusy(key ? 'Opening your data…' : 'Waiting for Google…');
+    const token = key || await askKey(me);
     setLooking(true);
     setBusy('Looking for your data…');
     const files = await listFiles(token), spaces = spacesOf(files), records = await readRecords(files, me.id, token);
     // The newest login comes first. Another one that is newer than this login may be the one the phone uses now, so ask.
     const mine = spaces.length === 1 || spaces[0]?.id === me.id ? [spaces[0]] : spaces;
     const places: Place[] = [...mine.filter(Boolean).map((space, k): Place => ({ kind: 'personal', space, name: mine.length === 1 ? 'Personal' : `Personal, login ${k + 1}${space.id === me.id ? ' (this one)' : ''}` })), ...records.map((record): Place => ({ kind: 'group', record, name: record.name || 'Family group' }))];
-    if (!places.length && me.id && me.features.includes('save') && isEmpty(files, me.id)) { setBusy(''); return setChoice({ token, places, fresh: true }); }
+    if (!places.length && me.id && me.features.includes('save') && isEmpty(files, me.id)) { setBusy(''); setOpening(false); return setChoice({ token, places, fresh: true }); }
     if (!places.length) throw 'empty';
     const now = { token, places };
-    if (places.length === 1) return open(places[0], now);
+    const last = me.id ? lastPlace(me.id) : '', again = places.length === 1 ? places[0] : places.find((p) => placeId(p) === last);
+    if (again) return open(again, now);
+    setOpening(false);
     setBusy('');
     setChoice(now);
   });
+
+  // One effect only, and once: with a key from before, or a place that was just chosen.
+  const began = useRef(false);
+  useEffect(() => { if (began.current) return; began.current = true; if (session && target) run(() => open(target, session)); else if (back) connect(back); }, []);
 
   const start = (currency: string, cents: number) => run(async () => {
     setOpening(true);
@@ -115,13 +121,13 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
       <div><h1 className="t-lg">{canSave ? 'Use your own data' : 'See your own data'}</h1><p className="mut">{canSave ? 'Nituva opens the copy that your phone keeps in your Google Drive. New here? You can start on this page.' : 'Nituva opens the copy that your phone keeps in your Google Drive.'}</p></div>
       <ul className="facts">
         <li><Icon n="eye" />{canSave ? 'You can see it and change it. Changes go to your Drive, and your phone gets them at its next sync.' : 'Only for viewing. Nothing changes on your phone or in your Drive.'}</li>
-        <li><Icon n="shield-check" />It goes from Google straight to this tab, and is gone when you close it.</li>
+        <li><Icon n="shield-check" />It goes from Google straight to this tab. This browser stays connected for about an hour, or until you log out.</li>
         <li><Icon n="cloud" />Nituva can open only its own files, not the rest of your Drive.</li>
       </ul>
       {error && <div className={`bn lines ${error === 'empty' || error === 'waiting' ? 'm' : 'a'}`} role="alert"><span className={error === 'empty' || error === 'waiting' ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}
       {choice && !busy ? <><p className="b">What do you want to open?</p>{choice.places.map((p) => <button key={placeId(p)} type="button" className="opt" onClick={() => run(() => open(p, choice))}><span><b style={{ display: 'block' }}>{p.name}</b><span className="xs mut">{p.kind === 'group' ? 'Family group' : p.space.last ? `Last change sent ${when(p.space.last)}` : 'Your own data'}</span></span></button>)}</>
         : busy ? <><div role="status">{progress}</div>{looking && <PlacesSkeleton />}</>
-          : <Button look="w" icon="cloud" onClick={connect} disabled={!ready && !error}>Connect Google Drive</Button>}
+          : <Button look="w" icon="cloud" onClick={() => connect()} disabled={!ready && !error}>{me.id && lastPlace(me.id) ? 'Open my data again' : 'Connect Google Drive'}</Button>}
       {!busy && <Button look="w q" onClick={onSample}>Use made-up data</Button>}
     </div></main>
   );

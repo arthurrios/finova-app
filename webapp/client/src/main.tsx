@@ -6,6 +6,7 @@ import { addMonths, dateLabel, monthLabel, monthName, monthOf, weekday } from '.
 import { Door, placeId, type Opened, type Place, type Session } from './door';
 import { AllocationDetails, AllocationWindow, CardWindow, PayWindow, TransferWindow, TxDetails, TxWindow } from './parts';
 import { People } from './people';
+import { askKey, forget } from './key';
 import { go, usePath } from './router';
 import { showCategories } from './sample';
 import { NAV, rememberFirst, Waiting } from './skeleton';
@@ -18,6 +19,7 @@ const inside = (path: string, to: string) => (to === '/' ? path === '/' : path =
 async function logout() {
   await fetch('/api/logout', { method: 'POST' });
   sessionStorage.clear();
+  forget();
   location.href = '/login';
 }
 
@@ -38,9 +40,9 @@ function SaveNote() {
   }, [s.saver]);
   if (!stopped) return <span className="test mine hide-m" role="status" title="Each change goes to your own Google Drive"><Icon n={s.saving.state === 'saved' ? 'cloud' : 'refresh-cw'} s={14} />{s.saving.state === 'saved' ? 'Saved in Drive' : 'Saving…'}</span>;
   const again = async () => {
-    if (stopped === 'restarted') { s.leave?.(); return; }
+    if (stopped === 'restarted') { s.leave?.(false); return; }
     setBusy(true);
-    try { await s.saver!.send(stopped === 'sign_in' || stopped === 'permission' ? await (await import('./google')).askGoogle(s.me.email) : undefined); } catch { /* the button stays */ }
+    try { await s.saver!.send(stopped === 'sign_in' || stopped === 'permission' ? await askKey(s.me) : undefined); } catch { /* the button stays */ }
     setBusy(false);
   };
   return <button type="button" className="test stop" role="alert" disabled={busy} title={WHY[stopped] ?? WHY.network} onClick={again}><Icon n="info" s={14} />{stopped === 'sign_in' ? 'Sign in again to save' : stopped === 'restarted' ? 'Open your data again' : 'Not saved. Try again'}</button>;
@@ -137,7 +139,7 @@ function Root({ me }: { me: Me }) {
   useEffect(() => rememberFirst(can ? 'door' : 'app'), [can]);
   if (view === 'door') return <div className="nv app" data-theme={theme}><Door me={me} session={session} target={target} onOpen={(r, from) => { setSession(from); setTarget(undefined); to(r); }} onSample={() => { setSession(null); setTarget(undefined); to('sample'); }} /></div>;
   const real = view === 'sample' ? null : view;
-  return <StoreProvider key={real ? placeId(real.place) : 'sample'} me={me} source={{ real, leave: can ? () => { setSession(null); setTarget(undefined); to('door'); } : undefined, places: real && session ? session.places : [], goTo: (p) => { setTarget(p); to('door'); } }}><App /></StoreProvider>;
+  return <StoreProvider key={real ? placeId(real.place) : 'sample'} me={me} source={{ real, leave: can ? (close) => { if (close) forget(); setSession(null); setTarget(undefined); to('door'); } : undefined, places: real && session ? session.places : [], goTo: (p) => { setTarget(p); to('door'); } }}><App /></StoreProvider>;
 }
 
 const root = createRoot(document.getElementById('root')!);

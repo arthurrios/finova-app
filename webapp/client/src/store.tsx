@@ -25,7 +25,7 @@ function load(today: string): Data {
   return sample(today);
 }
 
-export interface Source { real: Opened | null; /** Back to the first page. Missing when the person only has made-up data. */ leave?: () => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void }
+export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
 const EDITS = ['tx', 'allocation', 'card', 'pay', 'transfer', 'new'];
@@ -134,10 +134,10 @@ function useStoreValue(me: Me, source: Source) {
   }), [change, first, today, saver, real]);
 
   /** Waits for the last changes to be in Google Drive first. */
-  const leave = source.leave && (async () => {
+  const leave = source.leave && (async (close: boolean) => {
     if (saver?.unsent) await saver.send();
     if (saver?.unsent && !(saver.status.state === 'stopped' && saver.status.why === 'restarted')) { setToast({ text: 'The last changes are not saved yet. Save them first.' }); return; }
-    source.leave!();
+    source.leave!(close);
   });
   return { me, real, can, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, ...derived, plan: monthPlan, ...actions };
 }

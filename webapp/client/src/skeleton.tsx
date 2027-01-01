@@ -1,5 +1,6 @@
 // Grey shapes in the place of what is still loading, in the same layout as the real screens.
 import type { CSSProperties, ReactNode } from 'react';
+import { hasKey } from './key';
 import { Icon, Mark } from './ui';
 
 export const NAV: [string, string, string][] = [['/', 'Home', 'house'], ['/transactions', 'Transactions', 'arrow-left-right'], ['/budgets', 'Budgets', 'chart-column'], ['/cards', 'Cards', 'credit-card'], ['/wallets', 'Wallets', 'wallet']];
@@ -36,7 +37,7 @@ export const rememberFirst = (what: 'door' | 'app') => localStorage.setItem(KEY,
 export function Waiting() {
   const choice = localStorage.getItem('theme') ?? 'system';
   const dark = choice === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches : choice === 'dark';
-  const door = localStorage.getItem(KEY) !== 'app' && sessionStorage.getItem('source') !== 'sample';
+  const door = localStorage.getItem(KEY) !== 'app' && sessionStorage.getItem('source') !== 'sample' && !hasKey();
   return <div className="nv app" data-theme={dark ? 'dark' : 'light'}>{door
     ? <main className="door" aria-busy="true"><div className="doorbox"><div className="row"><Mark s={40} /><span className="t-lg">Nituva</span></div><Sk w="70%" h={28} /><div className="col g16">{[92, 84, 88].map((w) => <div key={w} className="row"><Sk w={20} h={20} /><Sk w={`${w}%`} h={14} /></div>)}</div><Sk w="100%" h={48} r={8} /><Sk w="100%" h={48} r={8} /></div></main>
     : <HomeSkeleton />}</div>;
