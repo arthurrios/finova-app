@@ -180,3 +180,9 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 .li.lit{background:var(--lowmag);box-shadow:inset 3px 0 0 var(--mag)}
 @media (prefers-reduced-motion:reduce){.sl{transition:none}.mid{animation:none}}
 .cut{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Shapes while data loads */
+.sk{display:block;flex:none;max-width:100%;border-radius:6px;background:linear-gradient(90deg,var(--g300) 30%,var(--g200) 50%,var(--g300) 70%) 0/300% 100%;animation:shine 1.5s linear infinite}
+.dk .sk{background-image:linear-gradient(90deg,rgba(255,255,255,.09) 30%,rgba(255,255,255,.2) 50%,rgba(255,255,255,.09) 70%)}
+.sk.hole{width:170px;height:170px;border-radius:50%;mask:radial-gradient(circle,transparent 54px,#000 55px)}
+@keyframes shine{from{background-position:100% 0}to{background-position:0 0}}

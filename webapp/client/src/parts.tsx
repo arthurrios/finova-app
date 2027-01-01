@@ -1,6 +1,6 @@
 // The parts the screens share: month card, budget ring, rows, windows.
 import { useRef, useState } from 'react';
-import { addMonths, budgetMonth, dailyBalance, dateLabel, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, statementDates, type Allocation, type Tx } from './model';
+import { addMonths, budgetMonth, dailyBalance, dateLabel, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Tx } from './model';
 import { CATEGORIES, EUR_RATE, INCOME_CATEGORIES, TINTS } from './sample';
 import { useTween } from './motion';
 import { FREE, hover, pin, sliceAt, tagKey, usePick, useUnpin, type Slice } from './pick';
@@ -20,7 +20,8 @@ export function MonthCard() {
   const total = daysIn(month);
   const now = monthOf(today) === month ? dayOf(today) : month < monthOf(today) ? total : 0;
   const [picked, setPicked] = useState<{ month: string; day: number } | null>(null);
-  const day = picked?.month === month ? picked.day : total;
+  // The current month opens on today, like the phone. Other months open on their last day.
+  const day = picked?.month === month ? picked.day : startDay(month, today);
   const days = dailyBalance(rows, main.opening, month);
   const drawn = useTween(days);
   const lo = Math.min(...drawn), hi = Math.max(...drawn), room = (hi - lo) * 0.12 || 1000;

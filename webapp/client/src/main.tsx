@@ -6,11 +6,11 @@ import { Door, placeId, type Opened, type Place, type Session } from './door';
 import { AllocationDetails, AllocationWindow, CardWindow, PayWindow, TransferWindow, TxDetails, TxWindow } from './parts';
 import { go, usePath } from './router';
 import { showCategories } from './sample';
+import { NAV, rememberFirst, Waiting } from './skeleton';
 import { Budgets, Cards, Home, PlaceButton, Settings, StatementScreen, Transactions, Wallets, WalletScreen } from './screens';
 import { StoreProvider, useStore, type Me } from './store';
 import { Button, Icon, IconButton, Mark, Popover, showIn } from './ui';
 
-const NAV: [string, string, string][] = [['/', 'Home', 'house'], ['/transactions', 'Transactions', 'arrow-left-right'], ['/budgets', 'Budgets', 'chart-column'], ['/cards', 'Cards', 'credit-card'], ['/wallets', 'Wallets', 'wallet']];
 const inside = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`));
 
 async function logout() {
@@ -106,12 +106,14 @@ function Root({ me }: { me: Me }) {
     showIn(real?.currency ?? 'USD');
     setView(v);
   };
+  useEffect(() => rememberFirst(can ? 'door' : 'app'), [can]);
   if (view === 'door') return <div className="nv app" data-theme={theme}><Door me={me} session={session} target={target} onOpen={(r, from) => { setSession(from); setTarget(undefined); to(r); }} onSample={() => { setSession(null); setTarget(undefined); to('sample'); }} /></div>;
   const real = view === 'sample' ? null : view;
   return <StoreProvider key={real ? placeId(real.place) : 'sample'} me={me} source={{ real, leave: can ? () => { setSession(null); setTarget(undefined); to('door'); } : undefined, places: real && session ? session.places : [], goTo: (p) => { setTarget(p); to('door'); } }}><App /></StoreProvider>;
 }
 
 const root = createRoot(document.getElementById('root')!);
+root.render(<StrictMode><Waiting /></StrictMode>);
 fetch('/api/me').then(async (r) => {
   if (r.status === 401) { location.href = '/login'; return; }
   if (!r.ok) throw new Error(String(r.status));

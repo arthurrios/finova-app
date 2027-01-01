@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { DriveError, listFiles, readSpace, spacesOf, type Space } from './drive';
 import { readGroup, readRecords, type GroupRecord } from './group';
 import { realData, type Real } from './real';
+import { HomeSkeleton, PlacesSkeleton } from './skeleton';
 import type { Me } from './store';
 import { Button, Icon, Mark } from './ui';
 
@@ -43,7 +44,10 @@ export interface Opened extends Real { place: Place; readAt: Date; sentAt: strin
 export function Door({ me, session, target, onOpen, onSample }: { me: Me; session?: Session | null; target?: Place; onOpen: (r: Opened, s: Session) => void; onSample: () => void }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState('');
+  /** A place was chosen, so its screens are on the way. True from the first frame after a switch. */
+  const [opening, setOpening] = useState(!!(session && target));
   const [[error, detail], setError] = useState<[string, string]>(['', '']);
+  const [looking, setLooking] = useState(false);
   const [part, setPart] = useState(0);
   const [choice, setChoice] = useState<Session | null>(session ?? null);
   const load = () => import('./google');
@@ -51,6 +55,7 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
 
   const open = async (place: Place, from: Session) => {
     const progress = (done: number, all: number) => setPart(all ? done / all : 1);
+    setOpening(true);
     setBusy(place.kind === 'group' ? `Opening ${place.name}…` : 'Reading your data…');
     if (place.kind === 'group') {
       const { tables, last, missing } = await readGroup(place.record, from.token, progress);
@@ -61,8 +66,8 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
     onOpen({ ...realData(tables, guess()), place, readAt: new Date(), sentAt: place.space.last, missing: place.space.missing }, from);
   };
   const run = async (work: () => Promise<void>) => {
-    setError(['', '']); setPart(0);
-    try { await work(); } catch (e) { const [w, d] = why(e); setError([w, d]); setBusy(''); if (w === 'sign_in') setChoice(null); }
+    setError(['', '']); setPart(0); setLooking(false);
+    try { await work(); } catch (e) { const [w, d] = why(e); setError([w, d]); setBusy(''); setOpening(false); if (w === 'sign_in') setChoice(null); }
   };
   useEffect(() => { if (session && target) run(() => open(target, session)); }, []);
   const connect = () => run(async () => {
@@ -70,6 +75,7 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
     const g = await load();
     await g.prepare();
     const token = await g.askGoogle(me.email);
+    setLooking(true);
     setBusy('Looking for your data…');
     const files = await listFiles(token), spaces = spacesOf(files), records = await readRecords(files, me.id, token);
     // The newest login comes first. Another one that is newer than this login may be the one the phone uses now, so ask.
@@ -82,6 +88,8 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
     setChoice(now);
   });
 
+  const progress = <><div className="row"><span className="b">{busy || 'Opening…'}</span><span className="sp" />{part > 0 && <span className="mut">{Math.round(part * 100)}%</span>}</div><div className={`bar ${part ? '' : 'idle'}`} style={{ marginTop: 10 }}><i style={{ width: part ? `${part * 100}%` : '35%' }} /></div></>;
+  if (opening) return <HomeSkeleton note={progress} />;
   return (
     <main className="door"><div className="doorbox">
       <div className="row"><Mark s={40} /><span className="t-lg">Nituva</span></div>
@@ -93,7 +101,7 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
       </ul>
       {error && <div className={`bn lines ${error === 'empty' || error === 'waiting' ? 'm' : 'a'}`} role="alert"><span className={error === 'empty' || error === 'waiting' ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}
       {choice && !busy ? <><p className="b">What do you want to open?</p>{choice.places.map((p) => <button key={placeId(p)} type="button" className="opt" onClick={() => run(() => open(p, choice))}><span><b style={{ display: 'block' }}>{p.name}</b><span className="xs mut">{p.kind === 'group' ? 'Family group' : p.space.last ? `Last change sent ${when(p.space.last)}` : 'Your own data'}</span></span></button>)}</>
-        : busy ? <div role="status"><div className="row"><span className="b">{busy}</span><span className="sp" />{part > 0 && <span className="mut">{Math.round(part * 100)}%</span>}</div><div className={`bar ${part ? '' : 'idle'}`} style={{ marginTop: 10 }}><i style={{ width: part ? `${part * 100}%` : '35%' }} /></div></div>
+        : busy ? <><div role="status">{progress}</div>{looking && <PlacesSkeleton />}</>
           : <Button look="w" icon="cloud" onClick={connect} disabled={!ready && !error}>Connect Google Drive</Button>}
       {!busy && <Button look="w q" onClick={onSample}>Use made-up data</Button>}
     </div></main>

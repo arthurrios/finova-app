@@ -61,6 +61,8 @@ export const addMonths = (m: Month, n: number): Month => {
   return `${Math.floor(k / 12)}-${two((k % 12) + 1)}`;
 };
 /** A day of a month that always exists: 31 in April is the 30th. */
+/** Where the month card starts: today in the current month, else the last day. */
+export const startDay = (m: Month, today: string) => (monthOf(today) === m ? dayOf(today) : daysIn(m));
 export const dayIn = (m: Month, day: number) => `${m}-${two(Math.min(day, daysIn(m)))}`;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, dailyBalance, dayIn, ledger, matches, NO_FILTER, ordinal, parseMoney, plan, split, statementDates, statements, type Card } from './model';
+import { addMonths, dailyBalance, dayIn, ledger, matches, NO_FILTER, ordinal, parseMoney, plan, split, startDay, statementDates, statements, type Card } from './model';
 import { sample } from './sample';
 
 const TODAY = '2026-12-09';
@@ -80,3 +80,4 @@ it('reads amounts as people type them', () => {
   expect(['54.20', '54,2', '1,234.56', '1.234,56', '1,234', '$ 12', '.5', '', 'abc', '0'].map(parseMoney)).toEqual([5420, 5420, 123456, 123456, 123400, 1200, 50, null, null, null]);
 });
 it('splits without losing a cent', () => expect(split(10000, 3)).toEqual([3334, 3333, 3333]));
+it('starts the month card on today, and other months on their last day', () => expect(['2026-12', '2026-11', '2027-02'].map((m) => startDay(m, TODAY))).toEqual([9, 30, 28]));

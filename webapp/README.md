@@ -10,6 +10,8 @@ The web app, for now with made-up data only. Nothing here touches the public web
 
 Firestore `webTesters/{e-mail in lower case}`, edited by hand in the Firebase console. An optional `features` array of text turns unfinished parts on for that person only. Removing the document closes the app for them within a minute.
 
+To let someone see their own data: in the Firebase console, collection `webTesters`, Add document. Document ID = the Google e-mail in lower case. Field `features`, type array, one text value `drive`. It works at once, without a deploy. The person also needs Google Drive sync turned on in the phone app with the same Google account. Never write an e-mail in this repo.
+
 ## Run it here
 
 ```
