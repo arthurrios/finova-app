@@ -146,6 +146,25 @@ App bookkeeping fields (`budget_month_date`, statement links, ...) are never lis
   not the first one.
 - Only changes made after this build are in any log.
 
+## Member photos (2026-12-31)
+
+- Each `group_members` row has a text field `photo`: a base64 JPEG, 192 px square, quality 0.7, no
+  metadata, at most 96 KB of text (larger is not sent and not read). It is part of the encrypted row
+  like every other field, so it lives only in the group's own iCloud zone or Drive file. Nothing new
+  in the CloudKit schema, nothing on Nituva's servers.
+- Only the member (or the owner) may change it; the guards refuse anyone else. Leaving or being
+  removed clears it. View-only members don't send one.
+- Each phone remembers what it sent in `group_photo:<groupId>:<account>` (`<mark>|<seconds>`). A photo
+  already in the row is kept the first time; one erased by an old app is sent again after 24 h.
+- Builds without the column keep the field in `SyncExtraFields`; the upgrade adopts it and pulls the
+  group again (Android: Room version 15, `Migration14To15`).
+- List rows: photo (or initials), first name, date: "Ana · Dec 28". The date is never cut. The name is
+  shortened first, then the member gets a line above the date. An iPhone row has a fixed height, so
+  with very large text the name, then the photo, give way (`GroupMemberLine`). A row with no known
+  maker, and a card statement, look as before.
+- The change history with photos is also on allocation details and the edit card form. Month budgets
+  have none.
+
 ## Guard fix: a new row and another member's edit in one pull (2026-12-14)
 
 - Bug (old, since ac2d4e49): CloudKit keeps one merged record per row. A phone that was offline, or a

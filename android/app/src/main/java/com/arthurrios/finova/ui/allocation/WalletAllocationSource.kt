@@ -66,6 +66,7 @@ class WalletAllocationSource(
                 isIncome = false,
                 icon = category.icon(com.arthurrios.finova.domain.model.TransactionType.Expense),
                 category = category,
+                addedByUid = e.createdByUid,
             )
         }
         val used = lines.firstOrNull { it.categoryKey == category.key }?.used ?: members.sumOf { it.amountMinor }

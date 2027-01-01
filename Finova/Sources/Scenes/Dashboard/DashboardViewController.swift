@@ -2216,7 +2216,8 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             },
             foreign: tx.foreign,
             showsFullDate: false,
-            isSplit: tx.id.map { splitOriginals[$0] != nil } ?? false
+            isSplit: tx.id.map { splitOriginals[$0] != nil } ?? false,
+            addedByUid: tx.createdByUid
         )
         cell.configure(with: configuration)
 

@@ -98,9 +98,11 @@ final class GroupGuardedCloud: SyncCloud {
         let myRow = GroupWire.memberRowUuid(groupId: groupId, uid: me)
         return changes.filter { change in
             guard change.table == GroupWire.membersTable, change.id == myRow,
-                  let value = change.values[GroupWire.pushTokens], value != .null,
-                  change.clocks[GroupWire.pushTokens]?.device == device else { return true }
-            return false  // this phone wrote an address: a read-only phone can not send it
+                  [GroupWire.pushTokens, GroupWire.photo].contains(where: { field in
+                      guard let value = change.values[field], value != .null else { return false }
+                      return change.clocks[field]?.device == device
+                  }) else { return true }
+            return false  // this phone wrote an address or a photo: a read-only phone can not send it
         }
     }
 

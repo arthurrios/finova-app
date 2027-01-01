@@ -58,6 +58,9 @@ extension DateFormatter {
   /// Day and month in the user's own order: "20/12" in pt-BR, "12/20" in en-US. Display only.
   static let displayDayMonth: DateFormatter = displayDayMonth(locale: .current)
 
+  /// Day and short month: "Dec 28" in en-US, "28 de dez." in pt-BR. Display only.
+  static let displayMonthDay: DateFormatter = localized(template: "MMMd", locale: .current)
+
   static func displayDate(locale: Locale) -> DateFormatter {
     localized(template: "ddMMyyyy", locale: locale)
   }

@@ -162,6 +162,7 @@ fun AllocationDetailsScreen(
                     }
                 }
             }
+            AllocationGroupHistory(viewModel.wallet?.currency, state)
         }
         HorizontalDivider(color = FinovaColors.Gray300)
         Column(
@@ -356,3 +357,23 @@ val AllocationStatus.label: Int
         AllocationStatus.NearLimit -> R.string.alloc_status_near
         AllocationStatus.OverBudget -> R.string.alloc_status_over
     }
+
+/** Family groups: who added this allocation and who changed it. Nothing in the personal space. */
+@Composable
+private fun AllocationGroupHistory(walletCurrency: String?, state: AllocationDetailsUiState) {
+    val allocation = state.allocation ?: return
+    val groups = androidx.compose.ui.platform.LocalContext.current.appContainer.groups
+    val uuid by androidx.compose.runtime.produceState<String?>(null, walletCurrency, allocation, state.allocationRows) {
+        value = if (walletCurrency == null) state.allocationRows.firstOrNull { it.id == allocation.id }?.uuid
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { groups.walletAllocationUuid(walletCurrency, state.category.key, state.month) }.getOrNull()
+        }
+    }
+    uuid?.let {
+        com.arthurrios.finova.ui.groups.GroupHistoryCard(
+            table = if (walletCurrency == null) "budget_allocations" else "currency_budget_allocations",
+            uuid = it, amount = null, version = allocation,
+            money = { value -> Money.formatMasked(value, state.currencyCode, state.valuesHidden) },
+        )
+    }
+}

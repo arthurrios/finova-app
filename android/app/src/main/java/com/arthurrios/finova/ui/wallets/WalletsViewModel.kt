@@ -271,6 +271,7 @@ class WalletsViewModel(
                 },
                 // A part of a split income carries the split mark (iOS WalletScreens: isSplit: splitRow != nil).
                 isSplit = splitRow != null,
+                addedByUid = e.createdByUid,
             )
         }
         val daily = (1..month.lengthOfMonth()).map { service.balance(walletUuid, month.atDay(it)) }

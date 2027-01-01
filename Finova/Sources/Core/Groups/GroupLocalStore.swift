@@ -179,6 +179,7 @@ enum GroupLocalStore {
                 guard let key = row["key"] as? String, key.hasSuffix(suffix) else { continue }
                 db.runStatement("DELETE FROM SyncState WHERE key = ?;", [key])
             }
+            GroupMemberPhotos.forget(groupId: groupId, account: account, db: db)
             unregisterZone(groupId: groupId, account: account, db: db)
             endMoveBridge(groupId: groupId, account: account, db: db)
         }

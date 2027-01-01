@@ -35,6 +35,9 @@ final class ProfileViewModel {
     func updateProfileImage(_ image: UIImage) {
         ProfileImageManager.shared.saveProfileImage(image)
         profileImage = image
+        GroupFaces.shared.reset()
+        // Family groups: the other members get the new photo (`GroupMemberPhotos`).
+        SyncController.shared.requestSync(reason: "profile photo")
         delegate?.didUpdateProfileImage(image)
     }
 }

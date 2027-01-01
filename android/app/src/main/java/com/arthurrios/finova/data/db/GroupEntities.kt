@@ -57,4 +57,6 @@ data class FamilyGroupMemberEntity(
     @ColumnInfo(name = "push_tokens") val pushTokens: String? = null,
     /** JSON of each phone's public signing key, raw 64 bytes base64 (`GroupDeviceKeys`). */
     @ColumnInfo(name = "device_keys") val deviceKeys: String? = null,
+    /** The member's small profile photo, JPEG as base64 (version 15, `GroupMemberPhotos`). */
+    val photo: String? = null,
 )

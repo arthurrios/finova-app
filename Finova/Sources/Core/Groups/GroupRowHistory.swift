@@ -58,16 +58,20 @@ struct GroupRowHistory: Equatable {
     /// The first value the log knows for a field (the old value of its first change), e.g. the
     /// amount when the row was added. Empty when the log has nothing.
     var firstValues: [String: String?] = [:]
+    /// The group the row is in (its members' photos).
+    var groupId: String? = nil
 
     /// Fields the app keeps by itself: never shown as a change by a person.
     static let bookkeepingFields: Set<String> = [
         GroupWire.createdBy, "budget_month_date", "unadjusted_date", "statement_uuid",
         "parent_transaction_uuid", "settled_by_transaction_uuid", "cancelled_by_transaction_uuid",
         "statement_payment_uuid", "series_period", "repeat_rule", "import_batch_uuid", "created_at",
+        "parent_allocation_uuid", "month_date",
     ]
 
     /// Order fields are listed in inside one change.
-    static let fieldOrder = ["title", "name", "amount", "date", "category", "type", "credit_card_uuid",
+    static let fieldOrder = ["title", "name", "amount", "allocated_amount", "credit_limit",
+                             "closing_day", "due_day", "date", "category", "category_key", "type", "credit_card_uuid",
                              "is_recurring", "has_installments", "total_installments", syncDeletedField]
 }
 
@@ -98,7 +102,8 @@ enum GroupRowHistoryReader {
             if (flags["r"] as? Int) == 0 { clocks["is_recurring"] = nil }
             if (flags["h"] as? Int) == 0 { clocks["has_installments"] = nil; clocks["total_installments"] = nil }
         }
-        let history = build(createdBy: row["created_by_uid"] as? String, clocks: clocks, group: group, me: me)
+        var history = build(createdBy: row["created_by_uid"] as? String, clocks: clocks, group: group, me: me)
+        history.groupId = groupId
         guard table == GroupChangeLog.table else { return history }
         let lines = GroupChangeLog.lines(uuid: uuid, db: db)
         guard !lines.isEmpty else { return history }
@@ -152,6 +157,7 @@ enum GroupRowHistoryReader {
         for line in lines where first[line.field] == nil { first[line.field] = .some(line.old) }
         var result = GroupRowHistory(addedBy: history.addedBy, addedAt: history.addedAt, changes: changes)
         result.firstValues = first
+        result.groupId = history.groupId
         return result
     }
 
@@ -213,9 +219,11 @@ enum GroupRowHistoryReader {
             let word: String
             switch field {
             case "title", "name": word = "groups.history.field.title".localized
-            case "amount", "amount_minor", "fx_amount", "original_amount": word = "groups.history.field.amount".localized
+            case "amount", "amount_minor", "allocated_amount", "fx_amount", "original_amount": word = "groups.history.field.amount".localized
+            case "credit_limit": word = "groups.history.field.limit".localized
+            case "closing_day", "due_day": word = "groups.history.field.cardDays".localized
             case "date": word = "groups.history.field.date".localized
-            case "category": word = "groups.history.field.category".localized
+            case "category", "category_key": word = "groups.history.field.category".localized
             case "type", "kind": word = "groups.history.field.type".localized
             case "credit_card_uuid": word = "groups.history.field.card".localized
             case "is_recurring": word = "groups.history.field.repeat".localized

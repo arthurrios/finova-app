@@ -300,6 +300,9 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
             }.getOrDefault(GroupDriveRow.None)
         }
     }
+    val faces by produceState(GroupFaces.NONE, version) {
+        value = withContext(Dispatchers.IO) { runCatching { groups.faces(groupId) }.getOrDefault(GroupFaces.NONE) }
+    }
     val busy = remember { mutableStateOf(false) }
     val message = remember { mutableStateOf<GroupMessage?>(null) }
     val work = rememberGroupWork(busy, message)
@@ -335,6 +338,7 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
         onChooseFiles = { work.run(owner) { groups.service(account).chooseFiles(groupId, account) } },
         drive = drive,
         onUpdateDrive = { if (!locked(GroupAction.MoveCloud)) dialog = DetailsDialog.UpdateDrive },
+        faces = faces,
     )
     GroupDetailsDialogs(groupId, account, model, owner, requests, dialog, { dialog = it }, work, onBack)
     GroupMessageDialog(message)
@@ -348,6 +352,7 @@ fun GroupDetailsContent(
     onDelete: () -> Unit, onLeave: () -> Unit, onCopyPersonal: () -> Unit = {}, onMerge: () -> Unit = {},
     needsFiles: Boolean = false, onChooseFiles: () -> Unit = {},
     drive: GroupDriveRow = GroupDriveRow.None, onUpdateDrive: () -> Unit = {},
+    faces: GroupFaces = GroupFaces.NONE,
 ) {
     val owner = GroupText.ownerName(model.group)
     val subtitle = stringResource(
@@ -368,13 +373,14 @@ fun GroupDetailsContent(
                 ListItem(
                     headlineContent = { Text(name, style = FinovaType.TextSMBold, color = if (row.isFormer) FinovaColors.Gray500 else FinovaColors.Gray700) },
                     supportingContent = { Text(text(row.role), style = FinovaType.TextXS, color = FinovaColors.Gray500) },
-                    leadingContent = { GroupAvatar(row.initials, faded = row.isFormer) },
+                    leadingContent = { GroupAvatar(row.initials, faded = row.isFormer, photo = faces.photo(row.uid)) },
                     colors = rowColors,
                     modifier = if (row.isMe || row.isOwner || row.isFormer) Modifier else Modifier.clickable { onMember(row.uid) },
                 )
             }
             ActionRow(stringResource(R.string.groups_details_invite), Icons.Outlined.PersonAdd, locked = model.denied(GroupAction.Invite) != null, onClick = onInvite)
         }
+        GroupFooter(stringResource(R.string.groups_members_photoNote))
         code?.let { GroupFooter(stringResource(R.string.groups_alerts_code_member, it)) }
 
         GroupSectionTitle(stringResource(R.string.groups_details_section_you))

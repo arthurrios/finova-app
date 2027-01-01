@@ -5,6 +5,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,15 +79,22 @@ fun GroupFooter(value: String) {
     Text(value, style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.padding(horizontal = Spacing.S4))
 }
 
-/** The round initials of a member. */
+/** The round photo of a member, or their initials. */
 @Composable
-fun GroupAvatar(initials: String, faded: Boolean) {
+fun GroupAvatar(initials: String, faded: Boolean, photo: ImageBitmap? = null, size: Dp = 36.dp) {
+    val round = Modifier.size(size).clip(CircleShape)
+    if (photo != null && !faded) {
+        Image(photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = round)
+        return
+    }
+    // Over the row's own colour, so a small badge on an icon is not see-through.
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(36.dp).clip(CircleShape)
+        modifier = round.background(FinovaColors.Gray100)
             .background(if (faded) FinovaColors.Gray300 else FinovaColors.MainMagenta.copy(alpha = 0.16f)),
     ) {
-        Text(initials, style = FinovaType.TextSMBold, color = if (faded) FinovaColors.Gray500 else FinovaColors.AccentText)
+        val style = if (size < 30.dp) FinovaType.TextSMBold.copy(fontSize = (size.value * 0.42f).sp, lineHeight = (size.value * 0.5f).sp) else FinovaType.TextSMBold
+        Text(initials, style = style, color = if (faded) FinovaColors.Gray500 else FinovaColors.AccentText, maxLines = 1)
     }
 }
 

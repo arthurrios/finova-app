@@ -7134,6 +7134,14 @@ class DBHelper {
             try addColumnIfNotExists(table: table, column: field, definition: "TEXT")
             if !had { adoptKeptGroupText(table: table, wire: wire, field: field) }
         }
+        // Each member's small profile photo (`GroupMemberPhotos`). A build without the column refused the
+        // other members' photos (`GroupChangeGuard`) and moved its pull position past them, so every
+        // group is read once more from the start. The table may not exist yet: nothing to forget.
+        if sqlite3_exec(db, "SELECT photo FROM FamilyGroupMembers LIMIT 0;", nil, nil, nil) != SQLITE_OK {
+            try addColumnIfNotExists(table: "FamilyGroupMembers", column: "photo", definition: "TEXT")
+            adoptKeptGroupText(table: "FamilyGroupMembers", wire: "group_members", field: "photo")
+            sqlite3_exec(db, "DELETE FROM SyncState WHERE key LIKE 'sync_pull_token@%:group:%';", nil, nil, nil)
+        }
     }
 
     /// A build without the column kept a synced `balance_offset` aside in `SyncExtraFields`. Move it

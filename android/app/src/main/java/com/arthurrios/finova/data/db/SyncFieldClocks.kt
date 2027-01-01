@@ -131,7 +131,7 @@ object SyncFieldClocks {
             SyncSpace.MEMBERS_TABLE, "FamilyGroupMembers",
             same(
                 "uid", "name", "role", "permissions", "publishes", "device_ids", "cloud_id", "is_removed",
-                "joined_at", "move_account", "moved_for", "push_tokens", "device_keys",
+                "joined_at", "move_account", "moved_for", "push_tokens", "device_keys", "photo",
             ) + mapOf("is_deleted" to DELETED_FIELD),
         ),
     )

@@ -568,7 +568,8 @@ extension StatementDetailsView: UITableViewDataSource, UITableViewDelegate {
             creditCardId: transaction.creditCardId,
             // An installment paid ahead of schedule stays listed so the statement's history reads
             // correctly, but it is dimmed to show it is no longer part of what this invoice charges.
-            isSettledEarly: transaction.id.map(earlyPaidIds.contains) ?? false
+            isSettledEarly: transaction.id.map(earlyPaidIds.contains) ?? false,
+            addedByUid: transaction.createdByUid
         )
 
         cell.configure(with: configuration)

@@ -109,7 +109,7 @@ class GroupSchemaMigrationTest {
     @Test fun theMigrationIsDeclared() {
         val source = listOf("src/main/java", "app/src/main/java").map { File(it, "com/arthurrios/finova/data/db/FinovaDatabase.kt") }.first { it.exists() }.readText()
         assertTrue(source.contains("Migration11To12(uid)"))
-        assertTrue(source.contains("const val VERSION = 14"))
+        assertTrue(source.contains("const val VERSION = 15"))
         assertTrue(source.contains("SpaceIndexes.ensure(db)"))
     }
 
@@ -125,7 +125,7 @@ class GroupSchemaMigrationTest {
             return (made + added + loop + if (table == "FamilyGroups") listOf("balance_offset") else emptyList()).toSet()
         }
         for (table in listOf("FamilyGroups", "FamilyGroupMembers")) {
-            assertEquals(table, iosColumns(table) - "user_id", columns(entity(12, table)).toSet())
+            assertEquals(table, iosColumns(table) - "user_id", columns(entity(15, table)).toSet())
         }
         assertTrue("notice_key" in columns(entity(12, "FamilyGroups")))
         assertTrue(listOf("push_tokens", "device_keys", "device_ids").all { it in columns(entity(12, "FamilyGroupMembers")) })

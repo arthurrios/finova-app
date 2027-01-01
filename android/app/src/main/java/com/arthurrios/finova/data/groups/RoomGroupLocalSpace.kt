@@ -12,6 +12,7 @@ import com.arthurrios.finova.domain.groups.GroupCopying
 import com.arthurrios.finova.domain.groups.GroupIdentity
 import com.arthurrios.finova.domain.groups.GroupLocalSpace
 import com.arthurrios.finova.domain.groups.GroupMember
+import com.arthurrios.finova.domain.groups.GroupMemberPhotos
 import com.arthurrios.finova.domain.groups.GroupMoveBridges
 import com.arthurrios.finova.domain.groups.GroupPermissions
 import com.arthurrios.finova.domain.groups.GroupRole
@@ -132,7 +133,8 @@ class RoomGroupLocalSpace(
                    name = excluded.name, role = excluded.role, permissions = excluded.permissions,
                    publishes = excluded.publishes, device_ids = excluded.device_ids,
                    cloud_id = COALESCE(FamilyGroupMembers.cloud_id, excluded.cloud_id),
-                   is_removed = excluded.is_removed""",
+                   is_removed = excluded.is_removed,
+                   photo = CASE WHEN excluded.is_removed = 1 THEN NULL ELSE FamilyGroupMembers.photo END""",
             GroupWire.memberRowUuid(groupId, member.uid), member.uid, member.name, member.role.wire,
             member.permissions.asJSON, if (member.permissions.publishesPersonalLedger) 1 else 0, deviceIds,
             member.cloudId, if (member.isRemoved) 1 else 0, member.joinedAtMillis / 1000, groupId,
@@ -255,6 +257,8 @@ class RoomGroupLocalSpace(
                 GroupCopyLinks.forget(sql, groupId)
                 GroupMoveBridges(this, account).end(groupId)
                 GroupCopying.end(this, groupId, account)
+                // A later join sends this phone's photo again.
+                setState(GroupMemberPhotos.stateKey(groupId, account), null)
                 unregisterZone(groupId, account)
             } finally {
                 exec("UPDATE SyncClock SET applying = 0 WHERE id = 1")
@@ -325,7 +329,7 @@ class RoomGroupLocalSpace(
 
     companion object {
         private val GROUP_TEXT = setOf(GroupWire.NOTICE_KEY, GroupWire.MOVED_TO)
-        private val MEMBER_TEXT = setOf(GroupWire.PUSH_TOKENS, GroupWire.DEVICE_KEYS, GroupWire.MOVED_FOR)
+        private val MEMBER_TEXT = setOf(GroupWire.PUSH_TOKENS, GroupWire.DEVICE_KEYS, GroupWire.MOVED_FOR, GroupWire.PHOTO)
 
         /** The app: the account's Room database, and a group sync store per space. */
         fun forDatabase(database: FinovaDatabase, deviceId: String, backup: (String) -> Unit = {}) = RoomGroupLocalSpace(

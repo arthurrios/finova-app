@@ -48,12 +48,14 @@ enum GroupWire {
     static let pushTokens = "push_tokens"
     /// JSON {sync device id: public signing key, base64} of that member's phones (`GroupDeviceKeys`).
     static let deviceKeys = "device_keys"
+    /// The member's small profile photo: a JPEG as base64 text (`GroupMemberPhotos`).
+    static let photo = "photo"
     /// Fields that decide where a member's alerts go and which phone may ask for them. The cloud
     /// must prove the save: the member themself or the group's owner (`GroupChangeGuard`).
     static let addressFields: Set<String> = [pushTokens, deviceKeys]
 
     /// Fields of a member's own row that the member may change themself.
-    static let selfEditable: Set<String> = ["name", publishes, deviceIds, moveAccount, movedFor, pushTokens, deviceKeys]
+    static let selfEditable: Set<String> = ["name", publishes, deviceIds, moveAccount, movedFor, pushTokens, deviceKeys, photo]
 
     static func memberRowUuid(groupId: String, uid: String) -> String {
         DeterministicIdentity.v5("groupmember|\(groupId)|\(uid)")

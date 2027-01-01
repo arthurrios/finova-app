@@ -45,6 +45,11 @@ class ProfileImageManager {
         return UIImage(data: data)
     }
 
+    /// The saved photo file of one login (family groups send a small copy to the other members).
+    func imageData(for uid: String) -> Data? {
+        try? Data(contentsOf: imageURL(for: uid))
+    }
+
     func removeProfileImage() {
         guard let uid = UIDUserDefaultsManager.shared.currentUserUID else { return }
         removeProfileImage(for: uid)

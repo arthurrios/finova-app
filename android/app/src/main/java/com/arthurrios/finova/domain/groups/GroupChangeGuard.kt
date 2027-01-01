@@ -33,6 +33,8 @@ object GroupWire {
     const val PUSH_TOKENS = "push_tokens"
     /** JSON {sync device id: public signing key, base64} of that member's phones (`GroupDeviceKeys`). */
     const val DEVICE_KEYS = "device_keys"
+    /** The member's small profile photo, JPEG as base64 (`GroupMemberPhotos`). */
+    const val PHOTO = "photo"
 
     /**
      * Fields that decide where a member's alerts go and which phone may ask for them. The cloud must
@@ -41,7 +43,7 @@ object GroupWire {
     val ADDRESS_FIELDS: Set<String> = setOf(PUSH_TOKENS, DEVICE_KEYS)
 
     /** Fields of a member's own row that the member may change themself. */
-    val SELF_EDITABLE: Set<String> = setOf("name", PUBLISHES, DEVICE_IDS, MOVE_ACCOUNT, MOVED_FOR, PUSH_TOKENS, DEVICE_KEYS)
+    val SELF_EDITABLE: Set<String> = setOf("name", PUBLISHES, DEVICE_IDS, MOVE_ACCOUNT, MOVED_FOR, PUSH_TOKENS, DEVICE_KEYS, PHOTO)
 
     fun memberRowUuid(groupId: String, uid: String): String = DeterministicIdentity.v5("groupmember|$groupId|$uid")
 

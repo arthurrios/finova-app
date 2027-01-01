@@ -31,6 +31,7 @@ interface GroupNoticeSteps {
  * - The owner's phone makes the group's notice key once, and a new one when a member left.
  * - Every phone that can write puts its push address on its own member row. The "Notify me about
  *   changes" switch off puts "" (the other phones stop sending to it).
+ * - It also puts this login's profile photo there ([GroupMemberPhotos]).
  */
 class GroupNoticeRun(
     private val local: GroupLocalSpace,
@@ -46,6 +47,9 @@ class GroupNoticeRun(
     private val lookup: GroupActivityNotifier.RowLookup = GroupActivityNotifier.RowLookup { _, _, _ -> null },
     /** This phone's signing keys for addresses (plan step 7e). Null: none (no key, no address box). */
     private val deviceKeys: GroupDeviceKeyStore? = null,
+    /** This login's profile photo file, shown to the other members. Null: none. */
+    private val profilePhoto: (account: String) -> ByteArray? = { null },
+    private val shrinkPhoto: (ByteArray) -> ByteArray? = { null },
     private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
 ) : GroupNoticeSteps {
     override fun prepare(target: GroupZoneTarget, account: String): Boolean {
@@ -63,6 +67,8 @@ class GroupNoticeRun(
         if (!viewOnly) {
             val signer = deviceKeys?.signer(groupId, account)
             if (signer != null && data.setMyDeviceKey(signer.publicKeyText, groupId, account, local.deviceId)) wrote = true
+            val photo = profilePhoto(account)
+            if (photo != null && GroupMemberPhotos(local).publish(photo, groupId, account, nowSeconds(), shrinkPhoto)) wrote = true
         }
         val pushed = pushToken() ?: return wrote
         val token = if (alertsOn(groupId, account)) pushed else ""

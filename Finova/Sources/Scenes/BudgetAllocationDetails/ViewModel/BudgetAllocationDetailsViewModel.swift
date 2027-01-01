@@ -228,6 +228,31 @@ final class BudgetAllocationDetailsViewModel {
         )
     }
 
+    /// Family groups: who added this allocation and who changed it. Nil in the personal space, and for a
+    /// category with no allocation.
+    func groupHistory(db: DBHelper = .shared) -> GroupRowHistory? {
+        guard let allocation else { return nil }
+        let me = UIDUserDefaultsManager.shared.currentUserUID
+        if let currency = walletCurrency {
+            // The row that gives this month its amount: its own, else the repeating one that covers it
+            // (`WalletAllocationPlan`).
+            guard let groupId = ActiveSpace.shared.groupId, let uuid = db.queryRows("""
+                SELECT uuid FROM CurrencyBudgetAllocations
+                 WHERE shared_group_id = ? AND currency = ? AND category_key = ? AND is_deleted = 0
+                   AND (month_date = ? OR (is_recurring = 1 AND month_date < ?))
+                 ORDER BY (month_date = ? AND is_recurring = 0) DESC, month_date DESC, id DESC LIMIT 1;
+                """, [groupId, currency, allocation.category.key, monthDate, monthDate, monthDate])
+                .first?["uuid"] as? String else { return nil }
+            return GroupRowHistoryReader.load(table: "currency_budget_allocations", localTable: "CurrencyBudgetAllocations",
+                                              uuid: uuid, me: me, db: db)
+        }
+        guard let id = allocation.dbId,
+              let uuid = db.queryRows("SELECT uuid FROM BudgetAllocations WHERE id = ?;", [id]).first?["uuid"] as? String
+        else { return nil }
+        return GroupRowHistoryReader.load(table: "budget_allocations", localTable: "BudgetAllocations", uuid: uuid,
+                                          me: me, db: db)
+    }
+
     // MARK: - Transactions
 
     func getFilteredTransactions() -> [Transaction] {

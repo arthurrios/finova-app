@@ -106,6 +106,7 @@ final class GroupSyncController {
         controller.noticeSender = defaultNoticeSender
         controller.pushToken = { GroupNoticeData.savedPushToken() }
         controller.deviceKeys = KeychainGroupDeviceKeys.shared
+        controller.profilePhoto = { ProfileImageManager.shared.imageData(for: $0) }
         controller.onDriveSent = { controller.relay.groupChanged($0) }
         controller.onGroupRemoved = {
             GroupActivityNotifier.shared.groupGone(groupId: $0, name: $1, ownerUid: $2, account: $3)
@@ -153,6 +154,8 @@ final class GroupSyncController {
     var pushToken: () -> String? = { nil }
     /// This phone's signing keys for group addresses (`GroupDeviceKeys`). Only `shared` uses the keychain.
     var deviceKeys: GroupDeviceKeyStore = MemoryGroupDeviceKeys()
+    /// This login's profile photo file, shown to the other members (`GroupMemberPhotos`). Only `shared` has one.
+    var profilePhoto: (_ account: String) -> Data? = { _ in nil }
     /// Where this phone keeps its per-group "Member alerts" switch (`GroupActivityNotifier`).
     var alertDefaults: UserDefaults = .standard
     /// Sends the encrypted notice for what this phone sent (`GroupNoticeSender`). Tests set a spy.
@@ -511,6 +514,10 @@ final class GroupSyncController {
             if !viewOnly, let key = deviceKeys.signingKey(groupId: groupId, account: account),
                GroupNoticeData.setMyDeviceKey(GroupDeviceKeys.publicKeyText(key), groupId: groupId, uid: account,
                                               deviceId: db.syncDeviceId, db: db) {
+                restamped = true
+            }
+            if !viewOnly, let photo = profilePhoto(account),
+               GroupMemberPhotos.publish(photo, groupId: groupId, uid: account, db: db) {
                 restamped = true
             }
             if let pushed = pushToken() {

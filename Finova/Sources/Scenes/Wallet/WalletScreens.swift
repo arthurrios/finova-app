@@ -1636,7 +1636,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       value: abs(e.signedAmount), transactionType: incoming ? .income : .expense, transactionMode: .normal,
       installmentNumber: nil, totalInstallments: nil, isCreditCardStatement: false,
       statementTransactionCount: nil, creditCardId: nil, showsFullDate: false, currencyCode: currency,
-      isSplit: splitRow != nil))
+      isSplit: splitRow != nil, addedByUid: GroupFaces.shared.maker(ofEntry: e.uuid)))
     cell.onDelete = { [weak self] completion in self?.confirmDelete(e, completion: completion) }
     return cell
   }

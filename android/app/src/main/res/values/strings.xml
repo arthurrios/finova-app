@@ -1715,6 +1715,9 @@
     <string name="groups_history_addedUnknown">Added before the group kept who adds</string>
     <string name="groups_history_changed">%1$s changed %2$s</string>
     <string name="groups_history_deleted">%1$s deleted it</string>
+    <string name="groups_members_photoNote">Members see each other\'s name and profile photo.</string>
+    <string name="groups_history_field_limit">the limit</string>
+    <string name="groups_history_field_cardDays">the closing or due day</string>
     <string name="groups_history_field_amount">the amount</string>
     <string name="groups_history_field_card">the card</string>
     <string name="groups_history_field_category">the category</string>

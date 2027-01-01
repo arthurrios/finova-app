@@ -39,7 +39,10 @@ class ProfileViewModel(private val container: AppContainer, val appVersion: Stri
     fun setPhoto(picked: Uri) {
         viewModelScope.launch {
             val photo = withContext(Dispatchers.IO) { container.profileImages.save(container.currentUid(), picked) }
-            if (photo != null) _state.value = _state.value.copy(photo = photo)
+            if (photo != null) {
+                _state.value = _state.value.copy(photo = photo)
+                withContext(Dispatchers.IO) { runCatching { container.groups.onNewPhoto() } }
+            }
         }
     }
 

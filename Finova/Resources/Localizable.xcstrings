@@ -39626,6 +39626,57 @@
         }
       }
     },
+    "groups.members.photoNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Members see each other's name and profile photo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os membros veem o nome e a foto de perfil uns dos outros."
+          }
+        }
+      }
+    },
+    "groups.history.field.limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the limit"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o limite"
+          }
+        }
+      }
+    },
+    "groups.history.field.cardDays": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the closing or due day"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o dia de fechamento ou vencimento"
+          }
+        }
+      }
+    },
     "groups.history.field.amount": {
       "extractionState": "manual",
       "localizations": {

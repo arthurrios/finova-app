@@ -66,9 +66,11 @@ object GroupHistoryText {
     fun fieldWords(fields: List<String>): List<Int> = fields.filter { it != SYNC_DELETED_FIELD }.map {
         when (it) {
             "title", "name" -> R.string.groups_history_field_title
-            "amount", "amount_minor", "fx_amount", "original_amount" -> R.string.groups_history_field_amount
+            "amount", "amount_minor", "allocated_amount", "fx_amount", "original_amount" -> R.string.groups_history_field_amount
             "date" -> R.string.groups_history_field_date
-            "category" -> R.string.groups_history_field_category
+            "credit_limit" -> R.string.groups_history_field_limit
+            "closing_day", "due_day" -> R.string.groups_history_field_cardDays
+            "category", "category_key" -> R.string.groups_history_field_category
             "type", "kind" -> R.string.groups_history_field_type
             "credit_card_uuid" -> R.string.groups_history_field_card
             "is_recurring" -> R.string.groups_history_field_repeat
@@ -94,10 +96,12 @@ private const val MAX_ROWS = 8
 
 /**
  * "In the group": who added the row, then each change (iOS `configureGroupHistory`). Nothing for a
- * personal row. [table] is `transactions` or `wallet_entries`; [version] reloads it after an edit.
+ * personal row. [table] is `transactions`, `wallet_entries`, `budget_allocations`,
+ * `currency_budget_allocations` or `credit_cards`; [version] reloads it after an edit. [amount]: today's,
+ * shown as the amount it was added with when the log has no change of it (null: not shown).
  */
 @Composable
-fun GroupHistoryCard(table: String, uuid: String, amount: Long, version: Any?, money: (Long) -> String) {
+fun GroupHistoryCard(table: String, uuid: String, amount: Long?, version: Any?, money: (Long) -> String) {
     val container = LocalContext.current.appContainer
     val changes by container.groups.changes.collectAsStateWithLifecycle()
     val loaded by produceState<Pair<GroupRowHistory, Map<String, String>>?>(null, table, uuid, version, changes) {
@@ -115,7 +119,7 @@ fun GroupHistoryCard(table: String, uuid: String, amount: Long, version: Any?, m
 
 /** The card body: data in (also drawn by the screenshot tests). */
 @Composable
-fun GroupHistoryContent(history: GroupRowHistory, amount: Long, cards: Map<String, String>, money: (Long) -> String) {
+fun GroupHistoryContent(history: GroupRowHistory, amount: Long?, cards: Map<String, String>, money: (Long) -> String) {
     var open by rememberSaveable { mutableStateOf(false) }
     val shape = RoundedCornerShape(CornerRadius.ExtraLarge)
     val you = stringResource(R.string.groups_history_you)
@@ -191,7 +195,7 @@ private fun Step(person: GroupRowHistory.Person?, initials: String?, title: Stri
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S3), modifier = Modifier.height(IntrinsicSize.Min).semantics(mergeDescendants = true) {}) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(36.dp)) {
             if (initials == null) Box(Modifier.padding(top = 4.dp).size(10.dp).clip(CircleShape).background(FinovaColors.Gray300))
-            else GroupAvatar(initials, faded = person?.uid == null || person.isFormer)
+            else GroupAvatar(initials, faded = person?.uid == null || person.isFormer, photo = LocalGroupFaces.current.photo(person?.uid))
             if (continues) Box(Modifier.padding(top = 4.dp).width(2.dp).weight(1f).background(FinovaColors.Gray300))
         }
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.S1), modifier = Modifier.weight(1f).padding(top = if (initials == null) 0.dp else Spacing.S1, bottom = Spacing.S5)) {

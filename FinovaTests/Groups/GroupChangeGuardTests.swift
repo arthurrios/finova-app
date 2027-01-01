@@ -53,6 +53,20 @@ final class GroupChangeGuardTests: XCTestCase {
         GroupChangeGuard.check(change, local: local, group: group(bia: bia), saverCloudId: saver)
     }
 
+    // MARK: - Profile photos
+
+    /// A member sets their own photo; another member can not (the owner can, as with the name).
+    func testOnlyTheMemberSetsTheirPhoto() {
+        let row = GroupWire.memberRowUuid(groupId: "G1", uid: bia)
+        let local = SyncRowState(values: ["uid": .text(bia), "name": .text("Bia")],
+                                 clocks: ["uid": HybridLogicalClock(millis: 10, counter: 0, device: biaPhone),
+                                          "name": HybridLogicalClock(millis: 10, counter: 0, device: biaPhone)])
+        let own = change(GroupWire.membersTable, [GroupWire.photo: .text("AQID")], by: biaPhone, id: row)
+        XCTAssertTrue(check(own, local: local, saver: "_ckBia").isClean)
+        let others = change(GroupWire.membersTable, [GroupWire.photo: .text("AQID")], by: daniPhone, id: row)
+        XCTAssertEqual(check(others, local: local, saver: "_ckDani").refused[GroupWire.photo], .notAllowed(.onlyOwner))
+    }
+
     // MARK: - Data rows
 
     func testMemberCreatesOwnTransaction() {

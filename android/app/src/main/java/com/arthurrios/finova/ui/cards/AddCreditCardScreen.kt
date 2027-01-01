@@ -81,6 +81,7 @@ fun AddCreditCardScreen(viewModel: AddCreditCardViewModel, onBack: () -> Unit, o
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(Spacing.S4),
+            verticalArrangement = Arrangement.spacedBy(Spacing.S4),
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(Spacing.S5),
@@ -183,6 +184,11 @@ fun AddCreditCardScreen(viewModel: AddCreditCardViewModel, onBack: () -> Unit, o
                         colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta),
                     )
                 }
+            }
+            // Family groups: who added the card and who changed it.
+            val cardUuid by viewModel.cardUuid.collectAsState()
+            cardUuid?.let {
+                com.arthurrios.finova.ui.groups.GroupHistoryCard("credit_cards", it, amount = null, version = null) { value -> value.toString() }
             }
         }
         HorizontalDivider(color = FinovaColors.Gray300)

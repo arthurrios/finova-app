@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,11 +35,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.arthurrios.finova.R
 import com.arthurrios.finova.ui.components.FinovaTextField
 import com.arthurrios.finova.ui.format.Money
@@ -46,6 +52,9 @@ import com.arthurrios.finova.appContainer
 import com.arthurrios.finova.ui.format.HiddenValue
 import com.arthurrios.finova.ui.fx.FxBadge
 import com.arthurrios.finova.ui.fx.FxFormat
+import com.arthurrios.finova.ui.groups.GroupAvatar
+import com.arthurrios.finova.ui.groups.GroupFace
+import com.arthurrios.finova.ui.groups.LocalGroupFaces
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -282,14 +291,24 @@ private fun RowContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Family groups: who added it, before the date ("Ana · Dec 28"). A statement is many people's
+            // purchases, so it has no one.
+            val face = LocalGroupFaces.current.listFace(row.addedByUid).takeUnless { isStatement }
+            MemberLine(face?.let { { MemberName(it) } }, plainDate = row.date.format(if (showsFullDate) DateFormatter else DayFormatter)) {
                 val subtitle = row.statementTransactionCount?.let { count ->
                     stringResource(
                         if (count == 1) R.string.credit_card_statement_subtitle_singular else R.string.credit_card_statement_subtitle,
                         count,
                     )
-                } ?: row.date.format(if (showsFullDate) DateFormatter else DayFormatter)
-                Text(subtitle, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1)
+                } ?: row.date.format(
+                    when {
+                        showsFullDate -> DateFormatter
+                        // "Ana · 28" does not read as a date, so next to a name the day carries its month.
+                        face != null -> com.arthurrios.finova.ui.format.LocaleDates.monthDay()
+                        else -> DayFormatter
+                    },
+                )
+                Text(subtitle, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = if (face == null) 1 else 2, softWrap = face != null)
                 row.foreign?.let { fx ->
                     // `· US$ 5,000.00`: the first thing to cut on a narrow row. Hidden values hide
                     // it too; the badge is a percent, so it stays.
@@ -402,4 +421,54 @@ fun addButtonClearance(state: androidx.compose.foundation.lazy.LazyListState): a
         androidx.compose.runtime.derivedStateOf { state.canScrollForward || state.canScrollBackward }
     }
     return androidx.compose.foundation.layout.PaddingValues(bottom = if (scrolls) 72.dp else 0.dp)
+}
+
+@Composable
+private fun MemberName(face: GroupFace) = Row(verticalAlignment = Alignment.CenterVertically) {
+    val former = stringResource(R.string.groups_member_former)
+    val spoken = stringResource(R.string.groups_history_addedBy, face.name ?: former)
+    GroupAvatar(face.initials, faded = face.isFormer, photo = face.photo, size = 18.dp)
+    Text(
+        face.shortName ?: former,
+        style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false).padding(start = Spacing.S1).semantics { contentDescription = spoken },
+    )
+}
+
+/**
+ * The member, a dot and the date on one line. The date is never cut: the name is shortened first, and
+ * when the room is still short (small phone, large text) the member gets a line of its own above it.
+ * Where not even "Dec" fits, the date is [plainDate], the day number of a row without a member.
+ */
+@Composable
+private fun MemberLine(member: (@Composable () -> Unit)?, plainDate: String, date: @Composable RowScope.() -> Unit) {
+    if (member == null) return Row(verticalAlignment = Alignment.CenterVertically, content = date)
+    Layout(content = {
+        member()
+        Text(" · ", style = FinovaType.TextXS, color = FinovaColors.Gray500, modifier = Modifier.clearAndSetSemantics {})
+        Row(verticalAlignment = Alignment.CenterVertically, content = date)
+        Text(plainDate, style = FinovaType.TextXS, color = FinovaColors.Gray500)
+    }) { (who, dot, rest, plain), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val restWidth = dot.maxIntrinsicWidth(loose.maxHeight) + rest.maxIntrinsicWidth(loose.maxHeight)
+        // The photo and about four letters: less than that does not read as a name.
+        val shortest = minOf(who.maxIntrinsicWidth(loose.maxHeight), 22.dp.roundToPx() + 48.sp.roundToPx())
+        if (shortest + restWidth <= loose.maxWidth) {
+            val end = listOf(dot, rest).map { it.measure(loose) }
+            val name = who.measure(loose.copy(maxWidth = loose.maxWidth - end.sumOf { it.width }))
+            val line = listOf(name) + end
+            val height = line.maxOf { it.height }
+            layout(line.sumOf { it.width }, height) {
+                var x = 0
+                line.forEach { it.placeRelative(x, (height - it.height) / 2); x += it.width }
+            }
+        } else {
+            val below = if (rest.minIntrinsicWidth(loose.maxHeight) <= loose.maxWidth) rest else plain
+            val lines = listOf(who, below).map { it.measure(loose) }
+            layout(lines.maxOf { it.width }, lines.sumOf { it.height }) {
+                lines[0].placeRelative(0, 0)
+                lines[1].placeRelative(0, lines[0].height)
+            }
+        }
+    }
 }

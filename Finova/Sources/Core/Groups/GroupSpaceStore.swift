@@ -120,7 +120,8 @@ enum GroupSpaceStore {
                 name = excluded.name, role = excluded.role, permissions = excluded.permissions,
                 publishes = excluded.publishes, device_ids = excluded.device_ids,
                 cloud_id = COALESCE(FamilyGroupMembers.cloud_id, excluded.cloud_id),
-                is_removed = excluded.is_removed;
+                is_removed = excluded.is_removed,
+                photo = CASE WHEN excluded.is_removed = 1 THEN NULL ELSE FamilyGroupMembers.photo END;
             """, [GroupWire.memberRowUuid(groupId: groupId, uid: member.uid), member.uid, member.name,
                   member.role.rawValue, member.permissions.asJSON,
                   member.permissions.publishesPersonalLedger ? 1 : 0, deviceIds, member.cloudId,

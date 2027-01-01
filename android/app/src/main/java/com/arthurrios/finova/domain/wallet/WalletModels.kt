@@ -109,6 +109,8 @@ data class WalletEntry(
     val isDeleted: Boolean = false,
     /** Insertion order, for a stable sort among rows of one day (the iOS `id`). */
     val createdAt: Long = 0,
+    /** Family groups: who added it. Read only, the store sets it on a write. */
+    val createdByUid: String? = null,
 ) {
     /** The value in the main currency was typed by the user, so no rate replaces it. */
     val hasFinalValue: Boolean

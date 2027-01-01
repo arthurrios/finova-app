@@ -102,6 +102,8 @@ data class TransactionRowUi(
     val isSplit: Boolean = false,
     /** A repeat with several days a month: the day this row stands for (the delete question names it). */
     val oneDay: com.arthurrios.finova.domain.series.RepeatDay? = null,
+    /** Who added it. In a family group of two or more, their photo and name go before the date. */
+    val addedByUid: String? = null,
 )
 
 /** How a stored (or statement) row shows in a list. Shared by the dashboard and statement details. */
@@ -120,6 +122,7 @@ fun Transaction.toRowUi() = TransactionRowUi(
     },
     installmentNumber = installmentNumber,
     totalInstallments = totalInstallments,
+    addedByUid = createdByUid,
     isCreditCard = creditCardId != null,
     statementTransactionCount = if (isCreditCardStatement) totalInstallments else null,
     statementId = statementId,

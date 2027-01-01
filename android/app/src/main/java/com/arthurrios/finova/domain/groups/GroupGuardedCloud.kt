@@ -285,16 +285,17 @@ class GroupGuardedCloud(
 
         /**
          * A View only member can not write to the group: a change of this member's own row that
-         * carries a push address this phone wrote is dropped, not sent. Drive sends a whole row, and a
+         * carries a push address or a photo this phone wrote is dropped, not sent. Drive sends a whole row, and a
          * reader can write no file, so the whole change goes. The address reaches the owner through
          * the relay instead.
          */
         fun withoutOwnAddress(changes: List<SyncChange>, groupId: String, me: String, device: String): List<SyncChange> {
             val myRow = GroupWire.memberRowUuid(groupId, me)
             return changes.filter { change ->
-                val value = change.values[GroupWire.PUSH_TOKENS]
-                !(change.table == GroupWire.MEMBERS_TABLE && change.id == myRow && value != null &&
-                    value != SyncValue.Null && change.clocks[GroupWire.PUSH_TOKENS]?.device == device)
+                !(change.table == GroupWire.MEMBERS_TABLE && change.id == myRow && listOf(GroupWire.PUSH_TOKENS, GroupWire.PHOTO).any { field ->
+                    val value = change.values[field]
+                    value != null && value != SyncValue.Null && change.clocks[field]?.device == device
+                })
             }
         }
 

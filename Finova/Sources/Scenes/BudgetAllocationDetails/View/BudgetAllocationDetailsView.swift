@@ -273,6 +273,8 @@ final class BudgetAllocationDetailsView: UIView {
         return tableView
     }()
 
+    private let groupHistoryView = GroupHistoryView()
+
     private var transactionsTableHeightConstraint: NSLayoutConstraint?
     private var transactionsTableMaxHeightConstraint: NSLayoutConstraint?
     private var transactions: [Transaction] = []
@@ -454,6 +456,10 @@ final class BudgetAllocationDetailsView: UIView {
         contentView.addSubview(transactionsTableView)
         contentView.addSubview(emptyStateView)
         setupEmptyState()
+
+        // Family groups: who added the allocation and who changed it
+        groupHistoryView.onToggle = { [weak self] in self?.setNeedsLayout() }
+        contentView.addSubview(groupHistoryView)
 
         // Action buttons
         addSubview(actionButtonsContainerView)
@@ -687,6 +693,9 @@ final class BudgetAllocationDetailsView: UIView {
             emptyStateView.trailingAnchor.constraint(equalTo: transactionsHeaderView.trailingAnchor),
             emptyStateView.heightAnchor.constraint(equalToConstant: Metrics.tableEmptyViewHeight),
 
+            groupHistoryView.leadingAnchor.constraint(equalTo: transactionsHeaderView.leadingAnchor),
+            groupHistoryView.trailingAnchor.constraint(equalTo: transactionsHeaderView.trailingAnchor),
+
             // Action buttons container - extend to bottom of screen
             actionButtonsContainerView.leadingAnchor.constraint(equalTo: leadingAnchor),
             actionButtonsContainerView.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -766,6 +775,8 @@ final class BudgetAllocationDetailsView: UIView {
 
         // Update summary content bottom constraint based on warning banner visibility
         updateSummaryContentHeight()
+
+        groupHistoryView.configure(history: viewModel.groupHistory(), currency: viewModel.walletCurrency)
 
         // Transactions
         showTransactions(viewModel.getFilteredTransactions())
@@ -875,6 +886,15 @@ final class BudgetAllocationDetailsView: UIView {
     ]
     private lazy var pageEndsBelowHistory = contentView.bottomAnchor.constraint(
         greaterThanOrEqualTo: historyPreviewView.bottomAnchor, constant: Metrics.spacing4)
+    /// The group history sits under the transactions, and the page then ends under it.
+    private lazy var groupHistoryBelowTable = groupHistoryView.topAnchor.constraint(
+        equalTo: transactionsTableView.bottomAnchor, constant: Metrics.spacing6)
+    private lazy var groupHistoryBelowEmptyState = groupHistoryView.topAnchor.constraint(
+        equalTo: emptyStateView.bottomAnchor, constant: Metrics.spacing6)
+    private lazy var pageEndsBelowGroupHistory = groupHistoryView.bottomAnchor.constraint(
+        equalTo: contentView.bottomAnchor, constant: -Metrics.spacing4)
+    private lazy var pageReachesGroupHistory = contentView.bottomAnchor.constraint(
+        greaterThanOrEqualTo: groupHistoryView.bottomAnchor, constant: Metrics.spacing4)
     private var usesTwoColumns = false
 
     override func layoutSubviews() {
@@ -911,13 +931,24 @@ final class BudgetAllocationDetailsView: UIView {
         placePageEnd()
     }
 
-    /// Phone: the page ends under the table, or under the empty row when there are no transactions.
+    /// Phone: the page ends under the table, or under the empty row when there are no transactions, or
+    /// under the group history when it shows.
     /// It used to end under the table only, which is 0 pt tall when empty, so the empty row hung
     /// past the end of the page and the page could not scroll to it.
     private func placePageEnd() {
         let empty = transactions.isEmpty
-        pageEndsBelowTable.isActive = !usesTwoColumns && !empty
-        pageEndsBelowEmptyState.isActive = !usesTwoColumns && empty
+        let end = groupHistoryView.isHidden
+            ? (empty ? pageEndsBelowEmptyState : pageEndsBelowTable) : pageEndsBelowGroupHistory
+        NSLayoutConstraint.deactivate([
+            pageEndsBelowTable, pageEndsBelowEmptyState, pageEndsBelowGroupHistory, pageReachesGroupHistory,
+            groupHistoryBelowTable, groupHistoryBelowEmptyState,
+        ])
+        (empty ? groupHistoryBelowEmptyState : groupHistoryBelowTable).isActive = true
+        if !usesTwoColumns {
+            end.isActive = true
+        } else if !groupHistoryView.isHidden {
+            pageReachesGroupHistory.isActive = true
+        }
     }
 
     /// The table is as tall as all its rows; the page scrolls them.
@@ -993,7 +1024,9 @@ extension BudgetAllocationDetailsView: UITableViewDataSource, UITableViewDelegat
                 DBHelper.shared.settledByTransactionId(transactionId: $0) != nil
             } ?? false,
             foreign: transaction.foreign,
-            currencyCode: currentViewModel?.walletCurrency
+            currencyCode: currentViewModel?.walletCurrency,
+            addedByUid: transaction.createdByUid
+                ?? transaction.id.flatMap(WalletLedger.entryUuid(forId:)).flatMap { GroupFaces.shared.maker(ofEntry: $0) }
         )
 
         cell.configure(with: configuration)

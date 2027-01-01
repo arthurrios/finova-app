@@ -128,7 +128,7 @@ enum GroupsUI {
 /// Initials in a magenta circle (greyed for a former member).
 final class GroupAvatarView: UIView {
     private let label = UILabel()
-    /// A real profile picture, when this phone has one (only this login's own, for now).
+    /// The member's profile photo, when they have one (`GroupFaces`).
     private let imageView = UIImageView()
     private let size: CGFloat
 
@@ -207,8 +207,9 @@ final class GroupMemberCell: UITableViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(_ row: GroupDetailsViewModel.MemberRow, locked: Bool) {
+    func configure(_ row: GroupDetailsViewModel.MemberRow, photo: UIImage?, locked: Bool) {
         avatar.configure(initials: row.initials, muted: row.isFormer)
+        avatar.setImage(row.isFormer ? nil : photo)
         nameLabel.text = row.title
         nameLabel.textColor = row.isFormer ? Colors.gray400 : Colors.gray700
         roleLabel.text = row.subtitle

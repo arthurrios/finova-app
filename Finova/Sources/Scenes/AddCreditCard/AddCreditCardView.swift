@@ -67,6 +67,13 @@ final class AddCreditCardView: UIView {
         return view
     }()
 
+    /// Editing a card of a family group: who added it and who changed it, under the form.
+    private let groupHistoryView = GroupHistoryView()
+    private lazy var formEndsPage = formCardView.bottomAnchor.constraint(
+        equalTo: scrollContentView.bottomAnchor, constant: -Metrics.spacing5)
+    private lazy var groupHistoryEndsPage = groupHistoryView.bottomAnchor.constraint(
+        equalTo: scrollContentView.bottomAnchor, constant: -Metrics.spacing5)
+
     private let formCardView: UIView = {
         let view = UIView()
         view.backgroundColor = Colors.gray100
@@ -197,6 +204,7 @@ final class AddCreditCardView: UIView {
         scrollView.addSubview(scrollContentView)
 
         scrollContentView.addSubview(formCardView)
+        scrollContentView.addSubview(groupHistoryView)
         formCardView.addSubview(formStackView)
 
         formStackView.addArrangedSubview(createLabeledField(label: "addCreditCard.input.name".localized, field: nameInput))
@@ -346,7 +354,10 @@ final class AddCreditCardView: UIView {
             formCardView.topAnchor.constraint(equalTo: scrollContentView.topAnchor, constant: Metrics.spacing5),
             formCardView.leadingAnchor.constraint(equalTo: scrollContentView.leadingAnchor, constant: Metrics.spacing4),
             formCardView.trailingAnchor.constraint(equalTo: scrollContentView.trailingAnchor, constant: -Metrics.spacing4),
-            formCardView.bottomAnchor.constraint(equalTo: scrollContentView.bottomAnchor, constant: -Metrics.spacing5),
+            formEndsPage,
+            groupHistoryView.topAnchor.constraint(equalTo: formCardView.bottomAnchor, constant: Metrics.spacing5),
+            groupHistoryView.leadingAnchor.constraint(equalTo: formCardView.leadingAnchor),
+            groupHistoryView.trailingAnchor.constraint(equalTo: formCardView.trailingAnchor),
 
             // Form stack inside card
             formStackView.topAnchor.constraint(equalTo: formCardView.topAnchor, constant: Metrics.spacing5),
@@ -477,6 +488,15 @@ final class AddCreditCardView: UIView {
         }
 
         defaultSwitch.isOn = card.isDefault
+
+        let db = DBHelper.shared
+        let uuid = db.queryRows("SELECT uuid FROM CreditCards WHERE id = ?;", [card.id]).first?["uuid"] as? String
+        groupHistoryView.configure(history: uuid.flatMap {
+            GroupRowHistoryReader.load(table: "credit_cards", localTable: "CreditCards", uuid: $0,
+                                       me: UIDUserDefaultsManager.shared.currentUserUID, db: db)
+        })
+        formEndsPage.isActive = groupHistoryView.isHidden
+        groupHistoryEndsPage.isActive = !groupHistoryView.isHidden
 
         selectedColor = card.cardColor
         colorButtons.forEach { $0.layer.borderWidth = 0 }

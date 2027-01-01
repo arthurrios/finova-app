@@ -48,10 +48,15 @@ class AddCreditCardViewModel(
     private val _form = MutableStateFlow(CardForm())
     val form: StateFlow<CardForm> = _form.asStateFlow()
 
+    /** The card on every device, once read: its group history (family groups). */
+    private val _cardUuid = MutableStateFlow<String?>(null)
+    val cardUuid: StateFlow<String?> = _cardUuid.asStateFlow()
+
     init {
         if (editingId != null) viewModelScope.launch {
             cards.card(editingId)?.let { card ->
                 editing = card
+                _cardUuid.value = card.uuid
                 _form.value = CardForm(
                     name = card.name,
                     lastFour = card.lastFourDigits,

@@ -59,6 +59,8 @@ data class Transaction(
     val walletTransferUuid: String? = null,
     /** How the row's series repeats (`RepeatRule` text). Null: a one-off, or the plain monthly repeat. */
     val repeatRule: String? = null,
+    /** Family groups: who added it. Read only, the DAO sets it on a write. */
+    val createdByUid: String? = null,
 ) {
     /** The rule, or null when there is none or this version can not read it. */
     val repeat: com.arthurrios.finova.domain.series.RepeatRule? by lazy(LazyThreadSafetyMode.PUBLICATION) {

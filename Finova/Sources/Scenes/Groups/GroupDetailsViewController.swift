@@ -189,7 +189,9 @@ final class GroupDetailsViewController: UITableViewController {
         case .danger:
             return viewModel.isOwner ? "groups.delete.footer".localized : "groups.leave.footer".localized
         case .demo: return showsDemo ? "groups.demo.footer".localized : nil
-        case .members: return myAlertsCode.map { "groups.alerts.code.member".localized($0) }
+        case .members:
+            return ["groups.members.photoNote".localized, myAlertsCode.map { "groups.alerts.code.member".localized($0) }]
+                .compactMap { $0 }.joined(separator: "\n\n")
         default: return nil
         }
     }
@@ -216,7 +218,7 @@ final class GroupDetailsViewController: UITableViewController {
                 let row = rows[indexPath.row]
                 let cell = tableView.dequeueReusableCell(withIdentifier: GroupMemberCell.reuseId, for: indexPath) as! GroupMemberCell
                 let locked = !row.isMe && !row.isFormer && !row.isOwner && !viewModel.memberTapDecision(row.uid).isAllowed
-                cell.configure(row, locked: locked)
+                cell.configure(row, photo: GroupFaces.shared.photo(of: row.uid, groupId: viewModel.groupId), locked: locked)
                 return cell
             }
             return actionCell(indexPath, title: "groups.details.invite".localized, image: "person.badge.plus",

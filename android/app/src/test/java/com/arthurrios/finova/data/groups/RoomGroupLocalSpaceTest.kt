@@ -39,7 +39,7 @@ class RoomGroupLocalSpaceTest {
     @Suppress("UNCHECKED_CAST")
     private val entities: List<Map<String, Any?>> by lazy {
         val dir = listOf("schemas", "app/schemas").map { File(it, "com.arthurrios.finova.data.db.FinovaDatabase") }.first { it.exists() }
-        ((SyncJson.parse(File(dir, "14.json").readText()) as Map<String, Any?>)["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
+        ((SyncJson.parse(File(dir, "15.json").readText()) as Map<String, Any?>)["database"] as Map<String, Any?>)["entities"] as List<Map<String, Any?>>
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -273,5 +273,18 @@ class RoomGroupLocalSpaceTest {
         ) { mine }
         assertEquals(0, count("SELECT COUNT(*) FROM SyncFieldState WHERE uuid = 'T1' AND dirty = 1"))
         assertEquals(2, count("SELECT COUNT(*) FROM SyncFieldState WHERE uuid = 'T2' AND dirty = 1"))
+    }
+
+    /** The photo goes with the member: cleared when they are removed, kept by any other save. */
+    @Test fun aRemovedMemberLosesTheirPhoto() {
+        val group = FamilyGroup(id = "G1", name = "Casa", ownerUid = account, ownerName = "Ana")
+        assertTrue(space.save(group, account, null))
+        val bia = GroupMember.create("uid-bia", "Bia", deviceIds = setOf("0000000b"))
+        space.saveMember(bia, "G1", account)
+        assertTrue(space.setMemberText("G1", "uid-bia", GroupWire.PHOTO, "AQID"))
+        space.saveMember(bia.copy(name = "Beatriz"), "G1", account)
+        assertEquals("AQID", space.memberText("G1", "uid-bia", GroupWire.PHOTO))
+        space.saveMember(bia.copy(isRemoved = true), "G1", account)
+        assertNull(space.memberText("G1", "uid-bia", GroupWire.PHOTO))
     }
 }

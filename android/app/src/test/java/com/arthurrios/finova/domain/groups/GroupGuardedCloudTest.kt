@@ -227,6 +227,12 @@ class GroupGuardedCloudTest {
         assertEquals(all, GroupGuardedCloud.withoutOwnAddress(all, g1, bruno, brunoPhone))
     }
 
+    @Test fun aViewOnlyPhoneDoesNotSendItsPhoto() {
+        val myRow = GroupWire.memberRowUuid(g1, bruno)
+        val mine = change(GroupWire.MEMBERS_TABLE, myRow, mapOf(GroupWire.PHOTO to text("AQID")), brunoPhone)
+        assertEquals(emptyList<Any>(), GroupGuardedCloud.withoutOwnAddress(listOf(mine), g1, bruno, brunoPhone))
+    }
+
     @Test fun cloudKitsThisLoginNameIsNormalized() {
         val cloud = guarded(StampedSpace(), ana, "_ana", GroupGuardedCloud.CURRENT_USER, InMemorySyncStore(ana, true, null)) { null }
         assertEquals("_ana", cloud.normalize(GroupGuardedCloud.CURRENT_USER))

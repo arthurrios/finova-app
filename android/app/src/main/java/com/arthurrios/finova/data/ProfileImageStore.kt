@@ -25,6 +25,8 @@ class ProfileImageStore(private val context: Context) {
 
     fun load(uid: String): Bitmap? = file(uid).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
 
+    fun bytes(uid: String): ByteArray? = file(uid).takeIf { it.exists() }?.readBytes()
+
     /** Copies the picked picture in, scaled down to at most 512 px, since it only shows as an avatar. */
     fun save(uid: String, picked: Uri): Bitmap? = runCatching {
         val bitmap = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) decodeScaled(picked) else decodeScaledLegacy(picked)
@@ -53,7 +55,24 @@ class ProfileImageStore(private val context: Context) {
             ?: error("Could not read the picture")
     }
 
-    private companion object {
-        const val MAX_SIDE = 512
+    companion object {
+        private const val MAX_SIDE = 512
+
+        /** The middle square of a photo, [side] px, as a JPEG with none of the original's metadata. */
+        fun square(file: ByteArray, side: Int): ByteArray? {
+            val photo = BitmapFactory.decodeByteArray(file, 0, file.size) ?: return null
+            val edge = minOf(photo.width, photo.height)
+            val left = (photo.width - edge) / 2
+            val top = (photo.height - edge) / 2
+            val small = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(small).apply {
+                drawColor(android.graphics.Color.WHITE)
+                drawBitmap(
+                    photo, android.graphics.Rect(left, top, left + edge, top + edge), android.graphics.Rect(0, 0, side, side),
+                    android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
+                )
+            }
+            return java.io.ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+        }
     }
 }

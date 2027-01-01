@@ -167,7 +167,7 @@ fun WalletEntryEntity.toDomain() = WalletEntry(
     ) else null,
     businessDayRule = businessDayRule?.let { k -> BusinessDayRule.entries.firstOrNull { it.key == k } },
     unadjustedDate = unadjustedDate, creditCardUuid = creditCardUuid, statementUuid = statementUuid,
-    isDeleted = isDeleted, createdAt = createdAt,
+    isDeleted = isDeleted, createdAt = createdAt, createdByUid = createdByUid,
 )
 
 fun WalletEntry.toEntity() = WalletEntryEntity(

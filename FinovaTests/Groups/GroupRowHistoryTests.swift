@@ -90,6 +90,15 @@ final class GroupRowHistoryTests: XCTestCase {
         XCTAssertEqual(GroupRowHistoryReader.sentence(restored, who: "Ana"), "groups.history.restored".localized("Ana"))
     }
 
+    /// An allocation and a card have a history too; the app's own fields stay out of it.
+    func testAllocationAndCardFields() {
+        XCTAssertEqual(GroupRowHistoryReader.fieldsText(["allocated_amount", "category_key"]),
+                       ["groups.history.field.amount".localized, "groups.history.field.category".localized].joined(separator: ", "))
+        XCTAssertEqual(GroupRowHistoryReader.fieldsText(["credit_limit", "closing_day", "due_day"]),
+                       ["groups.history.field.limit".localized, "groups.history.field.cardDays".localized].joined(separator: ", "))
+        XCTAssertTrue(GroupRowHistory.bookkeepingFields.isSuperset(of: ["month_date", "parent_allocation_uuid"]))
+    }
+
     // MARK: - From a real database
 
     func testLoadReadsTheRowsClocksAndIsNilForAPersonalRow() throws {

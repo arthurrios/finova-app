@@ -46,10 +46,12 @@ data class GroupRowHistory(
             GroupWire.CREATED_BY, "budget_month_date", "unadjusted_date", "statement_uuid",
             "parent_transaction_uuid", "settled_by_transaction_uuid", "cancelled_by_transaction_uuid",
             "statement_payment_uuid", "series_period", "repeat_rule", "import_batch_uuid", "created_at",
+            "parent_allocation_uuid", "month_date",
         )
 
         val FIELD_ORDER = listOf(
-            "title", "name", "amount", "date", "category", "type", "credit_card_uuid",
+            "title", "name", "amount", "allocated_amount", "credit_limit", "closing_day", "due_day",
+            "date", "category", "category_key", "type", "credit_card_uuid",
             "is_recurring", "has_installments", "total_installments", SYNC_DELETED_FIELD,
         )
 

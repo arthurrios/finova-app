@@ -91,6 +91,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 text = { java.util.Locale.getDefault().let { GroupActivityText.forLanguage(it.toLanguageTag(), it) } },
                 lookup = RoomRowLookup(database),
                 deviceKeys = deviceKeys,
+                profilePhoto = container.profileImages::bytes, shrinkPhoto = ::smallPhoto,
             ),
             onChanged = { run -> GroupChangeLogStore.record(database.openHelper.writableDatabase, run) },
         )
@@ -106,6 +107,47 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     fun notifyChanged() {
         _changes.value += 1
         container.recheckActiveSpace()
+    }
+
+    private fun smallPhoto(file: ByteArray) =
+        com.arthurrios.finova.data.ProfileImageStore.square(file, com.arthurrios.finova.domain.groups.GroupMemberPhotos.SIDE)
+
+    /** The members' photos of one group, mine from this phone when it has one. */
+    fun photos(groupId: String, account: String): Map<String, ByteArray> {
+        val mine = container.profileImages.bytes(account)?.let(::smallPhoto)
+        return com.arthurrios.finova.domain.groups.GroupMemberPhotos(local(account)).load(groupId) +
+            (mine?.let { mapOf(account to it) } ?: emptyMap())
+    }
+
+    /** The faces of the open group; none in the personal space. Reads the database: off the main thread. */
+    fun faces(groupId: String?): com.arthurrios.finova.ui.groups.GroupFaces {
+        val account = account() ?: return com.arthurrios.finova.ui.groups.GroupFaces.NONE
+        val group = groupId?.let(local(account)::load) ?: return com.arthurrios.finova.ui.groups.GroupFaces.NONE
+        return com.arthurrios.finova.ui.groups.GroupFaces.of(group, photos(groupId, account))
+    }
+
+    /** A new profile photo: the screens draw it, and every group gets it. */
+    fun onNewPhoto() {
+        notifyChanged()
+        val account = account() ?: return
+        if (auth.isConnected && local(account).registeredZones(account).any { it.isDrive }) requestPull("profile photo")
+    }
+
+    /**
+     * The row that gives a month of a wallet currency's plan its amount: the month's own, else the
+     * repeating one that covers it. Null in the personal space.
+     */
+    fun walletAllocationUuid(currency: String, category: String, month: java.time.YearMonth): String? {
+        val account = account() ?: return null
+        val groupId = container.spaceNow().groupId ?: return null
+        val at = month.year * 100 + month.monthValue
+        return container.databases.forUser(account).openHelper.writableDatabase.query(
+            """SELECT uuid FROM currency_budget_allocations
+                WHERE shared_group_id = ? AND currency = ? AND category_key = ? AND is_deleted = 0
+                  AND (month = ? OR (is_recurring = 1 AND month < ?))
+                ORDER BY (month = ? AND is_recurring = 0) DESC, month DESC, id DESC LIMIT 1""",
+            arrayOf<Any?>(groupId, currency, category, at, at, at),
+        ).use { if (it.moveToFirst()) it.getString(0) else null }
     }
 
     /** The person must choose the group's files in Google's list: the group screen shows a row. */

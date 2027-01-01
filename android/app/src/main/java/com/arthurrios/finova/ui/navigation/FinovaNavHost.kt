@@ -204,7 +204,19 @@ fun FinovaNavHost(
             appContext.appContainer.sync.clearAccountDeletedElsewhere()
         }
     }
-    androidx.compose.runtime.CompositionLocalProvider(com.arthurrios.finova.ui.coachmarks.LocalCoachMarks provides coachMarks) {
+    // Family groups: the members' photos, for every list and history of the open group.
+    val spaces = appContext.appContainer.activeSpace()
+    val openSpace by spaces.space.collectAsStateWithLifecycle()
+    val groupChanges by appContext.appContainer.groups.changes.collectAsStateWithLifecycle()
+    val faces by androidx.compose.runtime.produceState(com.arthurrios.finova.ui.groups.GroupFaces.NONE, openSpace, groupChanges) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { appContext.appContainer.groups.faces(openSpace.groupId) }.getOrDefault(com.arthurrios.finova.ui.groups.GroupFaces.NONE)
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.arthurrios.finova.ui.coachmarks.LocalCoachMarks provides coachMarks,
+        com.arthurrios.finova.ui.groups.LocalGroupFaces provides faces,
+    ) {
     com.arthurrios.finova.ui.coachmarks.CoachMarkRoot(coachMarks, navController, Routes.DASHBOARD)
     // 2.0: Home, Budgets, +, Wallets and Profile in a tab bar under the tab roots.
     val currentTab = FinovaTab.entries.firstOrNull { it.route == currentEntry?.destination?.route }

@@ -53,6 +53,7 @@ fun TransactionEntity.toDomain() = Transaction(
     uuid = uuid,
     walletTransferUuid = walletTransferUuid,
     repeatRule = repeatRule,
+    createdByUid = createdByUid,
 )
 
 fun Transaction.toEntity() = TransactionEntity(
