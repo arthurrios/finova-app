@@ -1,14 +1,14 @@
 // Reads a family group that its owner keeps in Google Drive (docs/sync-wire-format.md, "A group on the website").
-// The record with the group's keys stays in this tab's memory. It is never logged, stored or sent. Only reading.
+// The record with the group's keys stays in this tab's memory. It is never logged, stored or sent. Only reading: groupsave.ts saves.
 import { API, DriveError, get, merge, spacesOf, type DriveFile, type Fetch, type Tables } from './drive';
 
 export interface GroupRecord { group: string; name: string; place: string; owner: string; keys: Record<string, string>; current: number }
-export interface GroupCopy { tables: Tables; /** When a phone last wrote one of its files. */ last: string; /** Files that could not be read or trusted, and entries that wait for an earlier one. */ missing: number }
-interface Entry { id: string; name: string; properties: Record<string, string>; data: string }
-interface Slot { version: number; entries?: Entry[]; gone?: string[] }
-type Keys = Map<number, Uint8Array<ArrayBuffer>>;
+export interface GroupCopy { tables: Tables; /** When a phone last wrote one of its files. */ last: string; /** Files that could not be read or trusted, and entries that wait for an earlier one. */ missing: number; /** What saving needs: the same texts with where each one was, the keys, and whose file is whose. */ texts: { text: string; slot: string; from: string; device: string; seq: number }[]; keys: Keys; slots: { id: string; person: string }[] }
+export interface Entry { id: string; name: string; properties: Record<string, string>; data: string }
+export interface Slot { version: number; entries?: Entry[]; gone?: string[] }
+export type Keys = Map<number, Uint8Array<ArrayBuffer>>;
 
-const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+export const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const json = <T>(text: string): T => { try { return JSON.parse(text) as T; } catch { throw new DriveError('file'); } };
 const ID = /^[\w-]+$/;
 
@@ -99,5 +99,6 @@ export async function readGroup(record: GroupRecord, token: string, onProgress: 
   if (found?.waiting) throw new DriveError('waiting');
   const texts = await Promise.all((found?.files ?? []).map(async (f) => unpack(await unseal(bytes(data.get(f.id)!), record.group, 'changes', keys))));
   onProgress(1, 1);
-  return { tables: merge(texts), last: slots.map((s) => s.at).sort().at(-1) ?? '', missing: missing + (found?.missing ?? 0) };
+  const about = (k: number) => { const f = found!.files[k], p = f.appProperties ?? {}; return { slot: f.id.split('/')[0], from: p.from ?? '', device: p.device ?? '', seq: Number(p.seq) }; };
+  return { texts: texts.map((text, k) => ({ text, ...about(k) })), keys, slots: slots.map(({ id, person }) => ({ id, person })), tables: merge(texts), last: slots.map((s) => s.at).sort().at(-1) ?? '', missing: missing + (found?.missing ?? 0) };
 }

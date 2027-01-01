@@ -237,8 +237,8 @@ export function WalletScreen({ id }: { id: string }) {
 
 /** The way back: what the phones had, without anything the web did. */
 function TakeBack() {
-  const s = useStore(), [step, setStep] = useState<'' | 'ask' | 'busy'>('');
-  return <div className="bn lines" style={{ margin: '0 20px 16px' }}><span className="acc"><Icon n="history" /></span><span className="sp"><b>Take back everything the web changed</b><span className="mut" style={{ display: 'block' }}>Your data goes back to what your phones saved. What you add on a phone stays.</span>
+  const s = useStore(), group = s.real?.place.kind === 'group', [step, setStep] = useState<'' | 'ask' | 'busy'>('');
+  return <div className="bn lines" style={{ margin: '0 20px 16px' }}><span className="acc"><Icon n="history" /></span><span className="sp"><b>{group ? 'Take back everything you changed on the web' : 'Take back everything the web changed'}</b><span className="mut" style={{ display: 'block' }}>{group ? 'The group goes back to what the phones saved. What other people change stays.' : 'Your data goes back to what your phones saved. What you add on a phone stays.'}</span>
     <span className="row g8" style={{ marginTop: 10 }}>{step === 'ask' ? <><Button look="sm r" onClick={async () => { setStep('busy'); await s.takeBack(); setStep(''); }}>Yes, take it all back</Button><Button look="sm q" onClick={() => setStep('')}>Cancel</Button></> : <Button look="sm o" disabled={step === 'busy'} onClick={() => setStep('ask')}>{step === 'busy' ? 'Taking it back…' : 'Take back'}</Button>}</span></span></div>;
 }
 const clock = (d: Date) => d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -251,9 +251,9 @@ export function Settings({ logout }: { logout: () => void }) {
     {s.real ? <Panel title={s.own ? 'Your data in Google Drive' : 'Your data from Google Drive'} end={s.own ? undefined : <span className="pill m">Only viewing</span>}>
       <Facts rows={[['Showing', s.real.place.name], ['Read at', clock(s.real.readAt)], [s.own ? 'Last change before that' : 'Last change sent by a phone', s.real.sentAt ? clock(new Date(s.real.sentAt)) : 'Unknown'], ['Transactions', s.real.counts.transactions.toLocaleString('en-US')], ['Currency', s.real.currencyKnown ? s.main.currency : `${s.main.currency} (no phone saved it, so this is a guess)`]]} />
       {s.real.missing > 0 && <p className="mut pad" style={{ paddingTop: 0 }}>{s.real.missing} {s.real.missing === 1 ? 'file' : 'files'} could not be read yet, so some changes may be missing.</p>}
-      {s.own && <p className="mut" style={{ padding: '0 20px 12px' }}>To use the same data on a phone, sign in to Nituva there with this same Google account, then connect Google Drive in Settings, Sync.</p>}
+      {s.own && <p className="mut" style={{ padding: '0 20px 12px' }}>{s.real.place.kind === 'group' ? 'What you save here goes to your own file of this group in Google Drive. People on iCloud get it when the owner’s iPhone syncs.' : 'To use the same data on a phone, sign in to Nituva there with this same Google account, then connect Google Drive in Settings, Sync.'}</p>}
       <p className="xs mut" style={{ padding: '0 20px 16px' }}>Not here yet: allocation tags{s.own ? ', other wallets' : ''}. To see newer changes from a phone, connect again.</p>
-      {s.own && s.real.place.kind === 'personal' && !s.real.place.space.web && <TakeBack />}
+      {s.own && !(s.real.place.kind === 'personal' && s.real.place.space.web) && <TakeBack />}
       <div className="row wrap" style={{ padding: '0 20px 20px' }}><Button look="sm" icon="refresh-cw" onClick={s.leave}>Connect again</Button><Button look="sm q" icon="cloud-off" onClick={s.leave}>Close my data</Button></div></Panel>
       : <><div className="bn a"><span className="am"><Icon n="flask-conical" s={22} /></span><div className="sp"><b>This is a private test with made-up data</b><p className="mut">What you change stays in this tab and goes away when you close it.</p></div><Button look="sm q" icon="refresh-cw" onClick={s.reset}>Start again</Button></div>
       {s.leave && <div className="card pad row wrap"><span className="acc"><Icon n="cloud" /></span><div className="sp"><b>See your own data</b><p className="mut">Open the copy your phone keeps in Google Drive, only for viewing.</p></div><Button look="sm" onClick={s.leave}>Connect Google Drive</Button></div>}</>}

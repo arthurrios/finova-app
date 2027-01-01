@@ -95,7 +95,7 @@ export const clocksOf = (row: Row) => clocks.get(row) ?? {};
 
 type Timed = Record<string, Map<string, { v: Row; c: Record<string, string> }>>;
 /** Field by field, the newest clock wins. The same rule as SyncFieldMerge.swift. Deleted rows are still in. */
-export function mergeAll(files: string[]): Timed {
+export function mergeAll(files: string[], without?: Set<string>): Timed {
   const tables: Timed = {};
   for (const text of files) {
     for (const line of text.split('\n')) {
@@ -108,7 +108,7 @@ export function mergeAll(files: string[]): Timed {
       if (!row) table.set(ch.id, (row = { v: Object.create(null), c: Object.create(null) }));
       for (const [field, value] of Object.entries(ch.v)) {
         const clock = ch.c[field], old = row.c[field];
-        if (!CLOCK.test(clock ?? '')) continue;
+        if (!CLOCK.test(clock ?? '') || without?.has(clock.slice(-8))) continue;
         // Two values nobody edited (time zero) can not be ordered: the later file stays.
         const neither = old && Number(old.slice(0, 16)) === 0 && Number(clock.slice(0, 16)) === 0;
         if (!old || neither || clock > old) { row.v[field] = value; row.c[field] = clock; }

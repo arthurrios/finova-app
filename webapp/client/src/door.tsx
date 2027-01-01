@@ -1,7 +1,8 @@
 // The first page for people who may try their real data: connect Google Drive, or use the made-up data.
 import { useEffect, useState } from 'react';
 import { DriveError, listFiles, readSpace, spacesOf, type Space } from './drive';
-import { begin, isEmpty, Saver } from './save';
+import { begin, isEmpty, personalBox, Saver } from './save';
+import { browserDevice, groupBox, lastSeq, memberOf } from './groupsave';
 import { Start } from './start';
 import { startRows } from './write';
 import { readGroup, readRecords, type GroupRecord } from './group';
@@ -64,12 +65,14 @@ export function Door({ me, session, target, onOpen, onSample }: { me: Me; sessio
     setOpening(true);
     setBusy(place.kind === 'group' ? `Opening ${place.name}…` : 'Reading your data…');
     if (place.kind === 'group') {
-      const { tables, last, missing } = await readGroup(place.record, from.token, progress);
-      return onOpen({ ...realData(tables, guess(), place.record.group), place, readAt: new Date(), sentAt: last, missing }, from);
+      const copy = await readGroup(place.record, from.token, progress), { tables, last, missing } = copy, id = place.record.group;
+      const device = me.features.includes('save-group') && me.id ? await browserDevice(me.id) : '', member = device && !missing ? memberOf(copy, id, me.id!, device) : undefined;
+      const saver = member && new Saver(tables, me.id!, groupBox(place.record, copy), from.token, member, device, 1500, lastSeq(copy, device));
+      return onOpen({ ...realData(tables, guess(), id), place, readAt: new Date(), sentAt: last, missing, saver }, from);
     }
     if (place.space.waiting) throw 'waiting';
     const tables = await readSpace(place.space, from.token, progress);
-    const saver = me.features.includes('save') && !place.space.missing ? new Saver(tables, place.space.id, place.space.generation, from.token) : undefined;
+    const saver = canSave && !place.space.missing ? new Saver(tables, place.space.id, personalBox(place.space.id, place.space.generation), from.token) : undefined;
     onOpen({ ...realData(tables, guess()), place, readAt: new Date(), sentAt: place.space.last, missing: place.space.missing, saver }, from);
   };
   const run = async (work: () => Promise<void>) => {

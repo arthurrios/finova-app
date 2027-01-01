@@ -9,7 +9,7 @@ export interface Change { t: string; id: string; v: Row }
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; /** "main", or the id of another wallet: once only. */ wallet?: string }
 export interface TxEdit { title?: string; cat?: string; cents?: number; date?: string; card?: string }
 /** What a rule needs to know: the rows, the login that owns them, today, and the key of a category. */
-export interface Ground { tables: Tables; space: string; today: string; keyOf: (category: string) => string }
+export interface Ground { tables: Tables; space: string; /** A family group, when the rows are its own. */ group?: string; today: string; keyOf: (category: string) => string }
 
 /** The phone fills a repeat this many months ahead, and adds months later with the same ids. */
 export const AHEAD = 36;
@@ -195,7 +195,7 @@ export function setAllocation(g: Ground, m: Month, cat: string, cents: number | 
 
 export function setBudget(g: Ground, m: Month, cents: number): Change[] {
   const old = [...(g.tables.budgets ?? [])].find(([, r]) => monthFrom(r.month_date) === m);
-  return [old ? change('budgets', old[0], { amount: cents }) : make('budgets', derived(`budget|${g.space}||${yyyymm(m)}`), { month_date: monthValue(m), amount: cents })];
+  return [old ? change('budgets', old[0], { amount: cents }) : make('budgets', derived(`budget|${g.space}|${g.group ?? ''}|${yyyymm(m)}`), { month_date: monthValue(m), amount: cents })];
 }
 
 export function addCard(g: Ground, c: Card): Change[] {

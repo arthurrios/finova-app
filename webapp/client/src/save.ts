@@ -1,7 +1,7 @@
 // Saves what a person does on the web into the hidden Nituva folder of their own Google Drive, in the
-// files the phone apps read (docs/sync-wire-format.md). It only ever adds files: none is changed or deleted.
+// files the phone apps read (docs/sync-wire-format.md). It only ever adds: nothing is changed or deleted.
 // So everything the web ever did can be taken back: see webChanges. What is not sent yet lives in this tab's memory.
-import { CLOCK, clocksOf, DriveError, generationOf, listFiles, mergeAll, readTexts, spacesOf, type DriveFile, type Fetch, type Row, type Tables } from './drive';
+import { CLOCK, clocksOf, DriveError, generationOf, listFiles, merge, mergeAll, readTexts, spacesOf, type DriveFile, type Fetch, type Row, type Tables } from './drive';
 import { ALL_HISTORY, reverse, type Change } from './write';
 
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
@@ -68,25 +68,53 @@ export async function begin(space: string, first: Change[], token: string, fetch
 }
 const fileName = (space: string, device: string, seq: number) => `${space}.${device}.changes.${String(seq).padStart(10, '0')}.jsonl`;
 
+/** Where the changes of one place go. Only these two exist: the person's hidden folder, and their own file of a family group. */
+export interface Box {
+  /** Saves one numbered part. Safe to call again with the same one when the answer was lost. */
+  put(device: string, seq: number, body: string, token: string): Promise<void>;
+  /** Everything that was ever saved there. `web`: this person wrote it on the web. */
+  texts(token: string): Promise<{ text: string; web: boolean }[]>;
+}
+export const personalBox = (space: string, generation: string, fetcher: Fetch = (u, i) => fetch(u, i)): Box => ({
+  async put(device, seq, body, token) {
+    const files = (await listFiles(token, fetcher)).filter((x) => x.appProperties?.space === space), name = fileName(space, device, seq);
+    // A phone replaced the whole copy while this tab was open. These changes belong to the old one.
+    if (generationOf(files) !== generation) throw new DriveError('restarted');
+    if (!files.some((x) => x.name === name)) await upload(name, { space, kind: 'changes', device, seq: String(seq), from: 'web' }, body, 'application/x-ndjson', token, fetcher);
+  },
+  async texts(token) {
+    const mine = spacesOf(await listFiles(token, fetcher)).find((s) => s.id === space);
+    return mine ? (await readTexts(mine, token, () => {}, fetcher)).map((text, k) => ({ text, web: mine.files[k].appProperties?.from === 'web' })) : [];
+  },
+});
+
 /**
- * What puts every row back as the phones have it: it reads the folder without the files of the web, and with them.
- * A field that a phone changed after the web keeps what the phone wrote. Rows that began on the web are deleted,
- * with the later months that a phone added to them.
+ * What puts every row back as the phones have it. A field that a phone changed after the web keeps what the phone
+ * wrote. Rows that began on the web are deleted, with the later months that a phone added to them.
  */
-export async function webChanges(space: string, token: string, fetcher: Fetch = fetch): Promise<Change[]> {
-  const mine = spacesOf(await listFiles(token, fetcher)).find((s) => s.id === space);
-  if (!mine) return [];
-  const texts = await readTexts(mine, token, () => {}, fetcher), web = (k: number) => mine.files[k].appProperties?.from === 'web';
-  const devices = new Set(mine.files.filter((_, k) => web(k)).map((f) => f.appProperties?.device)), all = mergeAll(texts), phones = mergeAll(texts.filter((_, k) => !web(k)));
-  const out: Change[] = [], made = (t: string, id: unknown) => typeof id === 'string' && !!all[t]?.has(id) && !phones[t]?.has(id);
+export function webChanges(texts: { text: string; web: boolean }[]): Change[] {
+  type Line = { t: string; id: string; c: Record<string, string> };
+  const lines = (text: string) => text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l) as Line);
+  const devices = new Set(texts.filter((x) => x.web).flatMap((x) => lines(x.text).flatMap((l) => Object.values(l.c).map((c) => c.slice(-8)))));
+  // A phone sends whole rows, so its files repeat what the web wrote. A row is the phone's own when it was once there without the web.
+  const own = new Set(texts.filter((x) => !x.web).flatMap((x) => lines(x.text).filter((l) => !Object.values(l.c).some((c) => devices.has(c.slice(-8)))).map((l) => `${l.t}/${l.id}`)));
+  const all = mergeAll(texts.map((x) => x.text)), phones = mergeAll(texts.filter((x) => !x.web).map((x) => x.text), devices);
+  const out: Change[] = [], made = (t: string, id: unknown) => typeof id === 'string' && !!all[t]?.has(id) && !own.has(`${t}/${id}`);
   for (const [t, rows] of Object.entries(all)) for (const [id, r] of rows) {
-    const old = phones[t]?.get(id);
+    // Who is in a group, and with which devices, is not a change to take back.
+    if (t === 'groups' || t === 'group_members') continue;
+    const old = made(t, id) ? undefined : phones[t]?.get(id);
     if (!old || made(t, r.v.parent_transaction_uuid) || made(t, r.v.parent_allocation_uuid)) { if (r.v._deleted !== true && (!old || t !== 'settings')) out.push({ t, id, v: { _deleted: true } }); continue; }
     const v = Object.fromEntries(Object.keys(r.v).filter((f) => devices.has(r.c[f].slice(-8))).map((f) => [f, old.v[f] ?? (f === '_deleted' ? false : null)]).filter(([f, x]) => (r.v[f as string] ?? null) !== x));
     if (Object.keys(v).length) out.push({ t, id, v });
   }
   return out;
 }
+
+/** The person may not do this in the group. */
+export class Refused extends Error {}
+/** What a family group adds: who writes, what they may do, and the first rows to send, so the phones know this device. */
+export interface Member { group: string; may(table: string, action: 'create' | 'edit' | 'delete', by: string): boolean; hello: Change[] }
 
 export type Saving = { state: 'saved' | 'saving' } | { state: 'stopped'; why: string };
 
@@ -97,27 +125,36 @@ export class Saver {
   private waiting: string[] = [];
   /** Sent as it is until Google has it, so a second try never holds something else. */
   private file: { seq: number; body: string; count: number } | null = null;
-  private seq = 0;
+  private hello: Change[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running = false;
   private heard = new Set<() => void>();
   status: Saving = { state: 'saved' };
 
-  constructor(readonly tables: Tables, readonly space: string, private readonly generation: string, private token: string, private readonly fetcher: Fetch = (u, i) => fetch(u, i), readonly device = newDevice(), private readonly pause = 700) {
+  /** `space`: the login that saves. `seq`: the last part this device saved before. */
+  constructor(readonly tables: Tables, readonly space: string, private readonly box: Box, private token: string, readonly member?: Member, readonly device = newDevice(), private readonly pause = 700, private seq = 0) {
     this.clock = new Clock(device);
+    this.hello = member?.hello ?? [];
     for (const rows of Object.values(tables)) for (const r of rows.values()) for (const c of Object.values(clocksOf(r))) this.clock.see(c);
   }
 
   /** Puts the changes in the rows and in the queue. Gives back what undoes them. */
-  apply(changes: Change[]): Change[] {
+  apply(changes: Change[], restoring = false): Change[] {
     if (!changes.length) return [];
-    const back = reverse(this.tables, changes), clock = this.clock.next();
-    for (const { t, id, v } of changes) {
+    const m = this.member;
+    if (m && !restoring) changes = changes.map((c) => {
+      const row = this.tables[c.t]?.get(c.id) ?? this.bin.get(`${c.t}/${c.id}`);
+      if (!m.may(c.t, !row ? 'create' : '_deleted' in c.v ? 'delete' : 'edit', String(row?.created_by_uid ?? ''))) throw new Refused();
+      return row ? c : { ...c, v: { ...c.v, created_by_uid: this.space } };
+    });
+    const back = reverse(this.tables, changes), clock = this.clock.next(), send = [...this.hello, ...changes];
+    this.hello = [];
+    for (const { t, id, v } of send) {
       const rows = (this.tables[t] ??= new Map()), key = `${t}/${id}`;
       const { _deleted, ...fields } = v, row = { ...(rows.get(id) ?? this.bin.get(key)), ...fields };
       if (_deleted === true) { rows.delete(id); this.bin.set(key, row); } else rows.set(id, row);
     }
-    this.waiting.push(...changes.map((c) => line(c, clock)));
+    this.waiting.push(...send.map((c) => line(c, clock)));
     this.say({ state: 'saving' });
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.send(), this.pause);
@@ -128,9 +165,11 @@ export class Saver {
   async takeBack(): Promise<number> {
     await this.send();
     if (this.unsent) throw new DriveError('network');
-    const back = await webChanges(this.space, this.token, this.fetcher);
-    this.apply(back);
+    const back = await webChanges(await this.box.texts(this.token));
+    this.apply(back, true);
     await this.send();
+    // Rows that were deleted on an earlier day are whole only in the files.
+    if (back.length && !this.unsent) { const now = merge((await this.box.texts(this.token)).map((x) => x.text)); for (const t of Object.keys(this.tables)) delete this.tables[t]; Object.assign(this.tables, now); }
     return back.length;
   }
 
@@ -145,12 +184,8 @@ export class Saver {
       while (this.unsent) {
         this.say({ state: 'saving' });
         if (!this.file) { const part = this.waiting.slice(0, MOST); this.file = { seq: this.seq + 1, body: part.join('\n'), count: part.length }; }
-        const f = this.file, name = fileName(this.space, this.device, f.seq);
-        const files = (await listFiles(this.token, this.fetcher)).filter((x) => x.appProperties?.space === this.space);
-        // A phone replaced the whole copy while this tab was open. These changes belong to the old one.
-        if (generationOf(files) !== this.generation) throw new DriveError('restarted');
-        // The answer of an earlier try may have been lost while the file did arrive.
-        if (!files.some((x) => x.name === name)) await upload(name, { space: this.space, kind: 'changes', device: this.device, seq: String(f.seq), from: 'web' }, f.body, 'application/x-ndjson', this.token, this.fetcher);
+        const f = this.file;
+        await this.box.put(this.device, f.seq, f.body, this.token);
         this.seq = f.seq;
         this.waiting.splice(0, f.count);
         this.file = null;

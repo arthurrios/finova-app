@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { listFiles, merge, readSpace, spacesOf, type DriveFile } from './drive';
 import { dailyBalance, ledger, listed, plan, statements } from './model';
 import { realData, SETTING } from './real';
-import { begin, Clock, Saver, webChanges } from './save';
+import { begin, Clock, personalBox, Saver, webChanges } from './save';
 import * as write from './write';
 
 const ME = 'login1', TODAY = '2027-01-10', KEYS: Record<string, string> = { Market: 'market', Salary: 'salary', Meals: 'meals', 'Home Maintenance': 'homeMaintenance' };
@@ -33,7 +33,7 @@ class Fake {
 }
 async function open(d: Fake, device?: string) {
   const [space] = spacesOf(await listFiles('k', d.fetch));
-  return new Saver(await readSpace(space, 'k', () => {}, d.fetch), space.id, space.generation, 'k', d.fetch, device, 1e9);
+  return new Saver(await readSpace(space, 'k', () => {}, d.fetch), space.id, personalBox(space.id, space.generation, d.fetch), 'k', undefined, device, 1e9);
 }
 const started = async (cents = 100000) => { const d = new Fake(); await begin(ME, write.startRows('BRL', cents), 'k', d.fetch); return { d, s: await open(d) }; };
 const ground = (s: Saver): write.Ground => ({ tables: s.tables, space: ME, today: TODAY, keyOf: (c) => KEYS[c] });
@@ -285,6 +285,17 @@ describe('data that a phone made', () => {
     expect(JSON.parse(JSON.stringify(now))).toEqual(JSON.parse(before));
     expect(again.tables.transactions.get('OLD')!.amount).toBe(800);
     await same(d, again);
-    expect(await webChanges(ME, 'k', d.fetch)).toEqual([]);
+    expect(webChanges(await personalBox(ME, '', d.fetch).texts('k'))).toEqual([]);
+  });
+  it('a phone that repeats what the web wrote, in a whole row, does not make it the phone’s own', () => {
+    const c = (n: number, dev: string) => `${String(n).padStart(16, '0')}-0000-${dev}`, P = 'aaaaaaaa', W = 'cccccccc';
+    const line = (id: string, v: object, c: object) => JSON.stringify({ t: 'transactions', id, v, c, s: 1 });
+    const texts = [
+      { web: false, text: line('A', { title: 'Old', amount: 1 }, { title: c(1, P), amount: c(1, P) }) },
+      { web: true, text: `${line('A', { title: 'Web' }, { title: c(2, W) })}\n${line('B', { title: 'B', amount: 5 }, { title: c(2, W), amount: c(2, W) })}` },
+      // Later the phone changed both amounts, and sent the rows whole.
+      { web: false, text: `${line('A', { title: 'Web', amount: 2 }, { title: c(2, W), amount: c(3, P) })}\n${line('B', { title: 'B', amount: 6 }, { title: c(2, W), amount: c(3, P) })}` },
+    ];
+    expect(webChanges(texts)).toEqual([{ t: 'transactions', id: 'A', v: { title: 'Old' } }, { t: 'transactions', id: 'B', v: { _deleted: true } }]);
   });
 });

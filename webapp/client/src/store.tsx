@@ -5,7 +5,7 @@ import { addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statemen
 import type { Opened, Place } from './door';
 import { digits, realData } from './real';
 import { sample, todayIso } from './sample';
-import type { Saving } from './save';
+import { Refused, type Saving } from './save';
 import * as write from './write';
 
 export interface Me { id?: string; name: string; email: string; features: string[] }
@@ -60,8 +60,12 @@ function useStoreValue(me: Me, source: Source) {
     if (real) {
       if (!saver) return;
       const keys = new Map(real.categories.map((c) => [c.name, c.key]));
-      const redo = () => put(realData(saver.tables, real.currency).data);
-      const back = saver.apply(rows({ tables: saver.tables, space: saver.space, today, keyOf: (c) => keys.get(c) ?? 'miscellaneous' }));
+      const redo = () => put(realData(saver.tables, real.currency, saver.member?.group).data);
+      let back: write.Change[];
+      try { back = saver.apply(rows({ tables: saver.tables, space: saver.space, group: saver.member?.group, today, keyOf: (c) => keys.get(c) ?? 'miscellaneous' })); } catch (e) {
+        if (!(e instanceof Refused)) throw e;
+        return setToast({ text: 'The owner of this group has not turned this on for you.' });
+      }
       redo();
       setToast(back.length ? { text, undo: () => { saver.apply(back); redo(); setToast(null); } } : null);
       return;
@@ -124,7 +128,7 @@ function useStoreValue(me: Me, source: Source) {
     },
     async takeBack() {
       if (!saver || !real) return;
-      try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
+      try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency, saver.member?.group).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
     },
     reset() { change('Made-up data is back to the start', () => sample(today), () => []); },
   }), [change, first, today, saver, real]);
