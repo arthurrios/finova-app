@@ -109,7 +109,7 @@ fun FamilySwitchRow(title: String, isOn: Boolean, detail: String? = null, onChan
             Text(title, style = FinovaType.TextSMBold, color = FinovaColors.Gray700)
             if (detail != null) Text(detail, style = FinovaType.TextXS, color = FinovaColors.Gray500)
         }
-        Switch(checked = isOn, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta))
+        Switch(checked = isOn, onCheckedChange = null, colors = SwitchDefaults.colors(checkedTrackColor = FinovaColors.MainMagenta, uncheckedThumbColor = FinovaColors.Gray500, uncheckedBorderColor = FinovaColors.Gray400, uncheckedTrackColor = FinovaColors.Gray200))
     }
 }
 
@@ -170,19 +170,19 @@ fun FamilyChips(titles: List<String>, selected: Int?, perRow: Int = titles.size.
 }
 
 /** One person in [FamilyPeople]. */
-data class FamilyFaceItem(val id: String, val name: String, val caption: String, val photo: ImageBitmap?)
+data class FamilyFaceItem(val id: String, val name: String, val caption: String, val photo: ImageBitmap?, /** In place of a photo. */ val initials: String = GroupText.initials(name))
 
 /** People as photos side by side. Tap one to select them. [onAdd] shows the "Add" circle at the end. */
 @Composable
 fun FamilyPeople(items: List<FamilyFaceItem>, selected: String?, onAdd: (() -> Unit)? = null, onSelect: (String) -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(Spacing.S3),
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = Spacing.S1),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.S2, vertical = Spacing.S1),
     ) {
         items.forEach { item ->
             val on = item.id == selected
             PersonColumn(item.name, item.caption, on, { onSelect(item.id) }) {
-                GroupAvatar(GroupText.initials(item.name), faded = false, photo = item.photo, size = 60.dp)
+                GroupAvatar(item.initials, faded = false, photo = item.photo, size = 60.dp)
             }
         }
         if (onAdd != null) PersonColumn(stringResource(R.string.groups_details_invite), "", false, onAdd) {
