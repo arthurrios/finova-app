@@ -1,0 +1,234 @@
+//
+//  AllWalletsScreensTests.swift
+//  FinovaTests
+//
+//  The screens of "All wallets", with made-up accounts: the dashboard, the form that splits a total,
+//  a category's sheet, the wallets that count, a card's account, and an expense on a wallet's card.
+//
+//  Set TEST_RUNNER_FINOVA_SNAPSHOT_DIR to collect the PNGs; the XCTAttachments are always produced.
+//
+
+import UIKit
+import XCTest
+
+@testable import Finova
+
+@MainActor
+final class AllWalletsScreensTests: XCTestCase {
+    private var window: UIWindow!
+    private var uid = ""
+    private var nubank: Wallet!
+    private var bradesco: Wallet!
+    private var card = 0
+    private var service: WalletService { .shared }
+    private var month: Int { Date().monthAnchor }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        uid = "test_all_\(UUID().uuidString)"
+        UIDUserDefaultsManager.shared.currentUserUID = uid
+        TransactionRepository.invalidateCache()
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let main = service.mainCurrency
+        nubank = try service.createWallet(name: "Nubank", currency: main, openingBalanceMinor: 250_000)
+        bradesco = try service.createWallet(name: "Bradesco", currency: main, openingBalanceMinor: 120_000)
+        card = try XCTUnwrap(CreditCardRepository().insertCard(CreditCard(
+            name: "Nubank Visa", lastFourDigits: "4242", cardBrand: .visa, closingDay: 20, dueDay: 28,
+            creditLimit: 500_000, cardColor: .purple, userId: uid, isDeleted: false, isDefault: true,
+            createdAt: Date(), updatedAt: Date())))
+        try service.setAccount(nubank.uuid, ofCard: card, isNew: true)
+        let form = AddTransactionModalViewModel(transactionRepo: TransactionRepository())
+        let today = DateFormatter.fullDateFormatter.string(from: Date())
+        _ = form.addTransaction(
+            title: "Salary", amount: 800_000, dateString: today, categoryKey: "salary", typeRaw: "income")
+        _ = form.addTransaction(
+            title: "Market", amount: 42_000, dateString: today, categoryKey: "groceries", typeRaw: "expense")
+        _ = form.addTransaction(
+            title: "Bakery", amount: 9_000, dateString: today, categoryKey: "groceries", typeRaw: "expense",
+            creditCardId: card)
+        try service.addEntry(
+            walletUuid: bradesco.uuid, kind: .expense, amountMinor: 15_000, date: Date(), title: "Fuel",
+            category: "transportation")
+    }
+
+    override func tearDown() async throws {
+        window.isHidden = true
+        window.rootViewController = nil
+        TransactionRepository().clearAllTransactionsForTesting()
+        UIDUserDefaultsManager.shared.signOut()
+        try await super.tearDown()
+    }
+
+    // MARK: - Tools
+
+    private func show(_ screen: UIViewController, inNavigation: Bool = true, height: CGFloat = 852) {
+        window.frame.size.height = height
+        let root = inNavigation ? UINavigationController(rootViewController: screen) : screen
+        (root as? UINavigationController)?.setNavigationBarHidden(true, animated: false)
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        settle()
+    }
+
+    private func settle() {
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        window.layoutIfNeeded()
+    }
+
+    private func all<T: UIView>(_ type: T.Type) -> [T] {
+        func find(_ view: UIView) -> [T] { ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap(find) }
+        return find(window)
+    }
+
+    private func texts(_ view: UIView? = nil) -> [String] {
+        let view: UIView = view ?? window
+        guard !view.isHidden, view.alpha > 0.01 else { return [] }
+        return [(view as? UILabel)?.text, view.accessibilityLabel].compactMap { $0 } + view.subviews.flatMap { texts($0) }
+    }
+
+    private func picture(_ name: String) throws {
+        let raw = texts().filter {
+            $0.hasPrefix("allWallets.") || $0.hasPrefix("addCreditCard.") || $0.hasPrefix("wallet.") || $0.hasPrefix("budgetsTab.")
+        }
+        XCTAssertEqual(raw, [], "a text has no translation")
+        let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let data = try XCTUnwrap(image.pngData())
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let directory = ProcessInfo.processInfo.environment["FINOVA_SNAPSHOT_DIR"] else { return }
+        let language = Locale.preferredLanguages.first?.prefix(2) ?? "en"
+        try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name)-\(language).png"))
+    }
+
+    private var mainMonth: AllWallets.MainMonth {
+        var own = AllWallets.MainMonth()
+        own.allocations = BudgetAllocationService().getAllocationsWithUsage(forMonth: month, in: .active)
+        own.spending = BudgetAllocationService().getUnallocatedCategoriesWithSpending(forMonth: month, in: .active)
+        own.used = 42_000
+        return own
+    }
+
+    /// A total of 2,000.00 for groceries: 800.00 for Main and 600.00 for Nubank.
+    private func planGroceries() throws {
+        let subject = PlanSplit.Subject.category(.groceries)
+        for (key, amount) in [(BudgetKey.total, 200_000), (service.mainCurrency, 80_000), (BudgetKey.wallet(nubank.uuid), 60_000)] {
+            try service.planRows(key).save(amount, for: subject, month: month, reach: .repeating(.everyMonth))
+        }
+    }
+
+    private func groceries() throws -> AllWallets.Line {
+        let view = AllWallets(service: service).month(month, main: mainMonth)
+        return try XCTUnwrap(view.lines.first { $0.category == .groceries })
+    }
+
+    // MARK: - Screens
+
+    func testTheSplitFormLimitsEachSliderToWhatIsLeft() throws {
+        try planGroceries()
+        let form = PlanSplitFormViewController(subject: .category(.groceries), month: month, main: mainMonth, opensSplit: true)
+        show(form, height: 1_000)
+        try picture("split-sliders")
+        let sliders = all(PlanSlider.self)
+        XCTAssertEqual(sliders.count, 3)
+        // Bradesco takes all it can: 2,000.00 less the 1,400.00 of the others.
+        let last = try XCTUnwrap(sliders.last)
+        last.value = last.maximumValue
+        last.sendActions(for: .valueChanged)
+        last.sendActions(for: .touchUpInside)
+        settle()
+        try picture("split-full")
+        form.didTapSave()
+        let saved = expectation(description: "saved")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { saved.fulfill() }
+        wait(for: [saved], timeout: 5)
+        let line = try groceries()
+        XCTAssertEqual(line.allocated, 200_000)
+        XCTAssertEqual(line.notInAWallet, 0)
+        XCTAssertEqual(line.parts.first { $0.key == BudgetKey.wallet(bradesco.uuid) }?.allocated, 60_000)
+    }
+
+    func testANewTotalOpensWithTheSplitClosed() throws {
+        show(PlanSplitFormViewController(subject: .limit, month: month, main: mainMonth))
+        try picture("split-closed")
+    }
+
+    func testEqualPartsFillTheForm() throws {
+        try planGroceries()
+        service.setSplitPreset(.equal)
+        show(PlanSplitFormViewController(subject: .category(.groceries), month: month, main: mainMonth, opensSplit: true), height: 1_000)
+        let equal = try XCTUnwrap(all(PlanChip.self).first { $0.title(for: .normal) == "allWallets.preset.equal".localized })
+        equal.sendActions(for: .touchUpInside)
+        settle()
+        try picture("split-equal")
+        let percent = try XCTUnwrap(all(PlanChip.self).first { $0.title(for: .normal) == "allWallets.preset.percent".localized })
+        percent.sendActions(for: .touchUpInside)
+        settle()
+        try picture("split-percent")
+    }
+
+    func testTheCategorySheetShowsEachPart() throws {
+        try planGroceries()
+        show(PlanCategoryViewController(line: try groceries(), month: month, note: nil))
+        XCTAssertTrue(texts().contains { $0.contains("allWallets.split.notInAWallet".localized) })
+        try picture("category")
+    }
+
+    func testTheWalletsThatCount() throws {
+        show(WalletsInViewViewController())
+        try picture("wallets-in-view")
+    }
+
+    func testACardSaysItsAccount() throws {
+        let flow = AppFlowController()
+        let saved = try XCTUnwrap(CreditCardRepository().fetchCard(byId: card))
+        show(ViewControllersFactory().makeAddCreditCardViewController(flowDelegate: flow, cardToEdit: saved), height: 1_000)
+        XCTAssertTrue(all(UITextField.self).contains { $0.text == "Nubank" })
+        try picture("card-account")
+    }
+
+    func testAWalletsExpenseCanBePaidWithItsCard() throws {
+        let flow = AppFlowController()
+        let form = ViewControllersFactory().makeAddTransactionModalViewController(flowDelegate: flow)
+        form.contentView.lockToWallet(walletUuid: nubank.uuid)
+        show(form, inNavigation: false)
+        form.contentView.expenseSelectorButton.variant = .selected
+        form.contentView.showPaymentMethodSection(true)
+        settle()
+        XCTAssertTrue(texts().contains("addTransactionModal.paymentMethod.creditCard".localized))
+        try picture("wallet-expense")
+        // A wallet with no card does not ask.
+        let other = ViewControllersFactory().makeAddTransactionModalViewController(flowDelegate: flow)
+        other.contentView.lockToWallet(walletUuid: bradesco.uuid)
+        show(other, inNavigation: false)
+        other.contentView.showPaymentMethodSection(true)
+        settle()
+        XCTAssertFalse(texts().contains("addTransactionModal.paymentMethod.creditCard".localized))
+    }
+
+    func testTheDashboardOfEveryWallet() throws {
+        try planGroceries()
+        let flow = AppFlowController()
+        let dashboard = ViewControllersFactory().makeDashboardViewController(flowDelegate: flow)
+        show(dashboard)
+        dashboard.selectAccount(AllWallets.accountId, animated: false)
+        settle()
+        try picture("dashboard-all")
+        dashboard.selectAccount(nubank.uuid, animated: false)
+        settle()
+        XCTAssertTrue(texts().contains { $0.contains("Bakery") }, "the card purchase is in its wallet's list")
+        try picture("dashboard-nubank")
+    }
+
+    func testTheBudgetsTab() throws {
+        try planGroceries()
+        try service.planRows(BudgetKey.total).save(500_000, for: .limit, month: month, reach: .repeating(.everyMonth))
+        try service.planRows(BudgetKey.wallet(nubank.uuid)).save(150_000, for: .limit, month: month, reach: .repeating(.everyMonth))
+        show(BudgetsTabViewController(allCurrenciesAllowed: { true }), height: 1_400)
+        try picture("budgets-tab")
+    }
+}
