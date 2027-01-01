@@ -25,6 +25,12 @@ describe('reading the files', () => {
     expect(merge([gone, made]).budgets.size).toBe(0);
     expect(merge([made, JSON.stringify({ t: 'budgets', id: 'B', v: { amount: 9 }, c: { amount: 'x' }, s: 1 })]).budgets.get('B')).toEqual({ amount: 5 });
   });
+  it('says why Google refused', async () => {
+    const no = (status: number, body: string) => findSpaces('k', async () => new Response(body, { status })).catch((e) => [e.why, e.detail]);
+    expect(await no(403, '{"error":{"errors":[{"reason": "accessNotConfigured"}]}}')).toEqual(['off', '403 accessNotConfigured']);
+    expect(await no(403, '{"error":{"errors":[{"reason": "insufficientPermissions"}]}}')).toEqual(['permission', '403 insufficientPermissions']);
+    expect(await no(401, '{}')).toEqual(['sign_in', '401']);
+  });
   it('a damaged file stops the reading instead of showing wrong numbers', () => expect(() => merge(['{"t":'])).toThrow(DriveError));
   const file = (space: string, device: string, seq: number) => ({ id: `${space}${device}${seq}`, name: '', createdTime: `2026-12-0${seq}`, appProperties: { space, kind: 'changes', device, seq: String(seq) } });
   it('reads each device in order, stops at a gap, and keeps logins apart', () => {

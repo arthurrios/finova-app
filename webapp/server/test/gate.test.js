@@ -123,3 +123,8 @@ test("Google's addresses are open only for a person with the drive feature", asy
   assert.match(await policy("/", "cookie-good"), /connect-src 'self' https:\/\/www\.googleapis\.com/);
   assert.ok(!(await policy("/")).includes("google"), "signed out");
 });
+
+test("hosting adds its own rules only to the sign-in page, because they replace the app's rules", () => {
+  const {headers} = require("../../firebase.json").hosting;
+  assert.deepEqual(headers.map((h) => h.source), ["/login", "/login-assets/**"]);
+});

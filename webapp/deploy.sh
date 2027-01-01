@@ -39,5 +39,8 @@ done
 [[ ${new:-} == yes ]] || { echo "The sign-in page is not the new one."; exit 1; }
 locked=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$SITE/")
 [[ $locked == "302 $SITE/login" ]] || { echo "The app is not locked as expected: $locked"; exit 1; }
+# The app's own rules must arrive. Hosting's rules would block Google Drive without a word.
+rules=$(curl -s -D- -o /dev/null "$SITE/" | grep -i "^content-security-policy:")
+[[ $rules == *apis.google.com* ]] && { echo "The hosting rules cover the app pages."; exit 1; }
 [[ $(page https://nituva.com/) == "$before" ]] && echo "nituva.com: unchanged" || echo "nituva.com: the page reads differently, tell Claude"
 say "ONLINE: $SITE"

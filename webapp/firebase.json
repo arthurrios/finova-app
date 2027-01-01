@@ -6,7 +6,16 @@
     "predeploy": ["npm --prefix client run test", "npm --prefix client run build"],
     "headers": [
       {
-        "source": "**",
+        "source": "/login",
+        "headers": [
+          { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+          { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://mybudget-9ac94.firebaseapp.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }
+        ]
+      },
+      {
+        "source": "/login-assets/**",
         "headers": [
           { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
           { "key": "X-Content-Type-Options", "value": "nosniff" },

@@ -12,8 +12,10 @@ interface DriveFile { id: string; name: string; createdTime?: string; appPropert
 export interface Space { id: string; files: DriveFile[]; last: string; waiting: boolean; missing: number }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-export type Trouble = 'sign_in' | 'permission' | 'network' | 'file';
-export class DriveError extends Error { constructor(readonly why: Trouble) { super(why); } }
+export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file';
+/** `detail` is Google's short reason, such as "403 accessNotConfigured". It never holds data. */
+export class DriveError extends Error { constructor(readonly why: Trouble, readonly detail = '') { super(why); } }
+const reason = (body: string) => /"reason":\s*"(\w+)"/.exec(body)?.[1] ?? '';
 
 const API = 'https://www.googleapis.com/drive/v3/files';
 const CLOCK = /^(\d{16})-[0-9a-f]{4}-[0-9a-f]{8}$/;
@@ -21,18 +23,19 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function get(url: string, token: string, fetcher: Fetch): Promise<string> {
   for (let tries = 0; ; tries++) {
-    let status = 0;
+    let detail = 'no answer';
     try {
       const r = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
       const body = await r.text();
       if (r.ok) return body;
-      status = r.status;
-      if (status === 401) throw new DriveError('sign_in');
+      detail = `${r.status} ${reason(body)}`.trim();
+      if (r.status === 401) throw new DriveError('sign_in', detail);
+      if (/accessNotConfigured|SERVICE_DISABLED/.test(body)) throw new DriveError('off', detail);
       // Google also says 403 for "too fast", which is worth another try.
-      if (status === 403 && !/rateLimit/i.test(body)) throw new DriveError('permission');
-      if (status === 404) throw new DriveError('file');
+      if (r.status === 403 && !/rateLimit/i.test(body)) throw new DriveError('permission', detail);
+      if (r.status === 404) throw new DriveError('file', detail);
     } catch (e) { if (e instanceof DriveError) throw e; }
-    if (tries === 3) throw new DriveError('network');
+    if (tries === 3) throw new DriveError('network', detail);
     await wait(400 * 2 ** tries);
   }
 }

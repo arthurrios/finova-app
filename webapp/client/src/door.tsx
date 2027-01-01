@@ -10,15 +10,21 @@ const SAY: Record<string, string> = {
   closed: 'The Google window was closed before it finished.',
   sign_in: 'Google did not open your Drive. Please try again.',
   permission: 'Nituva needs the Google Drive box ticked in the Google window. Try again and leave it on.',
+  off: 'Google Drive is switched off for Nituva in Google Cloud.',
+  other: 'Something went wrong while opening your data. Please try again.',
   network: 'Google Drive did not answer. Check your connection, then try again.',
   file: 'One of the files in your Drive could not be read. Nothing was changed.',
   empty: 'This Google Drive has no Nituva data yet. On your phone, open Settings, then Sync, and connect Google Drive with this same Google account. Then try again.',
   waiting: 'A phone is sending a fresh copy to Google Drive now. Try again when it finishes.',
 };
-const why = (e: unknown) => {
-  if (e instanceof DriveError) return e.why;
+/** What happened, and a short code to tell Claude. Error texts can hold data, so only their kind shows. */
+const why = (e: unknown): [string, string] => {
+  if (typeof e === 'string') return [e, ''];
+  if (e instanceof DriveError) return [e.why, e.detail];
   const code = (e as { code?: string } | null)?.code ?? '';
-  return code.includes('blocked') ? 'popup' : code.includes('closed') || code.includes('cancelled') ? 'closed' : 'network';
+  if (/popup-blocked/.test(code)) return ['popup', ''];
+  if (/closed|cancelled/.test(code)) return ['closed', ''];
+  return [code.includes('network') ? 'network' : 'other', code || (e instanceof Error ? e.name : 'unknown')];
 };
 /** Used only when no phone saved the currency. */
 const guess = () => { try { return /-BR$/.test(navigator.language) || Intl.DateTimeFormat().resolvedOptions().timeZone === 'America/Sao_Paulo' ? 'BRL' : 'USD'; } catch { return 'USD'; } };
@@ -29,11 +35,11 @@ export interface Opened extends Real { readAt: Date; sentAt: string; missing: nu
 export function Door({ me, onOpen, onSample }: { me: Me; onOpen: (r: Opened) => void; onSample: () => void }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
+  const [[error, detail], setError] = useState<[string, string]>(['', '']);
   const [part, setPart] = useState(0);
   const [choice, setChoice] = useState<{ token: string; spaces: Space[] } | null>(null);
   const load = () => import('./google');
-  useEffect(() => { load().then((g) => g.prepare()).then(() => setReady(true), () => setError('network')); }, []);
+  useEffect(() => { load().then((g) => g.prepare()).then(() => setReady(true), (e) => setError(why(e))); }, []);
 
   const open = async (space: Space, token: string) => {
     if (space.waiting) throw 'waiting';
@@ -42,8 +48,8 @@ export function Door({ me, onOpen, onSample }: { me: Me; onOpen: (r: Opened) => 
     onOpen({ ...realData(tables, guess()), readAt: new Date(), sentAt: space.last, missing: space.missing });
   };
   const run = async (work: () => Promise<void>) => {
-    setError(''); setPart(0);
-    try { await work(); } catch (e) { setError(typeof e === 'string' ? e : why(e)); setBusy(''); }
+    setError(['', '']); setPart(0);
+    try { await work(); } catch (e) { setError(why(e)); setBusy(''); }
   };
   const connect = () => run(async () => {
     setBusy('Waiting for Google…');
@@ -68,7 +74,7 @@ export function Door({ me, onOpen, onSample }: { me: Me; onOpen: (r: Opened) => 
         <li><Icon n="shield-check" />It goes from Google straight to this tab, and is gone when you close it.</li>
         <li><Icon n="cloud" />Nituva can open only its own folder, not your other files.</li>
       </ul>
-      {error && <div className={`bn lines ${error === 'empty' || error === 'waiting' ? 'm' : 'a'}`} role="alert"><span className={error === 'empty' || error === 'waiting' ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}</span></div>}
+      {error && <div className={`bn lines ${error === 'empty' || error === 'waiting' ? 'm' : 'a'}`} role="alert"><span className={error === 'empty' || error === 'waiting' ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}
       {choice && !busy ? <><p className="b">This Drive has more than one Nituva login. Which one do you want to open?</p>{choice.spaces.map((s, k) => <button key={s.id} type="button" className="opt" onClick={() => run(() => open(s, choice.token))}><span><b style={{ display: 'block' }}>Login {k + 1}</b><span className="xs mut">{s.last ? `Last change sent ${when(s.last)}` : 'No date'}</span></span></button>)}</>
         : busy ? <div role="status"><div className="row"><span className="b">{busy}</span><span className="sp" />{part > 0 && <span className="mut">{Math.round(part * 100)}%</span>}</div><div className={`bar ${part ? '' : 'idle'}`} style={{ marginTop: 10 }}><i style={{ width: part ? `${part * 100}%` : '35%' }} /></div></div>
           : <Button look="w" icon="cloud" onClick={connect} disabled={!ready && !error}>Connect Google Drive</Button>}

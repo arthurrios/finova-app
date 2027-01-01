@@ -150,7 +150,8 @@ function createGate({auth, tester, files, now = Date.now, secure = true}) {
       "Cache-Control": "private, no-store",
       "X-Robots-Tag": "noindex, nofollow",
       "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
+      // Google may ask which site a request comes from. It gets the address of the site, never the page.
+      "Referrer-Policy": "strict-origin-when-cross-origin",
       "Content-Security-Policy": csp(false),
     });
 
