@@ -28,6 +28,12 @@ First time: `bash webapp/online.sh` in Google Cloud Shell, signed in as the proj
 
 Later, from THIS folder, never from the root: `firebase deploy --only functions:web,hosting --project mybudget-9ac94`.
 
+## Approve button (no terminal), NOT turned on yet
+
+A push to the branch `web-test` makes Google Cloud Build hold a version. Arthur taps Approve on [the builds page](https://console.cloud.google.com/cloud-build/builds?project=mybudget-9ac94), then `deploy.sh` tests it, puts it on the test site and checks it. Each push to `web-test` needs Arthur's yes too.
+
+Setup, once: connect this repo on [the repositories page](https://console.cloud.google.com/cloud-build/repositories?project=mybudget-9ac94) (1st gen tab, Cloud Build GitHub App, only finova-app), then run `bash webapp/approve.sh` as the owner. It lists each access and asks before it changes anything. `bash webapp/approve.sh off` takes it all away. Adding people or features to the list is still done by hand in Firestore.
+
 ## Real data from Google Drive (only viewing)
 
 People with `drive` in their `features` get a first page that connects Google Drive. The browser asks Google for the `drive.appdata` permission (Nituva's own hidden folder, the one the phone apps sync with), downloads the change files and merges them in memory. Nothing goes to our server, nothing is stored, and there is no code that writes to Drive.

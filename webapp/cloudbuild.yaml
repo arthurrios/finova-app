@@ -1,0 +1,9 @@
+# Runs in Google Cloud Build for a push to the branch "web-test", only after Arthur taps Approve.
+# The approval, the branch and the account it runs as are set in the trigger (see approve.sh), not here.
+steps:
+  - name: node:22
+    entrypoint: bash
+    args: [webapp/deploy.sh]
+timeout: 1200s
+options:
+  logging: CLOUD_LOGGING_ONLY
