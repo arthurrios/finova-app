@@ -170,11 +170,12 @@ App bookkeeping fields (`budget_month_date`, statement links, ...) are never lis
 - A new column is empty on every old row. `SyncFieldClocks.lateFields` says that an empty photo with no
   clock means "never heard of it", so the cloud's photo is taken. Otherwise the rule that keeps local
   values from before sync would erase the other person's photo (`GroupPhotosAfterUpdateTests`).
-- List rows: photo (or initials), first name, date: "Ana · 28" (the list is one
-  month; lists that can cross months show the full date). The date is never cut. The name is
-  shortened first, then the member gets a line above the date. An iPhone row has a fixed height, so
-  with very large text the name, then the photo, give way (`GroupMemberLine`). A row with no known
-  maker, and a card statement, look as before.
+- List rows: photo (or initials) and day, no name (the list is one month; lists that can cross months
+  show the full date). The name is in the details, the history, and what VoiceOver and TalkBack say. The
+  date is never cut, and the foreign amount shows whole or not at all (`GroupRowLine`). A row with no
+  known maker, and a card statement, look as before.
+- On iPhone the photo is written before a pass pulls and sends, and group and member rows are sent first.
+  A slow pass, or one that fails on another row, would otherwise hold the photo back.
 - The change history with photos is also on allocation details and the edit card form. Month budgets
   have none.
 

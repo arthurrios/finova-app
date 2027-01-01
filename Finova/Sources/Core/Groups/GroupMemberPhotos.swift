@@ -66,6 +66,16 @@ enum GroupMemberPhotos {
         return text != current
     }
 
+    /// The same, before the pass pulls and sends. After it, the photo waited for a whole slow pass, and
+    /// did not leave at all while another row could not be sent. Not on a phone that reads the group from the start (new, or just
+    /// updated): a photo from the person's other phone may still be on its way.
+    static func publishBeforeRun(_ file: Data?, store: SyncLocalStore, groupId: String, uid: String, db: DBHelper,
+                                 shrink: (Data) -> Data? = GroupMemberPhotos.small) {
+        guard let file, store.firstPullDone, store.pullToken != nil,
+              !GroupNoticeData.isViewOnly(groupId: groupId, uid: uid, db: db) else { return }
+        _ = publish(file, groupId: groupId, uid: uid, db: db, shrink: shrink)
+    }
+
     /// The group is gone from this phone: a later join sends the photo again.
     static func forget(groupId: String, account: String, db: DBHelper) {
         db.runStatement("DELETE FROM SyncState WHERE key = ?;", [stateKey(groupId: groupId, account: account)])
@@ -87,18 +97,16 @@ enum GroupMemberPhotos {
     }
 }
 
-/// Where the member who added a row goes, next to its date. The date is never cut: when the room is
-/// short, first the name is shortened, then the member moves to a line above the date, and only when
-/// the row is not tall enough for that does the name, and at last the photo, give way.
-enum GroupMemberLine: Equatable {
-  case oneLine, twoLines, photoAndDate, dateOnly
+/// What a family group's row shows before the amount: the photo, the day, its icons, and the foreign
+/// amount only when it fits whole ("·…" says nothing; the details have it). The day is never cut:
+/// with very large text the photo gives way.
+struct GroupRowLine: Equatable {
+  let showsPhoto: Bool
+  let showsAmount: Bool
 
-  static func fitting(
-    width: Double, height: Double, photo: Double, name: Double, shortestName: Double, dot: Double,
-    date: Double, extras: Double, twoLineHeight: Double
-  ) -> GroupMemberLine {
-    if photo + min(name, shortestName) + dot + date + extras <= width { return .oneLine }
-    if twoLineHeight <= height, date <= width, photo < width { return .twoLines }
-    return photo + date <= width ? .photoAndDate : .dateOnly
+  /// - Parameter amount: the foreign amount's width, nil when the row has none.
+  init(width: Double, photo: Double, date: Double, icons: Double, amount: Double?) {
+    showsPhoto = photo + date + icons <= width
+    showsAmount = amount.map { photo + date + icons + $0 <= width } ?? false
   }
 }

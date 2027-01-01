@@ -669,7 +669,14 @@ final class DatabaseSyncStore: SyncLocalStore {
         }
         pruneOrphanClocks()
         let unsent = unsentSQL
-        let keys = db.queryRows("SELECT DISTINCT s.tbl AS tbl, s.uuid AS uuid \(unsent.sql);", unsent.args)
+        var keys = db.queryRows("SELECT DISTINCT s.tbl AS tbl, s.uuid AS uuid \(unsent.sql);", unsent.args)
+        if space != .personal {
+            // The group and its members first: a data row the cloud keeps refusing ends the send, and
+            // a later batch with someone's photo or new phone would then never go.
+            let first = [GroupWire.groupsTable, GroupWire.membersTable]
+            let isFirst = { (entry: [String: Any]) in (entry["tbl"] as? String).map(first.contains) ?? false }
+            keys = keys.filter(isFirst) + keys.filter { !isFirst($0) }
+        }
         return keys.compactMap { entry -> SyncChange? in
             guard let tbl = entry["tbl"] as? String, let uuid = entry["uuid"] as? String,
                   let row = row(SyncRowKey(table: tbl, id: uuid)) else { return nil }

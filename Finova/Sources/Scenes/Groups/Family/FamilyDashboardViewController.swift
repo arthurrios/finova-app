@@ -341,7 +341,7 @@ extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDeleg
         configuration.showsFullDate = false
         configuration.canDelete = canDelete
         configuration.face = author.map {
-            GroupFace(name: $0.name, shortName: $0.firstName, initials: GroupText.initials($0.name), isFormer: false,
+            GroupFace(name: $0.name, initials: GroupText.initials($0.name), isFormer: false,
                       photo: FamilyPreview.photo($0.photoName))
         }
         return configuration

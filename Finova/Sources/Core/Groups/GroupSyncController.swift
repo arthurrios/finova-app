@@ -450,6 +450,9 @@ final class GroupSyncController {
         if !bridge, !wasHydrated, GroupMoveStore.destination(groupId: groupId, db: db)?.isNew(for: target) == false {
             GroupLocalStore.setCopying(true, groupId: groupId, account: account, db: db)
         }
+        if !bridge {
+            GroupMemberPhotos.publishBeforeRun(profilePhoto(account), store: store, groupId: groupId, uid: account, db: db)
+        }
         let zone = cloud(target)
         zone.beginRun()
         let clock = HybridLogicalClockGenerator(device: db.syncDeviceId)

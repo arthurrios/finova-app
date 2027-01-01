@@ -38,8 +38,6 @@ extension GroupMemberPhotos {
 
 struct GroupFace {
     let name: String
-    /// The first name, for a list row. The full name when two members share a first name.
-    let shortName: String
     let initials: String
     let isFormer: Bool
     let photo: UIImage?
@@ -77,7 +75,7 @@ final class GroupFaces {
         guard let uid, let groupId = ActiveSpace.shared.groupId else { return nil }
         let group = load(groupId)
         guard group.isShared else { return nil }
-        return group.faces[uid] ?? GroupFace(name: "groups.member.former".localized, shortName: "groups.member.former".localized, initials: "–", isFormer: true, photo: nil)
+        return group.faces[uid] ?? GroupFace(name: "groups.member.former".localized, initials: "–", isFormer: true, photo: nil)
     }
 
     /// Who added a wallet entry (`WalletEntry` does not carry it). Nil outside a group.
@@ -90,14 +88,6 @@ final class GroupFaces {
     func photo(of uid: String?, groupId: String?) -> UIImage? {
         guard let uid, let groupId else { return nil }
         return load(groupId).faces[uid]?.photo
-    }
-
-    static func shortName(_ name: String, among names: [String]) -> String {
-        func first(_ text: String) -> String { text.split(separator: " ").first.map(String.init) ?? text }
-        let short = first(name)
-        // "Former member" is not a person's name: it stays whole.
-        if name == "groups.member.former".localized { return name }
-        return names.filter { first($0).lowercased() == short.lowercased() }.count > 1 ? name : short
     }
 
     private func load(_ groupId: String) -> Loaded {
@@ -113,7 +103,7 @@ final class GroupFaces {
         var faces: [String: GroupFace] = [:]
         let names = members.map(GroupText.displayName)
         for (member, name) in zip(members, names) {
-            faces[member.uid] = GroupFace(name: name, shortName: Self.shortName(name, among: names), initials: member.isRemoved ? "–" : GroupText.initials(name),
+            faces[member.uid] = GroupFace(name: name, initials: member.isRemoved ? "–" : GroupText.initials(name),
                                           isFormer: member.isRemoved,
                                           photo: member.isRemoved ? nil : photos[member.uid].flatMap(UIImage.init(data:)))
         }

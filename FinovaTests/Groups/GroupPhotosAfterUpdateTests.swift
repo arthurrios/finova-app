@@ -18,6 +18,8 @@ private final class PhotoZone {
     var savers: [SyncRowKey: String] = [:]
     /// Who iCloud or Google made a reader: their saves fail.
     var readers: Set<String> = []
+    /// Rows iCloud never takes: the rest of the batch is saved, then the send fails.
+    var refusedRows: Set<String> = []
 }
 
 private final class PhotoZoneView: SyncCloud {
@@ -28,8 +30,10 @@ private final class PhotoZoneView: SyncCloud {
     func claim(account: String) throws {}
     func push(_ changes: [SyncChange], from device: String) throws {
         if zone.readers.contains(saver) { throw NSError(domain: "read only", code: 403) }
-        try zone.inner.push(changes, from: device)
-        for change in changes { zone.savers[SyncRowKey(table: change.table, id: change.id)] = saver }
+        let taken = changes.filter { !zone.refusedRows.contains($0.id) }
+        try zone.inner.push(taken, from: device)
+        for change in taken { zone.savers[SyncRowKey(table: change.table, id: change.id)] = saver }
+        if taken.count < changes.count { throw NSError(domain: "row refused", code: 1) }
     }
     func pull(after token: String?, limit: Int) throws -> SyncPullPage {
         let page = try zone.inner.pull(after: token, limit: limit)
@@ -77,6 +81,9 @@ final class GroupPhotosAfterUpdateTests: XCTestCase {
         /// The steps of `GroupSyncController.run` that carry a photo.
         func sync(sendsPhoto: Bool = true) throws {
             let store = GroupSpaceStore.syncStore(db: db, account: uid, groupId: groupId, backup: { _ in true })
+            if sendsPhoto {
+                GroupMemberPhotos.publishBeforeRun(photo, store: store, groupId: groupId, uid: uid, db: db, shrink: { $0 })
+            }
             let clock = HybridLogicalClockGenerator(device: device)
             if let local = store.currentLocalClock() { clock.observe(local) }
             let guarded = GroupGuardedCloud(
@@ -164,6 +171,24 @@ final class GroupPhotosAfterUpdateTests: XCTestCase {
         try leo.sync()
         try ana.sync()
         assertBothSeeBoth("the member updated later")
+    }
+
+    /// One row of Leo's that iCloud never takes: every pass of his phone fails there, while Ana's
+    /// changes still reach him. His photo must leave all the same.
+    func testAPhotoLeavesAlthoughAnotherRowCanNotBeSent() throws {
+        ana.update()
+        leo.update()
+        try ana.sync()
+        XCTAssertTrue(leo.db.runStatement("""
+            INSERT INTO Categories (key, uuid, name, user_id, shared_group_id, created_by_uid)
+             VALUES ('custom.stuck', 'stuck-row', 'Stuck', 'leo', ?, 'leo');
+            """, [Self.groupId]))
+        leo.zone.refusedRows = ["stuck-row"]
+        XCTAssertThrowsError(try leo.sync())
+        XCTAssertThrowsError(try leo.sync())
+        try ana.sync()
+        XCTAssertEqual(leo.faces["ana"], both["ana"], "the member sees the owner's photo")
+        XCTAssertEqual(ana.faces, both, "and the owner sees the member's")
     }
 
     /// Leo is View only, and has been since before the photos: his photo goes through Ana's phone.

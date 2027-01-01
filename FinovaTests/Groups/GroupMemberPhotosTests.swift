@@ -101,21 +101,15 @@ final class GroupMemberPhotosTests: XCTestCase {
 
   // MARK: - The row's line
 
-  private func line(width: Double, height: Double = 67, name: Double = 22, date: Double = 40, tall: Double = 58)
-    -> GroupMemberLine
-  {
-    .fitting(
-      width: width, height: height, photo: 22, name: name, shortestName: 48, dot: 12, date: date, extras: 0,
-      twoLineHeight: tall)
+  private func line(width: Double, date: Double = 14, icons: Double = 0, amount: Double? = nil) -> [Bool] {
+    let line = GroupRowLine(width: width, photo: 22, date: date, icons: icons, amount: amount)
+    return [line.showsPhoto, line.showsAmount]
   }
 
-  func testTheRowNeverCutsTheDate() {
-    XCTAssertEqual(line(width: 130), .oneLine)
-    XCTAssertEqual(line(width: 130, name: 200), .oneLine, "a long name is shortened")
-    XCTAssertEqual(line(width: 63, date: 55), .twoLines, "small phone")
-    XCTAssertEqual(line(width: 106, name: 34, date: 14), .oneLine, "recurring, with a badge: the whole name and the day")
-    XCTAssertEqual(line(width: 90, date: 60, tall: 90), .photoAndDate, "large text in a fixed row")
-    XCTAssertEqual(line(width: 63, date: 60, tall: 90), .dateOnly)
-    XCTAssertEqual(line(width: 30, date: 60), .dateOnly, "no room at all: the plain day, as before")
+  func testTheRowNeverCutsTheDateOrTheForeignAmount() {
+    XCTAssertEqual(line(width: 109), [true, false])
+    XCTAssertEqual(line(width: 109, icons: 18, amount: 78), [true, false], "recurring, split and foreign: no cut amount")
+    XCTAssertEqual(line(width: 180, icons: 18, amount: 78), [true, true])
+    XCTAssertEqual(line(width: 63, date: 60), [false, false], "very large text: the date stays")
   }
 }
