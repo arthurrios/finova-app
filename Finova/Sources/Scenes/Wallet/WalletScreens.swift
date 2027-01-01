@@ -395,6 +395,7 @@ final class BalancesViewController: WalletScreenViewController {
       rename.titleLabel?.font = Fonts.textSMBold.font
       rename.contentHorizontalAlignment = .leading
       rename.addTarget(self, action: #selector(renameMainAccount), for: .touchUpInside)
+      rename.accessibilityIdentifier = CoachMarkTarget.walletsRename.rawValue
       stack.addArrangedSubview(rename)
     }
     let transferButton = WalletViews.ghostButton(
@@ -419,7 +420,9 @@ final class BalancesViewController: WalletScreenViewController {
         isValuesHidden: ValueMask.isActive)
       card.accessibilityIdentifier = CoachMarkTarget.walletsTotal.rawValue
       stack.addArrangedSubview(card)
-      stack.addArrangedSubview(makeIncomeCard())
+      let income = makeIncomeCard()
+      income.accessibilityIdentifier = CoachMarkTarget.walletsIncome.rawValue
+      stack.addArrangedSubview(income)
       let buttons = UIStackView(
         axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [transferButton, newButton])
       buttons.distribution = .fillEqually
@@ -446,6 +449,7 @@ final class BalancesViewController: WalletScreenViewController {
         let today = Self.readDate(projectionMonths: nil)
         return self?.totalInMain(asOf: today) ?? TransactionLedgerService().balanceAsOf(today)
       }) {
+      linked.accessibilityIdentifier = CoachMarkTarget.walletsLinked.rawValue
       stack.addArrangedSubview(linked)
     }
   }
@@ -1332,6 +1336,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     tableHeader.addArrangedSubview(titleGroup)
     tableHeader.addArrangedSubview(buttonGroup)
     tableHeader.layoutMargins.right = Metrics.spacing2
+    tableHeader.accessibilityIdentifier = CoachMarkTarget.dashboardTransactions.rawValue
     addSubview(tableHeader)
 
     table.register(TransactionCell.self, forCellReuseIdentifier: TransactionCell.reuseID)

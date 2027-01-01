@@ -32,6 +32,7 @@ enum CoachMarkGuides {
         case .budgetHistory: return budgetHistory()
         case .dashboardTour: return dashboardTour()
         case .wallets: return wallets()
+        case .allWallets: return allWallets(facts)
         case .familyGroup: return familyGroup(facts)
         case .yourData: return yourData()
         }
@@ -170,6 +171,7 @@ enum CoachMarkGuides {
                 info(guide, "existingList", .dashboardAllocations, optional: true),
                 info(guide, "existingMissing", .dashboardMissingAllocation, skipsWhenAbsent: true),
                 info(guide, "existingAdd", .dashboardAdd),
+                info(guide, "existingTags", .dashboardTags, skipsWhenAbsent: true),
             ]
         } else {
             steps += [
@@ -245,11 +247,19 @@ enum CoachMarkGuides {
             steps += formSteps(
                 guide,
                 fields: [
-                    ("name", .addCardName), ("lastFour", .addCardLastFour), ("brand", .addCardBrand),
+                    ("name", .addCardName), ("account", .addCardAccount), ("lastFour", .addCardLastFour), ("brand", .addCardBrand),
                     ("closingDay", .addCardClosingDay), ("dueDay", .addCardDueDay),
                     ("limit", .addCardLimit),
                 ],
-                save: .addCardSave, until: .creditCardSaved, area: .addCardForm)
+                // It opens with an account already chosen.
+                waitsForNext: [.addCardAccount],
+                save: .addCardSave, until: .creditCardSaved, area: .addCardForm
+            ).map { step in
+                // Asked only with a wallet in the main currency.
+                var step = step
+                step.skipsWhenAbsent = step.target == .addCardAccount
+                return step
+            }
             var note = info(guide, "note", .creditCardsList, optional: true)
             note.claimsEvent = .creditCardSaved
             note.neutralTextKey = key(guide, "noteNeutral")
@@ -263,6 +273,7 @@ enum CoachMarkGuides {
         return [
             // The history now lives in the Budgets tab, embedded: its chart showing is the way in.
             tap(guide, "open", .dashboardHistory, until: .targetVisible(.budgetHistoryChart)),
+            lookOnly(info(guide, "switcher", .budgetsAccounts, skipsWhenAbsent: true)),
             info(guide, "chart", .budgetHistoryChart, tried: .event(.historyMonthPicked), skipsWhenAbsent: true),
             info(guide, "filter", .budgetHistoryFilter, tried: .event(.historyFilterChanged), skipsWhenAbsent: true),
             info(guide, "range", .budgetHistoryRange, tried: .event(.historyRangeChanged), skipsWhenAbsent: true),
@@ -282,10 +293,14 @@ enum CoachMarkGuides {
             monthFace(guide),
             info(guide, "months", .dashboardMonthSelector, tried: .event(.dashboardMonthChanged)),
             info(guide, "card", .dashboardMonthCard, tried: .event(.dashboardDayChanged)),
+            info(guide, "hide", .dashboardHideValues, skipsWhenAbsent: true),
             info(guide, "budgetToggle", .dashboardBudgetToggle, tried: .targetVisible(.dashboardFlipBack)),
             monthFace(guide),
             info(guide, "transactions", .dashboardTransactions, optional: true),
+            lookOnly(info(guide, "search", .dashboardSearch, skipsWhenAbsent: true)),
             info(guide, "add", .dashboardAdd),
+            // Its list is a system menu, which opens under the guide.
+            lookOnly(info(guide, "switcher", .dashboardAccounts, skipsWhenAbsent: true)),
             info(guide, "space", .dashboardSpace),
             info(guide, "notifications", .dashboardNotifications),
             info(guide, "budgets", .dashboardHistory),
@@ -300,9 +315,35 @@ enum CoachMarkGuides {
             tap(guide, "open", .dashboardWallets, until: .targetVisible(.walletsList)),
             // A tap on a balance goes to Home on that account, which would end the guide here.
             lookOnly(info(guide, "list", .walletsList)),
+            info(guide, "rename", .walletsRename, skipsWhenAbsent: true),
             info(guide, "total", .walletsTotal, skipsWhenAbsent: true),
+            info(guide, "income", .walletsIncome, skipsWhenAbsent: true),
             lookOnly(info(guide, "transfer", .walletsTransfer, skipsWhenAbsent: true)),
             info(guide, "new", .walletsNew),
+            lookOnly(info(guide, "linked", .walletsLinked, skipsWhenAbsent: true)),
+        ]
+    }
+
+    /// Runs with "All wallets" on the dashboard: see `CoachMarkNavigating`. With the main account alone
+    /// there is nothing to add up, so it shows how to get there.
+    private static func allWallets(_ facts: CoachMarkFacts) -> [CoachMarkStep] {
+        let guide = CoachMarkGuideID.allWallets
+        guard facts.hasOtherWallets else {
+            return [
+                tap(guide, "open", .dashboardWallets, until: .targetVisible(.walletsList)),
+                info(guide, "new", .walletsNew),
+            ]
+        }
+        // The chip's list is a system menu, which opens under the guide: only to look at.
+        return [
+            monthFace(guide),
+            lookOnly(info(guide, "switcher", .dashboardAccounts)),
+            info(guide, "card", .dashboardMonthCard),
+            info(guide, "transactions", .dashboardTransactions, optional: true),
+            info(guide, "budget", .dashboardConfig),
+            info(guide, "add", .dashboardAdd),
+            lookOnly(info(guide, "count", .dashboardAccounts)),
+            lookOnly(info(guide, "views", .dashboardAccounts)),
         ]
     }
 
@@ -323,7 +364,8 @@ enum CoachMarkGuides {
                 info(guide, "memberCard", .dashboardMonthCard),
                 info(guide, "memberLimits", .dashboardBudgetToggle, tried: .targetVisible(.dashboardFlipBack)),
                 monthFace(guide),
-            ] + (facts.canAddInGroup ? [info(guide, "memberAdd", .dashboardAdd)] : [])
+            ] + (facts.canAddInGroup
+                ? [info(guide, "memberAdd", .dashboardAdd), info(guide, "memberMoney", .dashboardAdd)] : [])
                 + [info(guide, "memberSpace", .dashboardSpace)]
         case .member:
             return [

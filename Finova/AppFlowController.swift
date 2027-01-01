@@ -604,12 +604,17 @@ extension AppFlowController: CoachMarkGuidesFlowDelegate, CoachMarkNavigating {
             && navigationController?.presentedViewController == nil
     }
 
-    func prepareDashboardForGuide() {
-        guard let dashboard = navigationController?.viewControllers
-            .compactMap({ $0 as? DashboardViewController }).last else { return }
-        navigationController?.popToViewController(dashboard, animated: true)
-        dashboard.prepareForGuide()
+    private var guideDashboard: DashboardViewController? {
+        navigationController?.viewControllers.compactMap { $0 as? DashboardViewController }.last
     }
+
+    func prepareDashboardForGuide(showingAllWallets: Bool) {
+        guard let dashboard = guideDashboard else { return }
+        navigationController?.popToViewController(dashboard, animated: true)
+        dashboard.prepareForGuide(showingAllWallets: showingAllWallets)
+    }
+
+    func guideDidEnd() { guideDashboard?.guideDidEnd() }
 }
 
 // MARK: - Budgets Flow

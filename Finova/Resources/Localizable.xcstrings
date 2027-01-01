@@ -27864,13 +27864,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wallets and other currencies"
+            "value": "Wallets"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Carteiras e outras moedas"
+            "value": "Carteiras"
           }
         }
       }
@@ -27881,13 +27881,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep other currencies apart and see the total."
+            "value": "Keep each bank or currency apart and see the total."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Separe outras moedas e veja o total."
+            "value": "Separe cada banco ou moeda e veja o total."
           }
         }
       }
@@ -28034,13 +28034,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your balances in each currency are here. Open them if you like."
+            "value": "Your wallets and their total are here. Open them if you like."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seus saldos em cada moeda ficam aqui. Abra se quiser."
+            "value": "Suas carteiras e o total delas ficam aqui. Abra se quiser."
           }
         }
       }
@@ -28068,13 +28068,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Each currency has its own balance. Later, tap one to see its transactions."
+            "value": "Each wallet has its own balance. Later, tap one to see its transactions."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cada moeda tem o próprio saldo. Depois, toque em uma para ver os lançamentos dela."
+            "value": "Cada carteira tem o próprio saldo. Depois, toque em uma para ver os lançamentos dela."
           }
         }
       }
@@ -28119,13 +28119,387 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Do you have money in another currency? Create a wallet for it here."
+            "value": "Do you use another bank or currency? Create a wallet for it here."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tem dinheiro em outra moeda? Crie uma carteira para ele aqui."
+            "value": "Você usa outro banco ou outra moeda? Crie uma carteira para isso aqui."
+          }
+        }
+      }
+    },
+    "coachMarks.guide.allWallets.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All wallets together"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as carteiras juntas"
+          }
+        }
+      }
+    },
+    "coachMarks.guide.allWallets.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See every wallet added up and choose what counts."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja todas as carteiras somadas e escolha o que conta."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.monthFace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back to the month side of the card. Tap here to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volte para o lado do mês no cartão. Toque aqui para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.switcher": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This button switches wallets. All wallets is at the top of its list, with each wallet below."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este botão troca de carteira. Todas as carteiras fica no topo da lista, com cada carteira embaixo."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.card": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is All wallets: every wallet that counts, added up in your main currency."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é a visão Todas as carteiras: todas as que contam, somadas na sua moeda principal."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.transactions": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The transactions of these wallets are together here. Each one shows its wallet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os lançamentos dessas carteiras ficam juntos aqui. Cada um mostra a carteira dele."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.budget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The gear sets one total for all these wallets. If you want, split it between them with the sliders."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A engrenagem define um total para todas essas carteiras. Se quiser, divida entre elas com os controles."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In this view, + asks which wallet first. Then the form opens."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nesta visão, o + pergunta primeiro qual é a carteira. Depois o formulário abre."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.count": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You choose which wallets count. Later, tap here and open Wallets in this view."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você escolhe quais carteiras contam. Depois, toque aqui e abra Carteiras nesta visão."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.views": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also make your own views with just some wallets. Later, tap here and choose New view."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Você também pode criar suas visões com só algumas carteiras. Depois, toque aqui e escolha Nova visão."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All wallets appears once you have a second wallet. Tap here to continue."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as carteiras aparece quando você tem uma segunda carteira. Toque aqui para continuar."
+          }
+        }
+      }
+    },
+    "coachMarks.allWallets.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a wallet here for each bank or currency. Then look for the wallet button at the top of the home screen."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crie aqui uma carteira para cada banco ou moeda. Depois, procure o botão de carteiras no topo da tela inicial."
+          }
+        }
+      }
+    },
+    "coachMarks.wallets.rename": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is your main account at a bank? Give it that bank's name here."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sua conta principal é de um banco? Dê o nome desse banco a ela aqui."
+          }
+        }
+      }
+    },
+    "coachMarks.wallets.income": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is what came in this month, wallet by wallet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto é o que entrou no mês, carteira por carteira."
+          }
+        }
+      }
+    },
+    "coachMarks.wallets.linked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "People who chose to share their own money with you are here. It never counts in your total."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quem escolheu compartilhar o próprio dinheiro com você aparece aqui. Nunca conta no seu total."
+          }
+        }
+      }
+    },
+    "coachMarks.creditCard.account": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the account this card belongs to. Its purchases count there."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha a conta deste cartão. As compras dele contam nela."
+          }
+        }
+      }
+    },
+    "coachMarks.dashboardTour.hide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the eye to hide your amounts when someone is near."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque no olho para esconder seus valores quando houver alguém por perto."
+          }
+        }
+      }
+    },
+    "coachMarks.dashboardTour.search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find a transaction in any month, or filter the list."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encontre um lançamento em qualquer mês ou filtre a lista."
+          }
+        }
+      }
+    },
+    "coachMarks.dashboardTour.switcher": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch wallets here, or see all of them together."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Troque de carteira aqui ou veja todas juntas."
+          }
+        }
+      }
+    },
+    "coachMarks.allocations.existingTags": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tags group your categories, like Home or Kids. Create and edit them here."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As etiquetas juntam categorias, como Casa ou Filhos. Crie e edite aqui."
+          }
+        }
+      }
+    },
+    "coachMarks.familyGroup.memberMoney": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The + form also has Transfer. Use it to send money or ask for it."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O formulário do + também tem Transferir. Use para enviar ou pedir dinheiro."
+          }
+        }
+      }
+    },
+    "coachMarks.budgetHistory.switcher": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See the budget of all your wallets or of just one. Switch here."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veja o orçamento de todas as carteiras ou de uma só. Troque aqui."
           }
         }
       }

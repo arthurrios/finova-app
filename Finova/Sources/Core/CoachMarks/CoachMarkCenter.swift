@@ -8,8 +8,12 @@ import UIKit
 /// What the engine needs from navigation.
 protocol CoachMarkNavigating: AnyObject {
     var isDashboardOnTop: Bool { get }
-    /// Brings the dashboard to the front on the current month, for a guide started from Settings.
-    func prepareDashboardForGuide()
+    /// Brings the dashboard to the front on the current month, showing every wallet added up or the
+    /// main account. Every other guide is about the main account: "+" and the gear ask for a wallet
+    /// first anywhere else. The person's own choice of account stays saved.
+    func prepareDashboardForGuide(showingAllWallets: Bool)
+    /// The guide is over: back to the account the person had open.
+    func guideDidEnd()
 }
 
 /// Runs the guides: decides what starts, shows one mark at a time, and moves on when the user acts.
@@ -120,7 +124,7 @@ final class CoachMarkCenter {
     /// Settings. Works for every user at any time, and whatever is running gives way to it.
     func startReplay(_ guide: CoachMarkGuideID) {
         endSession(.abandoned)
-        navigator?.prepareDashboardForGuide()
+        navigator?.prepareDashboardForGuide(showingAllWallets: guide == .allWallets)
         begin(guide, mode: .replay, facts: dataProvider.currentFacts())
     }
 
@@ -205,7 +209,7 @@ final class CoachMarkCenter {
         state.autoStarts[guide, default: 0] += 1
         store.save(state, uid: uid)
         // The facts describe this month, so the steps must run on it, as a replay does.
-        navigator?.prepareDashboardForGuide()
+        navigator?.prepareDashboardForGuide(showingAllWallets: guide == .allWallets)
         begin(guide, mode: .automatic, facts: facts)
     }
 
@@ -260,6 +264,7 @@ final class CoachMarkCenter {
     private func endSession(_ ending: Ending) {
         guard let finished = session else { return }
         session = nil
+        navigator?.guideDidEnd()
         stopTicking()
         fadeOut(removingWindow: true)
 

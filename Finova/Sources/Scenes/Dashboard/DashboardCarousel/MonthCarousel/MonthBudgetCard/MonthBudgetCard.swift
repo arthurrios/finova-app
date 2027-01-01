@@ -720,6 +720,7 @@ class MonthBudgetCard: UIView {
         accessibilityIdentifier = CoachMarkTarget.dashboardMonthCard.rawValue
         defineBudgetButton.accessibilityIdentifier = CoachMarkTarget.dashboardDefineBudget.rawValue
         budgetViewToggleButton.accessibilityIdentifier = CoachMarkTarget.dashboardBudgetToggle.rawValue
+        for eye in [balanceHideValuesButton, headerHideValuesButton] { eye.accessibilityIdentifier = CoachMarkTarget.dashboardHideValues.rawValue }
         configIcon.accessibilityIdentifier = CoachMarkTarget.dashboardConfig.rawValue
         
         // MARK: - Commented out balance toggle gesture recognizer

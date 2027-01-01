@@ -16,6 +16,7 @@ enum CoachMarkGuideID: String, Codable, CaseIterable {
     case budgetHistory
     case dashboardTour
     case wallets
+    case allWallets
     case familyGroup
     case yourData
 
@@ -57,11 +58,19 @@ enum CoachMarkTarget: String {
     /// The name of the space (Personal or a group) in the header.
     case dashboardSpace = "coachMark.dashboard.space"
     case dashboardWallets = "coachMark.dashboard.wallets"
+    /// The chip that switches between "All wallets" and each wallet. Only with a wallet besides the main account.
+    case dashboardAccounts = "coachMark.dashboard.accounts"
+    case dashboardHideValues = "coachMark.dashboard.hideValues"
+    case dashboardSearch = "coachMark.dashboard.search"
+    case dashboardTags = "coachMark.dashboard.tags"
 
     case walletsList = "coachMark.wallets.list"
     case walletsTotal = "coachMark.wallets.total"
     case walletsTransfer = "coachMark.wallets.transfer"
     case walletsNew = "coachMark.wallets.new"
+    case walletsRename = "coachMark.wallets.rename"
+    case walletsIncome = "coachMark.wallets.income"
+    case walletsLinked = "coachMark.wallets.linked"
 
     case spacesList = "coachMark.spaces.list"
     case spacesCreate = "coachMark.spaces.create"
@@ -107,12 +116,16 @@ enum CoachMarkTarget: String {
     case allocationSave = "coachMark.allocation.save"
 
     case addCardName = "coachMark.addCard.name"
+    case addCardAccount = "coachMark.addCard.account"
     case addCardLastFour = "coachMark.addCard.lastFour"
     case addCardBrand = "coachMark.addCard.brand"
     case addCardClosingDay = "coachMark.addCard.closingDay"
     case addCardDueDay = "coachMark.addCard.dueDay"
     case addCardLimit = "coachMark.addCard.limit"
     case addCardSave = "coachMark.addCard.save"
+
+    /// The same chip, in the Budgets tab.
+    case budgetsAccounts = "coachMark.budgets.accounts"
 
     case budgetHistoryChart = "coachMark.budgetHistory.chart"
     /// The same chart, present only while there are months ahead to show.
@@ -217,6 +230,8 @@ struct CoachMarkFacts: Equatable {
     var hasAnyTransaction = false
     var hasCreditCard = false
     var hasIncomeThisMonth = false
+    /// At least one wallet besides the main account, so there is an "All wallets" to show.
+    var hasOtherWallets = false
     var group = CoachMarkGroupFact.none
     /// The plan lets this login own a group. Anyone may join one.
     var canCreateGroup = false

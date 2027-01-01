@@ -888,6 +888,7 @@ class MonthCarouselCell: UICollectionViewCell {
         headerTitleGroup.alignment = .center
         headerTitleGroup.spacing = Metrics.spacing2
         let headerButtons = UIStackView(arrangedSubviews: [searchButton, filterButton])
+        headerButtons.accessibilityIdentifier = CoachMarkTarget.dashboardSearch.rawValue
         headerButtons.axis = .horizontal
         headerButtons.spacing = Metrics.spacing1
         tableHeaderView.addArrangedSubview(headerTitleGroup)

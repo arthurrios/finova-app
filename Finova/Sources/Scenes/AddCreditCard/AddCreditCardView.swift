@@ -125,6 +125,7 @@ final class AddCreditCardView: UIView {
             self?.accountIndex = index
             self?.accountHint.text = note(index) ?? about
         }
+        accountInput.accessibilityIdentifier = CoachMarkTarget.addCardAccount.rawValue
         if accountField.superview == nil { formStackView.insertArrangedSubview(accountField, at: 1) }
     }
 

@@ -31,6 +31,7 @@ struct CoachMarkDataProvider: CoachMarkDataProviding {
             hasCreditCard: uid.map { !CreditCardRepository().fetchAllCards(userId: $0).isEmpty } ?? false,
             hasIncomeThisMonth: BudgetsViewModel.monthlyIncome(
                 of: transactions.excludingEarlyPaidInstallments(), monthAnchor: thisMonth) > 0,
+            hasOtherWallets: WalletService.shared.hasWallets,
             group: groupFact(),
             canCreateGroup: GroupOwnershipGate.canOwnGroup(),
             canAddInGroup: GroupWriteGate.allows(.create(.transactions))

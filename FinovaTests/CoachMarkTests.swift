@@ -200,7 +200,7 @@ final class CoachMarkGuideTests: XCTestCase {
     private let everything = CoachMarkFacts(
         hasAnyBudget: true, hasBudgetThisMonth: true, hasAnyAllocation: true,
         hasAllocationThisMonth: true, hasRecurringTransaction: true, hasAnyTransaction: true,
-        hasCreditCard: true, group: .member)
+        hasCreditCard: true, hasOtherWallets: true, group: .member)
 
     private static let saveEvents: [CoachMarkEvent] = [
         .budgetSaved, .allocationSaved, .transactionSaved, .creditCardSaved, .groupCreated,
@@ -258,6 +258,31 @@ final class CoachMarkGuideTests: XCTestCase {
             ids(.familyGroup, CoachMarkFacts(group: .limited)),
             ["monthFace", "memberCard", "memberLimits", "monthFace", "memberSpace"])
         XCTAssertTrue(ids(.familyGroup, CoachMarkFacts(group: .limited, canAddInGroup: true)).contains("memberAdd"))
+        XCTAssertTrue(ids(.familyGroup, CoachMarkFacts(group: .limited, canAddInGroup: true)).contains("memberMoney"))
+    }
+
+    func testAllWalletsShowsTheViewOrHowToGetIt() {
+        XCTAssertEqual(ids(.allWallets, CoachMarkFacts()), ["open", "new"])
+        let steps = CoachMarkGuides.steps(for: .allWallets, facts: CoachMarkFacts(hasOtherWallets: true), mode: .replay)
+        XCTAssertEqual(
+            steps.map(\.id),
+            ["monthFace", "switcher", "card", "transactions", "budget", "add", "count", "views"])
+        // The chip's menu opens under the guide, so a touch there would reach nothing.
+        XCTAssertTrue(steps.filter { $0.target == .dashboardAccounts }.allSatisfy(\.isLookOnly))
+    }
+
+    /// Most people have only the main account, so nothing about wallets may hold these guides up.
+    func testStepsAboutWalletsPassWhenThereIsOnlyTheMainAccount() {
+        let some: [(CoachMarkGuideID, [String])] = [
+            (.dashboardTour, ["hide", "search", "switcher"]), (.budgetHistory, ["switcher"]),
+            (.creditCard, ["account"]), (.wallets, ["rename", "total", "income", "transfer", "linked"]),
+        ]
+        for (guide, names) in some {
+            let steps = CoachMarkGuides.steps(for: guide, facts: CoachMarkFacts(), mode: .replay)
+            for name in names {
+                XCTAssertEqual(steps.first { $0.id == name }?.skipsWhenAbsent, true, "\(guide) \(name)")
+            }
+        }
     }
 
     func testClosingAGroupSheetReturnsToTheNameThatOpensIt() {
@@ -1118,7 +1143,7 @@ final class CoachMarkCenterTests: XCTestCase {
         let steps = CoachMarkGuides.steps(for: .budgetHistory, facts: CoachMarkFacts(), mode: .replay)
         XCTAssertEqual(
             steps.map(\.id),
-            ["open", "chart", "filter", "range", "savings", "projected", "projectedCard", "note"])
+            ["open", "switcher", "chart", "filter", "range", "savings", "projected", "projectedCard", "note"])
         // No note may depend on data the user may not have, or it would hold the guide up.
         XCTAssertTrue(steps.dropFirst().dropLast().allSatisfy(\.skipsWhenAbsent))
     }
@@ -1270,7 +1295,7 @@ final class CoachMarkCenterTests: XCTestCase {
         let card = CoachMarkGuides.steps(for: .creditCard, facts: CoachMarkFacts(), mode: .replay)
         XCTAssertEqual(
             card.map(\.id),
-            ["avatar", "row", "add", "name", "lastFour", "brand", "closingDay", "dueDay", "limit", "save", "note"])
+            ["avatar", "row", "add", "name", "account", "lastFour", "brand", "closingDay", "dueDay", "limit", "save", "note"])
     }
 
     func testEveryFormStepIsOnItsOwnField() {

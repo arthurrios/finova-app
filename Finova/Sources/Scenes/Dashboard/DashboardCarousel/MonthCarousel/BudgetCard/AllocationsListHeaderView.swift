@@ -91,6 +91,7 @@ final class AllocationsListHeaderView: UIStackView {
         leading.axis = .horizontal
         leading.alignment = .center
         leading.spacing = Metrics.spacing2
+        tagsButton.accessibilityIdentifier = CoachMarkTarget.dashboardTags.rawValue
         let trailing = UIStackView(arrangedSubviews: [explainButton, tagsButton])
         trailing.axis = .horizontal
         trailing.alignment = .center
