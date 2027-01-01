@@ -24,6 +24,6 @@ Checks: `npm --prefix client test`, `npm --prefix server test`, `npm --prefix cl
 
 ## Put it online (each time only with Arthur's yes)
 
-Once: create the hosting site `nituva-web-test`, connect its address, register a web app in Firebase, add the address to the allowed sign-in domains, and add the first e-mail to the list.
+First time: `bash webapp/online.sh` in Google Cloud Shell, signed in as the project's owner. It makes the test site, allows its address for Google sign-in, puts only the signed-in account on the list, deploys, and prints the DNS record for test.nituva.com. It is safe to run again.
 
-Then, from THIS folder, never from the root: `firebase deploy --only functions:web,hosting --project mybudget-9ac94`.
+Later, from THIS folder, never from the root: `firebase deploy --only functions:web,hosting --project mybudget-9ac94`.
