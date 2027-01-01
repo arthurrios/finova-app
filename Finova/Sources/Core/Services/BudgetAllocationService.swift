@@ -140,8 +140,7 @@ final class BudgetAllocationService {
 
     /// The category's expenses by month (yyyymm), as the allocations count them.
     func spendingByMonth(category: TransactionCategory, in scope: LedgerScope = .active) -> [Int: Int] {
-        let all = scope.groupId.map { transactionRepo.fetchTransactionsForGroup(groupId: $0) }
-            ?? transactionRepo.fetchAllTransactions()
+        let all = transactionRepo.mainAccountTransactions(in: scope)
         return all.filter { $0.type == .expense && $0.category.key == category.key }
             .excludingEarlyPaidInstallments()
             .excludingStatementPayments(transactionRepo.statementPaymentDebitIds())
@@ -453,7 +452,7 @@ final class BudgetAllocationService {
         // `TransactionCellConfiguration.isSettledEarly`. They stop consuming this month's allocation
         // through `calculateUsageByCategory`, which is where the exclusion belongs; the
         // early-payment debit spends against the Credit Card category in the month it was paid.
-        return transactionRepo.fetchAllTransactions()
+        return transactionRepo.mainAccountTransactions()
             .filter { transaction in
                 transaction.category == category &&
                 transaction.budgetMonthDate == monthAnchor &&
@@ -520,8 +519,7 @@ final class BudgetAllocationService {
         else { return [] }
 
         // The same rows `usage` counts, so an amount here is always part of the category's amount.
-        let all = (scope.groupId.map { transactionRepo.fetchTransactionsForGroup(groupId: $0) }
-            ?? transactionRepo.fetchAllTransactions())
+        let all = (transactionRepo.mainAccountTransactions(in: scope))
             .filter { $0.type == .expense && categories.contains($0.category) }
         let month = all.filter { $0.budgetMonthDate == monthAnchor && $0.amount > 0 && $0.isCreditCardStatement != true }
             .excludingEarlyPaidInstallments()
@@ -581,8 +579,7 @@ final class BudgetAllocationService {
     /// transaction date: a business-day adjustment can push those into different months, and it is the
     /// allocation side this has to agree with. Change one and change both.
     func deferredCardSpending(forMonth monthAnchor: Int, in scope: LedgerScope) -> Int {
-        let all = scope.groupId.map { transactionRepo.fetchTransactionsForGroup(groupId: $0) }
-            ?? transactionRepo.fetchAllTransactions()
+        let all = transactionRepo.mainAccountTransactions(in: scope)
 
         // Only expenses, matching usage: a card refund never reduces `usedAmount`, so it must not
         // reduce what is subtracted here either.
@@ -633,8 +630,7 @@ final class BudgetAllocationService {
     ) -> BalanceCommitments {
         let anchors = (0...monthsAhead).map { reference.monthAnchor(offsetByMonths: $0) }
         let window = Set(anchors)
-        let all = scope.groupId.map { transactionRepo.fetchTransactionsForGroup(groupId: $0) }
-            ?? transactionRepo.fetchAllTransactions()
+        let all = transactionRepo.mainAccountTransactions(in: scope)
         let rows = all.excludingEarlyPaidInstallments()
 
         var usage: [Int: [String: Int]] = [:]
@@ -772,8 +768,7 @@ final class BudgetAllocationService {
         // and only `getAllocationsWithUsage` ever fills it in, one month at a time. Reading it here
         // would make every ratio 0 and the feature would report that nothing is ever spent, silently.
         // Usage comes from the transactions.
-        let allTransactions = scope.groupId.map { transactionRepo.fetchTransactionsForGroup(groupId: $0) }
-            ?? transactionRepo.fetchAllTransactions()
+        let allTransactions = transactionRepo.mainAccountTransactions(in: scope)
 
         let sampled = Set(allocatedByCategoryMonth.keys)
         let rows = allTransactions.filter {
@@ -851,7 +846,7 @@ final class BudgetAllocationService {
     /// Calculates spending by category for a given month.
     /// Only counts expense transactions.
     private func calculateUsageByCategory(forMonth monthAnchor: Int) -> [String: Int] {
-        let transactions = transactionRepo.fetchAllTransactions()
+        let transactions = transactionRepo.mainAccountTransactions()
             .excludingEarlyPaidInstallments()
             .excludingStatementPayments(transactionRepo.statementPaymentDebitIds())
             .filter { $0.budgetMonthDate == monthAnchor && $0.type == .expense }
@@ -865,7 +860,7 @@ final class BudgetAllocationService {
 
     /// Group-aware version: calculates spending by category using all group members' transactions.
     func calculateUsageByCategory(forMonth monthAnchor: Int, groupId: String) -> [String: Int] {
-        let transactions = transactionRepo.fetchTransactionsForGroup(groupId: groupId)
+        let transactions = transactionRepo.mainAccountTransactions(in: LedgerScope(groupId: groupId, localUid: nil))
             .excludingEarlyPaidInstallments()
             .excludingStatementPayments(transactionRepo.statementPaymentDebitIds())
             .filter { $0.budgetMonthDate == monthAnchor && $0.type == .expense }

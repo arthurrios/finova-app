@@ -2893,6 +2893,8 @@ class DBHelper {
         try addColumnIfNotExists(table: "CreditCards", column: "ck_record_id", definition: "TEXT")
         try addColumnIfNotExists(table: "CreditCards", column: "sync_status", definition: "TEXT DEFAULT 'pending'")
         try addColumnIfNotExists(table: "CreditCards", column: "shared_group_id", definition: "TEXT")
+        // Which account the card belongs to, by statement (`CardAccountHistory`).
+        try addColumnIfNotExists(table: "CreditCards", column: "accounts", definition: "TEXT")
 
         // Add sync columns to CreditCardStatements
         try addColumnIfNotExists(table: "CreditCardStatements", column: "ck_record_id", definition: "TEXT")
@@ -7266,6 +7268,9 @@ class DBHelper {
 
     /// Rows the last write statement on this connection changed.
     var lastChangeCount: Int { Int(sqlite3_changes(db)) }
+
+    /// Rows changed on this connection since it opened: the same number means nothing was written.
+    var totalChangeCount: Int { Int(sqlite3_total_changes(db)) }
 
     /// True when a row of `table` (live or a tombstone) already holds `uuid`.
     func uuidIsHeld(_ uuid: String, in table: String) -> Bool {

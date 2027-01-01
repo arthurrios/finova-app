@@ -78,6 +78,8 @@ struct WalletEntry: Equatable {
   /// Paid by a card in the wallet's currency (Q1 = 4A). Nil = paid from the wallet itself.
   var creditCardUuid: String? = nil
   var statementUuid: String? = nil
+  /// Set on a row of one of the wallet's cards (`WalletCardRow`): it is no row of WalletEntries.
+  var card: CardEntry? = nil
 
   /// The value in the main currency was typed by the user, so no rate replaces it.
   var hasFinalValue: Bool { kind == .income && transferUuid == nil && marketRateMicros != nil && counterAmountMinor != nil }
@@ -85,7 +87,8 @@ struct WalletEntry: Equatable {
   var signedAmount: Int { kind == .adjustment ? amountMinor : kind.sign * amountMinor }
   /// The month the entry counts in: a series row counts in the month it was scheduled for (a
   /// business-day shift can move its date into the next month), any other row in its date's month.
-  var monthAnchor: Int { series?.period ?? Date(timeIntervalSince1970: TimeInterval(date)).monthAnchor }
+  /// A card purchase counts in its budget month, like in the main account.
+  var monthAnchor: Int { card.map(\.budgetMonth) ?? series?.period ?? Date(timeIntervalSince1970: TimeInterval(date)).monthAnchor }
 }
 
 enum WalletSeriesKind: String {

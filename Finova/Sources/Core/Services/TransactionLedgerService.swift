@@ -50,6 +50,8 @@ final class TransactionLedgerService {
       let statementTxs = creditCardService.generateStatementTransactions(userId: uid)
       transactions.append(contentsOf: statementTxs)
     }
+    // A wallet's card: its purchases and statements are that wallet's (`CardAccounts`).
+    transactions = transactionRepo.keepingMainAccount(transactions)
     cachedAllTransactions = transactions
     cachedAllTransactionsTime = Date()
     return transactions

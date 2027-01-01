@@ -172,6 +172,7 @@ enum GroupPersonalCopy {
         let walletIds = uuids("Wallets", wallets)
         let entryIds = uuids("WalletEntries", entries)
         let cardIds = uuids("CreditCards", cards)
+        guard WalletService.relinkCards(Array(cards.values), wallets: walletIds, db: db) else { throw Failure.writeFailed("CreditCards") }
         let statementIds = uuids("CreditCardStatements", statements)
         var transfers: [String: String] = [:]
         func transfer(_ old: String) -> String {

@@ -416,8 +416,12 @@ struct WalletPlanRows: PlanRows {
 /// The main account's own budget and allocations.
 struct MainPlanRows: PlanRows {
   var allocations = BudgetAllocationService()
-  /// The main account's limits are one for each month: "and later" writes a year of them.
-  static let limitMonths = 12
+  /// The main account's limits are one for each month: "and later" writes them as far ahead as
+  /// repeating allocations go.
+  private static func months(from month: Int) -> [Int] {
+    let last = Date().monthAnchor(offsetByMonths: SeriesMonths.horizonMonths)
+    return Array(sequence(first: month) { BudgetsViewModel.monthAnchor($0, plusMonths: 1) }.prefix { $0 <= last })
+  }
 
   private func stored(_ category: TransactionCategory, _ month: Int) -> BudgetAllocation? {
     allocations.getAllocationsWithUsage(forMonth: month, in: .active).first { $0.category == category }
@@ -456,7 +460,7 @@ struct MainPlanRows: PlanRows {
     let budgets = BudgetRepository()
     let held = budgets.fetchBudgets().map(\.monthDate)
     let months = onwards
-      ? Set((0..<Self.limitMonths).map { BudgetsViewModel.monthAnchor(month, plusMonths: $0) } + held.filter { $0 > month })
+      ? Set([month] + Self.months(from: month) + held.filter { $0 > month })
       : [month]
     let follow = BudgetFollowsIncomeService.shared
     months.forEach { follow.optOut(month: $0) }

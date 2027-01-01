@@ -52,6 +52,8 @@ enum WalletLedger {
   /// An income or expense as a `Transaction`. Transfers, adjustments and split parts are not
   /// transactions of the wallet's own and return nil.
   static func transaction(_ e: WalletEntry) -> Transaction? {
+    // A row of the wallet's card is a transaction already.
+    if let card = e.card { return card.transaction }
     guard e.transferUuid == nil, e.splitOfTransactionId == nil,
           e.kind == .income || e.kind == .expense else { return nil }
     let type: TransactionType = e.kind == .income ? .income : .expense

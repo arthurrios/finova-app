@@ -91,9 +91,11 @@ extension WalletService {
   func planEntries(_ key: String, leavingOut: Set<String> = []) -> [WalletEntry] {
     if key == BudgetKey.total { return [] }
     if let uuid = BudgetKey.walletUuid(key) {
-      return leavingOut.contains(uuid) ? [] : entries(walletUuid: uuid).reversed()
+      guard !leavingOut.contains(uuid) else { return [] }
+      return entries(walletUuid: uuid).reversed() + cards.spending.filter { $0.walletUuid == uuid }.map(\.entry)
     }
-    let all = entries(ofCurrency: key).filter { !leavingOut.contains($0.walletUuid) }
+    let all = (entries(ofCurrency: key) + (key == mainCurrency ? cards.spending.map(\.entry) : []))
+      .filter { !leavingOut.contains($0.walletUuid) }
     let plans = ownPlans()
     guard !plans.isEmpty else { return all }
     let own = plans.wallets

@@ -118,7 +118,9 @@ struct AllWallets {
     return Balances(currencies: order.map { code in
       let list = groups[code] ?? []
       var running = 0
-      let steps = list.flatMap { service.entries(walletUuid: $0.uuid) }.sorted { $0.date < $1.date }
+      let uuids = Set(list.map(\.uuid))
+      let cards = service.cards.cash.filter { uuids.contains($0.walletUuid) }.map(\.entry)
+      let steps = (list.flatMap { service.entries(walletUuid: $0.uuid) } + cards).sorted { $0.date < $1.date }
         .map { entry -> (date: Int, total: Int) in
           running += entry.signedAmount
           return (entry.date, running)
@@ -230,7 +232,21 @@ struct AllWallets {
       limitNotInAWallet: hasLimit ? limit.notInAWallet : 0, lines: lines,
       commitments: includesPlan
         ? commitments(month, main: own, keys: keys, lines: lines, mainMonth: mainMonth) : nil,
-      deferredCardSpending: countsMain ? own.commitments?.outstandingCard ?? own.deferredCardSpending : 0)
+      deferredCardSpending: (countsMain ? own.commitments?.outstandingCard ?? own.deferredCardSpending : 0)
+        + cardsOwe(month))
+  }
+
+  /// The wallets shown, for their cards.
+  private var cardWallets: Set<String> { Set(service.wallets().map(\.uuid)).subtracting(leftOut) }
+
+  /// What the wallets' cards still owe after `month`'s balance.
+  private func cardsOwe(_ month: Int) -> Int {
+    let cards = service.cards
+    guard !cards.accounts.isEmpty else { return 0 }
+    guard month >= now.monthAnchor else { return cards.deferred(month: month, wallets: cardWallets) }
+    return BalanceCommitments(
+      anchors: [month], cardRows: cards.commitments(of: cardWallets).rows, allocations: [:], statementsDue: [:]
+    )[month]?.outstandingCard ?? 0
   }
 
   /// A plan is shown while one open account that follows it is. One that only archived wallets follow
@@ -291,7 +307,7 @@ struct AllWallets {
       : service.allocationRule(currency: BudgetKey.currency(part.key), month: month, categoryKey: category.key)
   }
 
-  /// What the plans still hold back, from every account shown. Cards are the main account's. A
+  /// What the plans still hold back and the cards still owe, from every account shown. A
   /// category with a total holds back what is left of the total, not of each part.
   private func commitments(
     _ month: Int, main own: MainMonth, keys: [String], lines: [Line], mainMonth: ((Int) -> MainMonth)?
@@ -319,7 +335,10 @@ struct AllWallets {
               monthDate: m, category: WalletBudgetHistoryService.category($0.categoryKey),
               allocatedAmount: $0.allocated, usedAmount: $0.used)
           }
-        let held = BalanceCommitments(anchors: [m], cardRows: [], allocations: [m: allocations], statementsDue: [:])[m]
+        let followers = Set(service.planWallets(BudgetKey.currency(key), month: m).map(\.uuid)).subtracting(leftOut)
+        let held = BalanceCommitments(
+          anchors: [m], cardRows: [], allocations: [m: allocations],
+          statementsDue: service.cards.commitments(of: followers).bills)[m]
         let code = service.planCurrency(key)
         guard let held, let amount = converted(held.reservedPlan, code),
               let card = converted(held.creditCardPlan, code) else { continue }
@@ -335,9 +354,17 @@ struct AllWallets {
       }
     }
     let planByMonth = plan.filter { $0.value != 0 }.sorted { $0.key < $1.key }.map { (month: $0.key, amount: $0.value) }
+    let owed = BalanceCommitments(
+      anchors: [month], cardRows: service.cards.commitments(of: cardWallets).rows, allocations: [:], statementsDue: [:])[month]
+    var settling = mine?.cardBySettlement ?? []
+    for part in owed?.cardBySettlement ?? [] {
+      if let index = settling.firstIndex(where: { $0.settles == part.settles }) { settling[index].amount += part.amount }
+      else { settling.append(part) }
+    }
+    settling.sort { ($0.settles ?? .max) < ($1.settles ?? .max) }
     return BalanceCommitments.Month(
-      outstandingCard: mine?.outstandingCard ?? 0, reservedPlan: planByMonth.reduce(0) { $0 + $1.amount },
-      planByMonth: planByMonth, cardBySettlement: mine?.cardBySettlement ?? [], creditCardPlan: creditCardPlan)
+      outstandingCard: (mine?.outstandingCard ?? 0) + (owed?.outstandingCard ?? 0), reservedPlan: planByMonth.reduce(0) { $0 + $1.amount },
+      planByMonth: planByMonth, cardBySettlement: settling, creditCardPlan: creditCardPlan)
   }
 
   // MARK: - Rows
@@ -406,6 +433,11 @@ struct AllWallets {
       } else if !leftOut.contains(wallet.uuid) {
         rows.append(.entry(entry, wallet))
       }
+    }
+    for item in service.cards.listed where !leftOut.contains(item.walletUuid) {
+      let entry = item.entry
+      guard entry.monthAnchor == month, let wallet = byUuid[entry.walletUuid], !wallet.isArchived else { continue }
+      rows.append(.entry(entry, wallet))
     }
     // A stable order inside one moment: as read (the main account first).
     return rows.enumerated()

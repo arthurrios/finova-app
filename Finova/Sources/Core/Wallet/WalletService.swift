@@ -208,6 +208,7 @@ final class WalletService {
       try requireRight(.manageWallets, groupId: owner("Wallets", uuid: uuid).groupId)
       let transfers = Set(entries(walletUuid: uuid).compactMap(\.transferUuid))
       for t in transfers { try deleteTransfer(transferUuid: t) }
+      guard releaseCards(ofWallet: uuid, isDeleted: true) else { throw WalletError.writeFailed }
       guard db.runStatement("""
         UPDATE WalletEntries SET is_deleted = 1, updated_at = ?, sync_status = 'pending'
          WHERE wallet_uuid = ? AND is_deleted = 0;
@@ -308,6 +309,7 @@ final class WalletService {
 
   func setArchived(uuid: String, _ archived: Bool) throws {
     try requireRight(.manageWallets, groupId: owner("Wallets", uuid: uuid).groupId)
+    if archived, !releaseCards(ofWallet: uuid, isDeleted: false) { throw WalletError.writeFailed }
     guard db.runStatement(
       "UPDATE Wallets SET is_archived = ?, updated_at = ?, sync_status = 'pending' WHERE uuid = ?;",
       [archived, nowEpoch, uuid]) else { throw WalletError.writeFailed }
@@ -327,7 +329,9 @@ final class WalletService {
                ELSE -amount_minor END), 0) AS total
         FROM WalletEntries WHERE wallet_uuid = ? AND is_deleted = 0 AND date <= ?;
       """, [walletUuid, cutoff]).first?["total"] as? Int ?? 0
-    return wallet.openingBalanceMinor + sum
+    let cardCash = cards.cash.filter { $0.walletUuid == walletUuid && $0.transaction.dateTimestamp <= cutoff }
+      .reduce(0) { $0 + $1.entry.signedAmount }
+    return wallet.openingBalanceMinor + sum + cardCash
   }
 
   struct CurrencyBalance: Equatable {

@@ -43,6 +43,7 @@ enum SyncFieldClocks {
     static let lateFields: [String: Set<String>] = [
         "group_members": ["photo", "access", "place", "family_notes", "family_share"],
         "groups": ["part_view", "family_visibility"], "transactions": ["family_transfer"],
+        "credit_cards": ["accounts"],
     ]
 
     /// Wire name of a local column.
@@ -69,7 +70,7 @@ enum SyncFieldClocks {
         ]),
         SyncedTable(wire: "credit_cards", local: "CreditCards", columns: [
             "name", "last_four_digits", "card_brand", "closing_day", "due_day", "credit_limit",
-            "card_color", "is_default", "created_at", "is_deleted",
+            "card_color", "is_default", "created_at", "accounts", "is_deleted",
         ]),
         SyncedTable(wire: "credit_card_statements", local: "CreditCardStatements", columns: [
             "credit_card_uuid", "closing_date", "due_date", "is_paid", "paid_date", "paid_amount",

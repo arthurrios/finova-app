@@ -97,7 +97,7 @@ enum GroupPersonalMerge {
     /// Columns that name another row. A linked personal row keeps its own.
     private static let linkColumns: Set<String> = Set(DBHelper.uuidFKRules.flatMap { [$0.intCol, $0.uuidCol] })
         .union(["wallet_uuid", "transfer_uuid", "wallet_transfer_uuid", "series_uuid", "split_of_tx_id",
-                "split_of_tx_uuid", "statement_uuid", "credit_card_uuid", "credit_card_id"])
+                "split_of_tx_uuid", "accounts", "statement_uuid", "credit_card_uuid", "credit_card_id"])
 
     private static let notCopied: Set<String> = ["id", "uuid", "shared_group_id", "user_id", "created_by_uid",
                                                   "sync_status", "import_batch_uuid", "family_transfer"]
@@ -231,6 +231,7 @@ enum GroupPersonalMerge {
         let walletIds = uuids("Wallets", wallets)
         let entryIds = uuids("WalletEntries", entries)
         let cardIds = uuids("CreditCards", cards)
+        guard WalletService.relinkCards(Array(cards.added.values), wallets: walletIds, db: db) else { throw Failure.writeFailed("CreditCards") }
         let statementIds = uuids("CreditCardStatements", statements)
         // A transfer whose side is already in personal keeps that side's transfer id.
         var transfers: [String: String] = [:]

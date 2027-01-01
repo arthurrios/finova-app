@@ -303,7 +303,9 @@ final class BudgetAllocationDetailsViewModel {
         // should never appear in the per-category list. Exclude them explicitly
         // (fetchTransactions also hides them, but we defend against any path that
         // reintroduces a parent — e.g. the installment edit flow).
-        let transactions = transactionRepository.fetchTransactions()
+        var transactions = transactionRepository.fetchTransactions()
+        // The main account's category: a purchase on a wallet's card is in that wallet's.
+        if let main = transactionRepository as? TransactionRepository { transactions = main.keepingMainAccount(transactions) }
 
         return transactions.filter { transaction in
             let isParentTemplate =

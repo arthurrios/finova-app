@@ -692,34 +692,57 @@ class CreditCardService {
                 let charged = charges[stmt.id!]?.charged ?? 0
                 guard charged > 0 else { continue }
 
-                let title = String(format: "creditCard.statement.title".localized, card.name)
-                let dueTimestamp = Int(stmt.dueDate.timeIntervalSince1970)
-
-                let data = UITransactionData(
-                    id: -(stmt.id! * 1000 + (card.id ?? 0)),
-                    title: title,
-                    amount: charged,
-                    dateTimestamp: dueTimestamp,
-                    budgetMonthDate: stmt.closingDate.monthAnchor,
-                    isRecurring: false,
-                    hasInstallments: false,
-                    parentTransactionId: nil,
-                    installmentNumber: nil,
-                    totalInstallments: realCount,
-                    originalAmount: charged,
-                    creditCardId: card.id,
-                    statementId: stmt.id,
-                    isCreditCardStatement: true,
-                    category: .creditCard,
-                    type: .expense
-                )
-
-                let tx = Transaction(data: data)
-                statementTransactions.append(tx)
+                statementTransactions.append(Self.statementRow(
+                    stmt, id: stmt.id!, cardId: card.id ?? 0, cardName: card.name, charged: charged, count: realCount))
             }
         }
 
         return statementTransactions
+    }
+
+    /// The statement rows of one card, from rows already read. Writes nothing. Same rows and sums as
+    /// `generateStatementTransactions(userId:)`.
+    static func statementRows(
+        cardId: Int, name: String, statements: [CreditCardStatement], transactions: [Transaction], settled: Set<Int>
+    ) -> [Transaction] {
+        let rows = Dictionary(grouping: transactions.filter {
+            $0.creditCardId != nil && $0.isCreditCardStatement != true
+                && !($0.hasInstallments == true && $0.parentTransactionId == nil)
+                && !($0.isRecurring == true && $0.parentTransactionId == nil)
+                && !($0.id.map(settled.contains) ?? false)
+        }, by: { $0.statementId ?? -1 })
+        let charges = statementCharges(statements) { statement in
+            (rows[statement.id ?? -1] ?? []).reduce(0) { $1.type == .income ? $0 - $1.amount : $0 + $1.amount }
+        }
+        return statements.compactMap { statement in
+            guard let id = statement.id, let count = rows[id]?.count, let charged = charges[id]?.charged, charged > 0
+            else { return nil }
+            return statementRow(statement, id: id, cardId: cardId, cardName: name, charged: charged, count: count)
+        }
+    }
+
+    /// The row a statement is in the list and the balance, on its due day.
+    private static func statementRow(
+        _ statement: CreditCardStatement, id: Int, cardId: Int, cardName: String, charged: Int, count: Int
+    ) -> Transaction {
+        Transaction(data: UITransactionData(
+            id: -(id * 1000 + cardId),
+            title: String(format: "creditCard.statement.title".localized, cardName),
+            amount: charged,
+            dateTimestamp: Int(statement.dueDate.timeIntervalSince1970),
+            budgetMonthDate: statement.closingDate.monthAnchor,
+            isRecurring: false,
+            hasInstallments: false,
+            parentTransactionId: nil,
+            installmentNumber: nil,
+            totalInstallments: count,
+            originalAmount: charged,
+            creditCardId: cardId,
+            statementId: id,
+            isCreditCardStatement: true,
+            category: .creditCard,
+            type: .expense
+        ))
     }
 
     /// What each of one card's statements charges once credit left over from its earlier statements
@@ -2067,29 +2090,8 @@ class CreditCardService {
             let charged = charges[stmtId]?.charged ?? 0
             guard charged > 0 else { continue }
 
-            let title = String(format: "creditCard.statement.title".localized, card.name)
-            let dueTimestamp = Int(stmt.dueDate.timeIntervalSince1970)
-
-            let data = UITransactionData(
-                id: -(stmtId * 1000 + cardId),
-                title: title,
-                amount: charged,
-                dateTimestamp: dueTimestamp,
-                budgetMonthDate: stmt.closingDate.monthAnchor,
-                isRecurring: false,
-                hasInstallments: false,
-                parentTransactionId: nil,
-                installmentNumber: nil,
-                totalInstallments: realCount,
-                originalAmount: charged,
-                creditCardId: cardId,
-                statementId: stmtId,
-                isCreditCardStatement: true,
-                category: .creditCard,
-                type: .expense
-            )
-
-            statementTransactions.append(Transaction(data: data))
+            statementTransactions.append(Self.statementRow(
+                stmt, id: stmtId, cardId: cardId, cardName: card.name, charged: charged, count: realCount))
         }
 
         return statementTransactions

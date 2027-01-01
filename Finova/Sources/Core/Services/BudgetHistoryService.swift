@@ -80,7 +80,7 @@ final class BudgetHistoryService: BudgetHistoryReading {
 
         let allocations = scopedAllocations.filter { window.contains($0.monthDate) }
 
-        let transactions = transactionRepo.fetchAllTransactions()
+        let transactions = transactionRepo.mainAccountTransactions()
         let expenses = transactions.filter {
             $0.type == .expense && window.contains($0.budgetMonthDate)
         }
@@ -105,7 +105,7 @@ final class BudgetHistoryService: BudgetHistoryReading {
     }
 
     func expenses(in scope: LedgerScope) -> [Transaction] {
-        let expenses = transactionRepo.fetchAllTransactions().filter { $0.type == .expense }
+        let expenses = transactionRepo.mainAccountTransactions().filter { $0.type == .expense }
         return expenses.isEmpty
             ? [] : expenses.excludingEarlyPaidInstallments()
                 .excludingStatementPayments(transactionRepo.statementPaymentDebitIds())
@@ -161,7 +161,7 @@ final class BudgetHistoryService: BudgetHistoryReading {
         let months = ledger.calculateMonthlyData(for: range, referenceDate: reference)
 
         // By date, like `usedValue`: what leaves "used" must be what is added to "in investments".
-        let invested = transactionRepo.fetchAllTransactions()
+        let invested = transactionRepo.mainAccountTransactions()
             .filter { $0.type == .expense && $0.category == .investments && $0.isCreditCardStatement != true }
             .excludingEarlyPaidInstallments()
             .excludingStatementPayments(transactionRepo.statementPaymentDebitIds())

@@ -107,8 +107,7 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
 
     // MARK: - Months ahead
 
-    /// The next months, from the same figures the wallet's budget card shows for them. Wallets have no
-    /// cards, so nothing is deferred and no statement falls due. The balance is every wallet of the
+    /// The next months, from the same figures the wallet's budget card shows for them. The balance is every wallet of the
     /// currency at the month's last second, future-dated entries included.
     func forecast(in scope: LedgerScope, asOf reference: Date = Date()) -> BudgetForecast {
         let commitments = commitments(
@@ -132,8 +131,11 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
                 totalUsedInUnallocatedCategories: outside.reduce(0) { $0 + $1.spentAmount })
             return BudgetForecastMonth(
                 monthAnchor: anchor, allocations: allocations, summary: summary,
-                unallocatedSpending: outside, closingBalance: closingBalance(month: anchor), deferredCardSpending: 0,
-                statementsDue: 0, reservedPlan: commitments[anchor]?.reservedPlan)
+                unallocatedSpending: outside, closingBalance: closingBalance(month: anchor),
+                deferredCardSpending: commitments[anchor]?.outstandingCard ?? 0,
+                statementsDue: wallets.cards.commitments(
+                    of: Set(wallets.planWallets(currency, month: anchor, includeArchived: true).map(\.uuid))).bills[anchor] ?? 0,
+                reservedPlan: commitments[anchor]?.reservedPlan)
         }
         return BudgetForecast(months: months)
     }
@@ -151,7 +153,7 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
 
     /// What the currency's plan takes off its balance, for every month from the current one through
     /// `last`: like the main account, a month ahead carries the plans of the months before it.
-    /// Wallets have no cards. No entry for a closed month.
+    /// The wallets' own cards count as in the main account. No entry for a closed month.
     func commitments(through last: Int, asOf reference: Date = Date()) -> BalanceCommitments {
         let current = reference.monthAnchor
         guard last >= current else { return .none }
@@ -163,7 +165,11 @@ final class WalletBudgetHistoryService: BudgetHistoryReading {
                     usedAmount: $0.used)
             })
         })
-        return BalanceCommitments(anchors: anchors, cardRows: [], allocations: allocations, statementsDue: [:])
+        let followers = Set(wallets.planWallets(currency, month: current, includeArchived: true).map(\.uuid))
+            .subtracting(leavingOut)
+        let cards = wallets.cards.commitments(of: followers)
+        return BalanceCommitments(
+            anchors: anchors, cardRows: cards.rows, allocations: allocations, statementsDue: cards.bills)
     }
 
     /// Used / allocated per category over the closed months before `month`, by category key: what

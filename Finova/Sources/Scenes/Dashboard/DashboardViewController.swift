@@ -64,7 +64,7 @@ final class DashboardViewController: UIViewController {
         let parents = viewModel.transactionRepo.fetchParentInstallmentTransactions()
             .filter { $0.parentTransactionId == nil }
         return MonthList.listed(
-            rows + statementTxs,
+            viewModel.transactionRepo.keepingMainAccount(rows + statementTxs),
             installmentParents: parents,
             paymentCreditIds: DBHelper.shared.statementPaymentCreditIds())
     }
