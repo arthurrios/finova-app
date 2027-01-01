@@ -567,6 +567,9 @@ class RoomSyncStore(
     // Send
 
     override fun dirtyChanges(): List<SyncChange> {
+        if (firstPullDone && !bridge) space.groupId?.let { id ->
+            database.runInTransaction { com.arthurrios.finova.data.db.GroupAllocationLinks.relink(db, id) }
+        }
         stampRowsWithoutClocks()
         val filter = clockFilter
         val dirty: Map<SyncRowKey, Set<String>> = if (bridge) bridgeMarks.unsent(filter) else {

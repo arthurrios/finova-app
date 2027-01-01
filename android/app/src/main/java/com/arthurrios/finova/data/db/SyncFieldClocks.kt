@@ -32,7 +32,11 @@ object SyncFieldClocks {
      * the cloud's value is taken and no phone sends its own emptiness. Without this, two people who
      * only updated erased each other's photo.
      */
-    val lateFields: Map<String, Set<String>> = mapOf("group_members" to setOf("photo"))
+    val lateFields: Map<String, Set<String>> = mapOf(
+        "group_members" to setOf("photo", "access", "place", "family_notes", "family_share"),
+        "groups" to setOf("part_view", "family_visibility"),
+        "transactions" to setOf("family_transfer"),
+    )
 
     /** [values] without the late fields this phone never heard of. */
     fun withoutUnknownLateFields(table: String, values: Map<String, SyncValue>, clocks: Map<String, HybridLogicalClock>): Map<String, SyncValue> {
@@ -54,7 +58,7 @@ object SyncFieldClocks {
                 "is_early_payment", "is_cancellation_refund", "is_statement_payment", "business_day_rule",
                 "unadjusted_date", "series_period", "repeat_rule", "fx_currency", "fx_amount", "fx_rate_micros", "fx_rate_date",
                 "fx_locked_at", "fx_entry_rate_micros", "fx_entry_rate_date", "fx_is_received", "fx_rate_source",
-                "fx_fee_bps", "fx_spread_micros", "wallet_transfer_uuid",
+                "fx_fee_bps", "fx_spread_micros", "wallet_transfer_uuid", "family_transfer",
             ) + mapOf(
                 "budget_month" to "budget_month_date",
                 "credit_card_id" to "credit_card_uuid",
@@ -140,7 +144,7 @@ object SyncFieldClocks {
         // (`SyncSpace.includes`). The same wire fields as iOS `SyncFieldClocks.swift`.
         Table(
             SyncSpace.GROUPS_TABLE, "FamilyGroups",
-            same("name", "currency", "owner_uid", "created_at", "balance_offset", "moved_to", "notice_key") +
+            same("name", "currency", "owner_uid", "created_at", "balance_offset", "moved_to", "notice_key", "part_view", "family_visibility", "also_in") +
                 mapOf("is_deleted" to DELETED_FIELD),
         ),
         Table(
@@ -148,6 +152,7 @@ object SyncFieldClocks {
             same(
                 "uid", "name", "role", "permissions", "publishes", "device_ids", "cloud_id", "is_removed",
                 "joined_at", "move_account", "moved_for", "push_tokens", "device_keys", "photo",
+                "access", "place", "family_notes", "family_share",
             ) + mapOf("is_deleted" to DELETED_FIELD),
         ),
     )

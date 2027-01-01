@@ -328,8 +328,9 @@ class RoomGroupLocalSpace(
         rows("SELECT key FROM SyncState WHERE substr(key, 1, ?) = ? ORDER BY key", prefix.length, prefix).mapNotNull { it["key"] as? String }
 
     companion object {
-        private val GROUP_TEXT = setOf(GroupWire.NOTICE_KEY, GroupWire.MOVED_TO)
-        private val MEMBER_TEXT = setOf(GroupWire.PUSH_TOKENS, GroupWire.DEVICE_KEYS, GroupWire.MOVED_FOR, GroupWire.PHOTO)
+        private val GROUP_TEXT = setOf(GroupWire.NOTICE_KEY, GroupWire.MOVED_TO, GroupWire.ALSO_IN, GroupWire.PART_VIEW, GroupWire.VISIBILITY)
+        private val MEMBER_TEXT = setOf(GroupWire.PUSH_TOKENS, GroupWire.DEVICE_KEYS, GroupWire.MOVED_FOR, GroupWire.PHOTO,
+            GroupWire.ACCESS, GroupWire.PLACE, GroupWire.NOTES, GroupWire.SHARE)
 
         /** The app: the account's Room database, and a group sync store per space. */
         fun forDatabase(database: FinovaDatabase, deviceId: String, backup: (String) -> Unit = {}) = RoomGroupLocalSpace(

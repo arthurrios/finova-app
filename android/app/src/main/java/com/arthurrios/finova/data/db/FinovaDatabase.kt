@@ -31,6 +31,7 @@ import java.security.MessageDigest
  * Version 13 adds `transactions.repeat_rule` (`Migration12To13`): how a series repeats.
  * Version 14 adds the same column to both allocation tables (`Migration13To14`).
  * Version 15 adds `FamilyGroupMembers.photo`, the members' profile photos (`Migration14To15`).
+ * Version 16 adds what each person of a group sees, and money between Personal and a group (`Migration15To16`).
  */
 @Database(
     entities = [
@@ -80,12 +81,12 @@ abstract class FinovaDatabase : RoomDatabase() {
 
     companion object {
         /** The schema version. A backup made by a newer schema is refused (BackupService.validate). */
-        const val VERSION = 15
+        const val VERSION = 16
 
         fun open(context: Context, uid: String): FinovaDatabase {
             val deviceId = SyncDeviceId.current(context.applicationContext)
             return Room.databaseBuilder(context.applicationContext, FinovaDatabase::class.java, fileName(uid))
-                .addMigrations(Migration8To9(uid), Migration9To10(uid), Migration10To11, Migration11To12(uid), Migration12To13, Migration13To14, Migration14To15)
+                .addMigrations(Migration8To9(uid), Migration9To10(uid), Migration10To11, Migration11To12(uid), Migration12To13, Migration13To14, Migration14To15, Migration15To16)
                 .addCallback(syncClocks(deviceId))
                 .build()
                 .also { it.accountId = uid }

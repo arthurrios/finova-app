@@ -29,6 +29,12 @@ data class FamilyGroupEntity(
     @ColumnInfo(name = "moved_to") val movedTo: String? = null,
     /** The group's notice key: 32 random bytes, base64. Owner only (`GroupNoticeData.ensureNoticeKey`). */
     @ColumnInfo(name = "notice_key") val noticeKey: String? = null,
+    /** Only in a limited person's own space: what the owner's phone worked out for them (`FamilyPartView` JSON). */
+    @ColumnInfo(name = "part_view") val partView: String? = null,
+    /** The owner's "who sees this" choices, JSON. Never in a limited person's space. */
+    @ColumnInfo(name = "family_visibility") val familyVisibility: String? = null,
+    /** An iCloud group that is also kept in Google Drive: the Drive place, never the key. */
+    @ColumnInfo(name = "also_in") val alsoIn: String? = null,
 )
 
 @Entity(tableName = "FamilyGroupMembers", indices = [Index(value = ["shared_group_id"], name = "idx_family_group_members_group")])
@@ -59,4 +65,12 @@ data class FamilyGroupMemberEntity(
     @ColumnInfo(name = "device_keys") val deviceKeys: String? = null,
     /** The member's small profile photo, JPEG as base64 (version 15, `GroupMemberPhotos`). */
     val photo: String? = null,
+    /** What this person sees and may do (`FamilyAccess` JSON). Null: everything, as before. */
+    val access: String? = null,
+    /** This person's own space (`FamilyPlace` JSON). */
+    val place: String? = null,
+    /** Money asked for and answers to waiting transfers (`FamilyNotes` JSON), written by the member. */
+    @ColumnInfo(name = "family_notes") val familyNotes: String? = null,
+    /** What an adult with their own money shows the owner, JSON. */
+    @ColumnInfo(name = "family_share") val familyShare: String? = null,
 )

@@ -35,6 +35,22 @@ object GroupWire {
     const val DEVICE_KEYS = "device_keys"
     /** The member's small profile photo, JPEG as base64 (`GroupMemberPhotos`). */
     const val PHOTO = "photo"
+    /** An iCloud group's copy in Google Drive (iOS `GroupDriveCopy`): the place, never the key. */
+    const val ALSO_IN = "also_in"
+    /** What a member sees and may do (`FamilyAccess` JSON). The owner writes it. */
+    const val ACCESS = "access"
+    /** A limited member's own space (`FamilyPlace` JSON). The owner writes it. */
+    const val PLACE = "place"
+    /** Only in a limited member's own space: what the owner's phone worked out for them. */
+    const val PART_VIEW = "part_view"
+    /** The owner's "who sees this" choices. Never in a limited member's space. */
+    const val VISIBILITY = "family_visibility"
+    /** Money a member asked for, and answers to waiting transfers. The member writes it. */
+    const val NOTES = "family_notes"
+    /** What an adult with their own money shows the owner. */
+    const val SHARE = "family_share"
+    /** On both rows of money between a group and a person (`FamilyTransferLink` JSON). */
+    const val TRANSFER = "family_transfer"
 
     /**
      * Fields that decide where a member's alerts go and which phone may ask for them. The cloud must
@@ -43,7 +59,7 @@ object GroupWire {
     val ADDRESS_FIELDS: Set<String> = setOf(PUSH_TOKENS, DEVICE_KEYS)
 
     /** Fields of a member's own row that the member may change themself. */
-    val SELF_EDITABLE: Set<String> = setOf("name", PUBLISHES, DEVICE_IDS, MOVE_ACCOUNT, MOVED_FOR, PUSH_TOKENS, DEVICE_KEYS, PHOTO)
+    val SELF_EDITABLE: Set<String> = setOf("name", PUBLISHES, DEVICE_IDS, MOVE_ACCOUNT, MOVED_FOR, PUSH_TOKENS, DEVICE_KEYS, PHOTO, NOTES)
 
     fun memberRowUuid(groupId: String, uid: String): String = DeterministicIdentity.v5("groupmember|$groupId|$uid")
 

@@ -59,6 +59,7 @@ class AllocationRepository(
     suspend fun materializeAll(today: LocalDate = LocalDate.now()) = if (space.isGroup && !(space.mayGenerateRows &&
             space.allows(com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS)))) Unit
     else db.withTransaction {
+        g?.let { com.arthurrios.finova.data.db.GroupAllocationLinks.relink(db.openHelper.writableDatabase, it) }
         val rows = dao.getAll(g).map { it.toModel() }
         val missing = Allocations.seriesParents(rows).flatMap { Allocations.missingSeriesMonths(rows, it.id, null, YearMonth.from(today)) }
         if (missing.isNotEmpty()) insertMade(missing)

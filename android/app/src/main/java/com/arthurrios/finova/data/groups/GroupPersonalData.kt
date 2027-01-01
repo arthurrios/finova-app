@@ -115,7 +115,7 @@ private val linkColumns = idLinks.map { it.second }.toSet() +
     setOf("wallet_uuid", "transfer_uuid", "wallet_transfer_uuid", "series_uuid", "credit_card_uuid", "statement_uuid")
 
 /** Never copied as they are: each copy gets its own. */
-private val ownColumns = setOf("id", "uuid", "shared_group_id", "created_by_uid", "sync_status")
+private val ownColumns = setOf("id", "uuid", "shared_group_id", "created_by_uid", "sync_status", "family_transfer")
 
 /** Same month (and category or currency) in the other space: that space keeps its own row. */
 private val sameSlot = mapOf(
