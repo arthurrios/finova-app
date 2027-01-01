@@ -56,7 +56,7 @@ final class FamilyDashboardViewController: UIViewController {
         dashboard.monthCarousel.delegate = self
         selector.configure(months: months.map(Self.name), selectedIndex: selected)
         UIView.performWithoutAnimation { dashboard.hideShimmerViewsAndShowOriginals() }
-        store.onChange = { [weak self] in self?.reload() }
+        store.observe(self) { [weak self] in self?.reload() }
         reload()
     }
 
@@ -140,7 +140,8 @@ final class FamilyDashboardViewController: UIViewController {
         var budget = model
         if !person.seesEverything { (budget.finalBalance, budget.currentBalance) = (nil, nil) }
         cell.monthDataProvider = { _ in budget }
-        cell.onAllocationTapped = { [weak self] in self?.openWhoSees(.allocation($0.category.key)) }
+        cell.onAllocationTapped = { [weak self] in self?.openDetails($0.category.key, month: month) }
+        cell.onMemberRowTapped = { [weak self] in self?.openDetails($0, month: month) }
         cell.onBudgetsConfigTapped = { [weak self] _ in self?.sayNotConnected() }
         cell.onDefineBudgetTapped = { [weak self] _ in self?.sayNotConnected() }
         cell.onManageTagsTapped = { [weak self] in self?.sayNotConnected() }
@@ -153,7 +154,7 @@ final class FamilyDashboardViewController: UIViewController {
         card.balanceSource = FamilyDayBalances(days: numbers.dayBalances)
         card.memberKind = person.seesEverything ? nil : numbers.kind
         card.refresh(with: model)
-        cell.updateTransactions(view.entries.map(transaction))
+        cell.updateTransactions(view.entries.map { Self.transaction($0, in: store) })
         if showsAllocations, !face.isEmpty {
             cell.restoreBudgetViewState(allocations: face.allocations, summary: face.summary)
         }
@@ -185,7 +186,7 @@ final class FamilyDashboardViewController: UIViewController {
     }
 
     /// The list's own row type. Its id is the place of the expense in the made-up ledger.
-    private func transaction(_ entry: FamilyEntry) -> Transaction {
+    static func transaction(_ entry: FamilyEntry, in store: FamilyStore) -> Transaction {
         Transaction(data: UITransactionData(
             id: store.ledger.entries.firstIndex { $0.id == entry.id }, title: entry.title, amount: entry.amount,
             dateTimestamp: Int(entry.date.timeIntervalSince1970), budgetMonthDate: entry.date.monthAnchor,
@@ -195,7 +196,7 @@ final class FamilyDashboardViewController: UIViewController {
             type: entry.isIncome ? .income : .expense))
     }
 
-    private func entry(_ transaction: Transaction) -> FamilyEntry? {
+    static func entry(_ transaction: Transaction, in store: FamilyStore) -> FamilyEntry? {
         transaction.id.flatMap { store.ledger.entries.indices.contains($0) ? store.ledger.entries[$0] : nil }
     }
 
@@ -206,10 +207,30 @@ final class FamilyDashboardViewController: UIViewController {
         present(GroupsUI.sheet(FamilyWhoSeesViewController(store: store, item: item)), animated: true)
     }
 
-    private func say(_ title: String, _ message: String) {
+    /// The app's allocation details, with what this person may see of them.
+    private func openDetails(_ key: String, month: Date) {
+        guard let details = FamilyAllocationDetailsViewController(store: store, personId: personId, key: key, month: month) else { return }
+        if let navigationController {
+            navigationController.pushViewController(details, animated: true)
+        } else {
+            present(details, animated: true)
+        }
+    }
+
+    /// The dashboard as the app opens it: full screen, and its details slide in from the side.
+    static func screen(store: FamilyStore, personId: String) -> UIViewController {
+        let navigation = UINavigationController(rootViewController: FamilyDashboardViewController(store: store, personId: personId))
+        navigation.setNavigationBarHidden(true, animated: false)
+        navigation.modalPresentationStyle = .fullScreen
+        return navigation
+    }
+
+    private func say(_ title: String, _ message: String) { Self.say(title, message, on: self) }
+
+    static func say(_ title: String, _ message: String, on screen: UIViewController) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "alert.ok".localized, style: .default))
-        present(alert, animated: true)
+        screen.present(alert, animated: true)
     }
 
     private func sayNotConnected() { say("family.preview.title".localized, "family.preview.footer".localized) }
@@ -315,7 +336,7 @@ extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDeleg
         let cell = tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath)
         cell.selectionStyle = .none
         guard let cell = cell as? TransactionCell, let person,
-              let entry = entry(rows(tableView)[indexPath.row]) else { return cell }
+              let entry = Self.entry(rows(tableView)[indexPath.row], in: store) else { return cell }
         let canDelete = FamilyAccessRules.canEdit(entry, person: person)
         cell.configure(with: Self.configuration(entry, author: store.plan.person(entry.authorId), canDelete: canDelete))
         cell.onDelete = !canDelete ? nil : { [weak self] completion in
@@ -340,16 +361,18 @@ extension FamilyDashboardViewController: UITableViewDataSource, UITableViewDeleg
             creditCardId: nil)
         configuration.showsFullDate = false
         configuration.canDelete = canDelete
-        configuration.face = author.map {
-            GroupFace(name: $0.name, initials: GroupText.initials($0.name), isFormer: false,
-                      photo: FamilyPreview.photo($0.photoName))
-        }
+        configuration.face = author.map(face)
         return configuration
+    }
+
+    static func face(_ person: FamilyPerson) -> GroupFace {
+        GroupFace(name: person.name, initials: GroupText.initials(person.name), isFormer: false,
+                  photo: FamilyPreview.photo(person.photoName))
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        if let entry = entry(rows(tableView)[indexPath.row]) { openWhoSees(.transaction(entry.id)) }
+        if let entry = Self.entry(rows(tableView)[indexPath.row], in: store) { openWhoSees(.transaction(entry.id)) }
     }
 }
 
@@ -411,7 +434,7 @@ final class FamilyPreviewMenuViewController: UITableViewController {
             // The group opens with what was just chosen.
             setup.onFinish = { [weak setup, weak menu] plan in
                 setup?.dismiss(animated: true) {
-                    menu?.present(FamilyDashboardViewController(store: FamilyPreview.open(plan), personId: plan.owner.id), animated: true)
+                    menu?.present(FamilyDashboardViewController.screen(store: FamilyPreview.open(plan), personId: plan.owner.id), animated: true)
                 }
             }
             menu.present(GroupsUI.sheet(setup), animated: true)
@@ -421,7 +444,7 @@ final class FamilyPreviewMenuViewController: UITableViewController {
         }),
     ] + store.plan.people.map { person in
         ("family.preview.dashboard".localized(person.firstName), { menu in
-            menu.present(FamilyDashboardViewController(store: menu.store, personId: person.id), animated: true)
+            menu.present(FamilyDashboardViewController.screen(store: menu.store, personId: person.id), animated: true)
         })
     }
 

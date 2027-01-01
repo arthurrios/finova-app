@@ -23,6 +23,37 @@ enum AllocationDetailsMode {
     case unallocated(UnallocatedCategorySpending)
 }
 
+/// What the details screen shows for a family member instead of the active ledger's own rows.
+struct AllocationDetailsFace {
+    enum Summary: Equatable {
+        case group, ownLimit
+        /// The ring and "About 60% used". No amount.
+        case percent(Int)
+        /// Only what this person spent.
+        case spent
+
+        var showsAmounts: Bool { self == .group || self == .ownLimit }
+    }
+
+    /// One person's limit inside the allocation, or the rest that everyone else shares (no face).
+    struct Part {
+        let name: String
+        let face: GroupFace?
+        let limit: Int
+        let used: Int
+        var left: Int { limit - used }
+    }
+
+    var summary = Summary.group
+    var parts: [Part] = []
+    /// Shows "Who sees this" under the parts.
+    var managesAccess = false
+    /// Edit and Delete at the bottom.
+    var showsActions = true
+    var transactions: [Transaction] = []
+    var row: (Transaction) -> TransactionCellConfiguration
+}
+
 final class BudgetAllocationDetailsViewModel {
 
     // MARK: - Properties
@@ -32,6 +63,8 @@ final class BudgetAllocationDetailsViewModel {
     private let allocationService: BudgetAllocationService
     private(set) var allocation: BudgetAllocation?
     private(set) var unallocatedSpending: UnallocatedCategorySpending?
+    /// Set for a family member's screen: the rows then come from here, never from the repository.
+    var face: AllocationDetailsFace?
     let mode: AllocationDetailsMode
     /// The ledger this detail screen belongs to. Defaults to the context the user was last in,
     /// which is the one they navigated from; callers that know better should pass it explicitly.
@@ -220,6 +253,7 @@ final class BudgetAllocationDetailsViewModel {
         if isUnallocatedMode {
             return "allocation.details.unallocated.warning".localized
         }
+        if let face, !face.summary.showsAmounts { return nil }
         guard status == .overBudget else { return nil }
         let overAmount = abs(remainingAmount)
         return String(
@@ -256,6 +290,7 @@ final class BudgetAllocationDetailsViewModel {
     // MARK: - Transactions
 
     func getFilteredTransactions() -> [Transaction] {
+        if let face { return face.transactions }
         // Installment/recurring parent templates are zero-amount group rows that
         // should never appear in the per-category list. Exclude them explicitly
         // (fetchTransactions also hides them, but we defend against any path that

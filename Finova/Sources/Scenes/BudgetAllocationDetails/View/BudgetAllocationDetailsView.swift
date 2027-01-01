@@ -15,6 +15,12 @@ protocol BudgetAllocationDetailsViewDelegate: AnyObject {
     func didTapTransaction(_ transaction: Transaction)
     func didRequestDeleteTransaction(_ transaction: Transaction, completion: @escaping (Bool) -> Void)
     func didTapHistory()
+    /// Family groups: "Who sees this" under the people.
+    func didTapWhoSees()
+}
+
+extension BudgetAllocationDetailsViewDelegate {
+    func didTapWhoSees() {}
 }
 
 final class BudgetAllocationDetailsView: UIView {
@@ -147,9 +153,20 @@ final class BudgetAllocationDetailsView: UIView {
         return stack
     }()
 
+    private var allocatedTitleLabel: UILabel!
     private var allocatedValueLabel: UILabel!
     private var usedValueLabel: UILabel!
     private var remainingValueLabel: UILabel!
+
+    /// Instead of the amounts, for a family member who may not see them.
+    private lazy var memberNoteLabel: UILabel = {
+        let label = UILabel()
+        label.font = Fonts.textSMBold.font
+        label.textColor = Colors.gray700
+        label.numberOfLines = 0
+        label.isHidden = true
+        return label
+    }()
 
     private lazy var recurringBadge: UIView = {
         let view = UIView()
@@ -230,6 +247,16 @@ final class BudgetAllocationDetailsView: UIView {
         label.numberOfLines = 0
         return label
     }()
+
+    // MARK: - People Section
+
+    /// Family groups: how the allocation is divided between people. No height when there is nothing to show.
+    private lazy var peopleView: AllocationPeopleView = {
+        let view = AllocationPeopleView()
+        view.onManageTap = { [weak self] in self?.delegate?.didTapWhoSees() }
+        return view
+    }()
+    private lazy var peopleTopConstraint = peopleView.topAnchor.constraint(equalTo: summaryContentView.bottomAnchor)
 
     // MARK: - History Section
 
@@ -397,9 +424,11 @@ final class BudgetAllocationDetailsView: UIView {
         remainingValueLabel?.textColor =
             (!hidden && viewModel.status == .overBudget) ? Colors.mainRed : Colors.gray700
 
+        applyFace(viewModel.face)
+
         // The ring shows a spent amount in unallocated mode, a percentage otherwise. A percentage
         // is not a monetary value, so it stays visible.
-        if viewModel.isUnallocatedMode {
+        if viewModel.isUnallocatedMode || viewModel.face?.summary == .spent {
             circularProgressView.configureForUnallocated(
                 spentAmount: viewModel.usedAmount, currencyCode: viewModel.walletCurrency)
         } else {
@@ -416,6 +445,24 @@ final class BudgetAllocationDetailsView: UIView {
                 ? "allocation.details.warning.hidden".localized
                 : warningMessage
         }
+    }
+
+    /// Family groups: what this person's summary and people section say. Nil is the usual screen.
+    private func applyFace(_ face: AllocationDetailsFace?) {
+        let summary = face?.summary ?? .group
+        allocatedTitleLabel.text =
+            (summary == .ownLimit ? "family.card.limit" : "allocation.details.summary.allocated").localized
+        for label in [allocatedValueLabel, usedValueLabel, remainingValueLabel] {
+            label?.superview?.isHidden = !summary.showsAmounts
+        }
+        switch summary {
+        case .group, .ownLimit: memberNoteLabel.text = nil
+        case .percent(let percent): memberNoteLabel.text = "family.progress.about".localized(percent)
+        case .spent: memberNoteLabel.text = "family.card.spent".localized
+        }
+        memberNoteLabel.isHidden = summary.showsAmounts
+        peopleView.configure(parts: face?.parts ?? [], managesAccess: face?.managesAccess ?? false)
+        peopleTopConstraint.constant = peopleView.isHidden ? 0 : Metrics.spacing6
     }
 
     private func applyValueVisibility() {
@@ -449,6 +496,7 @@ final class BudgetAllocationDetailsView: UIView {
         setupSummaryContent()
 
         // History section
+        contentView.addSubview(peopleView)
         contentView.addSubview(historyPreviewView)
 
         // Transactions section
@@ -498,6 +546,7 @@ final class BudgetAllocationDetailsView: UIView {
         recurringBadge.addSubview(recurringBadgeStackView)
         recurringBadgeStackView.addArrangedSubview(recurringIcon)
         recurringBadgeStackView.addArrangedSubview(recurringLabel)
+        detailsStackView.addArrangedSubview(memberNoteLabel)
         detailsStackView.addArrangedSubview(recurringBadge)
 
         // Warning banner
@@ -570,6 +619,7 @@ final class BudgetAllocationDetailsView: UIView {
 
         // Store references
         if isAllocated {
+            allocatedTitleLabel = titleLabel
             allocatedValueLabel = valueLabel
         } else if isUsed {
             usedValueLabel = valueLabel
@@ -589,7 +639,8 @@ final class BudgetAllocationDetailsView: UIView {
             valueLabel.leadingAnchor.constraint(
                 greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: Metrics.spacing3),
 
-            container.heightAnchor.constraint(equalToConstant: 24)
+            // A hidden row has no height.
+            container.heightAnchor.constraint(equalToConstant: 24).withPriority(UILayoutPriority(999))
         ])
 
         return container
@@ -673,9 +724,14 @@ final class BudgetAllocationDetailsView: UIView {
             summaryContentView.leadingAnchor.constraint(equalTo: summaryHeaderView.leadingAnchor),
             summaryContentView.trailingAnchor.constraint(equalTo: summaryHeaderView.trailingAnchor),
 
+            // People section
+            peopleTopConstraint,
+            peopleView.leadingAnchor.constraint(equalTo: summaryHeaderView.leadingAnchor),
+            peopleView.trailingAnchor.constraint(equalTo: summaryHeaderView.trailingAnchor),
+
             // History section
             historyPreviewView.topAnchor.constraint(
-                equalTo: summaryContentView.bottomAnchor, constant: Metrics.spacing6),
+                equalTo: peopleView.bottomAnchor, constant: Metrics.spacing6),
             historyPreviewView.leadingAnchor.constraint(
                 equalTo: contentView.leadingAnchor, constant: Metrics.spacing4),
             historyPreviewView.trailingAnchor.constraint(equalTo: summaryHeaderView.trailingAnchor),
@@ -718,7 +774,7 @@ final class BudgetAllocationDetailsView: UIView {
         transactionsBelowHistoryConstraint = transactionsHeaderView.topAnchor.constraint(
             equalTo: historyPreviewView.bottomAnchor, constant: Metrics.spacing6)
         transactionsBelowSummaryConstraint = transactionsHeaderView.topAnchor.constraint(
-            equalTo: summaryContentView.bottomAnchor, constant: Metrics.spacing6)
+            equalTo: peopleView.bottomAnchor, constant: Metrics.spacing6)
         transactionsBelowSummaryConstraint?.isActive = true
         NSLayoutConstraint.activate(phoneColumnConstraints)
         placePageEnd()
@@ -749,6 +805,7 @@ final class BudgetAllocationDetailsView: UIView {
 
         // Configure buttons based on mode
         configureButtons(isUnallocatedMode: viewModel.isUnallocatedMode)
+        if let face = viewModel.face, !face.showsActions { hideActionButtons() }
 
         // Circular progress and the masked summary values, in one place.
         applySummaryValues(from: viewModel)
@@ -800,6 +857,16 @@ final class BudgetAllocationDetailsView: UIView {
             createAllocationButton.isHidden = true
         }
     }
+
+    /// A family member who may not change the allocation: the page takes the buttons' place.
+    private func hideActionButtons() {
+        editButton.isHidden = true
+        deleteButton.isHidden = true
+        actionButtonsStackView.directionalLayoutMargins = .zero
+        actionButtonsContainerView.isHidden = true
+        noActionsHeight.isActive = true
+    }
+    private lazy var noActionsHeight = actionButtonsStackView.heightAnchor.constraint(equalToConstant: 0)
 
     private func updateSummaryContentHeight() {
         // Toggle constraints based on warning banner visibility
@@ -880,7 +947,7 @@ final class BudgetAllocationDetailsView: UIView {
         contentView.bottomAnchor.constraint(
             greaterThanOrEqualTo: emptyStateView.bottomAnchor, constant: Metrics.spacing4),
         contentView.bottomAnchor.constraint(
-            greaterThanOrEqualTo: summaryContentView.bottomAnchor, constant: Metrics.spacing4),
+            greaterThanOrEqualTo: peopleView.bottomAnchor, constant: Metrics.spacing4),
         // Otherwise the page could be any height above the taller column.
         contentView.heightAnchor.constraint(equalToConstant: 0).withPriority(.fittingSizeLevel),
     ]
@@ -1007,6 +1074,15 @@ extension BudgetAllocationDetailsView: UITableViewDataSource, UITableViewDelegat
             withIdentifier: TransactionCell.reuseID, for: indexPath) as! TransactionCell
 
         let transaction = transactions[indexPath.row]
+
+        if let face = currentViewModel?.face {
+            let configuration = face.row(transaction)
+            cell.configure(with: configuration)
+            cell.onDelete = !configuration.canDelete ? nil : { [weak self] completion in
+                self?.delegate?.didRequestDeleteTransaction(transaction, completion: completion)
+            }
+            return cell
+        }
 
         let configuration = TransactionCellConfiguration(
             category: transaction.category,

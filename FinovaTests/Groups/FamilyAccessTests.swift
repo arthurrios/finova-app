@@ -135,6 +135,54 @@ final class FamilyAccessTests: XCTestCase {
 
     // MARK: - The month card
 
+    // MARK: - One allocation's details
+
+    private func detail(_ access: FamilyAccess?, isOwner: Bool = false) -> FamilyAllocationDetail? {
+        let owner = FamilyPerson(id: "owner", name: "Owner", email: "", isOwner: true)
+        var member = FamilyPerson(id: "member", name: "Member", email: "")
+        member.access = access
+        let date = Date(timeIntervalSince1970: 0)
+        func entry(_ id: String, _ key: String, _ amount: Int, _ author: String) -> FamilyEntry {
+            FamilyEntry(id: id, title: id, categoryKey: key, amount: amount, isIncome: false, authorId: author, date: date)
+        }
+        let ledger = FamilyLedger(
+            balance: 9_999, forecast: 9_999, allocations: [FamilyAllocation(key: "market", name: "Market", amount: 1_000)],
+            entries: [entry("a", "market", 130, "member"), entry("b", "market", 480, "owner"), entry("c", "fun", 7, "member")])
+        return .make("market", for: isOwner ? owner : member, people: [owner, member], ledger: ledger)
+    }
+
+    func testDetailsDivideTheAllocationForWhoSeesEverything() {
+        var teen = FamilyAccess(preset: .teen)
+        teen.setShare(.ownLimit(200), for: "market")
+        let owner = detail(teen, isOwner: true)
+        XCTAssertEqual(owner?.amounts, .group(limit: 1_000, used: 610))
+        XCTAssertEqual(owner?.parts, [.init(personId: "member", limit: 200, used: 130), .init(personId: nil, limit: 800, used: 480)])
+        XCTAssertEqual(owner?.entries.map(\.id), ["a", "b"])
+        XCTAssertEqual(detail(FamilyAccess(preset: .teen), isOwner: true)?.parts, [], "nobody has a part")
+    }
+
+    func testDetailsOfALimitedMemberHoldOnlyTheirPart() {
+        var access = FamilyAccess(preset: .teen)
+        XCTAssertNil(detail(access), "hidden")
+        XCTAssertNil(detail(nil), "no preset yet")
+        for (share, amounts) in [(FamilyShare.ownLimit(200), FamilyAllocationDetail.Amounts.own(limit: 200, used: 130)),
+                                 (.progress, .percent(60)), (.addOnly, .spent(130))] {
+            access.setShare(share, for: "market")
+            let found = detail(access)
+            XCTAssertEqual(found?.amounts, amounts)
+            XCTAssertEqual(found?.parts, [])
+            XCTAssertEqual(found?.entries.map(\.id), ["a"])
+        }
+    }
+
+    /// A Partner with something turned off keeps the whole allocation, but not how others are limited.
+    func testDetailsOfAPartnerWithoutTheBalance() {
+        var access = FamilyAccess(preset: .partner)
+        access.seesBalance = false
+        XCTAssertEqual(detail(access)?.amounts, .group(limit: 1_000, used: 610))
+        XCTAssertEqual(detail(access)?.parts, [])
+    }
+
     func testCardHasABalanceOnlyForWhoMaySeeIt() {
         var group = ledger
         group.dayBalances = [1, 2, 420_000]

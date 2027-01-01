@@ -77,6 +77,12 @@ struct AllocationsFace {
     enum MemberRow: Equatable {
         case progress(key: String, name: String, percent: Int)
         case addOnly(key: String, name: String)
+
+        var key: String {
+            switch self {
+            case .progress(let key, _, _), .addOnly(let key, _): return key
+            }
+        }
     }
 
     var allocations: [BudgetAllocation] = []
@@ -100,6 +106,8 @@ class MonthCarouselCell: UICollectionViewCell {
     var onUnallocatedSpendingTapped: ((UnallocatedCategorySpending) -> Void)?
     /// A repeating transaction without an allocation: opens a new one, already filled in.
     var onMissingAllocationTapped: ((AllocationDraft) -> Void)?
+    /// A row of `AllocationsFace.memberRows`, by category key.
+    var onMemberRowTapped: ((String) -> Void)?
     var onBudgetsConfigTapped: ((Int) -> Void)?
     var onBudgetHistoryTapped: ((Int) -> Void)?
     var onDefineBudgetTapped: ((Int) -> Void)?
@@ -2352,7 +2360,11 @@ extension MonthCarouselCell: UITableViewDataSource, UITableViewDelegate {
                     self?.onMissingAllocationTapped?(draft)
                 }
             } else if indexPath.row >= visibleRowCount - memberRows.count {
-                cell.configure(with: memberRows[indexPath.row - (visibleRowCount - memberRows.count)])
+                let row = memberRows[indexPath.row - (visibleRowCount - memberRows.count)]
+                cell.configure(with: row)
+                cell.setTapAction { [weak self] in
+                    self?.onMemberRowTapped?(row.key)
+                }
             } else {
                 // Unallocated category with spending
                 let unallocatedIndex = indexPath.row - visibleAllocations.count - visibleMissing.count

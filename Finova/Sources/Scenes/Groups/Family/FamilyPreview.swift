@@ -12,28 +12,37 @@ import UIKit
 final class FamilyStore {
     private(set) var plan: FamilyPlan
     private(set) var ledger: FamilyLedger
-    /// Called after every change.
-    var onChange: (() -> Void)?
+    private var listeners: [(owner: () -> AnyObject?, call: () -> Void)] = []
 
     init(plan: FamilyPlan, ledger: FamilyLedger) {
         self.plan = plan
         self.ledger = ledger
     }
 
+    /// `call` runs after every change, for as long as `owner` lives.
+    func observe(_ owner: AnyObject, _ call: @escaping () -> Void) {
+        listeners.append(({ [weak owner] in owner }, call))
+    }
+
+    private func onChange() {
+        listeners.removeAll { $0.owner() == nil }
+        listeners.forEach { $0.call() }
+    }
+
     func update(_ change: (inout FamilyPlan) -> Void) {
         change(&plan)
-        onChange?()
+        onChange()
     }
 
     func setVisibility(_ shown: Bool?, of entryId: String, for personId: String) {
         guard let index = ledger.entries.firstIndex(where: { $0.id == entryId }) else { return }
         ledger.entries[index].visibility[personId] = shown
-        onChange?()
+        onChange()
     }
 
     func remove(_ entryId: String) {
         ledger.entries.removeAll { $0.id == entryId }
-        onChange?()
+        onChange()
     }
 
     func view(for personId: String, month: Date? = nil) -> FamilyMemberView {

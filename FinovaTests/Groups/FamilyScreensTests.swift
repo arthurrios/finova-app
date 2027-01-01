@@ -30,7 +30,7 @@ final class FamilyScreensTests: XCTestCase {
 
     @discardableResult
     private func draw(_ screen: UIViewController, _ name: String) -> UIView {
-        window.rootViewController = screen is FamilyDashboardViewController ? screen : GroupsUI.sheet(screen)
+        window.rootViewController = screen is FamilyDashboardViewController || screen is FamilyAllocationDetailsViewController ? screen : GroupsUI.sheet(screen)
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
         // The amount is a SwiftUI view: it needs a frame to appear.
@@ -293,6 +293,69 @@ final class FamilyScreensTests: XCTestCase {
         settle()
         XCTAssertEqual(try page().monthCard.collapsedSummary.value, 137 * major)
         XCTAssertEqual(titles(try page()).count, 4)
+    }
+
+    // MARK: - Allocation details
+
+    private func openDetails(_ store: FamilyStore, _ id: String, _ key: String, name: String? = nil) throws -> [String] {
+        let screen = try XCTUnwrap(FamilyAllocationDetailsViewController(
+            store: store, personId: id, key: key, month: FamilyPreview.storyMonth()), "\(id) has no details of \(key)")
+        draw(screen, name ?? "details-\(id)-\(key)")
+        return visibleTexts(in: screen.view)
+    }
+
+    private func part(_ used: Int, _ limit: Int) -> String {
+        "\((used * major).maskedCompactCurrencyString()) / \((limit * major).maskedCompactCurrencyString())"
+    }
+
+    func testOwnerAndPartnerSeeHowTheAllocationIsDivided() throws {
+        let store = FamilyPreview.family(), edit = "allocation.details.action.edit".localized
+        for id in [FamilyPreview.dad, FamilyPreview.mom] {
+            let shown = try openDetails(store, id, FamilyPreview.market)
+            XCTAssertTrue(shown.contains("family.split.title".localized), id)
+            XCTAssertTrue(shown.contains("Ana"), id)
+            XCTAssertTrue(shown.contains(part(128, 200)), "Ana's part, for \(id)")
+            XCTAssertTrue(shown.contains("family.split.rest".localized), id)
+            XCTAssertTrue(shown.contains(part(482, 800)), "the rest, for \(id)")
+            XCTAssertTrue(shown.contains(title(store, "weekly")), id)
+            XCTAssertTrue(shown.contains { $0.contains(edit) }, id)
+            XCTAssertEqual(shown.contains("family.who.title".localized), id == FamilyPreview.dad, "only the owner changes it")
+        }
+        XCTAssertFalse(try openDetails(store, FamilyPreview.mom, FamilyPreview.housing).contains("family.split.title".localized),
+                       "nobody has a part of housing")
+    }
+
+    func testALimitedMemberSeesOnlyTheirPartInTheDetails() throws {
+        let store = FamilyPreview.family(), id = FamilyPreview.ana
+        let own = try openDetails(store, id, FamilyPreview.market)
+        XCTAssertTrue(own.contains("family.card.limit".localized))
+        XCTAssertTrue(own.contains((200 * major).currencyString(in: nil)))
+        XCTAssertTrue(own.contains((128 * major).currencyString(in: nil)))
+        XCTAssertFalse(own.contains((1_000 * major).currencyString(in: nil)), "the group's amount")
+        XCTAssertFalse(own.contains("family.split.title".localized))
+        XCTAssertFalse(own.contains(title(store, "weekly")))
+        XCTAssertFalse(own.contains { $0.contains("allocation.details.action.edit".localized) })
+
+        let progress = try openDetails(store, id, FamilyPreview.savings)
+        XCTAssertTrue(progress.contains("family.progress.about".localized(40)))
+        for amount in [200, 300, 500] {
+            XCTAssertFalse(progress.contains((amount * major).currencyString(in: nil)), "\(amount) with progress only")
+        }
+        XCTAssertNil(FamilyAllocationDetailsViewController(store: store, personId: id, key: FamilyPreview.housing,
+                                                           month: FamilyPreview.storyMonth()), "hidden")
+
+        let helper = try openDetails(store, FamilyPreview.nina, FamilyPreview.market)
+        XCTAssertTrue(helper.contains("family.card.spent".localized))
+        XCTAssertFalse(helper.contains((1_000 * major).currencyString(in: nil)))
+    }
+
+    /// A change on "Who sees this" shows at once on the open details.
+    func testDetailsFollowAChangedLimit() throws {
+        let store = FamilyPreview.family()
+        XCTAssertTrue(try openDetails(store, FamilyPreview.dad, FamilyPreview.market).contains(part(128, 200)))
+        change(store, FamilyPreview.ana) { $0.setShare(.ownLimit(300 * major), for: FamilyPreview.market) }
+        XCTAssertTrue(visibleTexts(in: window).contains(part(128, 300)))
+        XCTAssertTrue(visibleTexts(in: window).contains(part(482, 700)))
     }
 
     /// What is chosen in the setup is what the group opens with.

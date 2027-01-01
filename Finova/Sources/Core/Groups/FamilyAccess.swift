@@ -381,6 +381,77 @@ struct FamilyCard: Equatable {
     }
 }
 
+// MARK: - One allocation's details
+
+/// What one person's details screen of an allocation says. Made from what they may see, so the screen has
+/// no amount to hide.
+struct FamilyAllocationDetail: Equatable {
+    enum Amounts: Equatable {
+        /// The whole allocation, and what everyone used.
+        case group(limit: Int, used: Int)
+        /// This person's own limit, and what they used.
+        case own(limit: Int, used: Int)
+        /// Rounded, and no amount.
+        case percent(Int)
+        /// May only add here: what they spent themselves.
+        case spent(Int)
+    }
+
+    /// A person's limit inside the allocation. Nil is the rest, shared by everyone with no limit here.
+    struct Part: Equatable {
+        let personId: String?
+        let limit: Int
+        let used: Int
+        var left: Int { limit - used }
+    }
+
+    let amounts: Amounts
+    /// How the allocation is divided, only for someone who sees everything. Empty when it is not divided.
+    /// The parts add up to the allocation.
+    let parts: [Part]
+    let entries: [FamilyEntry]
+
+    /// Nil when this person may not see the allocation at all.
+    static func make(_ key: String, for person: FamilyPerson, people: [FamilyPerson], ledger: FamilyLedger) -> FamilyAllocationDetail? {
+        let view = FamilyMemberView.make(for: person, in: ledger)
+        let entries = view.entries.filter { $0.categoryKey == key && !$0.isIncome }
+        func spent(_ entries: [FamilyEntry]) -> Int { entries.reduce(0) { $0 + $1.amount } }
+
+        if person.seesEverything {
+            guard let allocation = ledger.allocations.first(where: { $0.key == key }) else { return nil }
+            return FamilyAllocationDetail(
+                amounts: .group(limit: allocation.amount, used: spent(entries)),
+                parts: split(allocation, people: people, entries: entries), entries: entries)
+        }
+        let amounts: Amounts
+        if let own = view.limits.first(where: { $0.key == key }) {
+            amounts = .own(limit: own.limit, used: own.used)
+        } else if let whole = view.whole.first(where: { $0.key == key }) {
+            amounts = .group(limit: whole.limit, used: whole.used)
+        } else if let progress = view.progress.first(where: { $0.key == key }) {
+            amounts = .percent(progress.percent)
+        } else if view.addOnly.contains(where: { $0.key == key }) {
+            amounts = .spent(spent(entries.filter { $0.authorId == person.id }))
+        } else {
+            return nil
+        }
+        return FamilyAllocationDetail(amounts: amounts, parts: [], entries: entries)
+    }
+
+    private static func split(_ allocation: FamilyAllocation, people: [FamilyPerson], entries: [FamilyEntry]) -> [Part] {
+        var parts = people.compactMap { person -> Part? in
+            guard case .ownLimit(let limit)? = person.access?.share(allocation.key), limit > 0 else { return nil }
+            let used = entries.filter { $0.authorId == person.id }.reduce(0) { $0 + $1.amount }
+            return Part(personId: person.id, limit: limit, used: used)
+        }
+        guard !parts.isEmpty else { return [] }
+        parts.sort { $0.limit > $1.limit }
+        let rest = Part(personId: nil, limit: allocation.amount - parts.reduce(0) { $0 + $1.limit },
+                        used: entries.reduce(0) { $0 + $1.amount } - parts.reduce(0) { $0 + $1.used })
+        return rest.limit == 0 && rest.used == 0 ? parts : parts + [rest]
+    }
+}
+
 // MARK: - Before saving an expense
 
 enum FamilySpendCheck: Equatable {
