@@ -25,7 +25,7 @@ final class FamilyTransferViewController: WalletFormViewController {
     private let groups: [FamilyGroup]
     private(set) var from: Side
     private(set) var to: Side
-    private let editing: FamilyTransferLink?
+    private let editedLink: FamilyTransferLink?
     private let onDone: () -> Void
 
     private let fromBox = UIButton(type: .system)
@@ -46,7 +46,7 @@ final class FamilyTransferViewController: WalletFormViewController {
         self.service = service
         self.groups = groups
         self.onDone = onDone
-        editing = nil
+        editedLink = nil
         if let person, person != service.account {
             from = .group(group.id)
             to = .person(person)
@@ -66,7 +66,7 @@ final class FamilyTransferViewController: WalletFormViewController {
         self.service = service
         self.onDone = onDone
         groups = [group]
-        editing = link
+        editedLink = link
         let person: Side = link.person.map { $0 == service.account ? .personal : .person($0) } ?? .personal
         from = link.from == nil ? .group(group.id) : person
         to = link.from == nil ? person : .group(group.id)
@@ -88,7 +88,7 @@ final class FamilyTransferViewController: WalletFormViewController {
         super.viewDidLoad()
         for box in [fromBox, toBox] { WalletViews.styleSide(box) }
         let swap = WalletViews.swapButton(target: self, action: #selector(didTapSwap))
-        swap.isHidden = editing != nil
+        swap.isHidden = editedLink != nil
         let sides = UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [fromBox, swap, toBox])
         sides.alignment = .center
         fromBox.widthAnchor.constraint(equalTo: toBox.widthAnchor).isActive = true
@@ -98,7 +98,7 @@ final class FamilyTransferViewController: WalletFormViewController {
         stack.addArrangedSubview(field("wallet.transfer.date".localized, dateField))
         stack.addArrangedSubview(field("family.transfer.note".localized, noteInput))
         stack.addArrangedSubview(hint)
-        if let editing, let held = service.transfer(editing) {
+        if let editedLink, let held = service.transfer(editedLink) {
             amountInput.setCentsValue(held.amount)
             dateField.textField.text = WalletText.fullDate(held.date)
             noteInput.textField.text = held.link.note
@@ -117,7 +117,7 @@ final class FamilyTransferViewController: WalletFormViewController {
         switch (from, to) {
         case (.personal, _): return .give
         case (_, .person(let uid)): return .send(uid)
-        default: return editing != nil || service.mayTake(from: group.id) ? .take : .ask
+        default: return editedLink != nil || service.mayTake(from: group.id) ? .take : .ask
         }
     }
 
@@ -137,22 +137,22 @@ final class FamilyTransferViewController: WalletFormViewController {
 
     private func refresh() {
         let asks = act == .ask
-        titleLabel.text = (editing != nil ? "wallet.transfer.editTitle" : asks ? "family.transfer.ask" : "wallet.transfer.title").localized
+        titleLabel.text = (editedLink != nil ? "wallet.transfer.editTitle" : asks ? "family.transfer.ask" : "wallet.transfer.title").localized
         titleLabel.applyStyle()
-        saveButton.setTitle((editing != nil ? "groups.save" : asks ? "family.transfer.ask" : "wallet.transfer.save").localized, for: .normal)
+        saveButton.setTitle((editedLink != nil ? "groups.save" : asks ? "family.transfer.ask" : "wallet.transfer.save").localized, for: .normal)
         for (box, side, caption) in [(fromBox, from, "wallet.transfer.from"), (toBox, to, "wallet.transfer.to")] {
             WalletViews.setSide(box, caption: caption.localized, name: name(of: side))
         }
         amountLabel.text = (asks ? "family.transfer.amount" : "wallet.transfer.youSend").localized
         amountInput.setCurrency(group.currency)
         hint.text = hintText
-        fromBox.menu = editing == nil ? fromMenu : nil
-        toBox.menu = editing == nil ? toMenu : nil
+        fromBox.menu = editedLink == nil ? fromMenu : nil
+        toBox.menu = editedLink == nil ? toMenu : nil
     }
 
     private var hintText: String {
         let house = group.name
-        if editing != nil { return "family.transfer.hint.edit".localized }
+        if editedLink != nil { return "family.transfer.hint.edit".localized }
         switch act {
         case .give: return "family.transfer.hint.give".localized(house)
         case .take: return "family.transfer.hint.take".localized(house)
@@ -216,8 +216,8 @@ final class FamilyTransferViewController: WalletFormViewController {
         let amount = amountInput.centsValue, date = noon(date(from: dateField)), note = noteInput.textField.text
         guard amount > 0 else { return showError("wallet.transfer.amountsMissing".localized) }
         do {
-            if let editing {
-                try service.change(editing, amount: amount, date: date, note: note)
+            if let editedLink {
+                try service.change(editedLink, amount: amount, date: date, note: note)
             } else {
                 switch act {
                 case .give: try service.move(.personalToGroup, groupId: group.id, amount: amount, date: date, note: note)
