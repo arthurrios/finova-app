@@ -1,12 +1,20 @@
 // Made-up data around today, for the first private test. No real person, bank or amount.
 import { addMonths, dayIn, iso, type Data, type Month, type Tx } from './model';
 
-export const CATEGORIES: Record<string, string> = {
+const MADE_UP: Record<string, string> = {
   'Home Maintenance': 'HomeMaintenance', Market: 'Market', Groceries: 'Groceries', Meals: 'Meals', Utilities: 'Utilities', Transportation: 'Transportation',
   Healthcare: 'Healthcare', Education: 'Education', Travel: 'Travel', Entertainment: 'Entertainment', Subscriptions: 'Subscriptions', Clothing: 'Clothing',
   Fitness: 'Fitness', Pets: 'Pets', Gifts: 'Gifts', Insurance: 'Insurance', Loans: 'Loans', Taxes: 'Taxes', Savings: 'Savings', Investments: 'Investments',
   Donations: 'Donations', Salary: 'Salary', 'Credit Card': 'CreditCard',
 };
+/** Name to icon, in the order of the lists. Real data brings its own, with the person's colors. */
+export const CATEGORIES: Record<string, string> = { ...MADE_UP };
+export const TINTS: Record<string, number> = {};
+export function showCategories(list?: { name: string; icon: string; tint?: number }[]) {
+  for (const o of [CATEGORIES, TINTS]) for (const k of Object.keys(o)) delete o[k];
+  if (!list) Object.assign(CATEGORIES, MADE_UP);
+  for (const c of list ?? []) { CATEGORIES[c.name] = c.icon; if (c.tint != null) TINTS[c.name] = c.tint; }
+}
 export const INCOME_CATEGORIES = ['Salary', 'Investments', 'Gifts'];
 export const EUR_RATE = 1.081;
 
@@ -73,7 +81,7 @@ export function sample(today: string): Data {
   const allocations = Object.fromEntries(months.map((m) => [m, Object.fromEntries(PLAN)]));
   const budgets = Object.fromEntries(months.map((m, k) => [m, k < 4 ? 780000 : k < 6 ? 800000 : 810000]));
   const data: Data = {
-    txs, allocations, budgets, paid: {},
+    txs, allocations, budgets, paid: {}, rates: { EUR: EUR_RATE },
     cards: [
       { id: 'gold', name: 'Northwind Gold', last4: '1009', brand: 'Visa', color: 'gold', closes: 4, due: 13, limit: 1200000, main: true },
       { id: 'blue', name: 'Summit Bank Preferred', last4: '4471', brand: 'Mastercard', color: 'blue', closes: 13, due: 22, limit: 800000 },

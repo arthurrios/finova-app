@@ -114,3 +114,12 @@ test("nothing is kept by a shared cache or a search engine", async () => {
     assert.equal(res.headers.get("x-robots-tag"), "noindex, nofollow");
   }
 });
+
+test("Google's addresses are open only for a person with the drive feature", async () => {
+  const policy = async (path, cookie) => (await get(path, cookie)).headers.get("content-security-policy");
+  for (const p of [await policy("/", "cookie-good"), await policy("/")]) assert.ok(!p.includes("google"));
+  clock += 61_000;
+  list["arthur@example.com"].features = ["drive"];
+  assert.match(await policy("/", "cookie-good"), /connect-src 'self' https:\/\/www\.googleapis\.com/);
+  assert.ok(!(await policy("/")).includes("google"), "signed out");
+});

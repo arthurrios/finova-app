@@ -1,0 +1,122 @@
+// Turns the synced tables of the phone apps into what the web screens read. Only reading: each rule
+// says which Swift file it follows, so the web and the phone show the same numbers.
+import type { Row, Tables } from './drive';
+import { iso, ledger, monthOf, type Card, type Data, type Month, type Tx, type Wallet } from './model';
+
+export interface Real { data: Data; currency: string; /** False: no device saved it, so it is a guess. */ currencyKnown: boolean; categories: { name: string; icon: string; tint?: number }[]; counts: { transactions: number; cards: number; wallets: number } }
+
+/** DeterministicIdentity.v5("setting|<name>"): the same on every phone. */
+const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC' };
+/** BuiltInCategory, in its order. */
+const BUILT_IN = ['market', 'meals', 'gifts', 'salary', 'utilities', 'entertainment', 'transportation', 'healthcare', 'subscriptions', 'education', 'travel', 'groceries', 'insurance', 'savings', 'investments', 'taxes', 'loans', 'donations', 'miscellaneous', 'clothing', 'personalCare', 'homeMaintenance', 'communication', 'fitness', 'transfer', 'bankSlip', 'creditCard'];
+const BRAND: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', elo: 'Elo', hipercard: 'Hipercard', other: '' };
+const MAIN = 'main';
+
+const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'boolean' ? Number(v) : 0);
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const yes = (v: unknown) => v === true || v === 1;
+/** The day on this computer's calendar, as the phone shows it on its own. */
+const day = (v: unknown) => { const d = new Date(num(v) * 1000); return iso(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+/** A month is either yyyymm or the second the month starts in some time zone (DeterministicIdentity.monthKey). */
+export const monthFrom = (v: unknown): Month => {
+  const n = num(v);
+  if (n > 190000 && n < 1000000) return `${Math.floor(n / 100)}-${String(n % 100).padStart(2, '0')}`;
+  return new Date((n + 14 * 3600) * 1000).toISOString().slice(0, 7);
+};
+export const currencyFrom = (v: unknown) => { const n = num(v), c = String.fromCharCode((n >> 16) & 255, (n >> 8) & 255, n & 255); return /^[A-Z]{3}$/.test(c) ? c : ''; };
+export const digits = (currency: string) => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { return 2; } };
+const words = (key: string) => key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+
+export function realData(tables: Tables, guess: string): Real {
+  const rows = (t: string) => [...(tables[t] ?? new Map<string, Row>())];
+
+  // Categories. Names are unique on the phone, so the web can use the name itself.
+  const names = new Map<string, string>(), looks = new Map<string, { name: string; icon: string; tint?: number; order: number }>();
+  const saved = new Map(rows('categories').map(([, r]) => [str(r.key), r]));
+  const keys = [...new Set([...BUILT_IN, ...saved.keys()])].filter(Boolean);
+  for (const key of keys) {
+    const r = saved.get(key), own = BUILT_IN.includes(key);
+    const name = str(r?.name) || (own ? words(key) : 'Unknown category');
+    const asset = str(r?.icon_asset).replace(/^lucide_icon/, '');
+    names.set(key, name);
+    if (!looks.has(name)) looks.set(name, { name, icon: asset || (own ? key[0].toUpperCase() + key.slice(1) : 'Dollar'), tint: typeof r?.color_index === 'number' ? Math.abs(r.color_index) % 8 : undefined, order: typeof r?.sort_order === 'number' ? r.sort_order : own ? BUILT_IN.indexOf(key) : 999 });
+  }
+  const cat = (v: unknown) => {
+    const raw = str(v).replace(/^category\./, '') || 'miscellaneous';
+    const known = names.get(raw) ?? names.get(BUILT_IN.find((b) => b.toLowerCase() === raw.toLowerCase()) ?? '');
+    if (known) return known;
+    if (!looks.has('Unknown category')) looks.set('Unknown category', { name: 'Unknown category', icon: 'Dollar', order: 9999 });
+    return 'Unknown category';
+  };
+
+  // Statements first: a deleted card whose statements have purchases still counts (CreditCardService.deletedCards).
+  const list = rows('credit_card_statements').map(([id, r]) => ({ id, card: str(r.credit_card_uuid), closing: day(r.closing_date), due: day(r.due_date), isPaid: yes(r.is_paid), paidOn: r.paid_date ? day(r.paid_date) : undefined }));
+  const cards: Card[] = rows('credit_cards').sort(([, a], [, b]) => num(b.is_default) - num(a.is_default) || num(a.created_at) - num(b.created_at))
+    .map(([id, r]) => ({ id, name: str(r.name), last4: str(r.last_four_digits), brand: BRAND[str(r.card_brand)] ?? '', color: str(r.card_color), closes: num(r.closing_day), due: num(r.due_day), limit: num(r.credit_limit), main: yes(r.is_default) || undefined }));
+  for (const s of list) if (s.card && !cards.some((c) => c.id === s.card)) cards.push({ id: s.card, name: 'Deleted Card', last4: '', brand: '', color: 'black', closes: 1, due: 1, limit: 0, gone: true });
+
+  const txs: Tx[] = [];
+  for (const [id, r] of rows('transactions')) {
+    const parent = str(r.parent_transaction_uuid), rule = str(r.repeat_rule), installments = yes(r.has_installments), repeats = yes(r.is_recurring);
+    if (yes(r.is_credit_card_statement)) continue;
+    // The head of an installment plan is a template worth zero. An installment paid early was paid by its own debit.
+    if ((installments && !parent) || str(r.settled_by_transaction_uuid)) continue;
+    const date = day(r.date), month = r.budget_month_date == null ? monthOf(date) : monthFrom(r.budget_month_date);
+    const n = num(r.installment_number), of = num(r.total_installments), part = n > 0 && of > 0;
+    const card = str(r.credit_card_uuid) || undefined;
+    txs.push({
+      id, date, title: str(r.title), cat: cat(r.category), cents: str(r.type).toLowerCase() === 'income' ? num(r.amount) : -num(r.amount), wallet: MAIN, card,
+      ...(month !== monthOf(date) ? { month } : {}),
+      // The first month of a repeat is not on a statement either (DBHelper.statementRowFilter).
+      ...(card && !(repeats && !parent) && str(r.statement_uuid) ? { stmt: str(r.statement_uuid) } : {}),
+      ...(part ? { installment: [n, of] as [number, number] } : repeats || rule || parent ? { repeats: true } : {}),
+      ...(parent || repeats || rule ? { series: rule ? rule.split('|')[1] : parent || id } : {}),
+      // Left out of spending, kept in the balance: wallet transfers and the debits that pay a statement.
+      ...(str(r.wallet_transfer_uuid) || yes(r.is_statement_payment) ? { transfer: true } : {}),
+    });
+  }
+
+  const entries = rows('wallet_entries');
+  const common = new Map<string, number>();
+  for (const [, r] of entries) { const c = str(r.counter_currency); if (c) common.set(c, (common.get(c) ?? 0) + 1); }
+  const stored = currencyFrom(tables.settings?.get(SETTING.currency)?.value);
+  const currency = stored || [...common].sort((a, b) => b[1] - a[1])[0]?.[0] || guess;
+
+  const wallets: Wallet[] = [{ id: MAIN, name: 'Main', currency, opening: 0, main: true }, ...rows('wallets').filter(([, r]) => !yes(r.is_archived)).sort(([, a], [, b]) => num(a.sort_order) - num(b.sort_order) || num(a.created_at) - num(b.created_at))
+    .map(([id, r]) => ({ id, name: str(r.name), currency: str(r.currency).toUpperCase(), opening: num(r.opening_balance_minor) }))];
+  const name = new Map(rows('wallets').map(([id, r]) => [id, str(r.name)]));
+  const sender = new Map<string, string>();
+  for (const [, r] of entries) if (str(r.kind) === 'transfer_out') sender.set(str(r.transfer_uuid), name.get(str(r.wallet_uuid)) ?? '');
+  for (const [, r] of rows('transactions')) if (str(r.wallet_transfer_uuid) && str(r.type).toLowerCase() !== 'income') sender.set(str(r.wallet_transfer_uuid), 'Main');
+  for (const t of txs) { const u = str(tables.transactions.get(t.id)?.wallet_transfer_uuid); if (u && t.cents > 0) t.from = sender.get(u); }
+
+  const rates: Record<string, number> = {}, rated: Record<string, number> = {};
+  const open = new Map(wallets.map((w) => [w.id, w]));
+  for (const [id, r] of entries) {
+    const w = open.get(str(r.wallet_uuid));
+    if (!w) continue;
+    const kind = str(r.kind), move = kind === 'transfer_in' || kind === 'transfer_out', from = kind === 'transfer_in' ? sender.get(str(r.transfer_uuid)) : undefined;
+    const date = day(r.date), month = r.series_period == null ? monthOf(date) : monthFrom(r.series_period), n = num(r.installment_number), of = num(r.total_installments);
+    txs.push({
+      id, date, title: str(r.title) || (from ? `From ${from}` : move ? 'Transfer' : kind === 'adjustment' ? 'Balance adjustment' : cat(r.category)), cat: cat(r.category),
+      cents: (kind === 'transfer_out' || kind === 'expense' ? -1 : 1) * num(r.amount_minor), wallet: w.id,
+      ...(month !== monthOf(date) ? { month } : {}), ...(from ? { from } : {}), ...(move || kind === 'adjustment' ? { transfer: true } : {}),
+      ...(n && of ? { installment: [n, of] as [number, number] } : str(r.series_uuid) ? { repeats: true } : {}), ...(str(r.series_uuid) ? { series: str(r.series_uuid) } : {}),
+    });
+    const rate = num(r.market_rate_micros) || num(r.rate_micros);
+    if (rate > 0 && num(r.date) >= (rated[w.currency] ?? 0)) { rated[w.currency] = num(r.date); rates[w.currency] = rate / 1e6; }
+  }
+
+  const budgets: Data['budgets'] = {}, allocations: Data['allocations'] = {};
+  for (const [, r] of rows('budgets')) budgets[monthFrom(r.month_date)] = num(r.amount);
+  for (const [, r] of rows('budget_allocations')) { const m = (allocations[monthFrom(r.month_date)] ??= {}), c = cat(r.category_key); m[c] = (m[c] ?? 0) + num(r.allocated_amount); }
+
+  const data: Data = { txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates };
+  // The balance starts from the adjusted amount and, on older accounts, only counts from a fixed month (BalanceHistoryStart).
+  const start = tables.settings?.get(SETTING.start)?.value;
+  const from = typeof start === 'number' && start > 0 ? monthFrom(start) : '';
+  const before = from ? ledger(data, MAIN, '9999-12-31').filter((t) => monthOf(t.date) < from).reduce((a, t) => a + t.cents, 0) : 0;
+  wallets[0].opening = num(tables.settings?.get(SETTING.offset)?.value) - before;
+
+  return { data, currency, currencyKnown: !!stored, categories: [...looks.values()].sort((a, b) => a.order - b.order), counts: { transactions: txs.length, cards: cards.filter((c) => !c.gone).length, wallets: wallets.length } };
+}

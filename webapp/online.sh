@@ -47,6 +47,12 @@ new=$(jq -c --arg a "$DOMAIN" --arg b "$SITE.web.app" '. + ([$a, $b] - .)' <<<"$
 say "Adding your account, and only yours, to the list"
 list="https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/webTesters"
 api GET "$list/$me" >/dev/null 2>&1 || api PATCH "$list/$me?currentDocument.exists=false" '{"fields":{"features":{"arrayValue":{}}}}' >/dev/null
+# Turns on "see my own data from Google Drive", for this account only.
+mine=$(api GET "$list/$me" | jq -c '[.fields.features.arrayValue.values[]?.stringValue]')
+if ! jq -e 'index("drive")' <<<"$mine" >/dev/null; then
+  api PATCH "$list/$me?updateMask.fieldPaths=features&currentDocument.exists=true" \
+    "$(jq -c '{fields:{features:{arrayValue:{values:((. + ["drive"]) | map({stringValue:.}))}}}}' <<<"$mine")" >/dev/null
+fi
 echo "People on the list: $(api GET "$list" | jq '(.documents // []) | length')"
 
 say "Putting it online (about 3 minutes)"

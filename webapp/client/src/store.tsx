@@ -1,9 +1,11 @@
-// What the app knows while it is open. First private test: made-up data, kept only in this tab.
+// What the app knows while it is open: made-up data, kept only in this tab, or the person's real data,
+// kept only in memory and never changed.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { addMonths, dayIn, dayOf, ledger, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx } from './model';
+import type { Opened } from './door';
 import { sample, todayIso } from './sample';
 
-export interface Me { name: string; email: string; features: string[] }
+export interface Me { id?: string; name: string; email: string; features: string[] }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
   | { kind: 'allocationDetails'; cat: string } | { kind: 'card' } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
@@ -20,17 +22,22 @@ function load(today: string): Data {
   return sample(today);
 }
 
-function useStoreValue(me: Me) {
+export interface Source { real: Opened | null; /** Back to the first page. Missing when the person only has made-up data. */ leave?: () => void }
+const EDITS = ['tx', 'allocation', 'card', 'pay', 'transfer', 'new'];
+
+function useStoreValue(me: Me, source: Source) {
+  const real = source.real;
   const [today] = useState(todayIso);
-  const [data, setData] = useState(() => load(today));
+  const [data, setData] = useState(() => real?.data ?? load(today));
   const latest = useRef(data);
   const [month, setMonth] = useState<Month>(monthOf(today));
-  const [layer, setLayer] = useState<Layer | null>(null);
+  const [layer, show] = useState<Layer | null>(null);
+  const setLayer = useCallback((l: Layer | null) => { if (!(real && l && EDITS.includes(l.kind))) show(l); }, [real]);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [hide, setHide] = useState(() => localStorage.getItem('hide') === '1');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') ?? 'system');
 
-  useEffect(() => { sessionStorage.setItem(KEY, JSON.stringify({ today, data })); }, [today, data]);
+  useEffect(() => { if (!real) sessionStorage.setItem(KEY, JSON.stringify({ today, data })); }, [today, data, real]);
   useEffect(() => { localStorage.setItem('hide', hide ? '1' : '0'); }, [hide]);
   useEffect(() => { localStorage.setItem('theme', theme); }, [theme]);
   useEffect(() => {
@@ -41,11 +48,12 @@ function useStoreValue(me: Me) {
 
   /** Every change goes through here, so every change can be undone. */
   const change = useCallback((text: string, edit: (d: Data) => Data) => {
+    if (real) return;
     const before = latest.current;
     const put = (d: Data) => { latest.current = d; setData(d); };
     put(edit(before));
     setToast({ text, undo: () => { put(before); setToast(null); } });
-  }, []);
+  }, [real]);
 
   const derived = useMemo(() => {
     const main = data.wallets.find((w) => w.main)!;
@@ -97,10 +105,10 @@ function useStoreValue(me: Me) {
     reset() { change('Made-up data is back to the start', () => sample(today)); },
   }), [change, first, today]);
 
-  return { me, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, ...derived, plan: monthPlan, ...actions };
+  return { me, real, leave: source.leave, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, hide, setHide, theme, setTheme, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;
 const Context = createContext<Store | null>(null);
-export const StoreProvider = ({ me, children }: { me: Me; children: ReactNode }) => <Context.Provider value={useStoreValue(me)}>{children}</Context.Provider>;
+export const StoreProvider = ({ me, source, children }: { me: Me; source: Source; children: ReactNode }) => <Context.Provider value={useStoreValue(me, source)}>{children}</Context.Provider>;
 export const useStore = () => useContext(Context)!;

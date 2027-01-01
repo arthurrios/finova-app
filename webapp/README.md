@@ -27,3 +27,12 @@ Checks: `npm --prefix client test`, `npm --prefix server test`, `npm --prefix cl
 First time: `bash webapp/online.sh` in Google Cloud Shell, signed in as the project's owner. It makes the test site, allows its address for Google sign-in, puts only the signed-in account on the list, deploys, and prints the DNS record for test.nituva.com. It is safe to run again.
 
 Later, from THIS folder, never from the root: `firebase deploy --only functions:web,hosting --project mybudget-9ac94`.
+
+## Real data from Google Drive (only viewing)
+
+People with `drive` in their `features` get a first page that connects Google Drive. The browser asks Google for the `drive.appdata` permission (Nituva's own hidden folder, the one the phone apps sync with), downloads the change files and merges them in memory. Nothing goes to our server, nothing is stored, and there is no code that writes to Drive.
+
+- `client/src/drive.ts` lists, downloads and merges (`docs/sync-wire-format.md`). `client/src/real.ts` turns the tables into what the screens read and names the Swift rule behind each step. `client/src/google.ts` opens Google's window.
+- The key lasts about an hour and is gone after a reload, so the person connects again.
+- Not read yet: family groups, allocation tags (they do not sync), budgets in other currencies, exchange rates (the total uses the rate of the latest transfer).
+- Picking another Google account in the window makes a Firebase login for that account. It does not let that account in: the list decides.

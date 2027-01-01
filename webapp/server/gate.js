@@ -33,8 +33,19 @@ const TYPES = {
   ".json": "application/json; charset=utf-8",
 };
 
-const CSP = [
+/**
+ * What the pages may load and talk to. Only a person with the "drive" feature gets the Google
+ * addresses: the sign-in window, and the reading of their own Drive from their own browser.
+ * @param {boolean} drive true for the "drive" feature
+ * @return {string} the header
+ */
+const csp = (drive) => [
   "default-src 'self'",
+  ...(drive ? [
+    "script-src 'self' https://apis.google.com",
+    "connect-src 'self' https://www.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com",
+    "frame-src https://mybudget-9ac94.firebaseapp.com",
+  ] : []),
   "img-src 'self' data:",
   // React sets sizes and colors through the style attribute of each element.
   "style-src 'self' 'unsafe-inline'",
@@ -140,7 +151,7 @@ function createGate({auth, tester, files, now = Date.now, secure = true}) {
       "X-Robots-Tag": "noindex, nofollow",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy": CSP,
+      "Content-Security-Policy": csp(false),
     });
 
     if (req.method === "POST") {
@@ -175,7 +186,8 @@ function createGate({auth, tester, files, now = Date.now, secure = true}) {
       return turnAway("not_on_list");
     }
 
-    if (req.path === "/api/me") return res.json({name: who.name || who.email, email: who.email, features: entry.features});
+    if (entry.features.includes("drive")) res.set("Content-Security-Policy", csp(true));
+    if (req.path === "/api/me") return res.json({id: who.uid, name: who.name || who.email, email: who.email, features: entry.features});
     if (api) return res.status(404).json({error: "not_found"});
 
     const file = files.get(req.path);

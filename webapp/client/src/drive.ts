@@ -1,0 +1,110 @@
+// Reads the copy that the phone apps keep in the person's own Google Drive (docs/sync-wire-format.md).
+// It only lists and downloads. Nothing here can create, change or delete a file, and nothing is kept
+// outside the memory of this tab.
+
+export type Value = string | number | boolean | null;
+export type Row = Record<string, Value>;
+/** Table to row id to fields. Deleted rows are already out. */
+export type Tables = Record<string, Map<string, Row>>;
+interface Change { t: string; id: string; v: Record<string, Value>; c: Record<string, string> }
+interface DriveFile { id: string; name: string; createdTime?: string; appProperties?: Record<string, string> }
+/** One Nituva login that saved data in this Drive. */
+export interface Space { id: string; files: DriveFile[]; last: string; waiting: boolean; missing: number }
+export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+export type Trouble = 'sign_in' | 'permission' | 'network' | 'file';
+export class DriveError extends Error { constructor(readonly why: Trouble) { super(why); } }
+
+const API = 'https://www.googleapis.com/drive/v3/files';
+const CLOCK = /^(\d{16})-[0-9a-f]{4}-[0-9a-f]{8}$/;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function get(url: string, token: string, fetcher: Fetch): Promise<string> {
+  for (let tries = 0; ; tries++) {
+    let status = 0;
+    try {
+      const r = await fetcher(url, { headers: { authorization: `Bearer ${token}` }, cache: 'no-store' });
+      const body = await r.text();
+      if (r.ok) return body;
+      status = r.status;
+      if (status === 401) throw new DriveError('sign_in');
+      // Google also says 403 for "too fast", which is worth another try.
+      if (status === 403 && !/rateLimit/i.test(body)) throw new DriveError('permission');
+      if (status === 404) throw new DriveError('file');
+    } catch (e) { if (e instanceof DriveError) throw e; }
+    if (tries === 3) throw new DriveError('network');
+    await wait(400 * 2 ** tries);
+  }
+}
+
+export async function findSpaces(token: string, fetcher: Fetch = fetch): Promise<Space[]> {
+  const files: DriveFile[] = [];
+  let page = '';
+  do {
+    const q = new URLSearchParams({ spaces: 'appDataFolder', pageSize: '1000', fields: 'nextPageToken,files(id,name,createdTime,appProperties)', ...(page ? { pageToken: page } : {}) });
+    const r = JSON.parse(await get(`${API}?${q}`, token, fetcher)) as { files?: DriveFile[]; nextPageToken?: string };
+    files.push(...(r.files ?? []));
+    page = r.nextPageToken ?? '';
+  } while (page);
+  return spacesOf(files);
+}
+
+/** Groups the files by login, and keeps only what can be read: each device's files in order, with no gap. */
+export function spacesOf(files: DriveFile[]): Space[] {
+  const out: Space[] = [];
+  const names = new Set(files.map((f) => f.appProperties?.space).filter((s): s is string => !!s));
+  for (const id of names) {
+    const mine = files.filter((f) => f.appProperties?.space === id);
+    const kind = (k: string) => mine.filter((f) => f.appProperties?.kind === k);
+    const at = (f: DriveFile) => Number(f.appProperties?.at ?? 0);
+    const fresh = kind('generation').sort((a, b) => at(b) - at(a))[0];
+    const changes = kind('changes').map((f) => ({ f, device: f.appProperties?.device ?? '', seq: Number(f.appProperties?.seq) })).filter((x) => x.device && x.seq > 0)
+      .sort((a, b) => (a.device < b.device ? -1 : a.device > b.device ? 1 : a.seq - b.seq));
+    const last: Record<string, number> = {};
+    const good = changes.filter((x) => { const n = last[x.device] ?? 0; if (x.seq !== n + 1 && x.seq !== n) return false; last[x.device] = x.seq; return true; });
+    const waiting = fresh?.appProperties?.ready === '0';
+    if (good.length || changes.length || waiting) out.push({ id, files: good.map((x) => x.f), last: changes.map((x) => x.f.createdTime ?? '').sort().at(-1) ?? '', waiting, missing: changes.length - good.length });
+  }
+  return out.sort((a, b) => b.last.localeCompare(a.last));
+}
+
+export async function readSpace(space: Space, token: string, onProgress: (done: number, all: number) => void, fetcher: Fetch = fetch): Promise<Tables> {
+  const texts: string[] = new Array(space.files.length);
+  let next = 0, done = 0;
+  onProgress(0, texts.length);
+  const worker = async () => {
+    while (next < texts.length) {
+      const k = next++;
+      texts[k] = await get(`${API}/${encodeURIComponent(space.files[k].id)}?alt=media`, token, fetcher);
+      onProgress(++done, texts.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return merge(texts);
+}
+
+/** Field by field, the newest clock wins. The same rule as SyncFieldMerge.swift. */
+export function merge(files: string[]): Tables {
+  const tables: Record<string, Map<string, { v: Row; c: Record<string, string> }>> = {};
+  for (const text of files) {
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      let ch: Change;
+      try { ch = JSON.parse(line) as Change; } catch { throw new DriveError('file'); }
+      if (!ch || typeof ch.t !== 'string' || typeof ch.id !== 'string' || !ch.v || !ch.c) throw new DriveError('file');
+      const table = (tables[ch.t] ??= new Map());
+      let row = table.get(ch.id);
+      if (!row) table.set(ch.id, (row = { v: Object.create(null), c: Object.create(null) }));
+      for (const [field, value] of Object.entries(ch.v)) {
+        const clock = ch.c[field], old = row.c[field];
+        if (!CLOCK.test(clock ?? '')) continue;
+        // Two values nobody edited (time zero) can not be ordered: the later file stays.
+        const neither = old && Number(old.slice(0, 16)) === 0 && Number(clock.slice(0, 16)) === 0;
+        if (!old || neither || clock > old) { row.v[field] = value; row.c[field] = clock; }
+      }
+    }
+  }
+  const out: Tables = {};
+  for (const [t, rows] of Object.entries(tables)) out[t] = new Map([...rows].filter(([, r]) => r.v._deleted !== true).map(([id, r]) => [id, r.v]));
+  return out;
+}

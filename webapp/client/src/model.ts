@@ -16,9 +16,15 @@ export interface Tx {
   transfer?: boolean;
   /** A card statement shown as one row. Worked out, never stored. */
   statement?: string;
+  /** The month of the plan it counts in, when that is not the month of its date. */
+  month?: Month;
+  /** Real data: the statement the phone put it on. */
+  stmt?: string;
+  /** Real data: where the money of a transfer came from. */
+  from?: string;
 }
-export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean }
-export interface Wallet { id: string; name: string; currency: 'USD' | 'EUR'; opening: number; main?: boolean }
+export interface Card { id: string; name: string; last4: string; brand: string; color: string; closes: number; due: number; limit: number; main?: boolean; /** Deleted, but its statements still count. */ gone?: boolean }
+export interface Wallet { id: string; name: string; currency: string; opening: number; main?: boolean }
 export interface Tag { id: string; name: string; color: string; cats: string[] }
 export interface Data {
   txs: Tx[]; cards: Card[]; wallets: Wallet[]; tags: Tag[];
@@ -26,7 +32,12 @@ export interface Data {
   allocations: Record<Month, Record<string, number>>;
   /** Statement id to the day it was, or will be, paid. */
   paid: Record<string, string>;
+  /** Real data: the statements as the phone stored them, so their dates are not worked out again. */
+  statements?: { id: string; card: string; closing: string; due: string; isPaid: boolean; paidOn?: string }[];
+  /** What one unit of another currency is worth in the main one. */
+  rates: Record<string, number>;
 }
+export const budgetMonth = (t: Tx): Month => t.month ?? monthOf(t.date);
 
 const two = (n: number) => String(n).padStart(2, '0');
 export const iso = (y: number, m: number, d: number) => `${y}-${two(m)}-${two(d)}`;
@@ -48,7 +59,7 @@ export const dateLabel = (date: string) => `${monthShort(monthOf(date))} ${dayOf
 export const weekday = (date: string) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${date}T00:00:00Z`).getUTCDay()];
 export const ordinal = (n: number) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
 
-export interface Statement { id: string; card: Card; closing: string; due: string; txs: Tx[]; total: number; status: 'Open' | 'Awaiting Payment' | 'Overdue' | 'Paid'; payday: string }
+export interface Statement { id: string; card: Card; closing: string; due: string; txs: Tx[]; total: number; /** What leaves the balance: the total less credit left from earlier statements. */ charged: number; status: 'Open' | 'Awaiting Payment' | 'Overdue' | 'Paid' | 'Scheduled'; paidOn?: string; payday: string }
 
 /** Same rule as CreditCardService.swift: a purchase on the closing day is already on the next statement. */
 export function statementDates(card: Card, date: string) {
@@ -59,7 +70,26 @@ export function statementDates(card: Card, date: string) {
   return { closing, due: dayIn(dueMonth, card.due) };
 }
 
+/** Same rule as CreditCardService.statementCharges: credit larger than its statement goes on to the next ones. */
+function stored(data: Data, today: string): Statement[] {
+  const byId = new Map<string, Tx[]>();
+  for (const t of data.txs) if (t.stmt) { const l = byId.get(t.stmt); if (l) l.push(t); else byId.set(t.stmt, [t]); }
+  const carry: Record<string, number> = {};
+  const out: Statement[] = [];
+  for (const s of [...data.statements!].sort((a, b) => a.closing.localeCompare(b.closing) || a.id.localeCompare(b.id))) {
+    const card = data.cards.find((c) => c.id === s.card);
+    const txs = byId.get(s.id);
+    if (!card || !txs) continue;
+    const total = txs.reduce((a, t) => a - t.cents, 0), net = total + (carry[s.card] ?? 0);
+    carry[s.card] = Math.min(0, net);
+    const status = s.isPaid ? (s.paidOn && s.paidOn > today ? 'Scheduled' : 'Paid') : today > s.due ? 'Overdue' : today >= s.closing ? 'Awaiting Payment' : 'Open';
+    out.push({ id: s.id, card, closing: s.closing, due: s.due, txs: txs.sort((a, b) => a.date.localeCompare(b.date)), total, charged: Math.max(0, net), status, paidOn: s.paidOn, payday: s.due });
+  }
+  return out.sort((a, b) => b.due.localeCompare(a.due));
+}
+
 export function statements(data: Data, today: string): Statement[] {
+  if (data.statements) return stored(data, today);
   const byId = new Map<string, Statement>();
   for (const tx of data.txs) {
     const card = tx.card && data.cards.find((c) => c.id === tx.card);
@@ -70,13 +100,13 @@ export function statements(data: Data, today: string): Statement[] {
     if (!s) {
       const paid = data.paid[id];
       const status = paid && paid <= today ? 'Paid' : today < closing ? 'Open' : today > due && !paid ? 'Overdue' : 'Awaiting Payment';
-      s = { id, card, closing, due, txs: [], total: 0, status, payday: paid ?? due };
+      s = { id, card, closing, due, txs: [], total: 0, charged: 0, status, paidOn: paid, payday: paid ?? due };
       byId.set(id, s);
     }
     s.txs.push(tx);
     s.total -= tx.cents;
   }
-  for (const s of byId.values()) s.txs.sort((a, b) => a.date.localeCompare(b.date));
+  for (const s of byId.values()) { s.charged = s.total; s.txs.sort((a, b) => a.date.localeCompare(b.date)); }
   return [...byId.values()].sort((a, b) => b.due.localeCompare(a.due));
 }
 
@@ -86,7 +116,7 @@ export function ledger(data: Data, wallet: string, today: string): (Tx & { after
   const rows = data.txs.filter((t) => t.wallet === wallet && !t.card);
   if (w.main) {
     for (const s of statements(data, today)) {
-      rows.push({ id: `st:${s.id}`, statement: s.id, date: s.payday, title: `${s.card.name} Statement`, cat: 'Credit Card', cents: -s.total, wallet });
+      if (s.charged) rows.push({ id: `st:${s.id}`, statement: s.id, date: s.payday, title: `${s.card.name} Statement`, cat: 'Credit Card', cents: -s.charged, wallet });
     }
   }
   rows.sort((a, b) => a.date.localeCompare(b.date));
@@ -111,8 +141,11 @@ export interface Allocation { cat: string; planned: number; used: number }
 /** Spending counts in the month of the purchase, also on a card, like in the app. */
 export function plan(data: Data, month: Month, wallet: string) {
   const spent: Record<string, number> = {};
+  let used = 0;
   for (const t of data.txs) {
-    if (t.cents < 0 && !t.transfer && t.wallet === wallet && monthOf(t.date) === month) spent[t.cat] = (spent[t.cat] ?? 0) - t.cents;
+    if (t.cents >= 0 || t.transfer || t.wallet !== wallet) continue;
+    if (monthOf(t.date) === month) used -= t.cents;
+    if (budgetMonth(t) === month) spent[t.cat] = (spent[t.cat] ?? 0) - t.cents;
   }
   const planned = data.allocations[month] ?? {};
   const allocations: Allocation[] = Object.entries(planned).map(([cat, cents]) => ({ cat, planned: cents, used: spent[cat] ?? 0 })).sort((a, b) => b.planned - a.planned);
@@ -120,7 +153,7 @@ export function plan(data: Data, month: Month, wallet: string) {
   const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
   const budget = data.budgets[month] ?? 0;
   const allocated = sum(allocations.map((a) => a.planned));
-  return { allocations, outside, budget, allocated, unallocated: budget - allocated, used: sum(Object.values(spent)) };
+  return { allocations, outside, budget, allocated, unallocated: budget - allocated, /** Dated in this month. */ used, /** Planned in this month. */ spent: sum(Object.values(spent)) };
 }
 
 export interface Filter { type: 'all' | 'income' | 'expense'; cat: string; method: 'all' | 'cash' | 'card'; repeats: boolean; installments: boolean; unplanned: boolean; text: string }
