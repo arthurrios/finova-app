@@ -9,7 +9,7 @@ import { readGroup, readRecords, type GroupRecord } from './group';
 import { realData, type Real } from './real';
 import { HomeSkeleton, PlacesSkeleton } from './skeleton';
 import type { Me } from './store';
-import { askKey, dropKey, keepPlace, kept, lastPlace } from './key';
+import { askKey, connected, dropKey, keepPlace, lastPlace, quietKey, renewing } from './key';
 import { invite as giveAccess, type Invite } from './invite';
 import { Join, LinkField } from './join';
 import { Button, Icon, Mark } from './ui';
@@ -18,6 +18,7 @@ const SAY: Record<string, string> = {
   popup: 'The browser blocked the Google window. Allow pop-ups for this page, then try again.',
   closed: 'The Google window was closed before it finished.',
   sign_in: 'Google did not open your Drive. Please try again.',
+  ended: 'The connection to your Google Drive ended. Connect it again.',
   permission: 'Nituva needs the Google Drive box ticked in the Google window. Try again and leave it on.',
   off: 'Google Drive is switched off for Nituva in Google Cloud.',
   other: 'Something went wrong while opening your data. Please try again.',
@@ -51,10 +52,10 @@ export interface Session { token: string; places: Place[]; /** This Drive has no
 export interface Opened extends Real { place: Place; readAt: Date; sentAt: string; missing: number; /** For people who may save: this data can be changed here. */ saver?: Saver; /** For the owner of a group in Google Drive: lets one Google account in and gives back the secret part of its link. */ invite?: (email: string, key: string) => Promise<string> }
 
 export function Door({ me, session, target, invited, onInvite, onOpen, onSample }: { me: Me; session?: Session | null; target?: Place; /** Someone opened an invite link. */ invited?: Invite | null; onInvite: (i: Invite | null) => void; onOpen: (r: Opened, s: Session) => void; onSample: () => void }) {
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(!!me.connect);
   const [busy, setBusy] = useState('');
   /** A place was chosen, so its screens are on the way. True from the first frame after a switch. */
-  const [back] = useState(() => (!session && !invited && me.id ? kept(me.id) : ''));
+  const [back] = useState(() => (!session && !invited && connected(me)));
   const [opening, setOpening] = useState(!!(session && target) || !!back);
   const [[error, detail], setError] = useState<[string, string]>(['', '']);
   const [looking, setLooking] = useState(false);
@@ -63,7 +64,7 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
   const canSave = me.features.includes('save'), canJoin = !!me.id && me.features.includes('save-group');
   const [starting, setStarting] = useState(false), [pasting, setPasting] = useState(false);
   const load = () => import('./google');
-  useEffect(() => { load().then((g) => g.prepare()).then(() => setReady(true), (e) => setError(why(e))); }, []);
+  useEffect(() => { if (me.connect) return; load().then((g) => g.prepare()).then(() => setReady(true), (e) => setError(why(e))); }, []);
 
   const open = async (place: Place, from: Session) => {
     const progress = (done: number, all: number) => setPart(all ? done / all : 1);
@@ -73,21 +74,23 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
     if (place.kind === 'group') {
       const copy = await readGroup(place.record, from.token, progress), { tables, last, missing } = copy, id = place.record.group;
       const device = me.features.includes('save-group') && me.id ? await browserDevice(me.id) : '', member = device && !missing ? memberOf(copy, id, me.id!, device) : undefined;
-      const saver = member && new Saver(tables, me.id!, groupBox(place.record, copy), from.token, member, device, 1500, lastSeq(copy, device));
+      const saver = member && new Saver(tables, me.id!, renewing(groupBox(place.record, copy), me), from.token, member, device, 1500, lastSeq(copy, device));
       return onOpen({ ...realData(tables, guess(), id), place, readAt: new Date(), sentAt: last, missing, saver, invite: saver?.member && tables.groups?.get(id)?.owner_uid === me.id ? (email, key) => giveAccess(place.record, copy, email, me.name, key) : undefined }, from);
     }
     if (place.space.waiting) throw 'waiting';
     const tables = await readSpace(place.space, from.token, progress);
-    const saver = canSave && !place.space.missing ? new Saver(tables, place.space.id, personalBox(place.space.id, place.space.generation), from.token) : undefined;
+    const saver = canSave && !place.space.missing ? new Saver(tables, place.space.id, renewing(personalBox(place.space.id, place.space.generation), me), from.token) : undefined;
     onOpen({ ...realData(tables, guess()), place, readAt: new Date(), sentAt: place.space.last, missing: place.space.missing, saver }, from);
   };
   const run = async (work: () => Promise<void>) => {
     setError(['', '']); setPart(0); setLooking(false);
     try { await work(); } catch (e) { const [w, d] = why(e); setError([w, d]); setBusy(''); setOpening(false); if (w === 'sign_in') dropKey(); if (w === 'sign_in' || w === 'exists') setChoice(null); }
   };
-  const connect = (key = '') => run(async () => {
-    setBusy(key ? 'Opening your data…' : 'Waiting for Google…');
-    const token = key || await askKey(me);
+  /** `quiet`: with the connection from before. Google's window opens only from a click. */
+  const connect = (key = '', quiet = false) => run(async () => {
+    setBusy(key || quiet ? 'Opening your data…' : 'Waiting for Google…');
+    const token = key || (quiet ? await quietKey(me) : await askKey(me));
+    if (!token) throw 'ended';
     setLooking(true);
     setBusy('Looking for your data…');
     const files = await listFiles(token), spaces = spacesOf(files), records = await readRecords(files, me.id, token);
@@ -107,7 +110,7 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
 
   // One effect only, and once: with a key from before, or a place that was just chosen.
   const began = useRef(false);
-  useEffect(() => { if (began.current) return; began.current = true; if (session && target) run(() => open(target, session)); else if (back) connect(back); }, []);
+  useEffect(() => { if (began.current) return; began.current = true; if (session && target) run(async () => open(target, { ...session, token: (await quietKey(me)) || session.token })); else if (back) connect('', true); }, []);
 
   const start = (currency: string, cents: number) => run(async () => {
     setOpening(true);
@@ -126,7 +129,7 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
       <div><h1 className="t-lg">{canSave ? 'Use your own data' : 'See your own data'}</h1><p className="mut">{canSave ? 'Nituva opens the copy that your phone keeps in your Google Drive. New here? You can start on this page.' : 'Nituva opens the copy that your phone keeps in your Google Drive.'}</p></div>
       <ul className="facts">
         <li><Icon n="eye" />{canSave ? 'You can see it and change it. Changes go to your Drive, and your phone gets them at its next sync.' : 'Only for viewing. Nothing changes on your phone or in your Drive.'}</li>
-        <li><Icon n="shield-check" />It goes from Google straight to this tab. This browser stays connected for about an hour, or until you log out.</li>
+        <li><Icon n="shield-check" />It goes from Google straight to this tab. {me.connect ? 'This browser stays connected for up to 60 days, or until you log out. Our server only helps to renew the connection.' : 'This browser stays connected for about an hour, or until you log out.'}</li>
         <li><Icon n="cloud" />Nituva can open only its own files, not the rest of your Drive.</li>
       </ul>
       {error && <div className={`bn lines ${error === 'empty' || error === 'waiting' ? 'm' : 'a'}`} role="alert"><span className={error === 'empty' || error === 'waiting' ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}

@@ -12,7 +12,7 @@ import { firstOpen, moveTo, withOwners, without } from './accounts';
 import { ALL, allWallets } from './all';
 import { MAIN, putPlan, type PlanSet } from './split';
 
-export interface Me { id?: string; name: string; email: string; features: string[] }
+export interface Me { id?: string; name: string; email: string; features: string[]; /** The server can keep this person connected to Google Drive for weeks. */ connect?: boolean }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
   | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'card' } | { kind: 'account'; card: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };

@@ -64,7 +64,7 @@ test("a person on the list gets in, whatever the letter case of the e-mail", asy
   const cookie = res.headers.get("set-cookie");
   for (const part of ["__session=cookie-good", "HttpOnly", "Secure", "SameSite=Lax"]) assert.ok(cookie.includes(part), part);
   for (const path of ["/", "/budgets", "/assets/a.js"]) assert.ok((await (await get(path, "cookie-good")).text()).includes(SECRET), path);
-  assert.deepEqual(await (await get("/api/me", "cookie-good")).json(), {name: "A", email: "Arthur@Example.com", features: ["groups"]});
+  assert.deepEqual(await (await get("/api/me", "cookie-good")).json(), {name: "A", email: "Arthur@Example.com", features: ["groups"], connect: false});
 });
 
 test("a person who is not on the list gets no cookie", async () => {

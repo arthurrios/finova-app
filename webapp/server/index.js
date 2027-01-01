@@ -11,6 +11,7 @@ const {getAuth} = require("firebase-admin/auth");
 const {getFirestore} = require("firebase-admin/firestore");
 const {onRequest} = require("firebase-functions/v2/https");
 const {createGate, loadFiles} = require("./gate");
+const {createConnect, fromSecretManager} = require("./connect");
 
 initializeApp();
 
@@ -33,6 +34,7 @@ let gate;
 exports.nituvaWebTest = onRequest({region: "us-central1", maxInstances: 2, memory: "256MiB"}, (req, res) => {
   gate = gate || createGate({
     auth: getAuth(), tester, files: loadFiles(path.join(__dirname, "app")),
+    connect: createConnect({settings: fromSecretManager(process.env.GCLOUD_PROJECT || "mybudget-9ac94")}),
     secure: process.env.FUNCTIONS_EMULATOR !== "true",
   });
   return gate(req, res);

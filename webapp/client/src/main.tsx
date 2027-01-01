@@ -55,7 +55,7 @@ function SaveNote() {
   return <button type="button" className="test stop" role="alert" disabled={busy} title={WHY[stopped] ?? WHY.network} onClick={again}><Icon n="info" s={14} />{stopped === 'sign_in' ? 'Sign in again to save' : stopped === 'restarted' ? 'Open your data again' : 'Not saved. Try again'}</button>;
 }
 const WHY: Record<string, string> = {
-  sign_in: 'Google asks for a new sign-in about every hour. Your changes are waiting in this tab.', permission: 'Google did not allow saving. Try again and leave the Google Drive box ticked.',
+  sign_in: 'Google asks you to sign in again. Your changes are waiting in this tab.', permission: 'Google did not allow saving. Try again and leave the Google Drive box ticked.',
   full: 'Your Google Drive is full. Free some space, then try again. Your changes are waiting in this tab.', restarted: 'A phone replaced the copy in Google Drive, so the last changes here were not saved.',
   network: 'Google Drive did not answer. Your changes are waiting in this tab.',
 };

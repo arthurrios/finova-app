@@ -109,11 +109,12 @@ function sameOrigin(req) {
  * @param {{verifyIdToken: Function, createSessionCookie: Function, verifySessionCookie: Function}} deps.auth Firebase Auth
  * @param {function(string): Promise<{features: string[]}|null>} deps.tester the list: null = not on it
  * @param {Map<string, {body: Buffer, type: string}>} deps.files the built app
+ * @param {{ready: Function, get: Function, post: Function}} [deps.connect] staying connected to Google Drive (connect.js)
  * @param {function(): number} [deps.now] clock in ms
  * @param {boolean} [deps.secure] false only for a local run without https
  * @return {function(object, object): Promise<void>} request handler
  */
-function createGate({auth, tester, files, now = Date.now, secure = true}) {
+function createGate({auth, tester, files, connect, now = Date.now, secure = true}) {
   const cache = new Map();
 
   const lookup = async (email, fresh) => {
@@ -163,9 +164,8 @@ function createGate({auth, tester, files, now = Date.now, secure = true}) {
         setCookie(res, "", 0);
         return res.json({ok: true});
       }
-      return res.status(404).json({error: "not_found"});
-    }
-    if (req.method !== "GET" && req.method !== "HEAD") return res.status(405).json({error: "method"});
+      if (req.path !== "/api/drive/key") return res.status(404).json({error: "not_found"});
+    } else if (req.method !== "GET" && req.method !== "HEAD") return res.status(405).json({error: "method"});
 
     const api = req.path.startsWith("/api/");
     const turnAway = (reason) => {
@@ -189,7 +189,10 @@ function createGate({auth, tester, files, now = Date.now, secure = true}) {
     }
 
     if (entry.features.includes("drive")) res.set("Content-Security-Policy", csp(true));
-    if (req.path === "/api/me") return res.json({id: who.uid, name: who.name || who.email, email: who.email, features: entry.features});
+    const drive = !!connect && entry.features.includes("drive");
+    if (req.method === "POST") return drive ? connect.post(req, res, who) : res.status(404).json({error: "not_found"});
+    if (req.path === "/api/me") return res.json({id: who.uid, name: who.name || who.email, email: who.email, features: entry.features, connect: drive && await connect.ready()});
+    if (drive && (req.path === "/api/drive/start" || req.path === "/api/drive/back")) return connect.get(req, res, who);
     if (api) return res.status(404).json({error: "not_found"});
 
     const file = files.get(req.path);

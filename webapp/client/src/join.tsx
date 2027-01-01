@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { DriveError } from './drive';
 import { browserDevice } from './groupsave';
 import { closedFiles, join, readInvite, type Invite } from './invite';
-import { askKey, dropKey, kept } from './key';
+import { askKey, dropKey, kept, quietKey } from './key';
 import { useStore, type Me } from './store';
 import { Button, Field, Icon, Mark, Modal, Seg } from './ui';
 
@@ -44,7 +44,7 @@ export function InviteWindow() {
     if (bad || busy) return;
     setBusy(true); setError(['', '']);
     try {
-      const key = (s.me.id && kept(s.me.id)) || await askKey(s.me);
+      const key = (await quietKey(s.me)) || await askKey(s.me);
       setCode(await s.real!.invite!(clean, key));
     } catch (e) { const k = kind(e); if (k[0] === 'sign_in') dropKey(); setError(k); }
     setBusy(false);
@@ -89,7 +89,7 @@ export function Join({ me, invite, onDone, onBack }: { me: Me; invite: Invite; o
     setBusy('Joining the group…');
     onDone((await join(invite, { id: me.id!, name: me.name }, await browserDevice(me.id!), token)).group, token);
   };
-  const connect = () => run('Waiting for Google…', async () => { const k = key || await askKey(me); setKey(k); setBusy('Looking for the group…'); await check(k, 0); });
+  const connect = () => run('Waiting for Google…', async () => { const k = key || (await quietKey(me)) || await askKey(me); setKey(k); setBusy('Looking for the group…'); await check(k, 0); });
   const pick = () => run('Waiting for Google…', async () => { const g = await import('./google'); await g.prepare(); await g.pickFiles(me.email, closed!); setBusy('Opening the files…'); await check(key, closed!.length); });
   const n = closed?.length ?? 0, facts = (rows: [string, ReactNode][]) => <ul className="facts">{rows.map(([i, t]) => <li key={i}><Icon n={i} /><span>{t}</span></li>)}</ul>;
   return <main className="door"><div className="doorbox">
