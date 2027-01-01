@@ -116,11 +116,16 @@ final class WalletTransactionRepository: TransactionRepositoryProtocol {
   func updateTransactionParentId(transactionId: Int, parentId: Int) throws {}
 
   func delete(id: Int) throws {
+    // A purchase on the wallet's card is a row of the main ledger.
+    guard WalletLedger.isWalletId(id) else { return try TransactionRepository().delete(id: id) }
     guard let uuid = WalletLedger.entryUuid(forId: id) else { throw TransactionError.transactionNotFound }
     try WalletLedger.onMain { try service.deleteEntry(uuid: uuid) }
   }
 
-  func deleteTransactionAndRelated(id: Int) throws { try delete(id: id) }
+  func deleteTransactionAndRelated(id: Int) throws {
+    guard WalletLedger.isWalletId(id) else { return try TransactionRepository().deleteTransactionAndRelated(id: id) }
+    try delete(id: id)
+  }
 
   /// A repeat or installment row deletes with the scope the user picked; any other row alone.
   func deleteTransactionWithOption(id: Int, option: RecurringCleanupOption) throws {

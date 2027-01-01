@@ -1672,7 +1672,10 @@ extension DashboardViewController: DashboardViewDelegate {
         if let activeAccount {
             // Like the main card: on the budget side the + adds an allocation, in the wallet's currency.
             if let walletView = walletAccountView, walletView.isShowingBudget {
-                flowDelegate?.openAddWalletAllocationModal(forMonth: walletView.month, currency: walletView.currencyCode)
+                let month = walletView.month
+                WalletNavigator.choosePlan(of: activeAccount, month: month, from: self) { [weak self] plan in
+                    self?.flowDelegate?.openAddWalletAllocationModal(forMonth: month, currency: plan)
+                }
             } else {
                 flowDelegate?.openAddWalletTransaction(walletUuid: activeAccount)
             }

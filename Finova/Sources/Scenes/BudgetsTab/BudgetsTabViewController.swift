@@ -349,7 +349,7 @@ final class BudgetsTabViewController: UIViewController {
         if code == mainCurrency {
             flowDelegate?.openMainBudgetSettings()
         } else {
-            WalletNavigator.showBudget(currency: BudgetKey.currency(code), from: self)
+            WalletNavigator.showBudget(plan: BudgetKey.currency(code), from: self)
         }
     }
 

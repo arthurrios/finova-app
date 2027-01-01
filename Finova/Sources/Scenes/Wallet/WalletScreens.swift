@@ -31,6 +31,12 @@ enum WalletNavigator {
   }
 
   static func showEntry(_ uuid: String, from vc: UIViewController) {
+    // A purchase, statement or payment of a wallet's card is a row of the main ledger: its own screen.
+    if uuid.hasPrefix(WalletCardRow.uuidPrefix) {
+      let row = WalletService.shared.cards.row(entryUuid: uuid)
+      if let row, let dashboard = dashboard(from: vc) { dashboard.allWalletsOpenMain(row.transaction) }
+      return
+    }
     // A part of a split income is that income: open it, never a transfer screen.
     if let income = WalletService.shared.entry(uuid: uuid)?.splitOfTransactionId {
       NotificationCenter.default.post(name: .openTransactionDetails, object: nil, userInfo: ["transactionId": income])
@@ -40,15 +46,20 @@ enum WalletNavigator {
     // the wallet's currency. Transfers and adjustments keep their own screen (two legs, costs).
     if let entry = WalletService.shared.entry(uuid: uuid), let wallet = WalletService.shared.wallet(uuid: entry.walletUuid),
        let transaction = WalletLedger.transaction(entry) {
-      push(transactionDetails(transaction, currency: wallet.currency), from: vc)
+      push(transactionDetails(transaction, plan: BudgetKey.wallet(wallet.uuid)), from: vc)
       return
     }
     push(WalletEntryDetailsViewController(entryUuid: uuid), from: vc)
   }
 
-  /// The main Allocation Details screen on a wallet currency's category.
-  static func allocationDetails(_ viewModel: BudgetAllocationDetailsViewModel, currency: String, from vc: UIViewController) {
-    let flow = WalletAllocationFlow(currency: currency)
+  static func dashboard(from vc: UIViewController) -> DashboardViewController? {
+    let nav = vc.navigationController ?? (vc as? UINavigationController)
+    return nav?.viewControllers.last { $0 is DashboardViewController } as? DashboardViewController
+  }
+
+  /// The main Allocation Details screen on a category of a wallet plan (`WalletPlans.swift`).
+  static func allocationDetails(_ viewModel: BudgetAllocationDetailsViewModel, plan: String, from vc: UIViewController) {
+    let flow = WalletAllocationFlow(plan: plan)
     let screen = BudgetAllocationDetailsViewController(viewModel: viewModel)
     screen.flowDelegate = flow
     flow.screen = screen
@@ -57,29 +68,44 @@ enum WalletNavigator {
   }
 
   /// The main Transaction Details screen on a wallet's income or expense.
-  static func transactionDetails(_ transaction: Transaction, currency: String) -> UIViewController {
+  static func transactionDetails(_ transaction: Transaction, plan: String) -> UIViewController {
     let flow = WalletTransactionFlow()
     let screen = TransactionDetailsViewController(
       contentView: TransactionDetailsView(),
       viewModel: TransactionDetailsViewModel(
-        transactionRepository: WalletTransactionRepository(currency: currency), transaction: transaction),
+        transactionRepository: WalletTransactionRepository(plan: plan), transaction: transaction),
       flowDelegate: flow)
     flow.screen = screen
     objc_setAssociatedObject(screen, &WalletTransactionFlow.key, flow, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     return screen
   }
 
-  static func showBudget(currency: String, from vc: UIViewController) {
-    // The main account's Budgets screen, on this currency's budgets (same look and features).
+  static func showBudget(plan: String, from vc: UIViewController) {
+    // The main account's Budgets screen, on this plan's budgets (same look and features).
     let flow = WalletBudgetsFlow()
     let screen = BudgetsViewController(
       contentView: BudgetsView(), viewModel: {
-        let store = WalletBudgetsStore(currency: currency)
+        let store = WalletBudgetsStore(currency: plan)
         return BudgetsViewModel(budgetRepo: store, followIncome: store)
       }(), flowDelegate: flow)
     flow.screen = screen
     objc_setAssociatedObject(screen, &WalletBudgetsFlow.key, flow, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     push(screen, from: vc)
+  }
+
+  /// The plan a change in a wallet's own view is for. A budget it shares with other wallets is asked
+  /// about first: only this wallet, or all of them.
+  static func choosePlan(
+    of walletUuid: String, month: Int, from vc: UIViewController, _ run: @escaping (String) -> Void
+  ) {
+    let service = WalletService.shared
+    guard let wallet = service.wallet(uuid: walletUuid) else { return }
+    let key = service.planKey(for: wallet, month: month)
+    guard key != BudgetKey.wallet(walletUuid), service.isShared(key, month: month) else { return run(key) }
+    AccountChoice.show("allWallets.choose.budget".localized, [
+      (name: "allWallets.only".localized(wallet.name), run: { run(BudgetKey.wallet(walletUuid)) }),
+      (name: service.planName(key, month: month), run: { run(key) }),
+    ], from: vc)
   }
 
   static func present(_ form: UIViewController, from vc: UIViewController) {
@@ -142,27 +168,29 @@ final class WalletTransactionFlow: TransactionDetailsFlowDelegate, AddTransactio
 final class WalletAllocationFlow: BudgetAllocationDetailsFlowDelegate, AddAllocationModalFlowDelegate {
   static var key: UInt8 = 0
   weak var screen: BudgetAllocationDetailsViewController?
-  let currency: String
+  let plan: String
 
-  init(currency: String) { self.currency = currency }
+  init(plan: String) { self.plan = plan }
 
   func dismissAllocationDetails() { pop() }
   func didDeleteAllocation() { pop() }
   func didUpdateAllocation() { screen?.refreshAfterEdit() }
 
   func navigateToTransactionDetails(transaction: Transaction) {
-    guard let nav = screen?.navigationController else { return }
-    nav.pushViewController(WalletNavigator.transactionDetails(transaction, currency: currency), animated: true)
+    guard let screen else { return }
+    // A card purchase is a row of the main ledger.
+    if let uuid = transaction.id.flatMap(WalletLedger.entryUuid) { WalletNavigator.showEntry(uuid, from: screen) }
+    else { WalletNavigator.dashboard(from: screen)?.allWalletsOpenMain(transaction) }
   }
 
   func editAllocation(_ allocation: BudgetAllocation) {
     present(AddAllocationModalViewController(
-      monthAnchor: allocation.monthDate, allocationToEdit: allocation, walletCurrency: currency))
+      monthAnchor: allocation.monthDate, allocationToEdit: allocation, walletCurrency: plan))
   }
 
   func createAllocation(forCategory category: TransactionCategory, monthAnchor: Int) {
     present(AddAllocationModalViewController(
-      monthAnchor: monthAnchor, preselectedCategory: category, walletCurrency: currency))
+      monthAnchor: monthAnchor, preselectedCategory: category, walletCurrency: plan))
   }
 
   /// Budget history reads the main ledger only; the screen hides its entry point for a wallet.
@@ -628,11 +656,12 @@ final class WalletViewController: WalletScreenViewController {
     dark.addArrangedSubview(buttons)
     stack.addArrangedSubview(dark)
 
-    // Budget summary for the wallet's currency (shared by its wallets).
+    // Budget summary of the plan this wallet follows: its own, or the one of its currency.
     let month = Date().monthAnchor
-    let used = service.usedTotal(currency: wallet.currency, month: month)
-    let budget = service.budgetAmount(currency: wallet.currency, month: month)
-    let follow = service.followSettings(currency: wallet.currency)
+    let plan = service.planKey(for: wallet, month: month)
+    let used = service.usedTotal(currency: plan, month: month)
+    let budget = service.budgetAmount(currency: plan, month: month)
+    let follow = service.followSettings(currency: plan)
     var budgetViews: [UIView] = [
       UIStackView(axis: .horizontal, spacing: Metrics.spacing2, arrangedSubviews: [
         WalletViews.caption("wallet.budget.cardTitle".localized(wallet.currency, Self.monthShort(month))),
@@ -661,7 +690,7 @@ final class WalletViewController: WalletScreenViewController {
     stack.addArrangedSubview(budgetCard)
 
     // Entries.
-    let entries = service.entries(walletUuid: walletUuid)
+    let entries = service.listEntries(walletUuid: walletUuid).sorted { ($0.date, $0.uuid) > ($1.date, $1.uuid) }
     let rows: [UIView] = entries.isEmpty
       ? [WalletViews.row(
           icon: WalletViews.icon(UIImage(named: "lucide_iconDollar")?.withRenderingMode(.alwaysTemplate)),
@@ -752,7 +781,9 @@ final class WalletViewController: WalletScreenViewController {
 
   @objc private func didTapBudget() {
     guard let wallet = service.wallet(uuid: walletUuid) else { return }
-    WalletNavigator.showBudget(currency: wallet.currency, from: self)
+    WalletNavigator.choosePlan(of: wallet.uuid, month: Date().monthAnchor, from: self) { [weak self] plan in
+      if let self { WalletNavigator.showBudget(plan: plan, from: self) }
+    }
   }
 
   @objc private func didTapEdit() {
@@ -1038,7 +1069,10 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private let service = WalletService.shared
   private(set) var walletUuid: String
   private var currency: String
-  var currencyCode: String { currency }
+  /// The plan this wallet's budget side compares with (`WalletPlans.swift`): its own, or its currency's.
+  private var plan: String {
+    service.wallet(uuid: walletUuid).map { service.planKey(for: $0, month: month) } ?? currency
+  }
   var isShowingBudget: Bool { showingBudget }
   var month: Int {
     willSet {
@@ -1486,13 +1520,14 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   /// Fills the back of the card from this currency's budget and categories.
   private func updateBudgetFace(model: MonthBudgetCardType) {
     if isAll { return updateAllBudgetFace(model: model) }
-    let lines = service.categoryLines(currency: currency, month: month)
+    let plan = plan
+    let lines = service.categoryLines(currency: plan, month: month)
     func category(_ key: String) -> TransactionCategory? { TransactionCategory.stored(key)}
     let allocations = lines.filter { $0.allocated > 0 }.compactMap { line in
       category(line.categoryKey).map {
         BudgetAllocation(
           monthDate: month, category: $0, allocatedAmount: line.allocated,
-          repeatRule: service.allocationRule(currency: currency, month: month, categoryKey: line.categoryKey),
+          repeatRule: service.allocationRule(currency: plan, month: month, categoryKey: line.categoryKey),
           usedAmount: line.used)
       }
     }
@@ -1500,11 +1535,11 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       category(line.categoryKey).map { UnallocatedCategorySpending(category: $0, spentAmount: line.used, monthDate: month) }
     }
     let summary = UnallocatedBudgetSummary(
-      monthDate: month, totalBudget: service.budgetAmount(currency: currency, month: month) ?? 0,
+      monthDate: month, totalBudget: service.budgetAmount(currency: plan, month: month) ?? 0,
       totalAllocated: allocations.reduce(0) { $0 + $1.allocatedAmount },
       totalUsedInUnallocatedCategories: spending.reduce(0) { $0 + $1.spentAmount })
-    // The plan is the currency's, so its figures start from every wallet of the currency.
-    let history = WalletBudgetHistoryService(currency: currency, wallets: service)
+    // A shared plan is the currency's, so its figures start from every wallet that follows it.
+    let history = WalletBudgetHistoryService(currency: plan, wallets: service)
     projectionBreakdown = history.commitments(through: month)[month]
     var model = model
     model.finalBalance = history.closingBalance(month: month) ?? model.finalBalance
@@ -1552,7 +1587,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   /// The main account's explainer, in this currency and with this currency's closed months.
   @objc private func explainProjectionTapped() {
     guard let host, let projection = budgetCard.projection, let basis = budgetCard.balanceBasis else { return }
-    let history = isAll ? nil : WalletBudgetHistoryService(currency: currency, wallets: service)
+    let history = isAll ? nil : WalletBudgetHistoryService(currency: plan, wallets: service)
     let month = month
     let sheet = ViewControllersFactory.makeProjectionExplainerViewController(
       projection: projection, balanceDay: basis.dayOfMonth, allocations: budgetAllocations, monthAnchor: month,
@@ -1657,7 +1692,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private func reloadList() {
     if isAll { return reloadAllList() }
     let query = (searchInput.textField.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
-    rows = service.entries(walletUuid: walletUuid)
+    rows = service.listEntries(walletUuid: walletUuid)
       .filter { $0.monthAnchor == month }
       .filter { kindFilter == nil || (kindFilter == .income) == ($0.signedAmount >= 0) }
       .filter { query.isEmpty || title(of: $0).lowercased().contains(query) }
@@ -1682,7 +1717,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   }
 
   /// The card reads like the main one: "Saldo no dia X" is this wallet's balance at the end of
-  /// that day, and "Usado" / "Limite" are the currency's budget.
+  /// that day, and "Usado" / "Limite" are its plan's.
   private func updateCard() {
     card.showsBalanceWithoutBudget = isAll
     if isAll { return updateAllCard() }
@@ -1696,10 +1731,11 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     let monthKey = "month.\(DateFormatter.monthFormatter.string(from: start).lowercased())"
     card.currencyCode = currency
     card.balanceSource = source
+    let plan = plan
     let model = MonthBudgetCardType(
       date: start, month: monthKey.localized,
-      usedValue: service.usedTotal(currency: currency, month: month),
-      budgetLimit: service.budgetAmount(currency: currency, month: month),
+      usedValue: service.usedTotal(currency: plan, month: month),
+      budgetLimit: service.budgetAmount(currency: plan, month: month),
       finalBalance: source.balance(day: days, monthAnchor: month),
       currentBalance: isCurrent ? source.balance(day: calendar.component(.day, from: Date()), monthAnchor: month) : nil,
       previousBalance: source.balance(day: 0, monthAnchor: month))
@@ -1738,6 +1774,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   }
 
   private func configure(_ cell: TransactionCell, entry e: WalletEntry, wallet: Wallet? = nil) -> TransactionCell {
+    if let row = e.card, let allHost { return configure(cell, card: row, name: wallet?.name, host: allHost) }
     let incoming = e.signedAmount >= 0
     let splitRow = e.splitOfTransactionId.flatMap { service.splitIncomeRow(transactionId: $0) }
     let categoryKey = splitRow?.category ?? e.category
@@ -1752,6 +1789,19 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       isSplit: splitRow != nil, addedByUid: GroupFaces.shared.maker(ofEntry: e.uuid), accountName: wallet?.name))
     cell.selectionStyle = .default
     cell.onDelete = { [weak self] completion in self?.confirmDelete(e, completion: completion) }
+    return cell
+  }
+
+  /// A row of this wallet's card: the main list's own cell. A statement is never deleted.
+  private func configure(_ cell: TransactionCell, card row: CardEntry, name: String?, host: AllWalletsHost) -> TransactionCell {
+    var configuration = host.allWalletsMainCell(row.transaction)
+    configuration.accountName = name
+    cell.configure(with: configuration)
+    cell.selectionStyle = .default
+    cell.onDelete = row.kind == .statement ? nil : { [weak host] completion in
+      guard let host else { return completion(false) }
+      host.allWalletsDeleteMain(row.transaction, completion: completion)
+    }
     return cell
   }
 
@@ -1823,7 +1873,9 @@ extension WalletAccountView {
   func didTapConfigButton() {
     guard let host else { return }
     if isAll { return chooseBudget() }
-    WalletNavigator.showBudget(currency: currency, from: host)
+    WalletNavigator.choosePlan(of: walletUuid, month: month, from: host) { [weak host] plan in
+      if let host { WalletNavigator.showBudget(plan: plan, from: host) }
+    }
   }
 
   func didTapDefineBudgetButton(budgetDate: Date) { didTapConfigButton() }
@@ -2076,14 +2128,14 @@ extension WalletAccountView {
 
   private func open(_ part: AllWallets.Part, of category: TransactionCategory) {
     let isMain = part.key == service.mainCurrency
-    let currency = BudgetKey.currency(part.key)
+    let plan = BudgetKey.currency(part.key)
     if part.allocated > 0 {
       let allocation = BudgetAllocation(
         monthDate: month, category: category, allocatedAmount: part.allocated, usedAmount: part.used)
-      if isMain { allHost?.allWalletsOpenMain(allocation) } else { openAllocation(allocation, currency: currency) }
+      if isMain { allHost?.allWalletsOpenMain(allocation) } else { openAllocation(allocation, plan: plan) }
     } else {
       let spending = UnallocatedCategorySpending(category: category, spentAmount: part.used, monthDate: month)
-      if isMain { allHost?.allWalletsOpenMain(spending) } else { openSpending(spending, currency: currency) }
+      if isMain { allHost?.allWalletsOpenMain(spending) } else { openSpending(spending, plan: plan) }
     }
   }
 
@@ -2095,7 +2147,7 @@ extension WalletAccountView {
     ]
     for key in service.budgetCurrencies(since: month) {
       options.append((name: budgetName(key), run: { [weak host] in
-        if let host { WalletNavigator.showBudget(currency: BudgetKey.currency(key), from: host) }
+        if let host { WalletNavigator.showBudget(plan: BudgetKey.currency(key), from: host) }
       }))
     }
     AccountChoice.show("allWallets.choose.budget".localized, options, from: host)
@@ -2158,27 +2210,27 @@ extension WalletAccountView: MonthCardFlipDelegate {
   /// The main account's Allocation Details screen, in this currency.
   func didTapAllocation(_ allocation: BudgetAllocation) {
     if isAll { return openAll(allocation.category) }
-    openAllocation(allocation, currency: currency)
+    openAllocation(allocation, plan: plan)
   }
 
-  fileprivate func openAllocation(_ allocation: BudgetAllocation, currency: String) {
+  fileprivate func openAllocation(_ allocation: BudgetAllocation, plan: String) {
     guard let host else { return }
     WalletNavigator.allocationDetails(
       BudgetAllocationDetailsViewModel(
-        allocation: allocation, transactionRepository: WalletTransactionRepository(currency: currency)),
-      currency: currency, from: host)
+        allocation: allocation, transactionRepository: WalletTransactionRepository(plan: plan)),
+      plan: plan, from: host)
   }
   func didTapUnallocatedSpending(_ spending: UnallocatedCategorySpending) {
     if isAll { return openAll(spending.category) }
-    openSpending(spending, currency: currency)
+    openSpending(spending, plan: plan)
   }
 
-  fileprivate func openSpending(_ spending: UnallocatedCategorySpending, currency: String) {
+  fileprivate func openSpending(_ spending: UnallocatedCategorySpending, plan: String) {
     guard let host else { return }
     WalletNavigator.allocationDetails(
       BudgetAllocationDetailsViewModel(
-        unallocatedSpending: spending, transactionRepository: WalletTransactionRepository(currency: currency)),
-      currency: currency, from: host)
+        unallocatedSpending: spending, transactionRepository: WalletTransactionRepository(plan: plan)),
+      plan: plan, from: host)
   }
   func didTapBudgetsConfig(forMonth monthAnchor: Int) { didTapConfigButton() }
   func didTapDefineBudget(forMonth monthAnchor: Int) { didTapConfigButton() }

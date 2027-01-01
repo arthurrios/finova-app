@@ -208,6 +208,11 @@ struct WalletCards {
   /// Money owed on a card: the month it counts from, the month its statement falls due.
   let owed: [(walletUuid: String, row: BalanceCommitments.CardRow)]
 
+  /// The row behind a list entry.
+  func row(entryUuid uuid: String) -> WalletCardRow? {
+    listed.first { $0.entry.uuid == uuid } ?? spending.first { $0.entry.uuid == uuid }
+  }
+
   static func build(accounts: CardAccounts, db: DBHelper, rows all: [Transaction]) -> WalletCards {
     guard !accounts.isEmpty else { return WalletCards(accounts: accounts, spending: [], cash: [], listed: [], owed: []) }
     func wallet(_ row: Transaction) -> String? {
