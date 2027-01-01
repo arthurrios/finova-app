@@ -141,6 +141,12 @@ object FamilyParts {
         row.clocks,
     )
 
+    /** A deleted row of the person's own, for a place that can not take a row out (Google Drive): who made it, and that it is gone. */
+    fun tombstone(row: SyncRowState): SyncRowState = keeping(setOf(GroupWire.CREATED_BY, SYNC_DELETED_FIELD), row)
+
+    /** The person's own member row, as their part holds it. */
+    fun ownMemberRow(row: SyncRowState): SyncRowState = keeping(ownMemberFields, row)
+
     /**
      * A group expense as the rules see it. Null for a row that is not one: a card statement, its payment, a
      * move between wallets, an installment already paid early, the first row of a series.

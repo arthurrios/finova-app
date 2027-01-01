@@ -21,6 +21,7 @@ import com.arthurrios.finova.domain.groups.GroupZoneTarget
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
 import com.arthurrios.finova.domain.sync.SyncLocalStore
 import com.arthurrios.finova.domain.sync.SyncRowKey
+import com.arthurrios.finova.domain.sync.SyncRowState
 import com.arthurrios.finova.domain.sync.SyncSpace
 import com.arthurrios.finova.domain.sync.SyncValue
 
@@ -37,6 +38,7 @@ class RoomGroupLocalSpace(
     private val transaction: (() -> Unit) -> Unit,
     override val deviceId: String,
     private val storeFor: (groupId: String, account: String, bridge: Boolean) -> SyncLocalStore,
+    private val partStoreFor: (groupId: String, account: String, part: String?) -> RoomSyncStore = { _, _, _ -> throw UnsupportedOperationException() },
 ) : GroupLocalSpace {
 
     private val sql: SupportSQLiteDatabase get() = db()
@@ -171,6 +173,35 @@ class RoomGroupLocalSpace(
 
     override fun syncStore(groupId: String, account: String): SyncLocalStore = storeFor(groupId, account, false)
     override fun bridgeStore(groupId: String, account: String): SyncLocalStore = storeFor(groupId, account, true)
+
+    override fun partStore(groupId: String, account: String, part: String): SyncLocalStore = partStoreFor(groupId, account, part)
+    override fun allRows(groupId: String, account: String): Map<SyncRowKey, SyncRowState> = partStoreFor(groupId, account, null).allRows()
+
+    override fun forgetPart(groupId: String, account: String, part: String) {
+        for (name in listOf("pull_token", "first_pull_done")) setState(SyncSpaceSql.stateKey(SyncSpace.Group(groupId), SyncSpaceSql.part(part) + name, account), null)
+    }
+
+    override fun removeRows(keys: Collection<SyncRowKey>, groupId: String) = transaction {
+        exec("UPDATE SyncClock SET applying = 1 WHERE id = 1")
+        try {
+            // Deletes in the order of [groupTables]: what points at a row goes before it, as in `removeGroupLocally`.
+            val byTable = keys.groupBy { it.table }
+            for (table in groupTables()) for (key in byTable[table.wire].orEmpty()) {
+                exec("DELETE FROM ${table.local} WHERE uuid = ? AND shared_group_id = ?", key.id, groupId)
+                forgetRow(key)
+            }
+        } finally {
+            exec("UPDATE SyncClock SET applying = 0 WHERE id = 1")
+        }
+    }
+
+    private fun sideTables() = listOf("SyncExtraFields", "SyncWireOriginals").filter {
+        rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", it).isNotEmpty()
+    }
+
+    private fun forgetRow(key: SyncRowKey) {
+        for (side in listOf("SyncFieldState") + sideTables()) exec("DELETE FROM $side WHERE tbl = ? AND uuid = ?", key.table, key.id)
+    }
 
     /** The clocks of the group's rows. */
     private fun clocks(groupId: String) =
@@ -338,6 +369,7 @@ class RoomGroupLocalSpace(
             transaction = { block -> database.runInTransaction(block) },
             deviceId = deviceId,
             storeFor = { groupId, account, bridge -> RoomSyncStore(database, account, backup = backup, space = SyncSpace.Group(groupId), bridge = bridge) },
+            partStoreFor = { groupId, account, part -> RoomSyncStore(database, account, backup = backup, space = SyncSpace.Group(groupId), part = part) },
         )
     }
 }

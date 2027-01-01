@@ -65,4 +65,6 @@ object SyncSpaceSql {
 
     /** Before a state name: the older folder of a group that moves ([GroupBridgeMarks]). */
     const val BRIDGE = "bridge_"
+    /** Before a state name: the inbox of a limited person's part, by its Drive folder. */
+    fun part(folder: String) = "part_${folder}_"
 }

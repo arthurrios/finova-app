@@ -5,6 +5,7 @@ import com.arthurrios.finova.domain.sync.DriveSyncException
 import com.arthurrios.finova.domain.sync.HybridLogicalClockGenerator
 import com.arthurrios.finova.domain.sync.SyncLocalStore
 import com.arthurrios.finova.domain.sync.SyncRowKey
+import com.arthurrios.finova.domain.sync.SyncRowState
 import com.arthurrios.finova.domain.sync.SyncRunReport
 import com.arthurrios.finova.domain.sync.SyncSession
 
@@ -49,6 +50,17 @@ interface GroupLocalSpace {
      */
     fun movePlace(target: GroupZoneTarget, account: String, keepOlder: Boolean)
     fun forgetBridge(groupId: String, account: String)
+    /**
+     * The group's rows as the inbox of one limited person's part ([FamilyDriveParts.collect]): its own read
+     * position ([part]), and what it writes still has to be sent to the group.
+     */
+    fun partStore(groupId: String, account: String, part: String): SyncLocalStore
+    /** The read position of a part starts over, or the part is gone. */
+    fun forgetPart(groupId: String, account: String, part: String)
+    /** Every row of the group here, deleted ones too. */
+    fun allRows(groupId: String, account: String): Map<SyncRowKey, SyncRowState>
+    /** Takes rows off this phone only: no delete clocks, nothing sent. */
+    fun removeRows(keys: Collection<SyncRowKey>, groupId: String)
     /** New clocks (same values) for [fields] of a row, so they are sent again and win. */
     fun restamp(key: SyncRowKey, fields: Set<String>, clock: HybridLogicalClockGenerator)
     /** The next run reads the group's space from the start. */
@@ -128,6 +140,46 @@ sealed class DriveGroupException(message: String) : Exception(message) {
 /** One group to leave or delete after the account is deleted (iOS `GroupExit`). */
 data class GroupExit(val groupId: String, val target: GroupZoneTarget, val deletes: Boolean, val cloudUser: String)
 
+/** The family steps of one group run. */
+interface FamilyRunSteps {
+    /** Changes of limited people, already in the group on this phone. */
+    fun before(target: GroupZoneTarget, account: String): List<GroupRunChanges> = emptyList()
+    /** After the download. [changed]: the rows it wrote. */
+    fun after(target: GroupZoneTarget, account: String, hasNews: Boolean, changed: Set<SyncRowKey>): Result = Result()
+    fun hasNextPlace(target: GroupZoneTarget, account: String): Boolean = false
+
+    /** [wrote]: rows changed here that the run must send. [hidden]: rows that left this phone. */
+    class Result(val wrote: Boolean = false, val hidden: Set<SyncRowKey> = emptySet())
+
+    companion object {
+        val NONE = object : FamilyRunSteps {}
+    }
+}
+
+/** [FamilyRunSteps] of the app: the parts, and the other side of each transfer. */
+class FamilyRun(
+    private val parts: FamilyDriveParts,
+    /** What this login lets the owner see of their Personal, as it is now. */
+    private val refreshShared: (groupId: String) -> Unit = {},
+    /** The other side of each transfer with someone's Personal. True when it changed the group. */
+    private val settle: (groupId: String) -> Boolean = { false },
+) : FamilyRunSteps {
+    override fun before(target: GroupZoneTarget, account: String): List<GroupRunChanges> {
+        refreshShared(target.groupId)
+        return parts.collect(target, account)
+    }
+
+    override fun after(target: GroupZoneTarget, account: String, hasNews: Boolean, changed: Set<SyncRowKey>): FamilyRunSteps.Result {
+        val hidden = if (target.isPart) parts.dropHidden(target, account) else emptySet()
+        var wrote = settle(target.groupId)
+        wrote = parts.noteWhereIAm(target, account) || wrote
+        wrote = parts.fill(target, account, hasNews || wrote) || wrote
+        return FamilyRunSteps.Result(wrote, hidden)
+    }
+
+    override fun hasNextPlace(target: GroupZoneTarget, account: String): Boolean = parts.next(target, account) != null
+}
+
 /**
  * One group run on Drive: pull (judged by [GroupGuardedCloud]), merge, send, then the follow-ups.
  * Port of the core of iOS `GroupSyncController.run`. Not here yet: notices, push addresses and
@@ -152,6 +204,8 @@ class GroupDriveRunner(
     var notices: GroupNoticeSteps = GroupNoticeSteps.NONE,
     /** The rows this run changed on this phone, before and after it (the change log). */
     private val onChanged: (GroupRunChanges) -> Unit = {},
+    /** Private family sharing and money between Personal and the group. */
+    private val family: FamilyRunSteps = FamilyRunSteps.NONE,
 ) {
     companion object {
         /** One group run or move at a time: the screens and the background work have their own runner. */
@@ -167,12 +221,19 @@ class GroupDriveRunner(
         val google = backend() ?: throw DriveSyncException("Google Drive is not connected", 401)
         val groupId = target.groupId
         val store = if (bridge) local.bridgeStore(groupId, account) else local.syncStore(groupId, account)
+        // What limited people changed in their own parts comes first, so this run sends it on.
+        val wasReady = !bridge && store.firstPullDone
+        val fromParts = if (wasReady) family.before(target, account) else emptyList()
+        for (changes in fromParts) {
+            onApplied(changes.changed)
+            runCatching { onChanged(changes) }.onFailure { log("Changes not logged: $it") }
+        }
         val zone = DriveGroupCloud(target, google, keys, local.deviceId, seqStore(target, account), log)
         zone.beginRun()
         val clock = HybridLogicalClockGenerator(local.deviceId)
         val guarded = GroupGuardedCloud(
             inner = zone, groupId = groupId, me = account, myCloudId = google.myPermissionId(),
-            zoneOwnerCloudId = target.cloudOwner, store = store, clock = clock, log = log,
+            zoneOwnerCloudId = target.cloudOwner, store = store, clock = clock, log = log, trustsSpace = target.isPart,
             loadGroup = { local.load(groupId) },
         )
         val wasFirstPull = !store.firstPullDone
@@ -185,6 +246,8 @@ class GroupDriveRunner(
                 GroupMoveBridges(local, account).end(groupId)
                 return report
             }
+            // The owner gave this login another place: the group waits here until the person opened its files.
+            if (family.hasNextPlace(target, account)) return report
             // This device only, backup first. Like iOS `removeGone`: a failure is logged, the rows stay.
             runCatching { local.removeGroupLocally(groupId, account, backup, "gone") }
                 .onSuccess { onRemoved(groupId, it) }
@@ -214,9 +277,16 @@ class GroupDriveRunner(
             }
         }
         // An owner's new phone may not have the group's notice key yet: it must not make another one.
-        if (store.firstPullDone && !bridge && !(target.ownedHere && guarded.needsRepull)) {
+        if (store.firstPullDone && !bridge && !target.isPart && !(target.ownedHere && guarded.needsRepull)) {
             restamped = runCatching { notices.prepare(target, account) }
                 .onFailure { log("Notice data not written: $it") }.getOrDefault(false) || restamped
+        }
+        if (store.firstPullDone && !bridge) {
+            val hasNews = fromParts.isNotEmpty() || restamped || report.changed.isNotEmpty() || report.pushedChanges > 0
+            val step = runCatching { family.after(target, account, hasNews, report.changed) }
+                .onFailure { log("[Family] steps wait: $it") }.getOrNull()
+            restamped = step?.wrote == true || restamped
+            if (step != null && step.hidden.isNotEmpty()) { onApplied(step.hidden); report.changed += step.hidden }
         }
         if (guarded.needsRepull) local.forgetPullPosition(groupId, account, bridge)
         if (restamped || guarded.needsRepull) {
@@ -245,7 +315,10 @@ class GroupDriveRunner(
             }.onFailure { log("Changes not logged: $it") }
         }
         if (report.pushedChanges > 0) onSent(groupId)
-        if (bridge) return report
+        if (bridge || target.isPart) {
+            if (target.isPart && store.firstPullDone) GroupCopying.end(local, groupId, account)
+            return report
+        }
         if (GroupCopying.isOn(local, groupId, account)) {
             if (store.firstPullDone) GroupCopying.end(local, groupId, account)
             return report
@@ -277,6 +350,8 @@ class GroupDriveService(
     private val changed: () -> Unit = {},
     /** One run of the older folder of a group that moved ([GroupDriveRunner.run] with `bridge`). */
     private val runBridge: (GroupZoneTarget, String) -> SyncRunReport = { _, _ -> SyncRunReport() },
+    /** Limited people's own parts. Null: this phone has none (tests without them). */
+    private val parts: FamilyDriveParts? = null,
 ) {
     private val moves = GroupMoveRows(local)
 
@@ -377,13 +452,19 @@ class GroupDriveService(
         if (owner != invite.ownerCloudId) throw DriveGroupException.WrongOwner()
         val cloudId = backend.myPermissionId()
 
+        val mine = owner == cloudId
+        val target = GroupZoneTarget.drive(invite.groupId, invite.folderId, if (mine) null else owner)
+        val older = local.zone(invite.groupId, account)
+        // A limited person's own part, or the way back from it: nothing of the other place stays here.
+        if (parts != null && older != null && older != target && older.isSlots && target.isSlots && (older.isPart || target.isPart) && !mine) {
+            var report = SyncRunReport()
+            if (GroupDriveRunner.exclusive { parts.move(older, invite, account) { report = runGroup(it, account) } }) changed()
+            return report
+        }
         var chain = keys.load(invite.groupId) ?: GroupKeyChain(invite.key, invite.epoch)
         if (chain.keys[invite.epoch] == null) chain = chain.adding(invite.key, invite.epoch)
         keys.save(chain, invite.groupId)
 
-        val mine = owner == cloudId
-        val target = GroupZoneTarget.drive(invite.groupId, invite.folderId, if (mine) null else owner)
-        val older = local.zone(invite.groupId, account)
         when {
             older == null || older == target -> local.registerZone(target, account)
             // An old invite of a group that moved: this phone has the new files already.
@@ -438,6 +519,11 @@ class GroupDriveService(
     fun chooseFiles(groupId: String, account: String) {
         if (moves.memberStep(groupId, account) != null) {
             finishMemberMove(groupId, account, mayAsk = true)
+            return
+        }
+        // The owner gave this person their own part, or the whole group back.
+        nextPlace(groupId, account)?.let { invite ->
+            followPlace(groupId, invite, account)
             return
         }
         val target = target(groupId, account)
@@ -571,7 +657,31 @@ class GroupDriveService(
     }
 
     /** This member's phone must choose the new files of a group that moved. */
-    fun mustChooseNewFiles(groupId: String, account: String): Boolean = moves.memberStep(groupId, account) != null
+    fun mustChooseNewFiles(groupId: String, account: String): Boolean =
+        moves.memberStep(groupId, account) != null || nextPlace(groupId, account) != null
+
+    private fun nextPlace(groupId: String, account: String): DriveGroupInvite? = local.zone(groupId, account)?.let { parts?.next(it, account) }
+
+    private fun followPlace(groupId: String, invite: DriveGroupInvite, account: String): Boolean = GroupDriveRunner.exclusive {
+        val current = local.zone(groupId, account) ?: return@exclusive false
+        val moved = parts?.move(current, invite, account) { runGroup(it, account) } == true
+        if (moved) changed()
+        moved
+    }
+
+    /** A person's phone: what a stopped move took along goes back, then the owner's new place for this login. */
+    private fun placeStep(target: GroupZoneTarget, account: String, onMustChoose: (FamilyGroup, String) -> Unit) {
+        val parts = parts ?: return
+        if (local.zone(target.groupId, account) != target || target.ownedHere) return
+        if (parts.putBack(target, account)) runGroup(target, account)
+        val invite = parts.next(target, account) ?: return
+        try {
+            followPlace(target.groupId, invite, account)
+        } catch (e: DriveSlotException.NotAllPicked) {
+            val group = local.load(target.groupId) ?: return
+            onMustChoose(group, "place-${DriveSlotPlace.folderId(invite.folderId)}")
+        }
+    }
 
     /**
      * One sync of every Drive group: the older folders of moved groups, the groups, then the next step
@@ -588,6 +698,7 @@ class GroupDriveService(
         for (target in local.registeredZones(account).filter { it.isDrive }) {
             runCatching { runGroup(target, account) }.onFailure { failed(target, it) }
             runCatching { moveStep(target, account, onMustChoose) }.onFailure { failed(target, it) }
+            runCatching { placeStep(target, account, onMustChoose) }.onFailure { failed(target, it) }
         }
         // After the runs: a member's "moved" note may have just come in.
         for (older in bridges.all()) if (moves.everyoneMoved(older.groupId)) {
@@ -734,12 +845,13 @@ class GroupDriveService(
         val folder = target.driveFolderId
         if (!target.ownedHere || folder == null) throw GroupServiceException.NotAllowed(GroupDenial.ONLY_OWNER)
         if (!backup("pre-group-delete")) throw GroupServiceException.BackupFailed()
-        val older = olderFolders(groupId)
+        val older = olderFolders(groupId) + parts?.partPlaces(groupId).orEmpty()
         backend().trashFolder(folder)
         for (place in older) runCatching { backend().trashFolder(place) }
         relay.deleteGroup(groupId)
         notices.deleteOwner(groupId)
         local.removeGroupLocally(groupId, account, { true }, "delete")
+        parts?.forgetParts(groupId)
         keys.remove(groupId)
         changed()
     }
@@ -787,7 +899,7 @@ class GroupDriveService(
         val target = exit.target
         val held = local.zone(exit.groupId, account) != null
         if (exit.deletes) {
-            val older = olderFolders(exit.groupId)
+            val older = olderFolders(exit.groupId) + parts?.partPlaces(exit.groupId).orEmpty()
             target.driveFolderId?.let(backend::trashFolder)
             for (place in older) runCatching { backend.trashFolder(place) }
             relay.deleteGroup(exit.groupId)

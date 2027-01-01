@@ -43,6 +43,11 @@ class GroupGuardedCloud(
     private val store: SyncLocalStore,
     private val clock: HybridLogicalClockGenerator? = null,
     private val log: (String) -> Unit = {},
+    /**
+     * A limited person's phone reading their own part: only they and the owner can write there, and the
+     * owner's phone already judged the rest, so every change is taken.
+     */
+    private val trustsSpace: Boolean = false,
     private val loadGroup: () -> FamilyGroup?,
 ) : SyncCloud {
 
@@ -79,7 +84,7 @@ class GroupGuardedCloud(
     override fun claim(account: String) {}
 
     override fun push(changes: List<SyncChange>, device: String) {
-        val viewOnly = loadGroup()?.activeMember(me)?.isViewOnly ?: false
+        val viewOnly = !trustsSpace && loadGroup()?.activeMember(me)?.isViewOnly ?: false
         val outgoing = if (viewOnly) withoutOwnAddress(changes, groupId, me, device) else changes
         for (change in outgoing) {
             val key = SyncRowKey(change.table, change.id)
@@ -145,7 +150,10 @@ class GroupGuardedCloud(
             val local = working[key] ?: store.row(key)
 
             val known = group
-            val verdict: GroupChangeVerdict = if (known != null) {
+            val verdict: GroupChangeVerdict = if (trustsSpace) {
+                if (known == null) group = bootstrap(change)
+                GroupChangeVerdict(change, emptyMap())
+            } else if (known != null) {
                 check(change, local, known)
             } else {
                 val started = bootstrap(change)

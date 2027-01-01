@@ -23,11 +23,14 @@ import java.util.UUID
  * folder and can not search for the slots.
  */
 data class DriveSlotPlace(val folder: String, val slots: List<String>) {
+    /** A limited person's part has the owner's file and theirs ([FamilyDriveParts]); a group always has [SLOT_COUNT] or more. */
+    val isPart: Boolean get() = slots.size == PART_SLOTS
     val text: String get() = PREFIX + (listOf(folder) + slots).joinToString(",")
 
     companion object {
         /** The owner and up to 5 people (the Family plan). */
         const val SLOT_COUNT = 6
+        const val PART_SLOTS = 2
         private const val PREFIX = "slots:"
 
         /** Null for the folder id of a group made before slots. */

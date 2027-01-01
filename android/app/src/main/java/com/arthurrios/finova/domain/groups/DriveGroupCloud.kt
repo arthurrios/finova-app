@@ -54,7 +54,14 @@ data class GroupZoneTarget(val groupId: String, val zoneOwner: String) {
      */
     val isSlots: Boolean get() = driveFolderId?.let(DriveSlotPlace::parse) != null
     val isOlderDrive: Boolean get() = isDrive && !isSlots
-    val storeVariant: String get() = if (isSlots) "-slots" else ""
+    /** A limited person's own files ([FamilyDriveParts]). Only these have fewer files than a group. */
+    val isPart: Boolean get() = driveFolderId?.let(DriveSlotPlace::parse)?.isPart == true
+    /** Every part counts its files from 1, so each has its own numbers. */
+    val storeVariant: String get() = when {
+        isPart -> "-part-${driveFolderId?.let(DriveSlotPlace::folderId)}"
+        isSlots -> "-slots"
+        else -> ""
+    }
 
     val ownedHere: Boolean get() = cloudOwner == GroupGuardedCloud.CURRENT_USER
 
@@ -116,6 +123,10 @@ interface DriveGroupBackend {
     fun filesToPick(folderId: String): List<String> = DriveSlotPlace.parse(folderId)?.slots ?: emptyList()
     /** The person chose all of them. */
     fun notePicked(folderId: String) {}
+    /** Makes the two files of one limited person's part: the owner's, and a free one. Never listed by [groupFolders]. */
+    fun createPart(name: String, groupId: String): String = throw UnsupportedOperationException()
+    /** The slot files themselves ([FamilyDriveParts] writes the owner's file of a part as a whole). */
+    fun slotStore(folderId: String): DriveSlotStore = throw UnsupportedOperationException()
     /** The place to put in a new invite. */
     fun currentPlace(folderId: String): String = folderId
 }
@@ -215,7 +226,7 @@ class DriveGroupCloud(
         files = backend.files(target.driveFolderId.orEmpty())
         val groupId = target.groupId
         val sealed = SealedDriveFolder(files, groupId, packs = target.isSlots) { keyStore.load(groupId) }
-        inner = DriveSyncCloud(sealed, space(groupId), device, seqStore = seqStore)
+        inner = DriveSyncCloud(sealed, space(groupId), device, seqStore = seqStore, forgetsGoneDevices = target.isPart)
     }
 
     override val zoneWasDeleted: Boolean get() = deleted

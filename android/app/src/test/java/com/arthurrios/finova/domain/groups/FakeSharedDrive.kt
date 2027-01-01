@@ -9,7 +9,7 @@ import com.arthurrios.finova.domain.sync.DriveSyncException
  * GroupDriveTests.swift): folders, sharing, and Google's owner stamp on every file.
  */
 class FakeSharedDrive {
-    data class Folder(val owner: String, val groupId: String, var trashed: Boolean = false, val access: MutableMap<String, String>)
+    data class Folder(val owner: String, val groupId: String, var trashed: Boolean = false, val access: MutableMap<String, String>, val isPart: Boolean = false)
     data class StoredFile(val file: DriveFile, val folder: String, val data: ByteArray)
 
     val folders = mutableMapOf<String, Folder>()
@@ -52,12 +52,26 @@ class FakeDriveUser(val drive: FakeSharedDrive, val me: String) : DriveGroupBack
         val id = drive.nextId("folder-")
         synchronized(drive) { drive.folders[id] = FakeSharedDrive.Folder(me, groupId, access = mutableMapOf(me to "owner")) }
         if (!drive.slotGroups) return id
-        repeat(DriveSlotPlace.SLOT_COUNT) { index ->
+        makeSlots(id, DriveSlotPlace.SLOT_COUNT)
+        return drive.place(id)
+    }
+
+    override fun createPart(name: String, groupId: String): String {
+        online()
+        val id = drive.nextId("part-")
+        synchronized(drive) { drive.folders[id] = FakeSharedDrive.Folder(me, groupId, access = mutableMapOf(me to "owner"), isPart = true) }
+        makeSlots(id, DriveSlotPlace.PART_SLOTS)
+        return drive.place(id)
+    }
+
+    override fun slotStore(folderId: String): DriveSlotStore { online(); return FakeSlotFiles(drive, DriveSlotPlace.parse(folderId)!!, me) }
+
+    private fun makeSlots(id: String, count: Int) {
+        repeat(count) { index ->
             val slot = drive.nextId("slot-")
             val version = Triple(drive.nextId("v-"), me, ByteArray(0))
             synchronized(drive) { drive.slots[slot] = FakeSharedDrive.Slot(id, if (index == 0) me else null, mutableListOf(version)) }
         }
-        return drive.place(id)
     }
 
     override fun folderOwner(place: String): String? {
@@ -72,7 +86,7 @@ class FakeDriveUser(val drive: FakeSharedDrive, val me: String) : DriveGroupBack
     override fun groupFolders(): List<DriveGroupFolder> {
         online()
         return synchronized(drive) {
-            drive.folders.filter { !it.value.trashed && it.value.access[me] != null }
+            drive.folders.filter { !it.value.trashed && !it.value.isPart && it.value.access[me] != null }
                 .map { DriveGroupFolder(drive.place(it.key), it.value.groupId, it.value.owner) }
         }
     }
