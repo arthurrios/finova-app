@@ -1,0 +1,440 @@
+//
+//  FamilyAccess.swift
+//  Finova
+//
+//  What each person in a family group sees and may do (Arthur, 2026-12-31): the owner picks a preset
+//  per person, and per allocation an own limit, progress only, or hidden. Pure values: no database,
+//  no cloud, no UIKit, so every rule here is tested on its own (`FamilyAccessTests`).
+//
+//  NOT CONNECTED YET: nothing here is saved or synced. `FamilyMemberView` is the exact part of the
+//  group a limited member's phone may receive; the split storage that sends only that part comes later.
+//
+//  Amounts are in minor units (cents).
+//
+
+import Foundation
+
+enum FamilyPreset: String, CaseIterable, Codable {
+    /// Sees and does everything.
+    case partner
+    /// Own limit per allocation.
+    case teen
+    /// One simple limit: an allocation of their own.
+    case child
+    /// Adds expenses where allowed. No amount left is shown.
+    case helper
+}
+
+/// What one person gets of one allocation.
+enum FamilyShare: Equatable, Codable {
+    /// The default. Not even the name is shown.
+    case hidden
+    /// A rounded bar, no amounts.
+    case progress
+    /// Money set aside for this person.
+    case ownLimit(Int)
+    /// May add expenses here, and sees only their own.
+    case addOnly
+}
+
+enum FamilyEditScope: String, Codable, CaseIterable {
+    case none, own, all
+}
+
+struct FamilyAccess: Equatable, Codable {
+    private(set) var preset: FamilyPreset
+    var seesBalance = false
+    var seesIncome = false
+    var seesOthersExpenses = false
+    var canAdd = true
+    var edits: FamilyEditScope = .own
+    var canInvite = false
+    /// "Change what others see". Only for a person who sees everything (`mayHoldChangeAccess`).
+    private(set) var canChangeAccess = false
+    /// By category key. A missing key is hidden.
+    private(set) var shares: [String: FamilyShare] = [:]
+    /// The Child preset's single limit.
+    private(set) var simpleLimit: Int?
+
+    init(preset: FamilyPreset) {
+        self.preset = preset
+        if preset == .partner {
+            seesBalance = true
+            seesIncome = true
+            seesOthersExpenses = true
+            edits = .all
+            canInvite = true
+        }
+    }
+
+    /// Everything in the group, with no part hidden.
+    var seesEverything: Bool { preset == .partner && seesBalance && seesIncome && seesOthersExpenses }
+
+    /// A switch was changed after the preset was picked. Limits are not a change: each preset asks for them.
+    var isCustom: Bool {
+        let plain = FamilyAccess(preset: preset)
+        return seesBalance != plain.seesBalance || seesIncome != plain.seesIncome
+            || seesOthersExpenses != plain.seesOthersExpenses || canAdd != plain.canAdd
+            || edits != plain.edits || canInvite != plain.canInvite || canChangeAccess != plain.canChangeAccess
+    }
+
+    /// Income minus everyone's expenses is nearly the balance: say so when the balance is hidden.
+    var nearlyRevealsBalance: Bool { !seesBalance && seesIncome && seesOthersExpenses }
+
+    /// False once the person no longer sees everything, whatever was set before.
+    var mayChangeAccess: Bool { canChangeAccess && seesEverything }
+
+    @discardableResult
+    mutating func setChangeAccess(_ on: Bool) -> Bool {
+        guard !on || seesEverything else { return false }
+        canChangeAccess = on
+        return true
+    }
+
+    func share(_ key: String) -> FamilyShare {
+        seesEverything ? .hidden : shares[key] ?? .hidden
+    }
+
+    mutating func setShare(_ share: FamilyShare, for key: String) {
+        switch share {
+        case .hidden: shares[key] = nil
+        case .ownLimit(let amount): shares[key] = .ownLimit(max(0, amount))
+        default: shares[key] = share
+        }
+    }
+
+    mutating func setSimpleLimit(_ amount: Int?) { simpleLimit = amount.map { max(0, $0) } }
+
+    /// What the person may spend in the month, over all their limits. Nil when nobody set one.
+    var totalLimit: Int? {
+        var total = simpleLimit ?? 0
+        var found = simpleLimit != nil
+        for case .ownLimit(let amount) in shares.values {
+            total += amount
+            found = true
+        }
+        return found ? total : nil
+    }
+}
+
+struct FamilyPerson: Equatable, Identifiable {
+    let id: String
+    var name: String
+    var email: String
+    var isOwner = false
+    var hasJoined = false
+    /// Nil until the owner picks a preset: the person then sees and downloads nothing.
+    var access: FamilyAccess?
+    /// The name of a picture, only for sample people.
+    var photoName: String?
+
+    var firstName: String { name.split(separator: " ").first.map(String.init) ?? name }
+    var seesEverything: Bool { isOwner || access?.seesEverything == true }
+}
+
+struct FamilyAllocation: Equatable {
+    let key: String
+    var name: String
+    var amount: Int
+}
+
+struct FamilyEntry: Equatable, Codable, Identifiable {
+    let id: String
+    var title: String
+    /// Nil is the Child preset's own allocation, or an expense with no allocation.
+    var categoryKey: String?
+    var amount: Int
+    var isIncome = false
+    var authorId: String
+    var date: Date
+    /// Person id to shown or hidden. A missing person follows the allocation.
+    var visibility: [String: Bool] = [:]
+}
+
+/// The whole group, as the owner's phone holds it.
+struct FamilyLedger: Equatable {
+    var balance: Int
+    var forecast: Int
+    var allocations: [FamilyAllocation]
+    var entries: [FamilyEntry]
+}
+
+// MARK: - Who may change what
+
+enum FamilyAccessRules {
+    /// The owner, or a person who sees everything and was allowed to. Never for the owner, never for oneself.
+    static func canChange(actor: FamilyPerson, target: FamilyPerson) -> Bool {
+        guard !target.isOwner, actor.id != target.id else { return false }
+        return actor.isOwner || actor.access?.mayChangeAccess == true
+    }
+
+    /// Only the owner hands out "Change what others see".
+    static func canGrantChangeAccess(actor: FamilyPerson, target: FamilyPerson) -> Bool {
+        actor.isOwner && !target.isOwner && target.access?.seesEverything == true
+    }
+
+    static func canEdit(_ entry: FamilyEntry, person: FamilyPerson) -> Bool {
+        if person.isOwner { return true }
+        switch person.access?.edits {
+        case .all: return true
+        case .own: return entry.authorId == person.id
+        default: return false
+        }
+    }
+
+    /// The limits given out in one allocation, and what is left to give.
+    static func givenOut(_ key: String, people: [FamilyPerson]) -> Int {
+        people.reduce(0) { total, person in
+            guard let access = person.access, case .ownLimit(let amount) = access.share(key) else { return total }
+            return total + amount
+        }
+    }
+
+    /// The most `person` can get in `allocation` without giving out more than it holds.
+    static func largestLimit(for person: FamilyPerson, in allocation: FamilyAllocation, people: [FamilyPerson]) -> Int {
+        max(0, allocation.amount - givenOut(allocation.key, people: people.filter { $0.id != person.id }))
+    }
+}
+
+// MARK: - What a person gets
+
+/// The part of the group one person may see. For a limited member this is also all their phone may hold:
+/// two groups that differ only in hidden data give the same value (tested).
+struct FamilyMemberView: Equatable, Codable {
+    struct Limit: Equatable, Codable {
+        /// Nil is the Child preset's single limit.
+        let key: String?
+        let name: String
+        let limit: Int
+        let used: Int
+        /// Negative when over.
+        var left: Int { limit - used }
+    }
+
+    struct Progress: Equatable, Codable {
+        let key: String
+        let name: String
+        /// 0, 10 ... 100. Never exact, so a known expense does not give the total away.
+        let percent: Int
+    }
+
+    struct Place: Equatable, Codable {
+        let key: String
+        let name: String
+    }
+
+    /// The owner has not picked a preset: nothing is shown or sent.
+    var isSettingUp = false
+    var limits: [Limit] = []
+    var progress: [Progress] = []
+    var addOnly: [Place] = []
+    var entries: [FamilyEntry] = []
+    var balance: Int?
+    var forecast: Int?
+
+    var totalLimit: Int { limits.reduce(0) { $0 + $1.limit } }
+    var totalUsed: Int { limits.reduce(0) { $0 + $1.used } }
+    var totalLeft: Int { totalLimit - totalUsed }
+
+    static func make(for person: FamilyPerson, in ledger: FamilyLedger) -> FamilyMemberView {
+        if person.seesEverything {
+            return FamilyMemberView(entries: ledger.entries, balance: ledger.balance, forecast: ledger.forecast)
+        }
+        guard let access = person.access else { return FamilyMemberView(isSettingUp: true) }
+
+        var view = FamilyMemberView()
+        let own = ledger.entries.filter { $0.authorId == person.id && !$0.isIncome }
+        func spent(_ entries: [FamilyEntry]) -> Int { entries.reduce(0) { $0 + $1.amount } }
+
+        if let limit = access.simpleLimit {
+            // One limit covers every expense with no limit of its own.
+            let separate = own.filter { entry in
+                guard let key = entry.categoryKey, case .ownLimit = access.share(key) else { return true }
+                return false
+            }
+            view.limits.append(Limit(key: nil, name: "", limit: limit, used: spent(separate)))
+        }
+        for allocation in ledger.allocations {
+            switch access.share(allocation.key) {
+            case .hidden: break
+            case .ownLimit(let limit):
+                view.limits.append(Limit(key: allocation.key, name: allocation.name, limit: limit,
+                                         used: spent(own.filter { $0.categoryKey == allocation.key })))
+            case .progress:
+                let all = ledger.entries.filter { $0.categoryKey == allocation.key && !$0.isIncome }
+                view.progress.append(Progress(key: allocation.key, name: allocation.name,
+                                              percent: roundedPercent(used: spent(all), of: allocation.amount)))
+            case .addOnly:
+                view.addOnly.append(Place(key: allocation.key, name: allocation.name))
+            }
+        }
+        view.entries = ledger.entries.compactMap { entry in
+            guard sees(entry, person: person, access: access) else { return nil }
+            // Who else it is hidden from is not this person's business.
+            var copy = entry
+            copy.visibility = [:]
+            return copy
+        }
+        if access.seesBalance {
+            view.balance = ledger.balance
+            view.forecast = ledger.forecast
+        }
+        return view
+    }
+
+    /// Own rows always. Then the row's own setting, then its allocation's.
+    static func sees(_ entry: FamilyEntry, person: FamilyPerson, access: FamilyAccess) -> Bool {
+        if person.seesEverything || entry.authorId == person.id { return true }
+        if let shown = entry.visibility[person.id] { return shown }
+        if entry.isIncome { return access.seesIncome }
+        guard access.seesOthersExpenses, let key = entry.categoryKey else { return false }
+        // Progress only means no amounts, so its expenses stay hidden too.
+        switch access.share(key) {
+        case .ownLimit, .addOnly: return true
+        case .hidden, .progress: return false
+        }
+    }
+
+    /// Steps of 10. "100" only when it is really full, "0" only when nothing was used.
+    static func roundedPercent(used: Int, of amount: Int) -> Int {
+        guard used > 0 else { return 0 }
+        guard amount > 0, used < amount else { return 100 }
+        let nearest = Int((Double(used) / Double(amount) * 10).rounded()) * 10
+        return min(90, max(10, nearest))
+    }
+}
+
+// MARK: - Before saving an expense
+
+enum FamilySpendCheck: Equatable {
+    /// Fits. What is left after.
+    case fits(Int)
+    /// Goes over by this much. The person may still save; the people who see everything get an alert.
+    case over(Int)
+    /// Nothing to compare with: no limit here.
+    case noLimit
+
+    /// - Parameter replacing: the amount this expense already had there, when it is edited.
+    static func make(amount: Int, categoryKey: String?, view: FamilyMemberView, replacing: Int = 0) -> FamilySpendCheck {
+        guard let limit = view.limits.first(where: { $0.key == categoryKey && $0.key != nil })
+                ?? view.limits.first(where: { $0.key == nil }) else { return .noLimit }
+        let after = limit.left + replacing - amount
+        return after < 0 ? .over(-after) : .fits(after)
+    }
+}
+
+// MARK: - Setting up a group
+
+/// What the owner builds in the onboarding, before and after people join.
+struct FamilyPlan: Equatable {
+    enum Step: Int, CaseIterable { case name, people, presets, limits, ready }
+
+    enum AddError: Error, Equatable { case noName, badEmail, duplicate }
+
+    var name = ""
+    var currency: String
+    private(set) var people: [FamilyPerson]
+    private(set) var allocations: [FamilyAllocation] = []
+
+    init(currency: String, owner: FamilyPerson) {
+        self.currency = currency
+        var me = owner
+        me.isOwner = true
+        me.hasJoined = true
+        me.access = nil
+        people = [me]
+    }
+
+    var owner: FamilyPerson { people[0] }
+    /// The people to set up, in the order they were invited.
+    var invited: [FamilyPerson] { people.filter { !$0.isOwner } }
+    /// The people who need limits.
+    var limited: [FamilyPerson] { invited.filter { $0.access != nil && !$0.seesEverything && $0.access?.preset != .helper } }
+
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func person(_ id: String) -> FamilyPerson? { people.first { $0.id == id } }
+
+    /// Nobody has to accept first. A person with no preset just sees nothing yet.
+    func canContinue(from step: Step) -> Bool {
+        step == .name ? !trimmedName.isEmpty && trimmedName.count <= 40 : true
+    }
+
+    /// The limits step has nothing to ask when everybody sees everything.
+    func next(after step: Step) -> Step? {
+        switch step {
+        case .name: return .people
+        case .people: return invited.isEmpty ? .ready : .presets
+        case .presets: return limited.isEmpty ? .ready : .limits
+        case .limits: return .ready
+        case .ready: return nil
+        }
+    }
+
+    func previous(before step: Step) -> Step? {
+        switch step {
+        case .name: return nil
+        case .people: return .name
+        case .presets: return .people
+        case .limits: return .presets
+        case .ready: return !limited.isEmpty ? .limits : invited.isEmpty ? .people : .presets
+        }
+    }
+
+    @discardableResult
+    mutating func invite(name: String, email: String, id: String = UUID().uuidString,
+                         photoName: String? = nil) throws -> FamilyPerson {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !name.isEmpty else { throw AddError.noName }
+        let parts = email.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, parts[1].contains("."), !parts[1].hasPrefix("."),
+              !parts[1].hasSuffix("."), !email.contains(" ") else { throw AddError.badEmail }
+        guard !people.contains(where: { $0.email.lowercased() == email }) else { throw AddError.duplicate }
+        let person = FamilyPerson(id: id, name: name, email: email, photoName: photoName)
+        people.append(person)
+        return person
+    }
+
+    mutating func remove(_ id: String) {
+        people.removeAll { $0.id == id && !$0.isOwner }
+    }
+
+    /// Picking the same preset again keeps the person's limits; another one starts clean.
+    mutating func setPreset(_ preset: FamilyPreset, for id: String) {
+        update(id) { person in
+            guard person.access?.preset != preset else { return }
+            person.access = FamilyAccess(preset: preset)
+        }
+    }
+
+    mutating func updateAccess(of id: String, _ change: (inout FamilyAccess) -> Void) {
+        update(id) { person in
+            guard var access = person.access else { return }
+            change(&access)
+            person.access = access
+        }
+    }
+
+    private mutating func update(_ id: String, _ change: (inout FamilyPerson) -> Void) {
+        guard let index = people.firstIndex(where: { $0.id == id && !$0.isOwner }) else { return }
+        change(&people[index])
+    }
+
+    mutating func markJoined(_ ids: [String]) {
+        for id in ids { update(id) { $0.hasJoined = true } }
+    }
+
+    mutating func setAllocations(_ list: [FamilyAllocation]) { allocations = list }
+
+    /// A new group has no allocations: each one is made as big as the limits given out in it, and an
+    /// existing one grows when the limits no longer fit.
+    func allocationsToSave() -> [FamilyAllocation] {
+        allocations.compactMap { allocation in
+            let given = FamilyAccessRules.givenOut(allocation.key, people: people)
+            let amount = max(allocation.amount, given)
+            guard amount > 0 else { return nil }
+            return FamilyAllocation(key: allocation.key, name: allocation.name, amount: amount)
+        }
+    }
+}

@@ -37,6 +37,10 @@ final class SettingsViewController: UIViewController {
         NotificationCenter.default.addObserver(
             self, selector: #selector(updateAds), name: AdsManager.didChange, object: nil)
         setup()
+        contentView.onVersionHold = { [weak self] in
+            guard let self, InternalBuild.isInternal else { return }
+            FamilyPreviewMenuViewController.present(from: self)
+        }
         contentView.onPrivacyChoicesTap = { [weak self] in
             guard let self else { return }
             AdsManager.shared.presentPrivacyOptions(from: self)

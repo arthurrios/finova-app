@@ -881,7 +881,18 @@ final class SettingsView: UIView {
         delegate?.didTapMicroInteractionsTour()
     }
 
+    /// The version row was held for 3 seconds. Opens the family preview in internal builds; the row
+    /// says nothing about it, so the testers don't meet an unfinished feature.
+    var onVersionHold: (() -> Void)?
+
+    @objc private func versionHeld(_ gesture: UILongPressGestureRecognizer) {
+        if gesture.state == .began { onVersionHold?() }
+    }
+
     private func setupVersionContainer() {
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(versionHeld(_:)))
+        hold.minimumPressDuration = 3
+        versionContainer.addGestureRecognizer(hold)
         versionContainer.addSubview(versionIconView)
         versionContainer.addSubview(versionTitleLabel)
         versionContainer.addSubview(versionLabel)

@@ -40,6 +40,16 @@ class MonthBudgetCard: UIView {
     var showsAdjustBalance = true {
         didSet { applyAdjustAffordanceVisibility() }
     }
+    /// A limited family member's card: what they can still spend out of their own limits, and never a
+    /// balance (`FamilyMemberView`). No day slider, no chart, no allocations face.
+    var showsFamilyLimit = false {
+        didSet {
+            guard showsFamilyLimit != oldValue else { return }
+            budgetViewToggleButton.isHidden = showsFamilyLimit
+            limitBudgetTextLabel.text = (showsFamilyLimit ? "family.card.limit" : "monthCard.limitBudget").localized
+            applyAdjustAffordanceVisibility()
+        }
+    }
     private var budgetDate: Date?
     
     private var displayMode: BalanceDisplayMode = .final
@@ -566,8 +576,8 @@ class MonthBudgetCard: UIView {
             availableBudgetTextLabel.isHidden = isFilterActive
             defineBudgetButton.isHidden = true
 
-            let displayValue: Int
-            let textKey: String
+            var displayValue: Int
+            var textKey: String
 
             switch displayMode {
             case .final:
@@ -589,6 +599,11 @@ class MonthBudgetCard: UIView {
             case .daySpecific(let day):
                 displayValue = calculateBalanceForDay(day)
                 textKey = formatBalanceOnDayString(for: day)
+            }
+
+            if let left = familyLeft(data) {
+                displayValue = left
+                textKey = left < 0 ? "family.card.over" : "family.card.left"
             }
 
             // Use animated SwiftUI view for all months
@@ -848,7 +863,7 @@ class MonthBudgetCard: UIView {
 
     @objc
     private func handleBalanceLongPress(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began, showsAdjustBalance, ActiveSpace.shared.canAdjustBalance else { return }
+        guard gesture.state == .began, showsAdjustBalance, !showsFamilyLimit, ActiveSpace.shared.canAdjustBalance else { return }
 
         // A press that starts on the pencil belongs to the button: it opens the menu on its own,
         // and without this the same press would also fire the modal behind it.
@@ -1069,7 +1084,7 @@ class MonthBudgetCard: UIView {
     private func applyAdjustAffordanceVisibility() {
         let hasBudget = (currentMonthData?.budgetLimit ?? 0) > 0
         // In a group only the owner adjusts the balance.
-        let shows = hasBudget && !isFilterActive && showsAdjustBalance && ActiveSpace.shared.canAdjustBalance
+        let shows = hasBudget && !isFilterActive && showsAdjustBalance && !showsFamilyLimit && ActiveSpace.shared.canAdjustBalance
 
         adjustBalanceButton.isHidden = !shows
         adjustBalanceButtonWidth?.constant = shows ? Metrics.hideValuesButtonSize : 0
@@ -1148,8 +1163,8 @@ class MonthBudgetCard: UIView {
             availableBudgetTextLabel.isHidden = isFilterActive
             defineBudgetButton.isHidden = true
             
-            let displayValue: Int
-            let textKey: String
+            var displayValue: Int
+            var textKey: String
             
             switch displayMode {
             case .final:
@@ -1173,8 +1188,12 @@ class MonthBudgetCard: UIView {
                 textKey = formatBalanceOnDayString(for: day)
             }
             
+            if let left = familyLeft(data) {
+                displayValue = left
+                textKey = left < 0 ? "family.card.over" : "family.card.left"
+            }
             availableBudgetTextLabel.text = textKey.localized
-            
+
             // Use animated SwiftUI view for all months
             // The SwiftUI AnimatedNumberLabel cannot render bullets, so the plain label stands in
             // while values are hidden.
@@ -1197,6 +1216,11 @@ class MonthBudgetCard: UIView {
         }
     }
     
+    /// What is left of the limits, for a limited family member's card only.
+    private func familyLeft(_ data: MonthBudgetCardType) -> Int? {
+        showsFamilyLimit ? (data.budgetLimit ?? 0) - data.usedValue : nil
+    }
+
     private func formatBalanceOnDayString(for day: Int) -> String {
         // Day formatting lives in Int.localizedDayOfMonth so the allocations face's
         // "By Aug 31" caption resolves the same day this label does.
@@ -1205,6 +1229,10 @@ class MonthBudgetCard: UIView {
 
     private func setupDaySliderForMonth(data: MonthBudgetCardType) {
         guard let slider = daySlider else { return }
+        guard !showsFamilyLimit else {
+            hideDaySlider()
+            return
+        }
         
         // Calculate current day and total days in month
         // Use the exact same calendar configuration as TransactionLedgerService
@@ -1528,7 +1556,7 @@ class MonthBudgetCard: UIView {
     private func animateAvailableBudgetUpdate() {
         guard let data = currentMonthData else { return }
         
-        let targetValue: Int
+        var targetValue: Int
         switch displayMode {
         case .final:
             targetValue = data.finalBalance ?? 0
@@ -1537,6 +1565,7 @@ class MonthBudgetCard: UIView {
         case .daySpecific(let day):
             targetValue = calculateBalanceForDay(day)
         }
+        if let left = familyLeft(data) { targetValue = left }
         
         // Add a subtle scale animation to draw attention to the changing value
         UIView.animate(

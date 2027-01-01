@@ -38,6 +38,8 @@ struct TransactionCellConfiguration {
   var isSplit: Bool = false
   /// Who added the row. In a family group of two or more, their photo and name go before the date.
   var addedByUid: String? = nil
+  /// The person to show when they are not a member of the active group (the family preview).
+  var face: GroupFace? = nil
 }
 
 public final class TransactionCell: UITableViewCell {
@@ -462,7 +464,7 @@ public final class TransactionCell: UITableViewCell {
       place(.dateOnly)
       return
     }
-    let face = GroupFaces.shared.listFace(of: configuration.addedByUid)
+    let face = configuration.face ?? GroupFaces.shared.listFace(of: configuration.addedByUid)
     hasMember = face != nil
     guard let face else {
       place(.dateOnly)

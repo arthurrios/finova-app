@@ -242,6 +242,19 @@ final class AllocationCell: UITableViewCell {
     /// A foreign wallet's currency. Nil = the main currency.
     var currencyCode: String?
 
+    private var faces: [UIView] = []
+
+    /// Small faces of the family members who see this allocation, before the amount left.
+    func showFaces(_ avatars: [GroupAvatarView]) {
+        faces.forEach { $0.removeFromSuperview() }
+        faces = []
+        guard !avatars.isEmpty else { return }
+        let row = UIStackView(axis: .horizontal, spacing: -Metrics.spacing2, arrangedSubviews: avatars)
+        faces = [row]
+        remainingStackView.insertArrangedSubview(row, at: 0)
+        remainingStackView.setCustomSpacing(Metrics.spacing3, after: row)
+    }
+
     private func compactCurrency(_ amount: Int) -> String {
         return amount.maskedCompactCurrencyString(in: currencyCode)
     }
@@ -271,6 +284,7 @@ final class AllocationCell: UITableViewCell {
         tapAction = nil
         contentView.gestureRecognizers?.forEach { contentView.removeGestureRecognizer($0) }
         accessibilityHint = nil
+        showFaces([])
         resetToAllocatedStyle()
     }
 }
