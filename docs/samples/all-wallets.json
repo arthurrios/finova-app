@@ -1,0 +1,883 @@
+{
+ "about": "Made-up data. Amounts in cents. Month 2027-01, today 2027-01-15, main currency BRL, US$ 1 = R$ 5.40 (rate for every day).",
+ "today": "2027-01-15",
+ "rates": {
+  "USD": 5.4
+ },
+ "main": {
+  "name": "Itaú",
+  "opening": 100000,
+  "budget": 400000,
+  "allocations": {
+   "Groceries": 80000
+  },
+  "rows": [
+   {
+    "date": "2027-01-05",
+    "title": "Salary",
+    "cat": "Salary",
+    "cents": 800000
+   },
+   {
+    "date": "2027-01-06",
+    "transfer": "t1",
+    "to": "nubank",
+    "cents": -200000
+   },
+   {
+    "date": "2027-01-08",
+    "title": "Market",
+    "cat": "Groceries",
+    "cents": -60000
+   },
+   {
+    "date": "2027-01-09",
+    "title": "Dinner",
+    "cat": "Restaurant",
+    "cents": -30000,
+    "card": true,
+    "statementDue": "2027-02-10"
+   },
+   {
+    "date": "2027-01-20",
+    "title": "Rent",
+    "cat": "Housing",
+    "cents": -150000
+   }
+  ]
+ },
+ "wallets": [
+  {
+   "id": "nubank",
+   "name": "Nubank",
+   "currency": "BRL",
+   "opening": 50000,
+   "rows": [
+    {
+     "date": "2027-01-06",
+     "transfer": "t1",
+     "from": "main",
+     "cents": 200000
+    },
+    {
+     "date": "2027-01-10",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -45000
+    },
+    {
+     "date": "2027-01-12",
+     "transfer": "t2",
+     "to": "bradesco",
+     "cents": -70000
+    }
+   ]
+  },
+  {
+   "id": "bradesco",
+   "name": "Bradesco",
+   "currency": "BRL",
+   "opening": 0,
+   "rows": [
+    {
+     "date": "2027-01-12",
+     "transfer": "t2",
+     "from": "nubank",
+     "cents": 70000
+    },
+    {
+     "date": "2027-01-13",
+     "title": "Fuel",
+     "cat": "Transportation",
+     "cents": -20000
+    }
+   ]
+  },
+  {
+   "id": "wise",
+   "name": "Wise",
+   "currency": "USD",
+   "opening": 10000,
+   "rows": [
+    {
+     "date": "2027-01-11",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -2000
+    }
+   ]
+  }
+ ],
+ "walletBudgets": {
+  "BRL": {
+   "budget": 100000,
+   "allocations": {
+    "Groceries": 50000,
+    "Transportation": 30000
+   }
+  },
+  "USD": {
+   "budget": 10000,
+   "allocations": {}
+  }
+ },
+ "casesAbout": "Each case starts from the data above and changes only what it names. 'all', 'own' and 'out' are as in rules.md, sections 3 and 7.",
+ "expected": {
+  "balance": {
+   "2026-12-31": 204000,
+   "2027-01-15": 868200,
+   "2027-01-31": 718200
+  },
+  "balancePerWalletOn15": {
+   "main": 640000,
+   "nubank": 135000,
+   "bradesco": 50000,
+   "wise": 8000
+  },
+  "used": 315800,
+  "limit": 554000,
+  "categories": {
+   "Groceries": {
+    "planned": 130000,
+    "used": 115800
+   },
+   "Transportation": {
+    "planned": 30000,
+    "used": 20000
+   },
+   "Housing": {
+    "planned": 0,
+    "used": 150000
+   },
+   "Restaurant": {
+    "planned": 0,
+    "used": 30000
+   }
+  },
+  "listRows": 9,
+  "transferRows": 2,
+  "incomeFilterSum": 800000,
+  "expenseFilterSum": -315800,
+  "searchMarketSum": -115800,
+  "withoutUsdRate": {
+   "balanceOn15": 825000,
+   "used": 305000,
+   "limit": 500000,
+   "leftOut": [
+    "USD"
+   ]
+  }
+ },
+ "cases": [
+  {
+   "name": "typed total above the parts",
+   "all": {
+    "budget": 700000,
+    "allocations": {
+     "Groceries": 200000
+    }
+   },
+   "expected": {
+    "limit": 700000,
+    "limitNotInAWallet": 146000,
+    "Groceries": {
+     "planned": 200000,
+     "used": 115800,
+     "notInAWallet": 70000
+    }
+   }
+  },
+  {
+   "name": "typed total below the parts: the parts win",
+   "all": {
+    "budget": 500000,
+    "allocations": {
+     "Groceries": 100000
+    }
+   },
+   "expected": {
+    "limit": 554000,
+    "limitNotInAWallet": 0,
+    "Groceries": {
+     "planned": 130000,
+     "used": 115800,
+     "notInAWallet": 0
+    }
+   }
+  },
+  {
+   "name": "every wallet in BRL has its own plan (no shared BRL plan)",
+   "removeShared": [
+    "BRL"
+   ],
+   "own": {
+    "nubank": {
+     "budget": 60000,
+     "allocations": {
+      "Groceries": 50000
+     }
+    },
+    "bradesco": {
+     "budget": 40000,
+     "allocations": {
+      "Transportation": 30000
+     }
+    }
+   },
+   "expected": {
+    "limit": 554000,
+    "used": 315800,
+    "nubank": {
+     "limit": 60000,
+     "used": 45000
+    },
+    "bradesco": {
+     "limit": 40000,
+     "used": 20000
+    }
+   }
+  },
+  {
+   "name": "Nubank gets its own plan, the shared BRL plan stays for Bradesco",
+   "own": {
+    "nubank": {
+     "budget": 60000,
+     "allocations": {
+      "Groceries": 45000
+     }
+    }
+   },
+   "expected": {
+    "limit": 614000,
+    "used": 315800,
+    "sharedBRL": {
+     "limit": 100000,
+     "used": 20000
+    },
+    "Groceries": {
+     "planned": 175000,
+     "used": 115800
+    }
+   }
+  },
+  {
+   "name": "Bradesco left out, shared plan stays whole",
+   "out": [
+    "bradesco"
+   ],
+   "expected": {
+    "balanceOn15": 818200,
+    "used": 295800,
+    "limit": 554000,
+    "listRows": 8,
+    "transferRows": 2,
+    "Transportation": {
+     "planned": 30000,
+     "used": 0
+    }
+   }
+  },
+  {
+   "name": "Nubank left out with its own plan and a typed total",
+   "removeShared": [
+    "BRL"
+   ],
+   "own": {
+    "nubank": {
+     "budget": 60000,
+     "allocations": {
+      "Groceries": 50000
+     }
+    },
+    "bradesco": {
+     "budget": 40000,
+     "allocations": {
+      "Transportation": 30000
+     }
+    }
+   },
+   "out": [
+    "nubank"
+   ],
+   "all": {
+    "budget": 700000,
+    "allocations": {
+     "Groceries": 200000
+    }
+   },
+   "expected": {
+    "balanceOn15": 733200,
+    "used": 270800,
+    "limit": 640000,
+    "listRows": 8,
+    "transferRows": 2,
+    "Groceries": {
+     "planned": 150000,
+     "used": 70800,
+     "notInAWallet": 70000
+    }
+   }
+  },
+  {
+   "name": "Main left out",
+   "out": [
+    "main"
+   ],
+   "expected": {
+    "balanceOn15": 228200,
+    "used": 75800,
+    "limit": 154000,
+    "listRows": 5,
+    "transferRows": 2
+   }
+  }
+ ],
+ "presets": [
+  {
+   "name": "don't split",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "nubank",
+     "currency": "BRL"
+    },
+    {
+     "id": "bradesco",
+     "currency": "BRL"
+    }
+   ],
+   "choice": "",
+   "total": 100000,
+   "parts": [
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "name": "all in one wallet",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "nubank",
+     "currency": "BRL"
+    },
+    {
+     "id": "bradesco",
+     "currency": "BRL"
+    }
+   ],
+   "choice": "one:nubank",
+   "total": 100000,
+   "parts": [
+    0,
+    100000,
+    0
+   ]
+  },
+  {
+   "name": "equal, one cent over",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "nubank",
+     "currency": "BRL"
+    },
+    {
+     "id": "bradesco",
+     "currency": "BRL"
+    }
+   ],
+   "choice": "equal",
+   "total": 100000,
+   "parts": [
+    33334,
+    33333,
+    33333
+   ]
+  },
+  {
+   "name": "equal, two cents over",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "nubank",
+     "currency": "BRL"
+    },
+    {
+     "id": "bradesco",
+     "currency": "BRL"
+    }
+   ],
+   "choice": "equal",
+   "total": 100001,
+   "parts": [
+    33334,
+    33334,
+    33333
+   ]
+  },
+  {
+   "name": "percent, one cent over",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "nubank",
+     "currency": "BRL"
+    },
+    {
+     "id": "bradesco",
+     "currency": "BRL"
+    }
+   ],
+   "choice": "percent:bradesco=20,main=50,nubank=30",
+   "total": 100001,
+   "parts": [
+    50001,
+    30000,
+    20000
+   ]
+  },
+  {
+   "name": "percent under 100",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "nubank",
+     "currency": "BRL"
+    },
+    {
+     "id": "bradesco",
+     "currency": "BRL"
+    }
+   ],
+   "choice": "percent:main=50,nubank=30",
+   "total": 100000,
+   "parts": [
+    50000,
+    30000,
+    0
+   ]
+  },
+  {
+   "name": "percent of a wallet that is gone",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "nubank",
+     "currency": "BRL"
+    },
+    {
+     "id": "bradesco",
+     "currency": "BRL"
+    }
+   ],
+   "choice": "percent:gone=40,nubank=60",
+   "total": 100000,
+   "parts": [
+    0,
+    60000,
+    0
+   ]
+  },
+  {
+   "name": "equal with a US$ wallet, its part in US$ cents",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "wise",
+     "currency": "USD",
+     "rate_micros": 5400000
+    }
+   ],
+   "choice": "equal",
+   "total": 100000,
+   "parts": [
+    50001,
+    9259
+   ]
+  },
+  {
+   "name": "equal with a US$ wallet and no rate",
+   "accounts": [
+    {
+     "id": "main",
+     "currency": "BRL"
+    },
+    {
+     "id": "wise",
+     "currency": "USD"
+    }
+   ],
+   "choice": "equal",
+   "total": 100000,
+   "parts": [
+    50000,
+    0
+   ]
+  }
+ ],
+ "cardsAbout": "Rules section 4. Each case adds one card and its rows to the data above (the Dinner card stays Main's). Balances are of All wallets unless named. Money of a statement leaves on its due day.",
+ "cards": [
+  {
+   "name": "a card of Nubank",
+   "card": {
+    "card": "Nubank Visa",
+    "closingDay": 3,
+    "dueDay": 10,
+    "accounts": "000000=nubank"
+   },
+   "rows": [
+    {
+     "date": "2027-01-11",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -25000,
+     "statementClosing": "202702",
+     "statementDue": "2027-02-10"
+    }
+   ],
+   "expected": {
+    "balance": {
+     "2027-01-15": 868200,
+     "2027-01-31": 718200,
+     "2027-02-10": 663200
+    },
+    "balancePerWalletOnFeb10": {
+     "main": 460000,
+     "nubank": 110000,
+     "bradesco": 50000,
+     "wise": 8000
+    },
+    "used": 340800,
+    "usedPerAccount": {
+     "main": 240000,
+     "nubank": 70000,
+     "bradesco": 20000,
+     "wise": 2000
+    },
+    "Groceries": {
+     "planned": 130000,
+     "used": 140800
+    }
+   }
+  },
+  {
+   "name": "no account: Main, as today",
+   "card": {
+    "card": "Nubank Visa",
+    "closingDay": 3,
+    "dueDay": 10,
+    "accounts": null
+   },
+   "rows": [
+    {
+     "date": "2027-01-11",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -25000,
+     "statementClosing": "202702",
+     "statementDue": "2027-02-10"
+    }
+   ],
+   "expected": {
+    "balance": {
+     "2027-01-15": 868200,
+     "2027-01-31": 718200,
+     "2027-02-10": 663200
+    },
+    "balancePerWalletOnFeb10": {
+     "main": 435000,
+     "nubank": 135000,
+     "bradesco": 50000,
+     "wise": 8000
+    },
+    "used": 340800,
+    "usedPerAccount": {
+     "main": 265000,
+     "nubank": 45000,
+     "bradesco": 20000,
+     "wise": 2000
+    },
+    "Groceries": {
+     "planned": 130000,
+     "used": 140800
+    }
+   }
+  },
+  {
+   "name": "a card of Main moved to Nubank on 2027-01-15: the statement due Jan 10 stays",
+   "card": {
+    "card": "Nubank Visa",
+    "closingDay": 3,
+    "dueDay": 10,
+    "accounts": "202702=nubank"
+   },
+   "rows": [
+    {
+     "date": "2026-12-20",
+     "title": "Gift",
+     "cat": "Shopping",
+     "cents": -10000,
+     "statementClosing": "202701",
+     "statementDue": "2027-01-10"
+    },
+    {
+     "date": "2027-01-11",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -25000,
+     "statementClosing": "202702",
+     "statementDue": "2027-02-10"
+    }
+   ],
+   "before": null,
+   "expected": {
+    "balance": {
+     "2027-01-15": 858200,
+     "2027-01-31": 708200,
+     "2027-02-10": 653200
+    },
+    "balancePerWalletOnFeb10": {
+     "main": 450000,
+     "nubank": 110000,
+     "bradesco": 50000,
+     "wise": 8000
+    },
+    "used": 340800,
+    "usedPerAccount": {
+     "main": 240000,
+     "nubank": 70000,
+     "bradesco": 20000,
+     "wise": 2000
+    },
+    "Groceries": {
+     "planned": 130000,
+     "used": 140800
+    }
+   }
+  },
+  {
+   "name": "part of the statement paid on Jan 14: it leaves Nubank that day, and is not spending",
+   "card": {
+    "card": "Nubank Visa",
+    "closingDay": 3,
+    "dueDay": 10,
+    "accounts": "000000=nubank"
+   },
+   "rows": [
+    {
+     "date": "2027-01-11",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -25000,
+     "statementClosing": "202702",
+     "statementDue": "2027-02-10"
+    },
+    {
+     "date": "2027-01-14",
+     "payment": true,
+     "ofStatementClosing": "202702",
+     "cents": -10000
+    }
+   ],
+   "expected": {
+    "balance": {
+     "2027-01-15": 858200,
+     "2027-01-31": 708200,
+     "2027-02-10": 663200
+    },
+    "balancePerWalletOnFeb10": {
+     "main": 460000,
+     "nubank": 110000,
+     "bradesco": 50000,
+     "wise": 8000
+    },
+    "used": 340800,
+    "usedPerAccount": {
+     "main": 240000,
+     "nubank": 70000,
+     "bradesco": 20000,
+     "wise": 2000
+    },
+    "Groceries": {
+     "planned": 130000,
+     "used": 140800
+    }
+   }
+  },
+  {
+   "name": "Nubank left out of the view",
+   "card": {
+    "card": "Nubank Visa",
+    "closingDay": 3,
+    "dueDay": 10,
+    "accounts": "000000=nubank"
+   },
+   "rows": [
+    {
+     "date": "2027-01-11",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -25000,
+     "statementClosing": "202702",
+     "statementDue": "2027-02-10"
+    }
+   ],
+   "out": [
+    "nubank"
+   ],
+   "expected": {
+    "balance": {
+     "2027-01-15": 733200,
+     "2027-01-31": 583200,
+     "2027-02-10": 553200
+    },
+    "used": 270800
+   }
+  },
+  {
+   "name": "unknown wallet: Main",
+   "card": {
+    "card": "Nubank Visa",
+    "closingDay": 3,
+    "dueDay": 10,
+    "accounts": "000000=not-a-wallet"
+   },
+   "rows": [
+    {
+     "date": "2027-01-11",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -25000,
+     "statementClosing": "202702",
+     "statementDue": "2027-02-10"
+    }
+   ],
+   "expected": {
+    "balance": {
+     "2027-01-15": 868200,
+     "2027-01-31": 718200,
+     "2027-02-10": 663200
+    },
+    "balancePerWalletOnFeb10": {
+     "main": 435000,
+     "nubank": 135000,
+     "bradesco": 50000,
+     "wise": 8000
+    },
+    "used": 340800,
+    "usedPerAccount": {
+     "main": 265000,
+     "nubank": 45000,
+     "bradesco": 20000,
+     "wise": 2000
+    },
+    "Groceries": {
+     "planned": 130000,
+     "used": 140800
+    }
+   }
+  },
+  {
+   "name": "none: counts nowhere",
+   "card": {
+    "card": "Nubank Visa",
+    "closingDay": 3,
+    "dueDay": 10,
+    "accounts": "000000=none"
+   },
+   "rows": [
+    {
+     "date": "2027-01-11",
+     "title": "Market",
+     "cat": "Groceries",
+     "cents": -25000,
+     "statementClosing": "202702",
+     "statementDue": "2027-02-10"
+    }
+   ],
+   "expected": {
+    "balance": {
+     "2027-01-15": 868200,
+     "2027-01-31": 718200,
+     "2027-02-10": 688200
+    },
+    "balancePerWalletOnFeb10": {
+     "main": 460000,
+     "nubank": 135000,
+     "bradesco": 50000,
+     "wise": 8000
+    },
+    "used": 315800,
+    "usedPerAccount": {
+     "main": 240000,
+     "nubank": 45000,
+     "bradesco": 20000,
+     "wise": 2000
+    },
+    "Groceries": {
+     "planned": 130000,
+     "used": 115800
+    }
+   }
+  }
+ ],
+ "cardMoves": [
+  {
+   "today": "2027-01-15",
+   "before": null,
+   "to": "nubank",
+   "firstOpenClosing": "202702",
+   "after": "202702=nubank"
+  },
+  {
+   "before": "202702=nubank",
+   "to": "bradesco",
+   "firstOpenClosing": "202704",
+   "after": "202702=nubank,202704=bradesco"
+  },
+  {
+   "before": "202702=nubank",
+   "to": "main",
+   "firstOpenClosing": "202702",
+   "after": null
+  },
+  {
+   "before": "000000=nubank",
+   "to": "main",
+   "firstOpenClosing": "202702",
+   "after": "000000=nubank,202702=main"
+  },
+  {
+   "before": "000000=nubank",
+   "deleted": "nubank",
+   "firstOpenClosing": "202702",
+   "after": "000000=none,202702=main"
+  }
+ ]
+}

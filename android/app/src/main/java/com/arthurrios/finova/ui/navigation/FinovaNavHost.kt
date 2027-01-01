@@ -434,6 +434,15 @@ fun FinovaNavHost(
             androidx.compose.runtime.LaunchedEffect(accounts) {
                 if (activeWallet != null && accounts.isNotEmpty() && accounts.none { it.walletUuid == activeWallet }) selectAccount(null)
             }
+            // A guide is about the main account: "+" and the gear ask for a wallet first anywhere else.
+            // Only shown, not saved, so the person's own account is back at the end.
+            val guideSession by coachMarks.session.collectAsStateWithLifecycle()
+            val isGuiding = guideSession != null
+            var wasGuiding by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            androidx.compose.runtime.LaunchedEffect(isGuiding) {
+                if (isGuiding) activeWallet = null else if (wasGuiding) activeWallet = accountPrefs.openAccount(activeSpace.groupId)
+                wasGuiding = isGuiding
+            }
             // A limited person's dashboard has no wallets, and a group's loads before its chip shows.
             val showsWallets = state.family == null && !(state.isLoading && activeSpace.isGroup)
             androidx.compose.runtime.LaunchedEffect(state.family != null) { if (state.family != null) activeWallet = null }
