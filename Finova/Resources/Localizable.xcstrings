@@ -34359,6 +34359,24 @@
         }
       }
     },
+    "cloudSync.status.waitingGroup": {
+      "comment": "A tap on Connect or Sync now while a family group syncs (2027-01-01)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for your family group to finish syncing. This starts by itself."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando o grupo da família terminar de sincronizar. Isto começa sozinho."
+          }
+        }
+      }
+    },
     "cloudSync.syncNow": {
       "comment": "Both-at-once sync (2026-12-11)",
       "extractionState": "manual",

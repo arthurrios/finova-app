@@ -189,6 +189,59 @@ final class SyncController {
         healthLock.withLock { healthCopy = copy }
         DispatchQueue.main.async { NotificationCenter.default.post(name: .syncStatusChanged, object: nil) }
     }
+
+    // MARK: - The user's own requests (Settings → Sync)
+
+    private let requestsLock = NSLock()
+    private var requests = UserSyncRequests()
+    /// Called once when the personal clouds of the user's run ended, before the groups. Sync queue only.
+    private var onCloudsEnded: (() -> Void)?
+
+    /// What the user waits for. Safe from any thread, never waits on the sync.
+    var userRequests: UserSyncRequests { requestsLock.withLock { requests } }
+
+    @discardableResult
+    private func changeRequests<T>(_ change: (inout UserSyncRequests) -> T) -> T {
+        let result = requestsLock.withLock { change(&requests) }
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .syncStatusChanged, object: nil) }
+        return result
+    }
+
+    /// Marks that family groups run, so a waiting screen can say so. Sync queue only.
+    private func runningGroups<T>(_ work: () -> T) -> T {
+        changeRequests { $0.groupsRun = true }
+        defer { changeRequests { $0.groupsRun = false } }
+        return work()
+    }
+
+    /// A run the user asked for. The tap shows at once, also while another run holds the queue.
+    /// `cloudsEnded` is called once, when the personal clouds ended.
+    private func userRun(reason: String, connecting place: SyncPlace?, prepare: @escaping () -> Void = {},
+                         cloudsEnded: @escaping () -> Void = {}, done: @escaping () -> Void = {}) {
+        let id = changeRequests { $0.add(connecting: place) }
+        queue.async { [weak self] in
+            guard let self else { return }
+            prepare()
+            self.changeRequests { $0.start(id) }
+            self.pendingRun?.cancel()
+            self.pendingRun = nil
+            self.onCloudsEnded = { [weak self] in
+                self?.onCloudsEnded = nil
+                self?.changeRequests { $0.end(id) }
+                cloudsEnded()
+            }
+            self.runNow(reason: reason)
+            // A run that stopped before its clouds (paused, signed out).
+            self.onCloudsEnded?()
+            done()
+        }
+    }
+
+    /// True when the last run left nothing to tell the user. A question has its own alert.
+    private var lastRunWasFine: Bool {
+        [.idle, .needsPlus, .needsJoinChoice, .needsConfirmation].contains(status)
+    }
+
     private var pendingRun: DispatchWorkItem?
     private var commandTimer: DispatchSourceTimer?
     private var pollTimer: DispatchSourceTimer?
@@ -350,7 +403,7 @@ final class SyncController {
                 return
             }
             let started = Date()
-            GroupSyncController.shared.runAll(account: account, refreshList: true)
+            _ = self.runningGroups { GroupSyncController.shared.runAll(account: account, refreshList: true) }
             let state = Self.groupTapToast(statuses: GroupSyncController.shared.statuses, since: started)
             DispatchQueue.main.async { SyncToastWindow.shared.show(state) }
         }
@@ -383,8 +436,11 @@ final class SyncController {
         let runner = backgroundRunner
         let outcome = runner.protect(title: "Nituva groups", userStarted: false) {
             let started = Date()
-            GroupSyncController.shared.runAll(account: account, refreshList: refreshList,
-                                              shouldStop: { runner.shouldStop || completion.isFinished })
+            _ = self.runningGroups {
+                GroupSyncController.shared.runAll(account: account, refreshList: refreshList, shouldStop: {
+                    runner.shouldStop || completion.isFinished || self.userRequests.connectWaits
+                })
+            }
             let stopped = runner.shouldStop || completion.isFinished
             let found = Self.groupFailures(statuses: GroupSyncController.shared.statuses, since: started)
             let unsent = GroupSyncController.shared.hasUnsentChanges(account: account)
@@ -563,6 +619,8 @@ final class SyncController {
             self.pendingRun?.cancel()
             let item = DispatchWorkItem { [weak self] in
                 self?.pendingReason = nil
+                // The user's own run is next and does the same work: do not make them wait for two.
+                if self?.userRequests.isWaiting == true { return }
                 self?.runNow(reason: reason)
                 self?.openNotTold = false
                 self?.runEndLock.withLock { self?._lastRunEnd = Date() }
@@ -715,7 +773,11 @@ final class SyncController {
     private func runAllGroups(account: String, refreshList: Bool = false,
                               shouldStop: @escaping () -> Bool) -> [String: SyncRunReport] {
         let started = Date()
-        let reports = GroupSyncController.shared.runAll(account: account, refreshList: refreshList, shouldStop: shouldStop)
+        // A waiting Connect goes before the groups not started yet; its own run takes them after it.
+        let reports = runningGroups {
+            GroupSyncController.shared.runAll(account: account, refreshList: refreshList,
+                                              shouldStop: { shouldStop() || self.userRequests.connectWaits })
+        }
         let found = Self.groupFailures(statuses: GroupSyncController.shared.statuses, since: started)
         if found.failed { lastOutcome.failed = true }
         if found.offline { lastOutcome.offline = true }
@@ -755,7 +817,7 @@ final class SyncController {
     /// personal ledger or the other groups.
     private func runShownGroupFirst(reason: String, account: String) {
         guard Self.opensTheApp(reason), let groupId = ActiveSpace.shared.groupId else { return }
-        tellUpdated(GroupSyncController.shared.runShownGroup(groupId: groupId, account: account))
+        tellUpdated(runningGroups { GroupSyncController.shared.runShownGroup(groupId: groupId, account: account) })
     }
 
     private func runGroupsAlone(reason: String) {
@@ -891,12 +953,6 @@ final class SyncController {
             if place == .drive, (result.report?.pushedChanges ?? 0) > 0 { GroupSyncController.shared.relay.accountChanged() }
             if result.status == .accountDeleted { break }
         }
-        // Family groups: each group zone syncs as its own space, after the personal pass.
-        if !skippedByStop {
-            let reports = runAllGroups(account: account, shouldStop: { runner.shouldStop })
-            reports.values.forEach { tellUpdated($0.changed) }
-        }
-        registerWakeRelay(account: account, personalDrive: runList.contains(.drive))
         lastReport = lastReports.last
         if let combined = Self.combine(lastReports) { lastReport = combined }
         let failed = results.filter { $0.status != .idle }
@@ -907,6 +963,14 @@ final class SyncController {
             status = failed[0].status
             lastError = failed.map { "\($0.place.displayName): \($0.error ?? $0.status.rawValue)" }.joined(separator: "\n")
         }
+        // The user waited for their clouds, not for the groups below (a first download takes minutes).
+        onCloudsEnded?()
+        // Family groups: each group zone syncs as its own space, after the personal pass.
+        if !skippedByStop {
+            let reports = runAllGroups(account: account, shouldStop: { runner.shouldStop })
+            reports.values.forEach { tellUpdated($0.changed) }
+        }
+        registerWakeRelay(account: account, personalDrive: runList.contains(.drive))
     }
 
     /// One report for a run over several clouds, for the `sync-now` line.
@@ -1296,9 +1360,10 @@ final class SyncController {
     // MARK: - Connect and disconnect (Settings → Sync)
 
     /// Adds a cloud and syncs with it now. Sync turns on with the first cloud. Google Drive needs
-    /// the Google permission first (`DriveRESTClient.connect`, on the screen).
+    /// the Google permission first (`DriveRESTClient.connect`, on the screen). `done` is called when
+    /// the clouds ended; the family groups still run after it.
     func connect(_ place: SyncPlace, done: @escaping (Bool, String) -> Void = { _, _ in }) {
-        queue.async { [weak self] in
+        userRun(reason: "connect", connecting: place, prepare: { [weak self] in
             guard let self else { return }
             var list = self.places
             if !list.contains(place) { list.append(place) }
@@ -1306,13 +1371,11 @@ final class SyncController {
             self.updateHealth(place) { $0.retryAt = nil; $0.problem = nil; $0.failuresInARow = 0 }
             self.defaults.set(true, forKey: self.enabledKey)
             self.markFirstDownloadIfPending()
-            self.pendingRun?.cancel()
-            self.pendingRun = nil
-            self.runNow(reason: "connect")
-            let message = self.lastError ?? self.status.rawValue
-            let ok = self.status == .idle || self.status == .needsPlus
+        }, cloudsEnded: { [weak self] in
+            guard let self else { return }
+            let (ok, message) = (self.lastRunWasFine, self.lastError ?? self.status.rawValue)
             DispatchQueue.main.async { done(ok, message) }
-        }
+        })
     }
 
     /// Stops syncing with a cloud. Local data stays, and so does the cloud's copy. This device
@@ -1342,17 +1405,14 @@ final class SyncController {
         }
     }
 
-    /// "Sync now" from Settings → Sync: every connected cloud, even one that waits.
+    /// "Sync now" from Settings → Sync: every connected cloud, even one that waits. `done` is called
+    /// after the groups too (pull to refresh reloads the screen then).
     func syncNow(done: @escaping (Bool, String) -> Void = { _, _ in }) {
-        queue.async { [weak self] in
+        userRun(reason: "sync now", connecting: nil, done: { [weak self] in
             guard let self else { return }
-            self.pendingRun?.cancel()
-            self.pendingRun = nil
-            self.runNow(reason: "sync now")
-            let message = self.lastError ?? self.status.rawValue
-            let ok = self.status == .idle || self.status == .needsPlus
+            let (ok, message) = (self.lastRunWasFine, self.lastError ?? self.status.rawValue)
             DispatchQueue.main.async { done(ok, message) }
-        }
+        })
     }
 
     // MARK: - Account delete

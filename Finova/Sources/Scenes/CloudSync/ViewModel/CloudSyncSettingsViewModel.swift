@@ -22,10 +22,13 @@ protocol CloudSyncService: AnyObject {
     func syncNow(done: @escaping (Bool, String) -> Void)
     /// Ongoing sync may run (Nituva Plus, `SyncPlusGate`). False: a cloud downloads once, then pauses.
     var plusAllowsSync: Bool { get }
+    /// What the user asked for and did not get yet. Must not wait on the sync queue.
+    var userRequests: UserSyncRequests { get }
 }
 
 extension CloudSyncService {
     var plusAllowsSync: Bool { true }
+    var userRequests: UserSyncRequests { UserSyncRequests() }
 }
 
 extension SyncController: CloudSyncService {
@@ -90,7 +93,6 @@ final class CloudSyncSettingsViewModel {
     weak var delegate: CloudSyncSettingsViewModelDelegate?
     private let service: CloudSyncService
     private let now: () -> Date
-    private var syncing = false
     private var observers: [NSObjectProtocol] = []
 
     init(service: CloudSyncService = SyncController.shared, now: @escaping () -> Date = Date.init) {
@@ -119,22 +121,25 @@ final class CloudSyncSettingsViewModel {
         let connected = service.connectedPlaces
         let rows = Self.rows(connected: connected, health: service.cloudHealth,
                              board: service.activityBoard, driveEmail: service.driveAccountEmail, now: now(),
-                             plusAllowed: plusAllowed)
-        let running = syncing || rows.contains(where: \.isRunning)
+                             plusAllowed: plusAllowed, requests: service.userRequests)
+        let running = service.userRequests.isActive || rows.contains(where: \.isRunning)
         delegate?.didUpdatePlusNotice(CloudSyncPlusNotice.make(plusAllowed: plusAllowed, connected: connected))
         delegate?.didUpdate(rows: rows, canSyncNow: rows.contains(where: \.connected) && !running, isSyncing: running)
     }
 
     /// Connects a cloud. Google Drive: the screen asks the Google permission before this.
     func connect(_ place: SyncPlace) {
-        syncing = true
-        refresh()
         service.connect(place) { [weak self] ok, message in
             guard let self else { return }
-            self.syncing = false
             self.refresh()
-            if !ok { logWarning("[Sync] Connect \(place.rawValue): \(message)") }
+            guard !ok else { return }
+            logWarning("[Sync] Connect \(place.rawValue): \(message)")
+            // A cloud's own problem shows on its row. Anything else would end in silence.
+            if !self.service.cloudHealth.values.contains(where: { $0.problem != nil }) {
+                self.delegate?.didFail(String(format: "cloudSync.connectFailed".localized, place.displayName))
+            }
         }
+        refresh()
     }
 
     func disconnect(_ place: SyncPlace) {
@@ -142,12 +147,8 @@ final class CloudSyncSettingsViewModel {
     }
 
     func syncNow() {
-        syncing = true
+        service.syncNow { [weak self] _, _ in self?.refresh() }
         refresh()
-        service.syncNow { [weak self] _, _ in
-            self?.syncing = false
-            self?.refresh()
-        }
     }
 
     func driveConnectFailed(_ error: Error) {
@@ -159,7 +160,7 @@ final class CloudSyncSettingsViewModel {
 
     static func rows(connected: [SyncPlace], health: [SyncPlace: SyncCloudHealth],
                      board: SyncActivityBoard = SyncActivityBoard(), driveEmail: String?, now: Date,
-                     plusAllowed: Bool = true) -> [CloudSyncRow] {
+                     plusAllowed: Bool = true, requests: UserSyncRequests = UserSyncRequests()) -> [CloudSyncRow] {
         SyncPlace.allCases.map { place in
             let isOn = connected.contains(place)
             let entry = health[place] ?? SyncCloudHealth()
@@ -168,7 +169,11 @@ final class CloudSyncSettingsViewModel {
             var problem = false
             var progress: Double?
             var running = isOn && entry.running
-            if !isOn {
+            if requests.waits(place, connected: isOn), !(live?.isRunning ?? false) {
+                // Tapped, and another run still holds the queue: say what it waits for.
+                status = (requests.groupsRun ? "cloudSync.status.waitingGroup" : "cloudSync.status.queued").localized
+                running = true
+            } else if !isOn {
                 status = "cloudSync.status.notConnected".localized
             } else if let state = live?.state, !state.isFinished {
                 // This cloud runs now: its own step and count.
