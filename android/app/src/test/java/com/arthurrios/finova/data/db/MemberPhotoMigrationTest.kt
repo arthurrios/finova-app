@@ -2,7 +2,11 @@ package com.arthurrios.finova.data.db
 
 import com.arthurrios.finova.data.sync.RoomSyncStore
 import com.arthurrios.finova.data.sync.SyncSpaceSql
+import com.arthurrios.finova.domain.sync.HybridLogicalClock
+import com.arthurrios.finova.domain.sync.SyncChange
+import com.arthurrios.finova.domain.sync.SyncFieldMerge
 import com.arthurrios.finova.domain.sync.SyncJson
+import com.arthurrios.finova.domain.sync.SyncRowState
 import com.arthurrios.finova.domain.sync.SyncSpace
 import com.arthurrios.finova.domain.sync.SyncValue
 import org.junit.After
@@ -46,6 +50,21 @@ class MemberPhotoMigrationTest {
         assertEquals(listOf(listOf(PHOTO), listOf(null)), sql.rows("SELECT photo FROM FamilyGroupMembers ORDER BY uuid"))
         assertEquals(emptyList<Any>(), sql.rows("SELECT uuid FROM SyncExtraFields"))
         assertEquals(setOf(personal, done), sql.rows("SELECT key FROM SyncState").map { it[0] }.toSet())
+    }
+
+    /** Two people who only updated: the new empty column must not erase the other person's photo. */
+    @Test fun theNewEmptyColumnTakesTheOthersPhoto() {
+        val name = HybridLogicalClock(1_000, 0, "0000000a")
+        val sent = HybridLogicalClock(2_000, 0, "0000000a")
+        val clocks = mapOf("name" to name)
+        val after = SyncFieldClocks.withoutUnknownLateFields("group_members", mapOf("name" to SyncValue.Text("Ana"), "photo" to SyncValue.Null), clocks)
+        val inbound = SyncChange("group_members", "M-1", mapOf("photo" to SyncValue.Text(PHOTO)), mapOf("photo" to sent))
+        val outcome = SyncFieldMerge.merge(SyncRowState(after, clocks), inbound)
+        assertEquals(mapOf("photo" to (SyncValue.Text(PHOTO) to sent)), outcome.apply)
+        assertEquals(emptySet<String>(), outcome.stampAndResend)
+        // A photo its owner removed has a clock: that emptiness still travels.
+        val removed = mapOf("photo" to SyncValue.Null)
+        assertEquals(removed, SyncFieldClocks.withoutUnknownLateFields("group_members", removed, mapOf("photo" to sent)))
     }
 
     private companion object { const val PHOTO = "/9j/4AAQ+k==" }

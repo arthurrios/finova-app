@@ -36,6 +36,12 @@ enum SyncFieldClocks {
     static let allFieldsMarker = "*"
     static let deletedField = "_deleted"
 
+    /// Fields added after rows had already synced. Empty here with no clock means "this phone never
+    /// heard of it", not "empty on purpose": such a field is left out of the row, so the cloud's value
+    /// is taken and no phone sends its own emptiness. Without this, two people who only updated erased
+    /// each other's photo: the "keep a local value from before sync" rule kept the new empty column.
+    static let lateFields: [String: Set<String>] = ["group_members": ["photo"]]
+
     /// Wire name of a local column.
     static func wireField(forColumn column: String) -> String {
         column == "is_deleted" ? deletedField : column

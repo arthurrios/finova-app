@@ -377,6 +377,10 @@ final class DatabaseSyncStore: SyncLocalStore {
             case (nil, nil): break
             }
         }
+        for field in SyncFieldClocks.lateFields[key.table] ?? []
+        where state.values[field] == .null && state.clocks[field] == nil {
+            state.values[field] = nil
+        }
         return state
     }
 
@@ -728,6 +732,7 @@ final class DatabaseSyncStore: SyncLocalStore {
             let oldest = HybridLogicalClock(millis: 0, counter: 0, device: db.syncDeviceId).description
             for column in spaceColumns(table) {
                 let field = SyncFieldClocks.wireField(forColumn: column)
+                if SyncFieldClocks.lateFields[table.wire]?.contains(field) == true { continue }
                 db.runStatement("""
                     INSERT OR IGNORE INTO SyncFieldState (tbl, uuid, field, clock, dirty)
                     SELECT ?, r.uuid, ?, ?, 1 FROM \(table.local) r

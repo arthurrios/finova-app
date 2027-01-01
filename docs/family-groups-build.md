@@ -158,6 +158,9 @@ App bookkeeping fields (`budget_month_date`, statement links, ...) are never lis
   already in the row is kept the first time; one erased by an old app is sent again after 24 h.
 - Builds without the column keep the field in `SyncExtraFields`; the upgrade adopts it and pulls the
   group again (Android: Room version 15, `Migration14To15`).
+- A new column is empty on every old row. `SyncFieldClocks.lateFields` says that an empty photo with no
+  clock means "never heard of it", so the cloud's photo is taken. Otherwise the rule that keeps local
+  values from before sync would erase the other person's photo (`GroupPhotosAfterUpdateTests`).
 - List rows: photo (or initials), first name, date: "Ana · Dec 28". The date is never cut. The name is
   shortened first, then the member gets a line above the date. An iPhone row has a fixed height, so
   with very large text the name, then the photo, give way (`GroupMemberLine`). A row with no known

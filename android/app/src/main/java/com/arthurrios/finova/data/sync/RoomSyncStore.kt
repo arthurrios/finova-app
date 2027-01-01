@@ -309,7 +309,7 @@ class RoomSyncStore(
         val clocks = values.keys.mapNotNull { field ->
             listOfNotNull(own[field], star).maxOrNull()?.let { field to it }
         }.toMap()
-        return SyncRowState(values, clocks)
+        return SyncRowState(SyncFieldClocks.withoutUnknownLateFields(key.table, values, clocks), clocks)
     }
 
     private fun Cursor.raw(index: Int): Any? = when (getType(index)) {
@@ -614,6 +614,7 @@ class RoomSyncStore(
                 )
                 if (isSetting) continue
                 for (field in travelling(table).values) {
+                    if (SyncFieldClocks.lateFields[table.wire]?.contains(field) == true) continue
                     db.execSQL(
                         """INSERT OR IGNORE INTO SyncFieldState (tbl, uuid, field, clock, dirty)
                            SELECT ?, r.uuid, ?, ?, 1 FROM ${table.local} r

@@ -1,0 +1,164 @@
+//
+//  GroupPhotosAfterUpdateTests.swift
+//  FinovaTests
+//
+//  Arthur's case (2026-12-31): two people already in a group, each with a profile photo, who only
+//  update Nituva. Both must see both photos, whoever updates first, without setting a photo again or
+//  rejoining. Real databases, the real guard and sync session; the zone is a fake.
+//
+
+import CloudKit
+import XCTest
+@testable import Finova
+
+/// One group zone in "iCloud", stamping every save with the saver (as CloudKit does).
+private final class PhotoZone {
+    let inner = MergingFakeCloud()
+    var savers: [SyncRowKey: String] = [:]
+}
+
+private final class PhotoZoneView: SyncCloud {
+    let zone: PhotoZone
+    let saver: String
+    init(_ zone: PhotoZone, saver: String) { self.zone = zone; self.saver = saver }
+    func accountMarker() throws -> String? { nil }
+    func claim(account: String) throws {}
+    func push(_ changes: [SyncChange], from device: String) throws {
+        try zone.inner.push(changes, from: device)
+        for change in changes { zone.savers[SyncRowKey(table: change.table, id: change.id)] = saver }
+    }
+    func pull(after token: String?, limit: Int) throws -> SyncPullPage {
+        let page = try zone.inner.pull(after: token, limit: limit)
+        return SyncPullPage(changes: page.changes.map {
+            SyncChange(table: $0.table, id: $0.id, values: $0.values, clocks: $0.clocks, schema: $0.schema,
+                       savedBy: zone.savers[SyncRowKey(table: $0.table, id: $0.id)])
+        }, nextToken: page.nextToken, hasMore: page.hasMore)
+    }
+}
+
+final class GroupPhotosAfterUpdateTests: XCTestCase {
+    private static let groupId = "group-photos"
+
+    private final class Phone {
+        let uid: String, device: String, cloudId: String, photo: Data, zone: PhotoZone, path: URL
+        private(set) var db: DBHelper!
+        private(set) var refused = 0
+
+        init(uid: String, device: String, photo: Data, zone: PhotoZone) {
+            self.uid = uid
+            self.device = device
+            self.photo = photo
+            self.zone = zone
+            cloudId = "_\(uid)"
+            path = FileManager.default.temporaryDirectory.appendingPathComponent("GroupPhotos-\(device)-\(UUID().uuidString).sqlite")
+            db = DBHelper(path: path, syncDeviceId: device)
+        }
+
+        /// The file a build from before the photos leaves: no column, no clock, triggers without it.
+        func goBackToTheOldBuild() {
+            for row in db.queryRows("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'FamilyGroupMembers';", []) {
+                db.runStatement("DROP TRIGGER \"\(row["name"] as? String ?? "")\";", [])
+            }
+            db.runStatement("DELETE FROM SyncFieldState WHERE field = 'photo';", [])
+            db.runStatement("DELETE FROM SyncState WHERE key = 'clock_triggers_hash' OR key LIKE 'group_photo:%';", [])
+            XCTAssertTrue(db.runStatement("ALTER TABLE FamilyGroupMembers DROP COLUMN photo;", []))
+        }
+
+        /// Opens the same file with this build, as the first launch after the update does.
+        func update() {
+            db = nil
+            db = DBHelper(path: path, syncDeviceId: device)
+        }
+
+        /// The steps of `GroupSyncController.run` that carry a photo.
+        func sync(sendsPhoto: Bool = true) throws {
+            let store = GroupSpaceStore.syncStore(db: db, account: uid, groupId: groupId, backup: { _ in true })
+            let clock = HybridLogicalClockGenerator(device: device)
+            if let local = store.currentLocalClock() { clock.observe(local) }
+            let guarded = GroupGuardedCloud(
+                inner: PhotoZoneView(zone, saver: cloudId), groupId: groupId, me: uid, myCloudId: cloudId,
+                zoneOwnerCloudId: "_ana", store: store, clock: clock,
+                loadGroup: { [db] in db.flatMap { GroupSpaceStore.load(groupId: groupId, db: $0) } })
+            _ = try SyncSession(store: store, cloud: guarded, clock: clock) { _ in }.run()
+            if sendsPhoto, store.firstPullDone,
+               GroupMemberPhotos.publish(photo, groupId: groupId, uid: uid, db: db, shrink: { $0 }) {
+                _ = try SyncSession(store: store, cloud: guarded, clock: clock) { _ in }.run()
+            }
+            refused += guarded.refusals.count
+        }
+
+        var faces: [String: Data] { GroupMemberPhotos.load(groupId: groupId, db: db) }
+
+        func remove() {
+            db = nil
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path.path + suffix) }
+        }
+    }
+
+    private var ana: Phone!  // the owner
+    private var leo: Phone!
+    private let both = ["ana": Data([1, 1, 1]), "leo": Data([2, 2, 2])]
+
+    /// A group both phones already share, synced by the old build.
+    override func setUpWithError() throws {
+        let zone = PhotoZone()
+        ana = Phone(uid: "ana", device: "0000000a", photo: Data([1, 1, 1]), zone: zone)
+        leo = Phone(uid: "leo", device: "0000000b", photo: Data([2, 2, 2]), zone: zone)
+        var group = FamilyGroup(id: Self.groupId, name: "Casa", ownerUid: "ana", ownerName: "Ana")
+        group.members[0].deviceIds = [ana.device]
+        group.members[0].cloudId = ana.cloudId
+        group.members.append(GroupMember(uid: "leo", name: "Leo", joinedAt: Date(timeIntervalSince1970: 1_790_000_100),
+                                         deviceIds: [leo.device], cloudId: leo.cloudId))
+        XCTAssertTrue(GroupSpaceStore.save(group, db: ana.db, account: "ana", zoneOwner: CKCurrentUserDefaultName))
+        try ana.sync(sendsPhoto: false)
+        try leo.sync(sendsPhoto: false)
+        try ana.sync(sendsPhoto: false)
+        XCTAssertEqual(GroupSpaceStore.load(groupId: Self.groupId, db: leo.db)?.members.count, 2)
+        ana.goBackToTheOldBuild()
+        leo.goBackToTheOldBuild()
+    }
+
+    override func tearDown() {
+        ana?.remove()
+        leo?.remove()
+        super.tearDown()
+    }
+
+    private func assertBothSeeBoth(_ message: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(ana.faces, both, "the owner's phone, \(message)", file: file, line: line)
+        XCTAssertEqual(leo.faces, both, "the member's phone, \(message)", file: file, line: line)
+        XCTAssertEqual(ana.refused + leo.refused, 0, message, file: file, line: line)
+    }
+
+    func testBothUpdateAndTheOwnerSyncsFirst() throws {
+        ana.update()
+        leo.update()
+        try ana.sync()
+        try leo.sync()
+        try ana.sync()
+        assertBothSeeBoth("owner first")
+    }
+
+    func testBothUpdateAndTheMemberSyncsFirst() throws {
+        ana.update()
+        leo.update()
+        try leo.sync()
+        try ana.sync()
+        try leo.sync()
+        assertBothSeeBoth("member first")
+    }
+
+    /// The old build read past the other person's photo: the update reads the group once more.
+    func testTheOtherPhoneUpdatesDaysLater() throws {
+        ana.update()
+        try ana.sync()
+        leo.update()
+        try leo.sync(sendsPhoto: false)
+        leo.goBackToTheOldBuild()
+
+        leo.update()
+        try leo.sync()
+        try ana.sync()
+        assertBothSeeBoth("the member updated later")
+    }
+}

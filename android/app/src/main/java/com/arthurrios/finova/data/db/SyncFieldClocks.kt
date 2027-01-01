@@ -1,5 +1,7 @@
 package com.arthurrios.finova.data.db
 
+import com.arthurrios.finova.domain.sync.HybridLogicalClock
+import com.arthurrios.finova.domain.sync.SyncValue
 import android.content.Context
 import android.util.Log
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -23,6 +25,20 @@ import java.security.SecureRandom
 object SyncFieldClocks {
     const val ALL_FIELDS = "*"
     const val DELETED_FIELD = "_deleted"
+
+    /**
+     * Fields added after rows had already synced (iOS `lateFields`). Empty here with no clock means
+     * "this phone never heard of it", not "empty on purpose": such a field is left out of the row, so
+     * the cloud's value is taken and no phone sends its own emptiness. Without this, two people who
+     * only updated erased each other's photo.
+     */
+    val lateFields: Map<String, Set<String>> = mapOf("group_members" to setOf("photo"))
+
+    /** [values] without the late fields this phone never heard of. */
+    fun withoutUnknownLateFields(table: String, values: Map<String, SyncValue>, clocks: Map<String, HybridLogicalClock>): Map<String, SyncValue> {
+        val late = lateFields[table] ?: return values
+        return values.filterNot { (field, value) -> field in late && value == SyncValue.Null && field !in clocks }
+    }
 
     /** One synced table: its wire name, its local name, and local column → wire field. */
     class Table(val wire: String, val local: String, val columns: Map<String, String>)
