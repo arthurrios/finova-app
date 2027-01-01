@@ -34,6 +34,11 @@ final class BudgetCard: UIView {
     var onProjectionTapped: (() -> Void)?
     /// A foreign wallet's currency. Nil = the main currency.
     var currencyCode: String?
+    /// "All wallets": money of another currency is in the sums, so every amount gets "≈".
+    var isApproximate = false
+    private func approx(_ text: String) -> String {
+        isApproximate && !ValueVisibilityStore.shared.isHidden ? "≈ " + text : text
+    }
     /// A family member who does not manage the budget: no gear and nothing to define.
     var isMemberCard = false {
         didSet {
@@ -716,16 +721,16 @@ final class BudgetCard: UIView {
             unallocatedValueLabel.text = ValueMask.placeholder
             unallocatedValueLabel.textColor = Colors.textOnColor
         } else if unallocated >= 0 {
-            unallocatedValueLabel.text = unallocated.currencyString(in: currencyCode)
+            unallocatedValueLabel.text = approx(unallocated.currencyString(in: currencyCode))
             unallocatedValueLabel.textColor = Colors.textOnColor
         } else {
-            unallocatedValueLabel.text = "-" + abs(unallocated).currencyString(in: currencyCode)
+            unallocatedValueLabel.text = approx("-" + abs(unallocated).currencyString(in: currencyCode))
             unallocatedValueLabel.textColor = Colors.OnDark.amber
         }
 
         // Footer slot 2 - Used: everything spent this month, planned or not. Names the progress
         // bar's numerator directly above it, so the bar stops being an unlabelled graphic.
-        usedValueLabel.text = (currentUsedValue ?? 0).maskedCurrencyString(hidden: isHidden, in: currencyCode)
+        usedValueLabel.text = approx((currentUsedValue ?? 0).maskedCurrencyString(hidden: isHidden, in: currencyCode))
         usedValueLabel.textColor = Colors.textOnColor
 
         updateSpendGauge()
@@ -811,7 +816,7 @@ final class BudgetCard: UIView {
                 shortMonthDayString(day: basis.dayOfMonth))
             // Compact notation is mandatory: the blocks are 72pt wide, and a full
             // "R$ 12.345,67" cannot fit at any acceptable minimumScaleFactor.
-            balanceValueLabel.text = basis.amount.maskedSignedCompactString(hidden: isHidden, in: currencyCode)
+            balanceValueLabel.text = approx(basis.amount.maskedSignedCompactString(hidden: isHidden, in: currencyCode))
             // Colour stays neutral when masked - red bullets would still say "overdrawn".
             balanceValueLabel.textColor =
                 (!isHidden && basis.amount < 0) ? Colors.brightRed : Colors.OnDark.text
@@ -844,7 +849,7 @@ final class BudgetCard: UIView {
         switch projection.tense {
         case .projected:
             caption = "budget.projection.afterBudget.label".localized
-            valueText = projection.projected.maskedSignedCompactString(hidden: isHidden, in: currencyCode)
+            valueText = approx(projection.projected.maskedSignedCompactString(hidden: isHidden, in: currencyCode))
 
         case .actual:
             let net = projection.netSaved
@@ -852,7 +857,7 @@ final class BudgetCard: UIView {
                 ? "budget.projection.overspent.label"
                 : "budget.projection.saved.label").localized
             // The caption carries the direction, so the amount is unsigned.
-            valueText = abs(net).maskedCompactCurrencyString(hidden: isHidden, in: currencyCode)
+            valueText = approx(abs(net).maskedCompactCurrencyString(hidden: isHidden, in: currencyCode))
         }
 
         // An open month's figure has a breakdown behind it; the glyph says so. A closed month's

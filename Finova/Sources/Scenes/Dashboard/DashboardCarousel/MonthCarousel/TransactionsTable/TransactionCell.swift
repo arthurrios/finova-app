@@ -42,6 +42,10 @@ struct TransactionCellConfiguration {
   var face: GroupFace? = nil
   /// False for a family member who may not delete this row: no trash and no swipe.
   var canDelete = true
+  /// "All wallets": the account the row is in, after the date.
+  var accountName: String? = nil
+  /// Money moved between the person's own accounts: no up or down arrow.
+  var isOwnTransfer = false
 }
 
 public final class TransactionCell: UITableViewCell {
@@ -524,7 +528,10 @@ public final class TransactionCell: UITableViewCell {
       self.titleLabel.font = Fonts.textSMBold.font
     }
 
-    if configuration.transactionType == .income {
+    if configuration.isOwnTransfer {
+      self.transactionTypeIconView.image = UIImage(systemName: "arrow.left.arrow.right")
+      self.transactionTypeIconView.tintColor = Colors.gray500
+    } else if configuration.transactionType == .income {
       self.transactionTypeIconView.image = UIImage(named: "arrowUp")
       self.transactionTypeIconView.tintColor = Colors.mainGreen
     } else {
@@ -742,8 +749,9 @@ extension TransactionCell {
   /// badge or amount.
   fileprivate func configureForeign(_ configuration: TransactionCellConfiguration, valueHidden: Bool) {
     guard let fx = configuration.foreign, !configuration.isCreditCardStatement else {
-      fxAmountLabel.isHidden = true
-      fxAmountLabel.text = nil
+      fxAmountLabel.isHidden = configuration.accountName == nil
+      fxAmountLabel.text = configuration.accountName.map { "· " + $0 }
+      fxAmountLabel.accessibilityLabel = configuration.accountName
       changeBadgeLabel.isHidden = true
       return
     }
@@ -751,8 +759,10 @@ extension TransactionCell {
     // Hide values: the foreign amount is money too. The badge is a percent, so it stays.
     let shown = valueHidden
       ? "\(ForeignCurrencyService.symbol(for: fx.currency)) \(ValueMask.placeholder)" : formatted
-    fxAmountLabel.text = "· " + shown
-    fxAmountLabel.accessibilityLabel = valueHidden ? ValueMask.accessibilityLabel : formatted
+    let account = configuration.accountName
+    fxAmountLabel.text = (account.map { "· \($0) " } ?? "") + "· " + shown
+    fxAmountLabel.accessibilityLabel = (account.map { $0 + ", " } ?? "")
+      + (valueHidden ? ValueMask.accessibilityLabel : formatted)
     fxAmountLabel.isHidden = false
 
     let live = ForeignCurrencyService.shared.cachedLatest(for: fx.currency)?.rateMicros

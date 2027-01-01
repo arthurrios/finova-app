@@ -36,6 +36,13 @@ class MonthBudgetCard: UIView {
     var balanceSource: MonthBalanceSource?
     /// A wallet's currency. Nil means the main currency.
     var currencyCode: String?
+    /// "All wallets": money of another currency is in the sums, so every amount gets "≈".
+    var isApproximate = false
+    /// Said after "Balance on the 15th": a currency the sums leave out.
+    var captionNote: String?
+    /// "All wallets" shows the balance even when no account has a budget.
+    var showsBalanceWithoutBudget = false
+    private var amountPrefix: String { isApproximate ? "≈ " : "" }
     /// The pencil and its long press (main account and wallets; a wallet adjusts in its currency).
     var showsAdjustBalance = true {
         didSet { applyAdjustAffordanceVisibility() }
@@ -66,7 +73,7 @@ class MonthBudgetCard: UIView {
 
     /// The big number shows with a budget. A family member's card always has one.
     private func showsHeadline(_ data: MonthBudgetCardType?) -> Bool {
-        memberKind != nil || (data?.budgetLimit ?? 0) > 0
+        memberKind != nil || showsBalanceWithoutBudget || (data?.budgetLimit ?? 0) > 0
     }
     private var budgetDate: Date?
     
@@ -552,7 +559,7 @@ class MonthBudgetCard: UIView {
             limitBudgetValueLabel.isHidden = true
             progressBar.isHidden = true
             infinitySymbol.isHidden = false
-            guard memberKind == nil else { return }
+            guard memberKind == nil, !showsBalanceWithoutBudget else { return }
             defineBudgetButton.isHidden = false
             availableBudgetValueLabel.isHidden = true
             
@@ -776,7 +783,7 @@ class MonthBudgetCard: UIView {
                 value: self.currentDisplayValue,
                 font: currentFont,
                 color: currentColor,
-                currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode
+                currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode, prefix: amountPrefix
             )
         }
     }
@@ -827,7 +834,7 @@ class MonthBudgetCard: UIView {
         let currentColor = availableBudgetValueLabel.textColor ?? Colors.textOnColor
         
         if animatedNumberHost == nil {
-            let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode)
+            let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode, prefix: amountPrefix)
             let hostController = UIHostingController(rootView: swiftUIView)
             hostController.view.backgroundColor = .clear
             hostController.view.setContentHuggingPriority(.required, for: .horizontal)
@@ -843,7 +850,7 @@ class MonthBudgetCard: UIView {
                 hostController.view.heightAnchor.constraint(equalTo: container.heightAnchor),
             ])
         } else {
-            let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode)
+            let swiftUIView = AnimatedNumberLabel(value: value, font: currentFont, color: currentColor, currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode, prefix: amountPrefix)
             animatedNumberHost?.rootView = swiftUIView
         }
     }
@@ -1069,7 +1076,7 @@ class MonthBudgetCard: UIView {
     /// The amount in this card's currency, or the mask while values are hidden.
     private func money(_ value: Int) -> String {
         guard let currencyCode else { return value.maskedCurrencyString() }
-        return ValueMask.isActive ? ValueMask.placeholder : WalletText.money(value, currencyCode)
+        return ValueMask.isActive ? ValueMask.placeholder : amountPrefix + WalletText.money(value, currencyCode)
     }
 
     // MARK: - Value Visibility
@@ -1245,6 +1252,7 @@ class MonthBudgetCard: UIView {
         // Day formatting lives in Int.localizedDayOfMonth so the allocations face's
         // "By Aug 31" caption resolves the same day this label does.
         return String(format: "monthCard.balanceOnDay".localized, day.localizedDayOfMonth)
+            + (captionNote.map { " · " + $0 } ?? "")
     }
 
     private func setupDaySliderForMonth(data: MonthBudgetCardType) {
@@ -1663,7 +1671,7 @@ class MonthBudgetCard: UIView {
                     value: value,
                     font: currentFont,
                     color: currentColor,
-                    currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode
+                    currencyCode: currencyCode ?? AppConfig.currencyCode, foreignCurrency: currencyCode, prefix: amountPrefix
                 )
             }
         }

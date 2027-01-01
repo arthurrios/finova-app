@@ -481,7 +481,7 @@ final class AccountSwitcher: UIView {
   static func accounts() -> [(id: String?, currency: String, name: String, balance: Int)] {
     let service = WalletService.shared
     var items: [(String?, String, String, Int)] = [
-      (nil, service.mainCurrency, "wallet.balances.main".localized, TransactionLedgerService().balanceAsOf()),
+      (nil, service.mainCurrency, service.mainAccountName, TransactionLedgerService().balanceAsOf()),
     ]
     for group in service.balancesByCurrency() {
       for w in group.wallets {
@@ -494,6 +494,7 @@ final class AccountSwitcher: UIView {
   /// The chip label: the currency symbol, plus the wallet's short name when another wallet has the
   /// same currency ("US$ Wise").
   static func chipTitle(id: String?, in items: [(id: String?, currency: String, name: String, balance: Int)]) -> String {
+    if id == AllWallets.accountId { return "budgetsTab.all.short".localized }
     guard let item = items.first(where: { $0.id == id }) ?? items.first else { return "" }
     let symbol = ForeignCurrencyService.symbol(for: item.currency)
     let shared = items.filter { $0.currency == item.currency }.count > 1
@@ -510,7 +511,7 @@ final class AccountSwitcher: UIView {
     title.font = Fonts.textSMBold.font
     title.foregroundColor = Colors.gray700
     chip.configuration?.attributedTitle = title
-    let actions: [UIMenuElement] = items.map { item in
+    let accounts: [UIMenuElement] = items.map { item in
       let action = UIAction(
         title: item.name,
         subtitle: ValueMask.isActive ? ValueMask.placeholder : WalletText.money(item.balance, item.currency),
@@ -519,10 +520,23 @@ final class AccountSwitcher: UIView {
       ) { [weak self] _ in self?.onSelect?(item.id) }
       return action
     }
+    let actions = (items.count > 1 ? [allWalletsAction(main: items[0].balance, selected: selected)] : []) + accounts
     let manage = UIAction(
       title: "wallet.switcher.manage".localized, image: UIImage(systemName: "wallet.bifold")
     ) { [weak self] _ in self?.onManage?() }
     chip.menu = UIMenu(children: actions + [UIMenu(options: .displayInline, children: [manage])])
+  }
+
+  /// "All wallets", first in the menu, with what every account adds up to.
+  private func allWalletsAction(main: Int, selected: String?) -> UIAction {
+    let total = AllWallets().balances().total(main: main, asOf: BalancesViewController.readDate(projectionMonths: nil))
+    let amount = ValueMask.isActive ? ValueMask.placeholder
+      : (total.isConverted ? "≈ " : "") + WalletText.money(total.minor, WalletService.shared.mainCurrency)
+    return UIAction(
+      title: "budgetsTab.all".localized,
+      subtitle: [amount, AllWallets.note(missing: total.missing)].compactMap { $0 }.joined(separator: " · "),
+      image: UIImage(systemName: "square.stack"), state: selected == AllWallets.accountId ? .on : .off
+    ) { [weak self] _ in self?.onSelect?(AllWallets.accountId) }
   }
 
   // MARK: - Budgets tab mode (docs/plans/all-wallets-budget-tab-2.0.md §2a, Q6 = A, Q7 = A)

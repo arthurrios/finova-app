@@ -31,6 +31,8 @@ final class DashboardViewController: UIViewController {
     private var walletAccountView: WalletAccountView?
     /// nil = the main balance; otherwise the wallet currency shown in place of the month card.
     private(set) var activeAccount: String?
+    /// The account chosen last time opens once, with the screen.
+    private var hasRestoredAccount = false
     /// Ads (1.7.0): the dashboard ad the tables last drew, so a repeat notice does not reload them.
     private var shownDashboardAd: AnyObject?
     weak var flowDelegate: DashboardFlowDelegate?
@@ -167,7 +169,8 @@ final class DashboardViewController: UIViewController {
 
         // Update notification badge count
         updateNotificationBadge()
-        selectAccount(activeAccount, animated: false)
+        selectAccount(hasRestoredAccount ? activeAccount : savedAccount, animated: false)
+        hasRestoredAccount = true
 
         // Refresh avatar in case it was changed in Profile screen (async to avoid blocking main thread)
         DispatchQueue.global(qos: .userInitiated).async {
@@ -1571,7 +1574,7 @@ extension DashboardViewController: DashboardViewDelegate {
     /// every card and list read again.
     @objc private func handleActiveSpaceChanged() {
         updateSpaceTitle()
-        selectAccount(nil, animated: false)
+        selectAccount(savedAccount, animated: false)
         refreshDashboardData()
         // The setup guides and their reminder belong to Personal, so a switch can start or hide them.
         refreshSetupReminder()
@@ -1590,8 +1593,21 @@ extension DashboardViewController: DashboardViewDelegate {
     }
 
     func didSelectAccount(_ walletUuid: String?) {
-        selectAccount(walletUuid, animated: true)
+        didSelectAccount(walletUuid, animated: true)
     }
+
+    /// The person's own choice, kept on this phone for the space on screen (Personal, or one group).
+    func didSelectAccount(_ walletUuid: String?, animated: Bool) {
+        selectAccount(walletUuid, animated: animated)
+        UserDefaults.standard.set(activeAccount, forKey: savedAccountKey)
+    }
+
+    private var savedAccountKey: String {
+        "dashboardAccount.\(UIDUserDefaultsManager.shared.currentUserUID ?? "local").\(ActiveSpace.shared.groupId ?? "personal")"
+    }
+
+    /// Nil, a wallet, or "All wallets". A wallet that is gone falls back to the main account.
+    private var savedAccount: String? { UserDefaults.standard.string(forKey: savedAccountKey) }
 
     // MARK: - Accounts (main balance / wallet currencies)
 
@@ -1604,22 +1620,26 @@ extension DashboardViewController: DashboardViewDelegate {
 
     /// Switches the dashboard in place: the header, month selector and tab bar stay; only the card
     /// and the list change (a cross-fade), with a selection haptic.
-    /// `walletUuid`: nil = the main balance. An unknown or archived wallet falls back to it.
+    /// `walletUuid`: nil = the main balance; `AllWallets.accountId` = every account added up. An
+    /// unknown or archived wallet falls back to the main one, and so does "all" with no wallet left.
     func selectAccount(_ walletUuid: String?, animated: Bool) {
-        let wallet = walletUuid.flatMap { id in WalletService.shared.wallets().first { $0.uuid == id } }
-        activeAccount = wallet?.uuid
-        contentView.refreshAccountSwitcher(selected: wallet?.uuid)
-        guard let wallet else {
+        // Someone who sees only a part of a group has no accounts to pick from.
+        let wallets = walletUuid == nil || familySpace != nil ? [] : WalletService.shared.wallets()
+        let account = walletUuid == AllWallets.accountId
+            ? (wallets.isEmpty ? nil : walletUuid) : wallets.first { $0.uuid == walletUuid }?.uuid
+        activeAccount = account
+        contentView.refreshAccountSwitcher(selected: account)
+        guard let account else {
             contentView.showAccountView(nil, animated: animated)
             walletAccountView = nil
             return
         }
         if let view = walletAccountView {
-            view.setWallet(wallet.uuid)
+            view.setWallet(account)
             view.month = selectedMonthAnchor
             if animated { view.crossFade() }
         } else {
-            let view = WalletAccountView(walletUuid: wallet.uuid, month: selectedMonthAnchor)
+            let view = WalletAccountView(walletUuid: account, month: selectedMonthAnchor)
             view.host = self
             // The wallet page swipes between months like the main carousel.
             view.canChangeMonth = { [weak self] delta in
@@ -1637,6 +1657,18 @@ extension DashboardViewController: DashboardViewDelegate {
     }
 
     func didTapAddTransaction() {
+        if activeAccount == AllWallets.accountId, let walletView = walletAccountView {
+            // "All wallets" holds nothing of its own: pick where it goes first.
+            if walletView.isShowingBudget { addAllocationInChosenBudget(month: walletView.month) }
+            else {
+                guard GroupLockedAction.ensure(.create(.transactions), from: self) else { return }
+                AccountChoice.showAccounts("allWallets.choose.add".localized, from: self) { [weak self] id in
+                    if let id { self?.flowDelegate?.openAddWalletTransaction(walletUuid: id) }
+                    else { self?.flowDelegate?.openAddTransactionModal() }
+                }
+            }
+            return
+        }
         if let activeAccount {
             // Like the main card: on the budget side the + adds an allocation, in the wallet's currency.
             if let walletView = walletAccountView, walletView.isShowingBudget {
@@ -1660,6 +1692,23 @@ extension DashboardViewController: DashboardViewDelegate {
         }
     }
     
+    private func addAllocationInChosenBudget(month: Int) {
+        guard GroupLockedAction.ensure(.create(.budgets), from: self) else { return }
+        let service = WalletService.shared
+        func name(_ key: String) -> String {
+            BudgetsTabViewController.title(for: .currency(key), mainCurrency: service.mainCurrency)
+        }
+        var options: [AccountChoice.Option] = [(name: name(service.mainCurrency), run: { [weak self] in
+            self?.flowDelegate?.openAddAllocationModal(forMonth: month, preselectedCategory: nil)
+        })]
+        for key in service.budgetCurrencies(since: month) {
+            options.append((name: name(key), run: { [weak self] in
+                self?.flowDelegate?.openAddWalletAllocationModal(forMonth: month, currency: BudgetKey.currency(key))
+            }))
+        }
+        AccountChoice.show("allWallets.choose.budget".localized, options, from: self)
+    }
+
     func didTapNotifications() {
         self.flowDelegate?.navigateToNotificationHistory()
     }
@@ -2160,6 +2209,8 @@ extension DashboardViewController: SyncedCollectionsViewModelDelegate {
     
     func didUpdateTransactions(_ transactions: [Transaction]) {
         DispatchQueue.main.async {
+            // "All wallets" lists the main account's rows too.
+            self.walletAccountView?.mainAccountChanged()
             self.contentView.monthCarousel.reloadData()
         }
         if currentCell != nil {
@@ -2267,6 +2318,24 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
         as! TransactionCell
         guard let tx = transaction(at: indexPath, in: txs) else { return cell }
         
+        cell.configure(with: cellConfiguration(tx))
+
+        // Credit card statement rows are not directly deletable
+        guard tx.isCreditCardStatement != true else {
+            cell.onDelete = nil
+            cell.selectionStyle = .none
+            return cell
+        }
+
+        cell.onDelete = { [weak self] completion in
+            self?.confirmDelete(tx, at: indexPath, completion: completion)
+        }
+        cell.selectionStyle = .none
+        
+        return cell
+    }
+    
+    private func cellConfiguration(_ tx: Transaction) -> TransactionCellConfiguration {
         let txCount: Int? = {
             guard tx.isCreditCardStatement == true else { return nil }
             // Use the count embedded in the synthetic transaction (from secure store)
@@ -2274,7 +2343,7 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             return tx.totalInstallments ?? 0
         }()
 
-        let configuration = TransactionCellConfiguration(
+        return TransactionCellConfiguration(
             category: tx.category,
             title: tx.title,
             date: tx.date,
@@ -2298,77 +2367,67 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
             isSplit: tx.id.map { splitOriginals[$0] != nil } ?? false,
             addedByUid: tx.createdByUid
         )
-        cell.configure(with: configuration)
+    }
 
-        // Credit card statement rows are not directly deletable
-        guard tx.isCreditCardStatement != true else {
-            cell.onDelete = nil
-            cell.selectionStyle = .none
-            return cell
+    /// Asks, then deletes a row of the main account. `completion(true)` keeps the row's delete look
+    /// until the list is read again.
+    private func confirmDelete(_ tx: Transaction, at indexPath: IndexPath, completion: @escaping (Bool) -> Void) {
+        // Family groups: a refused delete says why, before any question.
+        guard GroupLockedAction.ensure(.transactions, id: tx.id, delete: true, from: self) else {
+            completion(false)
+            return
         }
 
-        cell.onDelete = { [weak self] completion in
-            guard let self = self else { return }
-            // Family groups: a refused delete says why, before any question.
-            guard GroupLockedAction.ensure(.transactions, id: tx.id, delete: true, from: self) else {
-                completion(false)
-                return
-            }
-
-            let transactionType = self.viewModel.getTransactionType(id: tx.id!)
-            
-            if transactionType == .simple {
-                // A split income asks what to do with its parts instead.
-                if SplitDeleteAlert.askIfSplit(incomeId: tx.id, from: self, proceed: {
-                    self.showShimmerOnCurrentCard()
-                    switch self.viewModel.deleteTransaction(id: tx.id!) {
-                    case .success:
-                        self.handleTransactionDeletionSuccess(at: indexPath, transactionId: tx.id!)
-                        completion(true)
-                    case .failure:
-                        self.hideShimmerOnAllCards()
-                        completion(false)
-                    }
-                }, cancel: { completion(false) }) {
-                    return
-                }
-                // Handle simple transactions with basic confirmation
-                showConfirmation(
-                    title: "transaction.delete.title".localized,
-                    message: "delete.confirmation".localized,
-                    okTitle: "alert.delete".localized
-                ) {
-                    // For simple transactions, only show shimmer on the current month card
-                    self.showShimmerOnCurrentCard()
-                    
-                    switch self.viewModel.deleteTransaction(id: tx.id!) {
-                    case .success:
-                        self.handleTransactionDeletionSuccess(at: indexPath, transactionId: tx.id!)
-                        completion(true)
-                    case .failure(let error):
-                        logError("Failed to delete transaction: \(error)")
-                        // Hide shimmer on error
-                        self.hideShimmerOnAllCards()
-                        completion(false)
-                    }
-                } onCancel: {
+        let transactionType = self.viewModel.getTransactionType(id: tx.id!)
+        
+        if transactionType == .simple {
+            // A split income asks what to do with its parts instead.
+            if SplitDeleteAlert.askIfSplit(incomeId: tx.id, from: self, proceed: {
+                self.showShimmerOnCurrentCard()
+                switch self.viewModel.deleteTransaction(id: tx.id!) {
+                case .success:
+                    self.handleTransactionDeletionSuccess(at: indexPath, transactionId: tx.id!)
+                    completion(true)
+                case .failure:
+                    self.hideShimmerOnAllCards()
                     completion(false)
                 }
-            } else {
-                // Handle complex transactions with user choice
-                self.showTransactionDeletionOptions(
-                    transactionId: tx.id!,
-                    transactionType: transactionType,
-                    indexPath: indexPath,
-                    completion: completion
-                )
+            }, cancel: { completion(false) }) {
+                return
             }
+            // Handle simple transactions with basic confirmation
+            showConfirmation(
+                title: "transaction.delete.title".localized,
+                message: "delete.confirmation".localized,
+                okTitle: "alert.delete".localized
+            ) {
+                // For simple transactions, only show shimmer on the current month card
+                self.showShimmerOnCurrentCard()
+                
+                switch self.viewModel.deleteTransaction(id: tx.id!) {
+                case .success:
+                    self.handleTransactionDeletionSuccess(at: indexPath, transactionId: tx.id!)
+                    completion(true)
+                case .failure(let error):
+                    logError("Failed to delete transaction: \(error)")
+                    // Hide shimmer on error
+                    self.hideShimmerOnAllCards()
+                    completion(false)
+                }
+            } onCancel: {
+                completion(false)
+            }
+        } else {
+            // Handle complex transactions with user choice
+            self.showTransactionDeletionOptions(
+                transactionId: tx.id!,
+                transactionType: transactionType,
+                indexPath: indexPath,
+                completion: completion
+            )
         }
-        cell.selectionStyle = .none
-        
-        return cell
     }
-    
+
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
         return 67
     }
@@ -2392,6 +2451,10 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
         let txs = parentCell.getDisplayedTransactions()
         guard let selectedTransaction = transaction(at: indexPath, in: txs) else { return }
 
+        openRow(selectedTransaction)
+    }
+
+    private func openRow(_ selectedTransaction: Transaction) {
         // Credit card statement rows navigate to Statement Details
         if selectedTransaction.isCreditCardStatement == true,
            let cardId = selectedTransaction.creditCardId,
@@ -2409,6 +2472,49 @@ extension DashboardViewController: UITableViewDataSource, UITableViewDelegate {
 
         flowDelegate?.navigateToTransactionDetails(transaction: storedTransaction(selectedTransaction))
     }
+}
+
+// MARK: - All wallets
+
+/// The main account's side of "All wallets" (`AllWallets`): what this screen already has, and its screens.
+extension DashboardViewController: AllWalletsHost {
+    func allWalletsMainRows(month: Int) -> [Transaction] {
+        let key = DateFormatter.keyFormatter.string(from: Date.fromMonthAnchor(month))
+        return syncedViewModel.allTransactions
+            .filter { DateFormatter.keyFormatter.string(from: $0.date) == key }
+            .sorted { $0.date != $1.date ? $0.date > $1.date : ($0.id ?? 0) > ($1.id ?? 0) }
+            // A split income counts whole here: its parts are in the other accounts.
+            .map { tx in tx.id.flatMap { splitOriginals[$0] } ?? tx }
+    }
+
+    func allWalletsMainCard(month: Int) -> MonthBudgetCardType? {
+        syncedViewModel.monthData.first { $0.date.monthAnchor == month }
+    }
+
+    func allWalletsMainCell(_ transaction: Transaction) -> TransactionCellConfiguration { cellConfiguration(transaction) }
+
+    func allWalletsOpenMain(_ transaction: Transaction) { openRow(transaction) }
+
+    func allWalletsDeleteMain(_ transaction: Transaction, completion: @escaping (Bool) -> Void) {
+        confirmDelete(transaction, at: IndexPath(row: 0, section: 0), completion: completion)
+    }
+
+    func allWalletsOpenMain(_ allocation: BudgetAllocation) {
+        // The stored one: its details screen edits it.
+        let stored = BudgetAllocationService().getAllocationsWithUsage(forMonth: allocation.monthDate, in: .active)
+            .first { $0.category == allocation.category }
+        flowDelegate?.navigateToAllocationDetails(allocation: stored ?? allocation)
+    }
+
+    func allWalletsOpenMain(_ spending: UnallocatedCategorySpending) {
+        flowDelegate?.navigateToUnallocatedDetails(unallocatedSpending: spending)
+    }
+
+    func allWalletsOpenMainBudgets(month: Int) {
+        flowDelegate?.navigateToBudgets(date: Date.fromMonthAnchor(month))
+    }
+
+    func allWalletsAdjustMainBalance() { didRequestBalanceAdjustment() }
 }
 
 private struct DeletionPromptContent {

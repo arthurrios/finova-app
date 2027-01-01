@@ -423,6 +423,7 @@ final class WalletService {
   /// side's. Writes an ordinary `Transactions` row for the main side (so balances, forecasts and
   /// the negative-balance alert see the money move) and a wallet entry for the other, linked by
   /// `transfer_uuid`, with the real rate implied from the two amounts. All or nothing.
+  /// Wallet → wallet: two wallet entries and no `Transactions` row (`transferBetweenWallets`).
   @discardableResult
   func transfer(
     from: WalletTransferSide, to: WalletTransferSide, sentMinor: Int, receivedMinor: Int, date: Date,
@@ -430,6 +431,11 @@ final class WalletService {
     splitOf split: SplitLink? = nil
   ) throws -> String {
     guard sentMinor > 0, receivedMinor > 0 else { throw WalletError.invalidAmount }
+    if case (.wallet(let sender), .wallet(let receiver)) = (from, to) {
+      guard split == nil else { throw WalletError.invalidSides }
+      return try transferBetweenWallets(
+        from: sender, to: receiver, sentMinor: sentMinor, receivedMinor: receivedMinor, date: date)
+    }
     let walletUuid: String
     let mainToWallet: Bool
     switch (from, to) {
@@ -487,6 +493,46 @@ final class WalletService {
     } }
     if walletGroup == nil { try space.performInPersonalSpace(write) } else { try write() }
     changed(mainLedger: true)
+    return transferUuid
+  }
+
+  /// Money from one wallet straight to another, without passing through the main account: an entry on
+  /// each side with the same `transfer_uuid`, each keeping the other side's money. The rate is main
+  /// currency per unit, so it exists only when one of the two wallets is in the main currency.
+  private func transferBetweenWallets(
+    from sender: String, to receiver: String, sentMinor: Int, receivedMinor: Int, date: Date
+  ) throws -> String {
+    guard sender != receiver else { throw WalletError.invalidSides }
+    guard let source = wallet(uuid: sender), let target = wallet(uuid: receiver) else { throw WalletError.notFound }
+    let group = owner("Wallets", uuid: sender).groupId
+    // Both in one space, and a group's must be the one on screen.
+    guard group == owner("Wallets", uuid: receiver).groupId, group == nil || group == groupId
+    else { throw WalletError.notFound }
+    try requireRight(.create(.transactions), groupId: group)
+
+    var rate: Int?
+    if source.currency == target.currency {
+      rate = source.currency == mainCurrency ? FxMath.microsPerUnit : nil
+    } else if source.currency == mainCurrency || target.currency == mainCurrency {
+      let sentMain = source.currency == mainCurrency
+      rate = FxMath.impliedRateMicros(
+        typedAmount: sentMain ? sentMinor : receivedMinor, fxAmount: sentMain ? receivedMinor : sentMinor,
+        fxDigits: CurrencyUtils.fractionDigits(for: sentMain ? target.currency : source.currency),
+        baseDigits: CurrencyUtils.fractionDigits(for: mainCurrency))
+    }
+    let transferUuid = UUID().uuidString
+    let epoch = Int(date.timeIntervalSince1970)
+    func leg(_ wallet: Wallet, _ kind: WalletEntryKind, _ amount: Int, _ other: Wallet, _ otherAmount: Int) -> WalletEntry {
+      WalletEntry(
+        uuid: UUID().uuidString, walletUuid: wallet.uuid, kind: kind, amountMinor: amount, date: epoch,
+        title: nil, category: nil, transferUuid: transferUuid, rateMicros: rate,
+        counterCurrency: other.currency, counterAmountMinor: otherAmount)
+    }
+    try db.inTransaction {
+      guard insert(leg(source, .transferOut, sentMinor, target, receivedMinor)),
+            insert(leg(target, .transferIn, receivedMinor, source, sentMinor)) else { throw WalletError.writeFailed }
+    }
+    changed()
     return transferUuid
   }
 

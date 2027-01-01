@@ -2701,10 +2701,11 @@ final class CollapsedCardBar: UIControl {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     /// `currencyCode`: a wallet's own currency (US$, €). Nil is the main currency.
-    func configure(caption: String, value: Int, currencyCode: String? = nil) {
+    func configure(caption: String, value: Int, currencyCode: String? = nil, isApproximate: Bool = false) {
+        let text = (isApproximate && !ValueMask.isActive ? "≈ " : "") + value.maskedCurrencyString(in: currencyCode)
         captionLabel.text = caption
-        valueLabel.text = value.maskedCurrencyString(in: currencyCode)
-        accessibilityLabel = caption + ", " + value.maskedCurrencyString(in: currencyCode)
+        valueLabel.text = text
+        accessibilityLabel = caption + ", " + text
     }
 }
 

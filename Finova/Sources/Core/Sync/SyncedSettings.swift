@@ -76,6 +76,29 @@ enum SyncedSettings {
         return account == appCurrency.uppercased()
     }
 
+    // MARK: - Text settings
+
+    /// What the main account is called, for example the person's bank ("All wallets"). Text, not in
+    /// `all`: read from the table, never copied to UserDefaults.
+    static let mainAccountName = "mainAccountName"
+    static let maxNameLength = 40
+
+    /// A text setting's value. Nil: no row, deleted or empty.
+    static func text(_ name: String, uid: String, db: DBHelper = .shared) -> String? {
+        let value = db.queryRows(
+            "SELECT CAST(value AS TEXT) AS text FROM SyncSettings WHERE uuid = ? AND user_id = ? AND is_deleted = 0;",
+            [uuid(name), uid]).first?["text"] as? String
+        let clean = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return clean.isEmpty ? nil : String(clean.prefix(maxNameLength))
+    }
+
+    /// A user edit of a text setting. Empty text keeps the row, so the other devices clear theirs too.
+    static func recordTextEdit(_ name: String, value: String, uid: String, db: DBHelper = .shared) {
+        let clean = String(value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNameLength))
+        guard clean != text(name, uid: uid, db: db) ?? "" else { return }
+        write(name, value: clean, uid: uid, db: db)
+    }
+
     static func defaultsKey(_ name: String, uid: String) -> String {
         name == balanceOffset ? "balanceOffset_\(uid)" : BalanceHistoryStart.key(uid: uid)
     }
@@ -86,6 +109,10 @@ enum SyncedSettings {
 
     /// A user edit. The triggers stamp it.
     static func recordEdit(_ name: String, value: Int, uid: String, db: DBHelper = .shared) {
+        write(name, value: value, uid: uid, db: db)
+    }
+
+    private static func write(_ name: String, value: Any, uid: String, db: DBHelper) {
         if rowExists(name, uid: uid, db: db) {
             db.runStatement("UPDATE SyncSettings SET value = ?, is_deleted = 0 WHERE uuid = ? AND user_id = ?;",
                             [value, uuid(name), uid])

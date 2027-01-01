@@ -23,7 +23,7 @@ enum WalletNavigator {
           let dashboard = nav.viewControllers.last(where: { $0 is DashboardViewController }) as? DashboardViewController
     else { return }
     nav.popToViewController(dashboard, animated: false)
-    dashboard.selectAccount(walletUuid, animated: false)
+    dashboard.didSelectAccount(walletUuid, animated: false)
   }
 
   static func showWallets(from vc: UIViewController) {
@@ -322,7 +322,7 @@ final class BalancesViewController: WalletScreenViewController {
     let main = TransactionLedgerService().balanceAsOf(asOf)
     var rows: [UIView] = [WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: service.mainCurrency)),
-      title: "wallet.balances.main".localized,
+      title: service.mainAccountName,
       subtitle: service.mainCurrency,
       amount: WalletText.shown(WalletText.main(main)), chevron: true, action: open(nil))]
     var rateNote: String?
@@ -360,6 +360,15 @@ final class BalancesViewController: WalletScreenViewController {
     let list = WalletViews.listCard(title: "wallet.balances.byCurrency".localized, count: nil, rows: rows)
     list.accessibilityIdentifier = CoachMarkTarget.walletsList.rawValue
     stack.addArrangedSubview(list)
+    if service.canNameMainAccount {
+      let rename = UIButton(type: .system)
+      rename.setTitle("allWallets.rename.action".localized, for: .normal)
+      rename.setTitleColor(Colors.accentText, for: .normal)
+      rename.titleLabel?.font = Fonts.textSMBold.font
+      rename.contentHorizontalAlignment = .leading
+      rename.addTarget(self, action: #selector(renameMainAccount), for: .touchUpInside)
+      stack.addArrangedSubview(rename)
+    }
     let transferButton = WalletViews.ghostButton(
       "wallet.screen.transfer".localized, target: self, action: #selector(transfer))
     transferButton.accessibilityIdentifier = CoachMarkTarget.walletsTransfer.rawValue
@@ -411,6 +420,24 @@ final class BalancesViewController: WalletScreenViewController {
       }) {
       stack.addArrangedSubview(linked)
     }
+  }
+
+  /// The bank the main account is, for someone with one wallet per bank.
+  @objc private func renameMainAccount() {
+    let alert = UIAlertController(
+      title: "allWallets.rename.title".localized, message: "allWallets.rename.body".localized, preferredStyle: .alert)
+    alert.addTextField { [service] field in
+      field.text = service.customMainAccountName
+      field.placeholder = "wallet.balances.main".localized
+      field.autocapitalizationType = .words
+      field.clearButtonMode = .whileEditing
+    }
+    alert.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel))
+    alert.addAction(UIAlertAction(title: "wallet.save".localized, style: .default) { [weak self, weak alert] _ in
+      self?.service.setMainAccountName(alert?.textFields?.first?.text ?? "")
+      self?.reload()
+    })
+    present(alert, animated: true)
   }
 
   override func viewDidLoad() {
@@ -484,10 +511,10 @@ final class BalancesViewController: WalletScreenViewController {
       }
       let r = WalletViews.row(
         icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: row.currency)),
-        title: row.name ?? "wallet.balances.main".localized, subtitle: subtitle,
+        title: row.name ?? service.mainAccountName, subtitle: subtitle,
         amount: own, amountColor: row.ownMinor > 0 ? Colors.mainGreen : Colors.gray700)
       r.isAccessibilityElement = true
-      r.accessibilityLabel = [row.name ?? "wallet.balances.main".localized, own, subtitle].joined(separator: ", ")
+      r.accessibilityLabel = [row.name ?? service.mainAccountName, own, subtitle].joined(separator: ", ")
       rows.append(r)
     }
 
@@ -653,8 +680,15 @@ final class WalletViewController: WalletScreenViewController {
     let icon: UIImage?
     switch e.kind {
     case .transferIn, .transferOut:
-      title = e.kind == .transferIn ? "wallet.entry.fromMain".localized : "wallet.entry.toMain".localized
-      if let counter = e.counterAmountMinor, let rate = e.rateMicros {
+      title = service.transferTitle(of: e)
+      if service.otherSide(of: e) != .main {
+        // Straight between two wallets: what the other one sent or received, when it is not the same.
+        if let counter = e.counterAmountMinor, let currency = e.counterCurrency,
+           counter != e.amountMinor || currency != wallet.currency {
+          subtitle += " · " + (e.kind == .transferIn ? "allWallets.sent" : "allWallets.received")
+            .localized(WalletText.shown(WalletText.money(counter, currency)))
+        }
+      } else if let counter = e.counterAmountMinor, let rate = e.rateMicros {
         let key = e.kind == .transferIn ? "wallet.entry.sentDetail" : "wallet.entry.receivedDetail"
         subtitle += " · " + key.localized(WalletText.shown(WalletText.main(counter)), WalletText.rate(rate))
       }
@@ -877,16 +911,18 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
 
     if isTransfer, let transfer = e.transferUuid {
       // Both legs.
-      let leg = service.mainLeg(transferUuid: transfer)
+      let other = service.otherSide(of: e)
+      let leg = other == .main ? service.mainLeg(transferUuid: transfer) : nil
+      let otherCurrency = other == .main ? main : (e.counterCurrency ?? main)
       let toWallet = e.kind == .transferIn
-      let mainText = WalletText.money(leg?.amount ?? e.counterAmountMinor ?? 0, main)
+      let mainText = WalletText.money(leg?.amount ?? e.counterAmountMinor ?? 0, otherCurrency)
       let walletText = WalletText.money(e.amountMinor, wallet.currency)
       stack.addArrangedSubview(WalletViews.listCard(
         title: "wallet.details.legs".localized, count: 2,
         rows: [
           WalletViews.row(
-            icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: main)),
-            title: "wallet.balances.main".localized,
+            icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: otherCurrency)),
+            title: service.name(of: other),
             subtitle: (toWallet ? "wallet.details.legOut" : "wallet.details.legIn").localized,
             amount: WalletText.shown((toWallet ? "\u{2212}" : "+") + mainText)),
           WalletViews.row(
@@ -897,10 +933,11 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
         ]))
 
       var costs: [UIView] = [WalletViews.caption("wallet.details.costs".localized)]
-      if let rate = e.rateMicros {
+      let foreign = wallet.currency == main ? otherCurrency : wallet.currency
+      if let rate = e.rateMicros, other == .main || foreign != main {
         costs.append(WalletViews.keyValue(
           "wallet.transfer.rateUsed".localized,
-          ForeignCurrencyService.rateText(rateMicros: rate, currency: wallet.currency, appCurrency: main)))
+          ForeignCurrencyService.rateText(rateMicros: rate, currency: foreign, appCurrency: main)))
       }
       if let market = e.marketRateMicros {
         costs.append(WalletViews.keyValue(
@@ -930,8 +967,11 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
             bold: false))
         }
       }
-      costs.append(WalletViews.label("wallet.details.costsNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
-      stack.addArrangedSubview(WalletViews.card(costs, spacing: Metrics.spacing3))
+      // Between two wallets in one currency there is no rate and no cost to show.
+      if other == .main || costs.count > 1 {
+        costs.append(WalletViews.label("wallet.details.costsNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
+        stack.addArrangedSubview(WalletViews.card(costs, spacing: Metrics.spacing3))
+      }
       stack.addArrangedSubview(WalletViews.label(
         "wallet.details.bothLegs".localized, Fonts.textXS, Colors.gray500, lines: 0))
     }
@@ -954,8 +994,7 @@ final class WalletEntryDetailsViewController: WalletScreenViewController {
     switch e.kind {
     case .income: return "wallet.details.kindIncome".localized
     case .expense: return "wallet.details.kindExpense".localized
-    case .transferIn: return "wallet.entry.fromMain".localized
-    case .transferOut: return "wallet.entry.toMain".localized
+    case .transferIn, .transferOut: return service.transferTitle(of: e)
     case .adjustment: return "wallet.entry.adjustment".localized
     }
   }
@@ -1025,7 +1064,16 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   private var isSliding = false
   private var tableHeight: NSLayoutConstraint!
   /// The screen that presents details, forms and alerts.
-  weak var host: UIViewController?
+  weak var host: UIViewController? { didSet { if isAll { reload() } } }
+
+  /// "All wallets": every account added up, in place of one wallet.
+  var isAll: Bool { walletUuid == AllWallets.accountId }
+  private var allHost: AllWalletsHost? { host as? AllWalletsHost }
+  private var allRows: [AllWallets.Row] = []
+  private var allMonth: AllWallets.Month?
+  /// Rates asked for since this view opened, so a rate nobody has is not asked for on every reload.
+  private var askedRates = Set<String>()
+  private var rowCount: Int { isAll ? allRows.count : rows.count }
 
   /// The dashboard's own month card, in this wallet's currency.
   private let card = MonthBudgetCard()
@@ -1109,6 +1157,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
   func setWallet(_ uuid: String) {
+    if uuid != walletUuid { askedRates = [] }
     walletUuid = uuid
     currency = service.wallet(uuid: uuid)?.currency ?? service.mainCurrency
     kindFilter = nil
@@ -1436,6 +1485,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
   /// Fills the back of the card from this currency's budget and categories.
   private func updateBudgetFace(model: MonthBudgetCardType) {
+    if isAll { return updateAllBudgetFace(model: model) }
     let lines = service.categoryLines(currency: currency, month: month)
     func category(_ key: String) -> TransactionCategory? { TransactionCategory.stored(key)}
     let allocations = lines.filter { $0.allocated > 0 }.compactMap { line in
@@ -1453,6 +1503,21 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       monthDate: month, totalBudget: service.budgetAmount(currency: currency, month: month) ?? 0,
       totalAllocated: allocations.reduce(0) { $0 + $1.allocatedAmount },
       totalUsedInUnallocatedCategories: spending.reduce(0) { $0 + $1.spentAmount })
+    // The plan is the currency's, so its figures start from every wallet of the currency.
+    let history = WalletBudgetHistoryService(currency: currency, wallets: service)
+    projectionBreakdown = history.commitments(through: month)[month]
+    var model = model
+    model.finalBalance = history.closingBalance(month: month) ?? model.finalBalance
+    budgetCard.isApproximate = false
+    showBudgetFace(
+      model: model, allocations: allocations, spending: spending, summary: summary,
+      reservedPlan: projectionBreakdown?.reservedPlan)
+  }
+
+  private func showBudgetFace(
+    model: MonthBudgetCardType, allocations: [BudgetAllocation], spending: [UnallocatedCategorySpending],
+    summary: UnallocatedBudgetSummary, deferredCardSpending: Int = 0, reservedPlan: Int?, note: String? = nil
+  ) {
     let start = Date.fromMonthAnchor(month)
     // Same tags and chips as the main account (tags belong to categories, not to a currency).
     let book = AllocationTagService.shared.book
@@ -1462,16 +1527,12 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       tags: book.orderedTags, categoryTagIds: book.categoryTagIds)
     if let id = selectedTagId, tagBreakdown.arc(id: id) == nil { selectedTagId = nil }
     budgetCard.currencyCode = currency
-    // The plan is the currency's, so its figures start from every wallet of the currency.
-    let history = WalletBudgetHistoryService(currency: currency, wallets: service)
-    projectionBreakdown = history.commitments(through: month)[month]
-    var model = model
-    model.finalBalance = history.closingBalance(month: month) ?? model.finalBalance
     budgetCard.configure(
-      month: model.month, year: String(Calendar.current.component(.year, from: start)),
+      month: model.month,
+      year: String(Calendar.current.component(.year, from: start)) + (note.map { " · " + $0 } ?? ""),
       allocations: allocations, unallocatedSummary: summary, unallocatedSpending: spending,
       monthAnchor: month, monthData: model, tagBreakdown: tagBreakdown,
-      reservedPlan: projectionBreakdown?.reservedPlan)
+      deferredCardSpending: deferredCardSpending, reservedPlan: reservedPlan)
     budgetCard.setSelectedTag(selectedTagId)
     tagStrip.currencyCode = currency
     let hasStrip = tagStrip.configure(
@@ -1491,12 +1552,12 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   /// The main account's explainer, in this currency and with this currency's closed months.
   @objc private func explainProjectionTapped() {
     guard let host, let projection = budgetCard.projection, let basis = budgetCard.balanceBasis else { return }
-    let history = WalletBudgetHistoryService(currency: currency, wallets: service)
+    let history = isAll ? nil : WalletBudgetHistoryService(currency: currency, wallets: service)
     let month = month
     let sheet = ViewControllersFactory.makeProjectionExplainerViewController(
       projection: projection, balanceDay: basis.dayOfMonth, allocations: budgetAllocations, monthAnchor: month,
       ledgerScope: .active, breakdown: .some(projectionBreakdown), currencyCode: currency,
-      walletHistories: { history.spendHistories(before: month) })
+      walletHistories: { history?.spendHistories(before: month) ?? [:] })
     sheet.modalPresentationStyle = .pageSheet
     host.present(sheet, animated: true)
   }
@@ -1594,6 +1655,7 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
 
   /// The list, its count and the card's filtered sum. A search or filter change needs only this.
   private func reloadList() {
+    if isAll { return reloadAllList() }
     let query = (searchInput.textField.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
     rows = service.entries(walletUuid: walletUuid)
       .filter { $0.monthAnchor == month }
@@ -1606,11 +1668,15 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     } else {
       card.updateFilteredState(isActive: true, sum: rows.reduce(0) { $0 + $1.signedAmount })
     }
+    showList()
+  }
+
+  private func showList() {
     refreshFoldBar()
-    countLabel.text = String(rows.count)
-    emptyState.isHidden = showingBudget || !rows.isEmpty
-    table.isHidden = showingBudget || rows.isEmpty
-    tableHeight.constant = CGFloat(rows.count) * Self.rowHeight
+    countLabel.text = String(rowCount)
+    emptyState.isHidden = showingBudget || rowCount > 0
+    table.isHidden = showingBudget || rowCount == 0
+    tableHeight.constant = CGFloat(rowCount) * Self.rowHeight
     table.reloadData()
     updateShortList()
   }
@@ -1618,6 +1684,10 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
   /// The card reads like the main one: "Saldo no dia X" is this wallet's balance at the end of
   /// that day, and "Usado" / "Limite" are the currency's budget.
   private func updateCard() {
+    card.showsBalanceWithoutBudget = isAll
+    if isAll { return updateAllCard() }
+    card.isApproximate = false
+    card.captionNote = nil
     let source = WalletBalanceSource(walletUuid: walletUuid, service: service)
     let calendar = Calendar.current
     let start = Date.fromMonthAnchor(month)
@@ -1633,6 +1703,10 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       finalBalance: source.balance(day: days, monthAnchor: month),
       currentBalance: isCurrent ? source.balance(day: calendar.component(.day, from: Date()), monthAnchor: month) : nil,
       previousBalance: source.balance(day: 0, monthAnchor: month))
+    showCard(model)
+  }
+
+  private func showCard(_ model: MonthBudgetCardType) {
     if configuredMonth == month {
       card.refresh(with: model)
     } else {
@@ -1648,19 +1722,22 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
     // A part of a split income shows as that income.
     if let income = e.splitOfTransactionId, let row = service.splitIncomeRow(transactionId: income) { return row.title }
     switch e.kind {
-    case .transferIn: return "wallet.entry.fromMain".localized
-    case .transferOut: return "wallet.entry.toMain".localized
+    case .transferIn, .transferOut: return service.transferTitle(of: e)
     case .adjustment: return "wallet.entry.adjustment".localized
     case .income, .expense:
       return e.title?.isEmpty == false ? e.title! : (WalletText.categoryName(e.category) ?? "")
     }
   }
 
-  func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+  func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rowCount }
 
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
     let cell = tableView.dequeueReusableCell(withIdentifier: TransactionCell.reuseID, for: indexPath) as! TransactionCell
-    let e = rows[indexPath.row]
+    if isAll { return configureAll(cell, row: allRows[indexPath.row]) }
+    return configure(cell, entry: rows[indexPath.row])
+  }
+
+  private func configure(_ cell: TransactionCell, entry e: WalletEntry, wallet: Wallet? = nil) -> TransactionCell {
     let incoming = e.signedAmount >= 0
     let splitRow = e.splitOfTransactionId.flatMap { service.splitIncomeRow(transactionId: $0) }
     let categoryKey = splitRow?.category ?? e.category
@@ -1671,14 +1748,16 @@ final class WalletAccountView: UIView, UITableViewDataSource, UITableViewDelegat
       category: category, title: title(of: e), date: Date(timeIntervalSince1970: TimeInterval(e.date)),
       value: abs(e.signedAmount), transactionType: incoming ? .income : .expense, transactionMode: .normal,
       installmentNumber: nil, totalInstallments: nil, isCreditCardStatement: false,
-      statementTransactionCount: nil, creditCardId: nil, showsFullDate: false, currencyCode: currency,
-      isSplit: splitRow != nil, addedByUid: GroupFaces.shared.maker(ofEntry: e.uuid)))
+      statementTransactionCount: nil, creditCardId: nil, showsFullDate: false, currencyCode: wallet?.currency ?? currency,
+      isSplit: splitRow != nil, addedByUid: GroupFaces.shared.maker(ofEntry: e.uuid), accountName: wallet?.name))
+    cell.selectionStyle = .default
     cell.onDelete = { [weak self] completion in self?.confirmDelete(e, completion: completion) }
     return cell
   }
 
   func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
     tableView.deselectRow(at: indexPath, animated: true)
+    if isAll { return openAll(allRows[indexPath.row]) }
     if let host { WalletNavigator.showEntry(rows[indexPath.row].uuid, from: host) }
   }
 
@@ -1743,6 +1822,7 @@ extension WalletAccountView {
   // The gear and "Definir orçamento" open this currency's budget and limit.
   func didTapConfigButton() {
     guard let host else { return }
+    if isAll { return chooseBudget() }
     WalletNavigator.showBudget(currency: currency, from: host)
   }
 
@@ -1750,6 +1830,11 @@ extension WalletAccountView {
 
   /// The pencil on the card: the main account's adjust sheet, on this wallet's balance today.
   func didRequestBalanceAdjustment() {
+    if isAll { return chooseBalance() }
+    adjustBalance(of: walletUuid)
+  }
+
+  fileprivate func adjustBalance(of walletUuid: String) {
     guard let host else { return }
     let sheet = AdjustBalanceModalViewController(
       currentBalance: service.balance(walletUuid: walletUuid, asOf: Date()), walletUuid: walletUuid)
@@ -1757,6 +1842,298 @@ extension WalletAccountView {
     sheet.modalPresentationStyle = .overCurrentContext
     sheet.modalTransitionStyle = .crossDissolve
     host.present(sheet, animated: true)
+  }
+}
+
+// MARK: - All wallets
+
+/// The main account's side of "All wallets", which the dashboard has: its rows, figures and screens.
+protocol AllWalletsHost: AnyObject {
+  /// The main account's list of a month, a split income with its whole amount.
+  func allWalletsMainRows(month: Int) -> [Transaction]
+  /// The main account's card data of a month.
+  func allWalletsMainCard(month: Int) -> MonthBudgetCardType?
+  func allWalletsMainCell(_ transaction: Transaction) -> TransactionCellConfiguration
+  func allWalletsOpenMain(_ transaction: Transaction)
+  func allWalletsDeleteMain(_ transaction: Transaction, completion: @escaping (Bool) -> Void)
+  func allWalletsOpenMain(_ allocation: BudgetAllocation)
+  func allWalletsOpenMain(_ spending: UnallocatedCategorySpending)
+  func allWalletsOpenMainBudgets(month: Int)
+  func allWalletsAdjustMainBalance()
+}
+
+/// The month card's balances: the main account's day balances plus every wallet's. Both are read once.
+final class AllWalletsBalanceSource: MonthBalanceSource {
+  private let balances: AllWallets.Balances
+  private let card: MonthBudgetCardType?
+  private let now: Date
+  private var mainDays: [Int: [Int]] = [:]
+
+  init(balances: AllWallets.Balances, card: MonthBudgetCardType?, now: Date = Date()) {
+    self.balances = balances
+    self.card = card
+    self.now = now
+  }
+
+  /// The main account's day balances, as its own card draws them.
+  private func main(_ monthAnchor: Int) -> [Int] {
+    if let known = mainDays[monthAnchor] { return known }
+    let start = Date.fromMonthAnchor(monthAnchor)
+    let days = Calendar.current.range(of: .day, in: .month, for: start)?.count ?? 31
+    var list = TransactionLedgerService().dailyBalances(
+      monthAnchor: monthAnchor, previousMonthBalance: card?.previousBalance ?? 0, days: days)
+    if monthAnchor == now.monthAnchor {
+      let today = Calendar.current.component(.day, from: now)
+      if let current = card?.currentBalance, list.indices.contains(today - 1) { list[today - 1] = current }
+    } else if let final = card?.finalBalance, !list.isEmpty {
+      list[list.count - 1] = final
+    }
+    mainDays[monthAnchor] = list
+    return list
+  }
+
+  /// Day 0 is the end of the previous month.
+  func total(day: Int, monthAnchor: Int) -> AllWallets.Total {
+    let list = main(monthAnchor)
+    let own = day < 1 || list.isEmpty ? (card?.previousBalance ?? 0) : list[min(day, list.count) - 1]
+    let start = Date.fromMonthAnchor(monthAnchor)
+    let end = Calendar.current.date(byAdding: .day, value: day, to: start) ?? start
+    return balances.total(main: own, asOf: end.addingTimeInterval(-1))
+  }
+
+  func balance(day: Int, monthAnchor: Int) -> Int { total(day: day, monthAnchor: monthAnchor).minor }
+
+  func dailyBalances(monthAnchor: Int, days: Int) -> [Int] {
+    (1...max(1, days)).map { balance(day: $0, monthAnchor: monthAnchor) }
+  }
+}
+
+extension WalletAccountView {
+  /// The main account's rows or figures changed.
+  func mainAccountChanged() { if isAll { reload() } }
+
+  fileprivate func updateAllCard() {
+    guard let allHost else { return }
+    let all = AllWallets()
+    let mainCard = allHost.allWalletsMainCard(month: month)
+    let source = AllWalletsBalanceSource(balances: all.balances(), card: mainCard)
+    let figures = all.month(month, main: allMainMonth(card: mainCard), includesPlan: showingBudget)
+    allMonth = figures
+
+    let calendar = Calendar.current
+    let start = Date.fromMonthAnchor(month)
+    let days = calendar.range(of: .day, in: .month, for: start)?.count ?? 31
+    let closing = source.total(day: days, monthAnchor: month)
+    let missing = Array(Set(closing.missing + figures.missing)).sorted()
+    card.currencyCode = currency
+    card.balanceSource = source
+    card.isApproximate = closing.isConverted || figures.isConverted
+    card.captionNote = AllWallets.note(missing: missing)
+    let model = MonthBudgetCardType(
+      date: start, month: "month.\(DateFormatter.monthFormatter.string(from: start).lowercased())".localized,
+      usedValue: figures.used.minor, budgetLimit: figures.limit?.minor, finalBalance: closing.minor,
+      currentBalance: month == Date().monthAnchor
+        ? source.balance(day: calendar.component(.day, from: Date()), monthAnchor: month) : nil,
+      previousBalance: source.balance(day: 0, monthAnchor: month))
+    showCard(model)
+    askForRates(missing: missing)
+  }
+
+  /// The main account's month. Its allocations only for the budget side, which shows them.
+  private func allMainMonth(card: MonthBudgetCardType?) -> AllWallets.MainMonth {
+    var own = AllWallets.MainMonth()
+    own.used = card?.usedValue ?? 0
+    own.limit = card?.budgetLimit.flatMap { $0 > 0 ? $0 : nil }
+    guard showingBudget else { return own }
+    let budgets = BudgetAllocationService()
+    let scope = LedgerScope.active
+    own.allocations = budgets.getAllocationsWithUsage(forMonth: month, in: scope)
+    own.spending = budgets.getUnallocatedCategoriesWithSpending(forMonth: month, in: scope)
+    own.commitments = BalanceCommitmentsCache.shared.commitments(in: scope)[month]
+    if own.commitments == nil { own.deferredCardSpending = budgets.deferredCardSpending(forMonth: month, in: scope) }
+    return own
+  }
+
+  fileprivate func updateAllBudgetFace(model: MonthBudgetCardType) {
+    guard let figures = allMonth else { return }
+    let allocations = figures.lines.filter { $0.allocated > 0 }.map {
+      BudgetAllocation(
+        monthDate: month, category: $0.category, allocatedAmount: $0.allocated, repeatRule: $0.repeatRule,
+        usedAmount: $0.used)
+    }
+    let spending = figures.lines.filter { $0.allocated == 0 && $0.used > 0 }.map {
+      UnallocatedCategorySpending(category: $0.category, spentAmount: $0.used, monthDate: month)
+    }
+    projectionBreakdown = figures.commitments
+    budgetCard.isApproximate = card.isApproximate
+    showBudgetFace(
+      model: model, allocations: allocations, spending: spending,
+      summary: UnallocatedBudgetSummary(
+        monthDate: month, totalBudget: figures.limit?.minor ?? 0,
+        totalAllocated: allocations.reduce(0) { $0 + $1.allocatedAmount },
+        totalUsedInUnallocatedCategories: spending.reduce(0) { $0 + $1.spentAmount }),
+      deferredCardSpending: figures.deferredCardSpending, reservedPlan: figures.commitments?.reservedPlan,
+      note: card.captionNote)
+  }
+
+  /// A currency with no rate yet, and a past month's closing rate: asked for once, then shown.
+  private func askForRates(missing: [String]) {
+    let month = month
+    var wanted: [(key: String, currency: String, day: String?)] = missing.map { ($0, $0, nil) }
+    if month < Date().monthAnchor {
+      let day = RateBook.closeDay(of: month)
+      for code in Set(service.budgetCurrencies(since: month).map(BudgetKey.currency)) where code != currency {
+        if ForeignCurrencyService.shared.cachedClose(for: code, day: day) == nil { wanted.append((code + day, code, day)) }
+      }
+    }
+    wanted = wanted.filter { askedRates.insert($0.key).inserted }
+    guard !wanted.isEmpty else { return }
+    Task { [weak self, wanted] in
+      var arrived = false
+      for item in wanted {
+        if let day = item.day {
+          if await ForeignCurrencyService.shared.historical(for: item.currency, day: day) != nil { arrived = true }
+        } else if await ForeignCurrencyService.shared.latest(for: item.currency) != nil {
+          arrived = true
+        }
+      }
+      let changed = arrived
+      await MainActor.run { if changed { self?.mainAccountChanged() } }
+    }
+  }
+
+  fileprivate func reloadAllList() {
+    guard let allHost else { return }
+    let all = AllWallets()
+    let query = searchInput.textField.text ?? ""
+    allRows = all.filter(
+      all.rows(month: month, mainRows: allHost.allWalletsMainRows(month: month)), query: query, type: kindFilter)
+    if query.trimmingCharacters(in: .whitespaces).isEmpty && kindFilter == nil {
+      card.clearFilteredState()
+    } else {
+      card.updateFilteredState(isActive: true, sum: all.total(of: allRows).minor)
+    }
+    showList()
+  }
+
+  // MARK: Rows
+
+  fileprivate func configureAll(_ cell: TransactionCell, row: AllWallets.Row) -> TransactionCell {
+    switch row {
+    case .entry(let entry, let wallet):
+      return configure(cell, entry: entry, wallet: wallet)
+    case .transfer(let transfer):
+      cell.configure(with: TransactionCellConfiguration(
+        category: .transfer, title: AllWallets().title(of: transfer),
+        date: Date(timeIntervalSince1970: TimeInterval(transfer.date)), value: transfer.sentMinor,
+        transactionType: .expense, transactionMode: .normal, installmentNumber: nil, totalInstallments: nil,
+        isCreditCardStatement: false, statementTransactionCount: nil, creditCardId: nil, showsFullDate: false,
+        currencyCode: transfer.sentCurrency, addedByUid: GroupFaces.shared.maker(ofEntry: transfer.entryUuid),
+        accountName: "wallet.details.transferTitle".localized, isOwnTransfer: true))
+      cell.onDelete = { [weak self] completion in
+        guard let self, let entry = self.service.entry(uuid: transfer.entryUuid) else { return completion(false) }
+        self.confirmDelete(entry, completion: completion)
+      }
+      cell.selectionStyle = .default
+    case .main(let transaction):
+      guard let allHost else { return cell }
+      var configuration = allHost.allWalletsMainCell(transaction)
+      configuration.accountName = service.mainAccountName
+      cell.configure(with: configuration)
+      cell.selectionStyle = .none
+      cell.onDelete = transaction.isCreditCardStatement == true ? nil : { [weak self] completion in
+        guard let allHost = self?.allHost else { return completion(false) }
+        allHost.allWalletsDeleteMain(transaction, completion: completion)
+      }
+    }
+    return cell
+  }
+
+  fileprivate func openAll(_ row: AllWallets.Row) {
+    guard let host else { return }
+    switch row {
+    case .entry(let entry, _): WalletNavigator.showEntry(entry.uuid, from: host)
+    case .transfer(let transfer): WalletNavigator.showEntry(transfer.entryUuid, from: host)
+    case .main(let transaction): allHost?.allWalletsOpenMain(transaction)
+    }
+  }
+
+  // MARK: Which account
+
+  private func budgetName(_ key: String) -> String {
+    BudgetsTabViewController.title(for: .currency(key), mainCurrency: service.mainCurrency)
+  }
+
+  /// A category opens the budget it is in, or asks which when it is in several.
+  fileprivate func openAll(_ category: TransactionCategory) {
+    guard let host, let line = allMonth?.lines.first(where: { $0.category == category }) else { return }
+    var options: [AccountChoice.Option] = []
+    for part in line.parts {
+      options.append((name: budgetName(part.key), run: { [weak self] in self?.open(part, of: category) }))
+    }
+    AccountChoice.show("allWallets.choose.budget".localized, options, from: host)
+  }
+
+  private func open(_ part: AllWallets.Part, of category: TransactionCategory) {
+    let isMain = part.key == service.mainCurrency
+    let currency = BudgetKey.currency(part.key)
+    if part.allocated > 0 {
+      let allocation = BudgetAllocation(
+        monthDate: month, category: category, allocatedAmount: part.allocated, usedAmount: part.used)
+      if isMain { allHost?.allWalletsOpenMain(allocation) } else { openAllocation(allocation, currency: currency) }
+    } else {
+      let spending = UnallocatedCategorySpending(category: category, spentAmount: part.used, monthDate: month)
+      if isMain { allHost?.allWalletsOpenMain(spending) } else { openSpending(spending, currency: currency) }
+    }
+  }
+
+  fileprivate func chooseBudget() {
+    guard let host else { return }
+    let month = month
+    var options: [AccountChoice.Option] = [
+      (name: budgetName(service.mainCurrency), run: { [weak self] in self?.allHost?.allWalletsOpenMainBudgets(month: month) })
+    ]
+    for key in service.budgetCurrencies(since: month) {
+      options.append((name: budgetName(key), run: { [weak host] in
+        if let host { WalletNavigator.showBudget(currency: BudgetKey.currency(key), from: host) }
+      }))
+    }
+    AccountChoice.show("allWallets.choose.budget".localized, options, from: host)
+  }
+
+  fileprivate func chooseBalance() {
+    guard let host else { return }
+    AccountChoice.showAccounts("allWallets.choose.balance".localized, from: host) { [weak self] id in
+      if let id { self?.adjustBalance(of: id) } else { self?.allHost?.allWalletsAdjustMainBalance() }
+    }
+  }
+}
+
+/// "Which wallet?": asked in "All wallets" before something that belongs to one account.
+enum AccountChoice {
+  typealias Option = (name: String, run: () -> Void)
+
+  /// With one option there is nothing to ask.
+  static func show(_ title: String, _ options: [Option], from vc: UIViewController) {
+    guard options.count > 1 else { options.first?.run(); return }
+    let sheet = UIAlertController(title: title, message: nil, preferredStyle: .actionSheet)
+    for option in options { sheet.addAction(UIAlertAction(title: option.name, style: .default) { _ in option.run() }) }
+    sheet.addAction(UIAlertAction(title: "wallet.cancel".localized, style: .cancel))
+    // On an iPad an action sheet needs a place to point at.
+    if let popover = sheet.popoverPresentationController {
+      popover.sourceView = vc.view
+      popover.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 0, height: 0)
+      popover.permittedArrowDirections = []
+    }
+    vc.present(sheet, animated: true)
+  }
+
+  /// Every account: nil is the main one.
+  static func showAccounts(_ title: String, from vc: UIViewController, _ run: @escaping (String?) -> Void) {
+    let service = WalletService.shared
+    var options: [Option] = [(name: service.mainAccountName, run: { run(nil) })]
+    for wallet in service.wallets() { options.append((name: wallet.name, run: { run(wallet.uuid) })) }
+    show(title, options, from: vc)
   }
 }
 
@@ -1780,6 +2157,11 @@ extension WalletAccountView: MonthCardFlipDelegate {
   func didSelectAllocationTag(_ tagId: String?) { selectTag(tagId) }
   /// The main account's Allocation Details screen, in this currency.
   func didTapAllocation(_ allocation: BudgetAllocation) {
+    if isAll { return openAll(allocation.category) }
+    openAllocation(allocation, currency: currency)
+  }
+
+  fileprivate func openAllocation(_ allocation: BudgetAllocation, currency: String) {
     guard let host else { return }
     WalletNavigator.allocationDetails(
       BudgetAllocationDetailsViewModel(
@@ -1787,6 +2169,11 @@ extension WalletAccountView: MonthCardFlipDelegate {
       currency: currency, from: host)
   }
   func didTapUnallocatedSpending(_ spending: UnallocatedCategorySpending) {
+    if isAll { return openAll(spending.category) }
+    openSpending(spending, currency: currency)
+  }
+
+  fileprivate func openSpending(_ spending: UnallocatedCategorySpending, currency: String) {
     guard let host else { return }
     WalletNavigator.allocationDetails(
       BudgetAllocationDetailsViewModel(
@@ -1965,7 +2352,7 @@ extension WalletAccountView: UITextFieldDelegate {
     // A folded card moves the list up by the card's height less the bar's.
     let shift = isFolded ? max(0, card.frame.maxY - foldBar.frame.maxY) : 0
     let room = bounds.height - (table.frame.minY + shift)
-    let content = CGFloat(rows.count) * Self.rowHeight + FinovaTabBar.height + Metrics.spacing4
+    let content = CGFloat(rowCount) * Self.rowHeight + FinovaTabBar.height + Metrics.spacing4
     return content <= room
   }
 
@@ -1992,7 +2379,8 @@ extension WalletAccountView: UITextFieldDelegate {
 
   fileprivate func refreshFoldBar() {
     let summary = card.collapsedSummary
-    foldBar.configure(caption: summary.caption, value: summary.value, currencyCode: currency)
+    foldBar.configure(
+      caption: summary.caption, value: summary.value, currencyCode: currency, isApproximate: card.isApproximate)
   }
 
   func setFolded(_ folded: Bool, animated: Bool) {

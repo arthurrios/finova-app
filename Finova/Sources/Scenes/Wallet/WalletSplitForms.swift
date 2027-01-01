@@ -42,7 +42,7 @@ final class SplitIncomeViewController: WalletFormViewController {
     let rest = Self.remainder(of: income, parts: parts)
     var rows: [UIView] = [WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: service.mainCurrency)),
-      title: "wallet.balances.main".localized, subtitle: "wallet.split.rest".localized,
+      title: service.mainAccountName, subtitle: "wallet.split.rest".localized,
       amount: WalletText.money(rest, income.currency), amountColor: rest < 0 ? Colors.mainRed : Colors.gray700)]
     for (i, part) in parts.enumerated() {
       guard let wallet = service.wallet(uuid: part.walletUuid) else { continue }

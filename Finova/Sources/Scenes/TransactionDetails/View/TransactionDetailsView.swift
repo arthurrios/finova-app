@@ -563,7 +563,7 @@ final class TransactionDetailsView: UIView {
     let rest = income.sourceMinor - sent
     let restRow = WalletViews.row(
       icon: WalletViews.icon(nil, text: ForeignCurrencyService.symbol(for: main)),
-      title: "\("wallet.balances.main".localized) (\(ForeignCurrencyService.symbol(for: main)))",
+      title: "\(WalletService.shared.mainAccountName) (\(ForeignCurrencyService.symbol(for: main)))",
       // What stayed in the main account, exactly as the list shows it: the row minus the legs.
       subtitle: income.currency == main ? "wallet.split.rest".localized
         : "→ " + WalletText.money(

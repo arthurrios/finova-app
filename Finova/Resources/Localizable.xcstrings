@@ -24074,13 +24074,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Create a wallet to keep money in another currency, like dollars, apart from your main balance."
+            "value": "Create a wallet for each bank account, or for money in another currency. The dashboard can show one wallet or all of them together."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crie uma carteira para guardar dinheiro em outra moeda, como dólares, separado do saldo principal."
+            "value": "Crie uma carteira para cada conta de banco, ou para dinheiro em outra moeda. O painel pode mostrar uma carteira ou todas juntas."
           }
         }
       }
@@ -24200,13 +24200,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your money in each currency"
+            "value": "Your money in each account"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seu dinheiro em cada moeda"
+            "value": "Seu dinheiro em cada conta"
           }
         }
       }
@@ -25496,13 +25496,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Both sides are deleted: the wallet entry and the row in your main balance."
+            "value": "Both sides are deleted: where the money left and where it arrived."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os dois lados são excluídos: o movimento da carteira e a linha no saldo principal."
+            "value": "Os dois lados são excluídos: de onde o dinheiro saiu e onde ele entrou."
           }
         }
       }
@@ -25856,13 +25856,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This deletes %1$ld entries. %2$ld transfers are also removed from the main balance, as if they never happened. This cannot be undone."
+            "value": "This deletes %1$ld entries. %2$ld transfers are also removed from the other account, as if they never happened. This cannot be undone."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Isso exclui %1$ld movimentos. %2$ld transferências também saem do saldo principal, como se nunca tivessem acontecido. Não dá para desfazer."
+            "value": "Isso exclui %1$ld movimentos. %2$ld transferências também saem da outra conta, como se nunca tivessem acontecido. Não dá para desfazer."
           }
         }
       }
@@ -25964,13 +25964,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "e.g. Dollar account"
+            "value": "e.g. the bank's name"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "ex.: Conta em dólar"
+            "value": "ex.: nome do banco"
           }
         }
       }
@@ -26234,13 +26234,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A wallet keeps money you hold in another currency, like dollars in an account abroad."
+            "value": "Create one for each bank, or for money in another currency, like dollars in an account abroad."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uma carteira guarda o dinheiro que você tem em outra moeda, como dólares numa conta no exterior."
+            "value": "Crie uma para cada banco, ou para dinheiro em outra moeda, como dólares numa conta no exterior."
           }
         }
       }
@@ -26252,13 +26252,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Its balance stays apart: your main balance in reais does not change."
+            "value": "Each balance stays apart. On the dashboard, choose All wallets to see everything added up."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O saldo dela fica separado: seu saldo principal em reais não muda."
+            "value": "Cada saldo fica separado. No painel, escolha Todas as carteiras para ver tudo somado."
           }
         }
       }
@@ -26270,13 +26270,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Move money between them with transfers. Each currency can have its own budget."
+            "value": "Move money between them with transfers. A transfer is never counted as spending."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mova dinheiro entre eles com transferências. Cada moeda pode ter seu próprio orçamento."
+            "value": "Mova dinheiro entre elas com transferências. Uma transferência nunca conta como gasto."
           }
         }
       }
@@ -26288,13 +26288,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Money in another currency"
+            "value": "A wallet for each account"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dinheiro em outra moeda"
+            "value": "Uma carteira para cada conta"
           }
         }
       }
@@ -26396,13 +26396,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your accounts in other currencies"
+            "value": "Your other banks and currencies"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suas contas em outras moedas"
+            "value": "Seus outros bancos e moedas"
           }
         }
       }
@@ -27566,13 +27566,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose the wallet"
+            "value": "Choose the account"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha a carteira"
+            "value": "Escolha a conta"
           }
         }
       }
@@ -40813,6 +40813,193 @@
           "stringUnit": {
             "state": "translated",
             "value": "Você gastou"
+          }
+        }
+      }
+    },
+    "groups.activity.aTransfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a transfer"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "uma transferência"
+          }
+        }
+      }
+    },
+    "allWallets.transfer.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ → %2$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ → %2$@"
+          }
+        }
+      }
+    },
+    "allWallets.without": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "without %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sem %@"
+          }
+        }
+      }
+    },
+    "allWallets.sent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sent"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ enviados"
+          }
+        }
+      }
+    },
+    "allWallets.received": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ received"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ recebidos"
+          }
+        }
+      }
+    },
+    "allWallets.choose.add": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to which account?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar em qual conta?"
+          }
+        }
+      }
+    },
+    "allWallets.choose.budget": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which budget?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qual orçamento?"
+          }
+        }
+      }
+    },
+    "allWallets.choose.balance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adjust which balance?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustar qual saldo?"
+          }
+        }
+      }
+    },
+    "allWallets.rename.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name the main account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dar nome à conta principal"
+          }
+        }
+      }
+    },
+    "allWallets.rename.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main account"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conta principal"
+          }
+        }
+      }
+    },
+    "allWallets.rename.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Give it the name of its bank. Leave it empty to go back to Main."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dê a ela o nome do banco. Deixe vazio para voltar a Principal."
           }
         }
       }

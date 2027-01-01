@@ -187,6 +187,10 @@ Travels: `wallet_uuid`, `kind`, `amount_minor`, `date`, `title`, `category`, `tr
 `series_period`, `installment_number`, `total_installments`, `original_amount_minor`,
 `business_day_rule`, `unadjusted_date`, `credit_card_uuid`, `statement_uuid`, `series_end_period`,
 `created_at`.
+A transfer straight between two wallets is two rows with one `transfer_uuid`, a `transfer_out` and a
+`transfer_in`, and no row in `transactions`. Each keeps the other side in `counter_currency` and
+`counter_amount_minor`. `rate_micros` (main currency per unit) is set only when one side is in the
+main currency. An app that does not know this shows both rows as transfers with the main account.
 Derived uuid for series rows: `walletinstance|<series_uuid>|<yyyymm>`.
 
 ### currency_budgets (iOS `CurrencyBudgets`)
@@ -214,7 +218,8 @@ use a random uuid.
 ### settings (iOS `SyncSettings`)
 
 One row per setting, `t = "settings"`, `id` = derived uuid `setting|<name>` (UUIDv5, the same
-namespace as the other derived uuids). Field `value` holds the value (an integer).
+namespace as the other derived uuids). Field `value` holds the value (an integer,
+except `mainAccountName`).
 Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is local only;
 `value` has no type, so integers stay integers.
 - `balanceOffset` — integer, minor units. A user edit (Adjust balance) is clocked like any edit.
@@ -225,6 +230,8 @@ Local table: `SyncSettings (uuid, user_id, name, value, is_deleted)`. `name` is 
   device offers its own currency with NO clock, and only after its first full download. Every
   device adopts the value as its app currency (also over "auto"), and the automatic rate pass
   writes nothing while the device's currency differs from it (2026-12-12 incident).
+- `mainAccountName` — text, at most 40 characters: what the person calls the main account, for
+  example its bank. Empty means no name. Personal only. A clocked user edit.
 - `allocationTagBook` — the allocation tags (today in `AllocationTagStore`). Not built yet.
 
 Rules (both apps):

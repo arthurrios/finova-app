@@ -417,6 +417,7 @@ final class GroupActivityNotifier {
         { table, column, value in
             let allowed = (["Wallets", "CreditCards", "Categories"].contains(table) && ["uuid", "key"].contains(column))
                 || (table == "WalletEntries" && column == "transfer_uuid")
+                || (table == "Transactions" && column == "wallet_transfer_uuid")
             guard allowed else { return nil }
             return db.queryRows("SELECT * FROM \(table) WHERE \(column) = ? LIMIT 1;", [value]).first
         }
@@ -493,7 +494,7 @@ final class GroupActivityNotifier {
                 }
                 continue
             }
-            if isGenerated(table: key.table, id: key.id, row: row, kind: kind, changedIds: changedIds) { continue }
+            if isGenerated(table: key.table, id: key.id, row: row, kind: kind, changedIds: changedIds, lookup: lookup) { continue }
             // The months of a repeating budget line changed "from here on" (their first row not in
             // the run): one thing, like a transaction series.
             if ["budget_allocations", "currency_budget_allocations"].contains(key.table),
@@ -735,6 +736,7 @@ final class GroupActivityNotifier {
             switch text(row.values["kind"]) {
             case "income": fallback = "groups.activity.anIncome"
             case "adjustment": fallback = "groups.activity.aCorrection"
+            case "transfer_out": fallback = "groups.activity.aTransfer"
             default: fallback = "groups.activity.anExpense"
             }
             return Item(maker: maker, sentence: sentence, kind: kind, label: named(row.values["title"], fallback: fallback),
@@ -830,7 +832,7 @@ final class GroupActivityNotifier {
 
     /// Rows the app makes by itself from another row. Their maker did not do anything new.
     private static func isGenerated(table: String, id: String, row: SyncRowState, kind: Kind,
-                                    changedIds: [String: Set<String>]) -> Bool {
+                                    changedIds: [String: Set<String>], lookup: RowLookup) -> Bool {
         switch table {
         case "transactions":
             // Recurring months and installments hang off their series row.
@@ -851,7 +853,11 @@ final class GroupActivityNotifier {
         case "wallet_entries":
             // A transfer's main side is a transaction, already told. Repeats and installments hang off
             // their first entry.
-            if text(row.values["transfer_uuid"]) != nil { return true }
+            // Between two wallets there is no main side: the sender's entry tells it, once.
+            if let transfer = text(row.values["transfer_uuid"]) {
+                return text(row.values["kind"]) != WalletEntryKind.transferOut.rawValue
+                    || lookup("Transactions", "wallet_transfer_uuid", transfer) != nil
+            }
             guard let series = text(row.values["series_uuid"]), series != id else { return false }
             return kind == .added || changedIds["wallet_entries"]?.contains(series) == true
         default:
@@ -928,6 +934,7 @@ final class GroupActivityNotifier {
             switch text(row.values["kind"]) {
             case "income": fallback = "groups.activity.anIncome"
             case "adjustment": fallback = "groups.activity.aCorrection"
+            case "transfer_out": fallback = "groups.activity.aTransfer"
             default: fallback = "groups.activity.anExpense"
             }
             let title = text(row.values["title"]).flatMap { $0.isEmpty ? nil : $0 } ?? fallback.localized

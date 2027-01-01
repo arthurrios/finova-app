@@ -285,7 +285,7 @@ final class WalletEditFormViewController: WalletFormViewController {
   private let openingInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
   private let currencyButton = WalletCostsEditor.menuButton()
   private lazy var dateField = dateInput()
-  private var currency = "USD"
+  private var currency = WalletService.shared.mainCurrency
   private var costsEditor: WalletCostsEditor!
   private let costsHolder = UIStackView(axis: .vertical, spacing: 0, arrangedSubviews: [])
 
@@ -306,8 +306,6 @@ final class WalletEditFormViewController: WalletFormViewController {
       currency = wallet.currency
       nameInput.textField.text = wallet.name
       dateField.textField.text = WalletText.fullDate(Date(timeIntervalSince1970: TimeInterval(wallet.openingDate)))
-    } else if currency == service.mainCurrency {
-      currency = "EUR"
     }
     openingInput.setCurrency(currency)
     openingInput.addDoneButtonToolbar()
@@ -375,10 +373,10 @@ final class WalletEditFormViewController: WalletFormViewController {
         self.rebuildCosts(.defaults(for: code, mainCurrency: main))
       }
     }
-    // USD first, then the main currency (a wallet per bank or purpose, 2.0), then the other common ones.
+    // The main currency first (a wallet per bank), then USD, then the other common ones.
     var common = ForeignCurrencyService.commonCurrencies.filter { $0 != main }
     if let usd = common.firstIndex(of: "USD") { common.insert(common.remove(at: usd), at: 0) }
-    common.insert(main, at: min(1, common.count))
+    common.insert(main, at: 0)
     let rest = ForeignCurrencyService.allCurrencies
       .filter { !common.contains($0) }.map(action)
     currencyButton.menu = UIMenu(children: [
@@ -465,9 +463,10 @@ final class TransferFormViewController: WalletFormViewController {
 
   /// Edit a transfer from its wallet leg.
   init(editing entry: WalletEntry) {
-    let toWallet = entry.kind == .transferIn
-    self.from = toWallet ? .main : .wallet(entry.walletUuid)
-    self.to = toWallet ? .wallet(entry.walletUuid) : .main
+    let other = WalletService.shared.otherSide(of: entry)
+    let incoming = entry.kind == .transferIn
+    self.from = incoming ? other : .wallet(entry.walletUuid)
+    self.to = incoming ? .wallet(entry.walletUuid) : other
     self.prefillSent = nil
     self.editingEntry = entry
     super.init(nibName: nil, bundle: nil)
@@ -520,13 +519,20 @@ final class TransferFormViewController: WalletFormViewController {
       sentInput.setCentsValue(prefillSent)
       sentChanged()
     }
-    if let currency = walletCurrency {
-      Task { [weak self] in
-        _ = await ForeignCurrencyService.shared.latest(for: currency)
-        await MainActor.run { self?.sentChanged() }
-      }
+    fetchRates()
+  }
+
+  private func fetchRates() {
+    let currencies = Set([currency(of: from), currency(of: to)])
+    guard currencies.count > 1 else { return }
+    Task { [weak self, main = service.mainCurrency] in
+      for code in currencies where code != main { _ = await ForeignCurrencyService.shared.latest(for: code) }
+      await MainActor.run { self?.sentChanged() }
     }
   }
+
+  /// Straight from one wallet to another: no costs of its own, only what was sent and what arrived.
+  private var isBetweenWallets: Bool { from != .main && to != .main }
 
   private var walletUuid: String? {
     if case .wallet(let w) = from { return w }
@@ -544,12 +550,7 @@ final class TransferFormViewController: WalletFormViewController {
     }
   }
 
-  private func name(of side: WalletTransferSide) -> String {
-    switch side {
-    case .main: return "wallet.balances.main".localized
-    case .wallet(let w): return service.wallet(uuid: w)?.name ?? ""
-    }
-  }
+  private func name(of side: WalletTransferSide) -> String { service.name(of: side) }
 
   private func configureSides() {
     for (box, side, caption) in [(fromBox, from, "wallet.transfer.from"), (toBox, to, "wallet.transfer.to")] {
@@ -557,39 +558,25 @@ final class TransferFormViewController: WalletFormViewController {
         box, caption: caption.localized,
         name: "\(name(of: side)) · \(ForeignCurrencyService.symbol(for: currency(of: side)))")
     }
-    // The wallet side can be any wallet (two USD wallets: pick here). Not while editing.
-    let wallets = service.wallets()
-    let menu = editingEntry != nil || wallets.count < 2 ? nil : UIMenu(
-      title: "wallet.transfer.pickWallet".localized,
-      children: wallets.map { w in
-        UIAction(
-          title: w.name, subtitle: WalletText.shown(WalletText.money(
-            service.balance(walletUuid: w.uuid, asOf: BalancesViewController.readDate(projectionMonths: nil)), w.currency)),
-          state: w.uuid == walletUuid ? .on : .off
-        ) { [weak self] _ in
-          guard let self else { return }
-          if case .wallet = self.from { self.from = .wallet(w.uuid) } else { self.to = .wallet(w.uuid) }
-          self.configureSides()
-          self.sentChanged()
-        }
-      })
-    // The main balance side also opens the form for money between Personal and a family group.
-    var other: UIMenu?
-    if editingEntry == nil, FamilyMoneyService.current?.groups.isEmpty == false {
-      other = UIMenu(children: [
-        UIAction(title: name(of: .main), state: .on) { _ in },
-        UIMenu(options: .displayInline, children: [UIAction(title: "family.transfer.family".localized) { [weak self] _ in
-          guard let form = FamilyTransferViewController() else { return }
-          self?.navigationController?.setViewControllers([form], animated: false)
-        }]),
-      ])
+    // Either side can be the main account or any wallet. Not while editing.
+    fromBox.menu = sideMenu(picked: from) { [weak self] side in
+      guard let self else { return }
+      if side == self.to { self.to = self.from }
+      self.from = side
     }
-    if case .wallet = from { fromBox.menu = menu; toBox.menu = other } else { toBox.menu = menu; fromBox.menu = other }
+    toBox.menu = sideMenu(picked: to) { [weak self] side in
+      guard let self else { return }
+      if side == self.from { self.from = self.to }
+      self.to = side
+    }
     sentInput.setCurrency(currency(of: from))
     receivedInput.setCurrency(currency(of: to))
+    costsHolder.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    costsEditor = nil
+    costsToggle.isHidden = isBetweenWallets
+    if isBetweenWallets { costsHolder.isHidden = true }
     // This transfer's costs start from the wallet's own costs.
-    if let wallet {
-      costsHolder.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    if let wallet, !isBetweenWallets {
       let editor = WalletCostsEditor(walletCurrency: wallet.currency, mainCurrency: service.mainCurrency, costs: wallet.costs)
       editor.onChange = { [weak self] in self?.sentChanged() }
       costsEditor = editor
@@ -597,6 +584,36 @@ final class TransferFormViewController: WalletFormViewController {
     }
     updateCostsToggle()
     updateBreakdown()
+  }
+
+  private func sideMenu(picked: WalletTransferSide, pick: @escaping (WalletTransferSide) -> Void) -> UIMenu? {
+    let wallets = service.wallets()
+    let hasFamily = FamilyMoneyService.current?.groups.isEmpty == false
+    guard editingEntry == nil, wallets.count > 1 || hasFamily else { return nil }
+    let asOf = BalancesViewController.readDate(projectionMonths: nil)
+    func action(_ side: WalletTransferSide, _ balance: Int) -> UIAction {
+      UIAction(
+        title: name(of: side), subtitle: WalletText.shown(WalletText.money(balance, currency(of: side))),
+        state: side == picked ? .on : .off
+      ) { [weak self] _ in
+        pick(side)
+        self?.configureSides()
+        self?.sentChanged()
+        self?.fetchRates()
+      }
+    }
+    var children: [UIMenuElement] = [action(.main, TransactionLedgerService().balanceAsOf(asOf))]
+    children += wallets.map { action(.wallet($0.uuid), service.balance(walletUuid: $0.uuid, asOf: asOf)) }
+    // Money between Personal and a family group has its own form.
+    if hasFamily {
+      children.append(UIMenu(options: .displayInline, children: [
+        UIAction(title: "family.transfer.family".localized) { [weak self] _ in
+          guard let form = FamilyTransferViewController() else { return }
+          self?.navigationController?.setViewControllers([form], animated: false)
+        }
+      ]))
+    }
+    return UIMenu(title: "wallet.transfer.pickWallet".localized, children: children)
   }
 
   private func updateCostsToggle() {
@@ -627,7 +644,9 @@ final class TransferFormViewController: WalletFormViewController {
   }
 
   @objc private func sentChanged() {
-    if !receivedEdited, let q = quote() { receivedInput.setCentsValue(q.netReceivedMinor) }
+    if !receivedEdited, let received = isBetweenWallets ? crossAmount() : quote()?.netReceivedMinor {
+      receivedInput.setCentsValue(received)
+    }
     updateBreakdown()
   }
 
@@ -636,11 +655,16 @@ final class TransferFormViewController: WalletFormViewController {
     updateBreakdown()
   }
 
+  /// What should arrive in the other wallet at today's rates. Nil with no rate yet.
+  private func crossAmount() -> Int? {
+    service.crossAmount(sentInput.centsValue, from: currency(of: from), to: currency(of: to))
+  }
+
   private var isMainFrom: Bool { if case .main = from { return true } else { return false } }
 
   /// Today's rate + this transfer's costs applied to what is sent. Nil offline with no cached rate.
   private func quote() -> WalletCostBreakdown? {
-    guard let currency = walletCurrency, let market = ForeignCurrencyService.shared.cachedLatest(for: currency),
+    guard !isBetweenWallets, let currency = walletCurrency, let market = ForeignCurrencyService.shared.cachedLatest(for: currency),
           sentInput.centsValue > 0 else { return nil }
     return WalletCostMath.quote(
       sentMinor: sentInput.centsValue, mainToWallet: isMainFrom, marketRateMicros: market.rateMicros,
@@ -652,6 +676,7 @@ final class TransferFormViewController: WalletFormViewController {
   /// two amounts as typed (the one that is saved).
   private func updateBreakdown() {
     breakdown.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    if isBetweenWallets { return updateCrossBreakdown() }
     guard let currency = walletCurrency else { return }
     let main = service.mainCurrency
     // Same currency on both sides: no rate lines, only a fixed fee and what arrives.
@@ -705,12 +730,21 @@ final class TransferFormViewController: WalletFormViewController {
     breakdown.addArrangedSubview(WalletViews.label("wallet.transfer.rateNote".localized, Fonts.textXS, Colors.gray500, lines: 0))
   }
 
+  private func updateCrossBreakdown() {
+    guard let estimate = crossAmount() else {
+      breakdown.addArrangedSubview(WalletViews.label("wallet.costs.noRate".localized, Fonts.textXS, Colors.gray500, lines: 0))
+      return
+    }
+    breakdown.addArrangedSubview(WalletViews.keyValue(
+      "wallet.costs.netEstimate".localized, WalletText.money(estimate, currency(of: to))))
+  }
+
   override func didTapSave() {
     view.endEditing(true)
     guard sentInput.centsValue > 0, receivedInput.centsValue > 0 else {
       return showError("wallet.transfer.amountsMissing".localized)
     }
-    guard let costs = costsEditor?.costs ?? wallet?.costs else {
+    guard let costs = isBetweenWallets ? WalletCosts.none : costsEditor?.costs ?? wallet?.costs else {
       costsEditor?.showErrors()
       costsHolder.isHidden = false
       updateCostsToggle()

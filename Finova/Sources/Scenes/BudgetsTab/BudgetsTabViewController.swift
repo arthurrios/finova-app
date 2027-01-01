@@ -301,7 +301,7 @@ final class BudgetsTabViewController: UIViewController {
     static func title(for item: Item, mainCurrency: String) -> String {
         switch item {
         case .all: return "budgetsTab.all".localized
-        case .currency(let code) where code == mainCurrency: return "wallet.balances.main".localized
+        case .currency(let code) where code == mainCurrency: return WalletService.shared.mainAccountName
         case .currency(let code) where BudgetKey.isMainWallets(code):
             return "wallet.balances.currencyGroup".localized(ForeignCurrencyService.symbol(for: BudgetKey.currency(code)))
         case .currency(let code): return currencyName(code)
