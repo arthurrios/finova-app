@@ -362,7 +362,7 @@ final class GroupDriveService {
         guard target.ownedHere, let folder = target.driveFolderId else { throw GroupServiceError.notAllowed(.onlyOwner) }
         guard backup("pre-group-delete") else { throw GroupServiceError.backupFailed }
         let backend = try backend()
-        let older = olderFolders(groupId)
+        let older = olderFolders(groupId) + FamilyDriveParts.places(groupId: groupId, db: db)
         try backend.trashFolder(folder)
         for folder in older { try? backend.trashFolder(folder) }
         relay.deleteGroup(groupId)
@@ -389,7 +389,7 @@ final class GroupDriveService {
         let target = exit.target
         let held = GroupLocalStore.zone(groupId: exit.groupId, account: account, db: db) != nil
         if exit.deletes {
-            let older = olderFolders(exit.groupId)
+            let older = olderFolders(exit.groupId) + FamilyDriveParts.places(groupId: exit.groupId, db: db)
             if let folder = target.driveFolderId { try backend.trashFolder(folder) }
             for folder in older { try? backend.trashFolder(folder) }
             relay.deleteGroup(exit.groupId)

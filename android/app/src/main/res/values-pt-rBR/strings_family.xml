@@ -33,7 +33,7 @@
     <string name="family_alerts_changes">Mudanças nos limites</string>
     <string name="family_alerts_changes_detail">Quando você dá, muda ou remove um limite.</string>
     <string name="family_alerts_limit">Limite da pessoa</string>
-    <string name="family_alerts_limit_detail">Quando 80% foi usado e quando acaba.</string>
+    <string name="family_alerts_limit_detail" formatted="false">Quando 80% foi usado e quando acaba.</string>
     <string name="family_alerts_none">Com estas escolhas, não há nada para avisar %1$s.</string>
     <string name="family_alerts_note">Só sobre o que a pessoa pode ver. Ela também pode desligar os alertas no próprio celular.</string>
     <string name="family_alerts_on">%1$s recebe alertas</string>

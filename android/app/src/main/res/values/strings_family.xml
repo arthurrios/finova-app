@@ -33,7 +33,7 @@
     <string name="family_alerts_changes">Changes to their limits</string>
     <string name="family_alerts_changes_detail">When you give, change or remove one.</string>
     <string name="family_alerts_limit">Their limit</string>
-    <string name="family_alerts_limit_detail">When 80% is used, and when it runs out.</string>
+    <string name="family_alerts_limit_detail" formatted="false">When 80% is used, and when it runs out.</string>
     <string name="family_alerts_none">Nothing to alert %1$s about with these choices.</string>
     <string name="family_alerts_note">Only about what they can see. They can also turn alerts off on their own phone.</string>
     <string name="family_alerts_on">%1$s gets alerts</string>

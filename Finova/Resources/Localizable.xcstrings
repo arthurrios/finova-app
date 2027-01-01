@@ -432,13 +432,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Someone joined this group through Google Drive. They need the copy there, and what they see cannot be limited. Remove them from the group first."
+            "value": "Someone joined this group through Google Drive. They need the copy there. Remove them from the group first."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alguém entrou neste grupo pelo Google Drive. Essa pessoa precisa da cópia lá, e não dá para limitar o que ela vê. Remova a pessoa do grupo primeiro."
+            "value": "Alguém entrou neste grupo pelo Google Drive. Essa pessoa precisa da cópia lá. Remova a pessoa do grupo primeiro."
           }
         }
       }

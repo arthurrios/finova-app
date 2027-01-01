@@ -30,14 +30,19 @@ final class FamilyPartInbox: SyncCloud {
     private let access: FamilyAccess?
     private let store: SyncLocalStore
     private let db: DBHelper
+    /// Google Drive: the owner's file says what the part holds, so only the person's own row is noted
+    /// (what they share, `FamilyMoneyService.sharedWithMe`).
+    private let notesOnlyMember: Bool
 
-    init(inner: SyncCloud, zone: String, memberRowId: String, access: FamilyAccess?, store: SyncLocalStore, db: DBHelper) {
+    init(inner: SyncCloud, zone: String, memberRowId: String, access: FamilyAccess?, store: SyncLocalStore, db: DBHelper,
+         notesOnlyMember: Bool = false) {
         self.inner = inner
         self.zone = zone
         self.memberRowId = memberRowId
         self.access = access
         self.store = store
         self.db = db
+        self.notesOnlyMember = notesOnlyMember
     }
 
     func accountMarker() throws -> String? { nil }
@@ -47,7 +52,8 @@ final class FamilyPartInbox: SyncCloud {
     func pull(after token: String?, limit: Int) throws -> SyncPullPage {
         let page = try inner.pull(after: token, limit: limit)
         // Before the pull position is saved: an app that stops here reads the same page again.
-        try FamilyPartMirror.note(page.changes, removed: page.removed, zone: zone, db: db)
+        let noted = notesOnlyMember ? page.changes.filter { $0.table == GroupWire.membersTable && $0.id == memberRowId } : page.changes
+        try FamilyPartMirror.note(noted, removed: page.removed, zone: zone, db: db)
         let mine = page.changes.compactMap { change in
             FamilyParts.inbound(change, memberRowId: memberRowId,
                                 local: store.row(SyncRowKey(table: change.table, id: change.id)), access: access)
@@ -112,7 +118,7 @@ final class FamilyPartService {
     /// Every part's changes, into the group on this phone. The group's run then sends them on.
     func collect(groupId: String, account: String) -> [GroupRunChanges] {
         FamilyGroupStore.members(groupId: groupId, db: db)
-            .filter { $0.uid != account && !$0.isRemoved && ($0.isLimited || usesPart($0, groupId)) }
+            .filter { $0.uid != account && !$0.isOnDrive && !$0.isRemoved && ($0.isLimited || usesPart($0, groupId)) }
             .compactMap { member in
                 do { return try collect(member, groupId: groupId, account: account) } catch {
                     logWarning("[Family] \(groupId.prefix(8)) part of \(member.uid.prefix(6)) not read: \(error)")
@@ -170,7 +176,8 @@ final class FamilyPartService {
     func fill(_ main: GroupZoneTarget, account: String, hasNews: Bool, today: Date = Date()) -> Bool {
         let groupId = main.groupId
         let day = String(Int(Calendar.current.startOfDay(for: today).timeIntervalSince1970))
-        let members = FamilyGroupStore.members(groupId: groupId, db: db).filter { $0.uid != account }
+        // People who came in through Google Drive have their part there (`FamilyDriveParts`).
+        let members = FamilyGroupStore.members(groupId: groupId, db: db).filter { $0.uid != account && !$0.isOnDrive }
         guard members.contains(where: { $0.isLimited || $0.place != nil }) else { return false }
         guard hasNews || FamilyGroupStore.filledDay(groupId: groupId, db: db) != day else { return false }
         FamilyGroupStore.setFilledDay(nil, groupId: groupId, db: db)
@@ -198,7 +205,7 @@ final class FamilyPartService {
         }
         // A phone that did not take its new place yet: look again in the next run.
         let waits = FamilyGroupStore.members(groupId: groupId, db: db).contains { member in
-            guard member.uid != account, !member.isRemoved, member.cloudId != nil else { return false }
+            guard member.uid != account, !member.isOnDrive, !member.isRemoved, member.cloudId != nil else { return false }
             return member.isLimited != FamilyGroupStore.isClosed(uid: member.uid, groupId: groupId, db: db)
         }
         if isDone, !waits { FamilyGroupStore.setFilledDay(day, groupId: groupId, db: db) }
@@ -350,11 +357,16 @@ final class FamilyPartService {
         FamilyPartMirror.forget(zone: target.zoneID.zoneName, db: db)
         FamilyGroupStore.setClosed(false, uid: member.uid, groupId: groupId, db: db)
         FamilyGroupStore.setBack(nil, uid: member.uid, groupId: groupId, db: db)
-        let suffix = "\(target.place.rawValue)\(target.storeVariant)\(SyncSpace.group(groupId).stateSuffix):\(account)"
+        Self.forgetReading(target, account: account, db: db)
+        logInfo("[Family] \(groupId.prefix(8)) part of \(member.uid.prefix(6)) deleted")
+    }
+
+    /// This phone never read the part: its marks go.
+    static func forgetReading(_ target: GroupZoneTarget, account: String, db: DBHelper) {
+        let suffix = "\(target.place.rawValue)\(target.storeVariant)\(SyncSpace.group(target.groupId).stateSuffix):\(account)"
         for name in ["pull_token", "first_pull_done"] { db.runStatement("DELETE FROM SyncState WHERE key = ?;", ["sync_\(name)@\(suffix)"]) }
         db.runStatement("DELETE FROM SyncSent WHERE place = ?;",
-                        [SyncSpace.group(groupId).sentTag(target.place) + target.storeVariant])
-        logInfo("[Family] \(groupId.prefix(8)) part of \(member.uid.prefix(6)) deleted")
+                        [SyncSpace.group(target.groupId).sentTag(target.place) + target.storeVariant])
     }
 
     // MARK: - A person's phone

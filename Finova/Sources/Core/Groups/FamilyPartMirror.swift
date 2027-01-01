@@ -69,6 +69,7 @@ enum FamilyPartMirror {
         let prefix = "\(FamilyParts.zonePrefix)\(groupId)-"
         db.runStatement("DELETE FROM FamilyPartRows WHERE substr(zone, 1, ?) = ?;", [prefix.count, prefix])
         db.runStatement("DELETE FROM SyncState WHERE key = ?;", [FamilyGroupStore.filledPrefix + groupId])
+        FamilyDriveParts.forgetAll(groupId: groupId, db: db)
         let closed = "\(FamilyGroupStore.closedPrefix)\(groupId):"
         db.runStatement("DELETE FROM SyncState WHERE substr(key, 1, ?) = ?;", [closed.count, closed])
         let back = "\(FamilyGroupStore.backPrefix)\(groupId):"
@@ -86,6 +87,8 @@ enum FamilyGroupStore {
         let place: FamilyPlace?
         let isRemoved: Bool
         var isLimited: Bool { access.map { !$0.seesEverything } ?? false }
+        /// Came in through Google Drive (`GroupDriveCopy.isOnDrive`).
+        var isOnDrive: Bool { GroupDriveCopy.isGoogle(cloudId) }
     }
 
     static func members(groupId: String, db: DBHelper) -> [Member] {

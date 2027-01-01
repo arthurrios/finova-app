@@ -540,7 +540,7 @@ Google project, for the owner and for a person who chose them on their phone.
 
 Someone who may not see the whole group never gets the group's own files. The owner's phone makes a Drive
 folder just for them and copies there only what they may see. Made-up sample with the expected result:
-`docs/samples/group-part-in-drive.json`. Android code: `FamilyDriveParts.kt`.
+`docs/samples/group-part-in-drive.json`. Code: `FamilyDriveParts.kt`, and `FamilyDriveParts.swift` (the owner's side).
 
 **1. The place.** Like a group (slots, entries, encryption, all of "A group on the website"), except:
 
