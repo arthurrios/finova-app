@@ -254,6 +254,49 @@ final class BackupServiceTests: XCTestCase {
         XCTAssertEqual(titles(in: live).count, 3)
     }
 
+    // MARK: - Delete
+
+    func testDeleteRemovesTheBackupAndItsBalanceFileOnly() throws {
+        try makeDatabase(at: live, live: 2)
+        let old = try XCTUnwrap(service.createBackup(snapshot: { _ in
+            try? self.makeDatabase(at: self.backupURL(tag: "manual", at: 100), live: 1)
+        }))
+        let kept = try XCTUnwrap(service.createBackup(snapshot: { _ in
+            try? self.makeDatabase(at: self.backupURL(tag: "manual", at: 200), live: 3)
+        }))
+
+        try service.delete(old)
+
+        XCTAssertEqual(service.list(), [kept])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: BackupService.sidecarURL(for: old.url).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: BackupService.sidecarURL(for: kept.url).path))
+        XCTAssertEqual(titles(in: live).count, 2, "the live data is never touched")
+    }
+
+    func testDeleteRefusesTheBackupWaitingToBeRestored() throws {
+        let chosen = try XCTUnwrap(service.createBackup(snapshot: { _ in
+            try? self.makeDatabase(at: self.backupURL(tag: "manual", at: 100), live: 1)
+        }))
+        try service.stageRestore(chosen)
+        XCTAssertThrowsError(try service.delete(chosen)) {
+            XCTAssertEqual($0 as? BackupError, .waitingToRestore)
+        }
+        XCTAssertEqual(service.list(), [chosen])
+
+        service.cancelPendingRestore()
+        try service.delete(chosen)
+        XCTAssertTrue(service.list().isEmpty)
+    }
+
+    func testDeleteNeverTouchesAFileOutsideTheBackups() throws {
+        try makeDatabase(at: live, live: 2)
+        let notABackup = BackupInfo(url: live, tag: "manual", date: Date(), transactionCount: 2, sizeBytes: 1)
+        XCTAssertThrowsError(try service.delete(notABackup)) {
+            XCTAssertEqual($0 as? BackupError, .deleteFailed)
+        }
+        XCTAssertEqual(titles(in: live).count, 2)
+    }
+
     // MARK: - Labels
 
     func testReasonLabelsCoverKnownTags() {
@@ -261,5 +304,6 @@ final class BackupServiceTests: XCTestCase {
         XCTAssertEqual(BackupsViewController.reasonLabel(for: "pre-restore"), "backups.reason.preRestore".localized)
         XCTAssertEqual(BackupsViewController.reasonLabel(for: "pre-import"), "backups.reason.preImport".localized)
         XCTAssertEqual(BackupsViewController.reasonLabel(for: "pre-budgets-v2"), "backups.reason.preUpdate".localized)
+        XCTAssertEqual(BackupsViewController.reasonLabel(for: "pre-group-leave"), "backups.reason.preGroup".localized)
     }
 }

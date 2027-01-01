@@ -3,7 +3,7 @@
 //  Finova
 //
 //  Settings → Backups (docs/cloud-sync-plan.md section 4): make a backup, see every backup on the
-//  phone, restore one, share one to Files, or import a backup file.
+//  phone, restore one, share one to Files, delete the ones no longer needed, or import a backup file.
 //
 
 import UIKit
@@ -13,6 +13,27 @@ final class BackupsViewController: UITableViewController {
 
     private let service: BackupService
     private var backups: [BackupInfo] = []
+    /// The backup a staged restore will use. It can not be deleted until that restore is cancelled.
+    private var pendingName: String?
+    /// True while the user picks several backups to delete.
+    private var isSelecting = false
+
+    private lazy var importItem = UIBarButtonItem(
+        title: "backups.action.import".localized, primaryAction: UIAction { [weak self] _ in self?.importTapped() })
+    private lazy var selectItem = UIBarButtonItem(
+        title: "backups.action.select".localized, primaryAction: UIAction { [weak self] _ in self?.setSelecting(true) })
+    private lazy var cancelItem = UIBarButtonItem(
+        title: "common.cancel".localized, primaryAction: UIAction { [weak self] _ in self?.setSelecting(false) })
+    private lazy var closeItem = UIBarButtonItem(
+        systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+    private lazy var selectAllItem = UIBarButtonItem(
+        title: "earlyPayment.selectAll".localized, primaryAction: UIAction { [weak self] _ in self?.selectAllTapped() })
+    private lazy var deleteItem: UIBarButtonItem = {
+        let item = UIBarButtonItem(
+            title: nil, primaryAction: UIAction { [weak self] _ in self?.deleteSelectedTapped() })
+        item.tintColor = Colors.mainRed
+        return item
+    }()
 
     private enum Section: Int, CaseIterable { case actions, pending, list }
 
@@ -39,17 +60,62 @@ final class BackupsViewController: UITableViewController {
         title = "backups.title".localized
         tableView.backgroundColor = Colors.gray100
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "action")
-        navigationItem.leftBarButtonItem = UIBarButtonItem(
-            systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        let importItem = UIBarButtonItem(
-            title: "backups.action.import".localized, primaryAction: UIAction { [weak self] _ in self?.importTapped() })
-        navigationItem.rightBarButtonItem = importItem
+        tableView.allowsMultipleSelectionDuringEditing = true
+        toolbarItems = [.flexibleSpace(), deleteItem, .flexibleSpace()]
         reload()
     }
 
     private func reload() {
         backups = service.list()
+        pendingName = service.pendingRestoreBackupName
         tableView.reloadData()
+        updateBars()
+    }
+
+    private func canDelete(_ backup: BackupInfo) -> Bool { backup.url.lastPathComponent != pendingName }
+
+    // MARK: - Selecting several
+
+    private func setSelecting(_ selecting: Bool) {
+        isSelecting = selecting
+        // A row left open by a swipe also counts as editing; close it first.
+        if tableView.isEditing { tableView.setEditing(false, animated: false) }
+        tableView.setEditing(selecting, animated: true)
+        navigationController?.setToolbarHidden(!selecting, animated: true)
+        updateBars()
+    }
+
+    private var selectedBackups: [BackupInfo] {
+        (tableView.indexPathsForSelectedRows ?? [])
+            .filter { Section(rawValue: $0.section) == .list }
+            .compactMap { backups[safe: $0.row] }
+    }
+
+    private func updateBars() {
+        navigationItem.leftBarButtonItem = isSelecting ? selectAllItem : closeItem
+        if isSelecting {
+            navigationItem.rightBarButtonItems = [cancelItem]
+        } else {
+            navigationItem.rightBarButtonItems = backups.contains(where: canDelete) ? [importItem, selectItem] : [importItem]
+        }
+        let count = selectedBackups.count
+        deleteItem.title = count == 0
+            ? "common.delete".localized : String(format: "backups.delete.selected".localized, count)
+        deleteItem.isEnabled = count > 0
+    }
+
+    private func selectAllTapped() {
+        for (row, backup) in backups.enumerated() where canDelete(backup) {
+            tableView.selectRow(
+                at: IndexPath(row: row, section: Section.list.rawValue), animated: false, scrollPosition: .none)
+        }
+        updateBars()
+    }
+
+    private func deleteSelectedTapped() {
+        let chosen = selectedBackups
+        guard !chosen.isEmpty else { return }
+        confirmDelete(chosen)
     }
 
     // MARK: - Table
@@ -115,7 +181,37 @@ final class BackupsViewController: UITableViewController {
         }
     }
 
+    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool {
+        guard Section(rawValue: indexPath.section) == .list, let backup = backups[safe: indexPath.row] else { return false }
+        return canDelete(backup)
+    }
+
+    override func tableView(
+        _ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
+    ) -> UISwipeActionsConfiguration? {
+        guard Section(rawValue: indexPath.section) == .list,
+              let backup = backups[safe: indexPath.row], canDelete(backup) else { return nil }
+        let delete = UIContextualAction(style: .destructive, title: "common.delete".localized) { [weak self] _, _, done in
+            self?.confirmDelete([backup])
+            done(false)   // the row goes only after the user confirms
+        }
+        let configuration = UISwipeActionsConfiguration(actions: [delete])
+        configuration.performsFirstActionWithFullSwipe = false
+        return configuration
+    }
+
+    /// While picking backups to delete, only the backups themselves can be tapped.
+    override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        guard isSelecting else { return indexPath }
+        return self.tableView(tableView, canEditRowAt: indexPath) ? indexPath : nil
+    }
+
+    override func tableView(_ tableView: UITableView, didDeselectRowAt indexPath: IndexPath) {
+        if isSelecting { updateBars() }
+    }
+
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        if isSelecting { return updateBars() }
         tableView.deselectRow(at: indexPath, animated: true)
         switch Section(rawValue: indexPath.section) {
         case .actions: backupNowTapped()
@@ -150,10 +246,34 @@ final class BackupsViewController: UITableViewController {
         sheet.addAction(UIAlertAction(title: "backups.action.share".localized, style: .default) { [weak self] _ in
             self?.share(backup, from: cell)
         })
+        if canDelete(backup) {
+            sheet.addAction(UIAlertAction(title: "common.delete".localized, style: .destructive) { [weak self] _ in
+                self?.confirmDelete([backup])
+            })
+        }
         sheet.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
         sheet.popoverPresentationController?.sourceView = cell
         sheet.popoverPresentationController?.sourceRect = cell.bounds
         present(sheet, animated: true)
+    }
+
+    private func confirmDelete(_ chosen: [BackupInfo]) {
+        let title = chosen.count == 1
+            ? "backups.delete.title.one".localized
+            : String(format: "backups.delete.title.many".localized, chosen.count)
+        let alert = UIAlertController(title: title, message: Self.deleteMessage(for: chosen), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "common.cancel".localized, style: .cancel))
+        alert.addAction(UIAlertAction(title: "common.delete".localized, style: .destructive) { [weak self] _ in
+            self?.delete(chosen)
+        })
+        present(alert, animated: true)
+    }
+
+    private func delete(_ chosen: [BackupInfo]) {
+        let failed = chosen.filter { (try? service.delete($0)) == nil }
+        setSelecting(false)
+        reload()
+        if !failed.isEmpty { showAlert(title: "backups.delete.failed".localized, message: nil) }
     }
 
     private func confirmRestore(_ backup: BackupInfo) {
@@ -208,10 +328,24 @@ final class BackupsViewController: UITableViewController {
         case "pre-restore": return "backups.reason.preRestore".localized
         case "imported": return "backups.reason.imported".localized
         case "pre-import": return "backups.reason.preImport".localized
+        case let tag where tag.hasPrefix("pre-group-"): return "backups.reason.preGroup".localized
         case "pre-manual-repair", "pre-consolidate", "pre-installment-parent-repair":
             return "backups.reason.preRepair".localized
         default: return "backups.reason.preUpdate".localized
         }
+    }
+
+    /// Says which backup goes (when it is one), that it is final, and when some were made by the app.
+    static func deleteMessage(for chosen: [BackupInfo]) -> String {
+        var lines: [String] = []
+        if chosen.count == 1, let only = chosen.first {
+            lines.append("\(reasonLabel(for: only.tag)) · \(detailLine(for: only))")
+        }
+        if chosen.contains(where: { $0.tag != "manual" && $0.tag != "imported" }) {
+            lines.append("backups.delete.automatic".localized)
+        }
+        lines.append("backups.delete.message".localized)
+        return lines.joined(separator: "\n\n")
     }
 
     static func detailLine(for backup: BackupInfo) -> String {

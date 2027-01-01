@@ -33265,6 +33265,168 @@
         }
       }
     },
+    "backups.action.select": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selecionar"
+          }
+        }
+      }
+    },
+    "backups.delete.automatic": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app made an automatic backup before a big change. Without it, you can't go back to how your data was then."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O app fez um backup automático antes de uma mudança grande. Sem ele, não dá para voltar a como seus dados estavam."
+          }
+        }
+      }
+    },
+    "backups.delete.failed": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some backups could not be deleted."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível excluir alguns backups."
+          }
+        }
+      }
+    },
+    "backups.delete.message": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This can't be undone. Your current data doesn't change."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isso não pode ser desfeito. Seus dados atuais não mudam."
+          }
+        }
+      }
+    },
+    "backups.delete.selected": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete (%d)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir (%d)"
+          }
+        }
+      }
+    },
+    "backups.delete.title.many": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %d backups?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir %d backups?"
+          }
+        }
+      }
+    },
+    "backups.delete.title.one": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this backup?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir este backup?"
+          }
+        }
+      }
+    },
+    "backups.reason.preGroup": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Before a group change"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes de uma mudança no grupo"
+          }
+        }
+      }
+    },
+    "common.delete": {
+      "comment": "Backups: delete",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir"
+          }
+        }
+      }
+    },
     "backups.action.import": {
       "comment": "Backups (cloud sync plan step 2)",
       "extractionState": "manual",

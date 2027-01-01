@@ -35,6 +35,9 @@ enum BackupError: Error, Equatable {
     case madeByNewerApp
     case copyFailed
     case snapshotFailed
+    /// The backup is waiting to be restored on the next launch, so it can not be deleted.
+    case waitingToRestore
+    case deleteFailed
 }
 
 final class BackupService {
@@ -149,6 +152,26 @@ final class BackupService {
         }
     }
 
+    // MARK: - Delete
+
+    /// Deletes one backup and the balance values saved next to it. Only files in the backups folder
+    /// can go, and never the one a staged restore is about to use.
+    func delete(_ backup: BackupInfo) throws {
+        let name = backup.url.lastPathComponent
+        guard Self.parse(backup.url) != nil else { throw BackupError.deleteFailed }
+        guard name != pendingRestoreBackupName else { throw BackupError.waitingToRestore }
+        let file = backupsDirectory.appendingPathComponent(name)
+        // The database first: if that fails, the backup must keep its balance values.
+        if fileManager.fileExists(atPath: file.path) {
+            do { try fileManager.removeItem(at: file) } catch { throw BackupError.deleteFailed }
+        }
+        let leftovers = [Self.sidecarURL(for: file)]
+            + ["-wal", "-shm"].map { URL(fileURLWithPath: file.path + $0) }
+        for url in leftovers where fileManager.fileExists(atPath: url.path) {
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
     // MARK: - Restore (staged)
 
     /// Marks `backup` to be restored on the next launch. Nothing changes until then.
@@ -162,6 +185,13 @@ final class BackupService {
 
     var hasPendingRestore: Bool {
         fileManager.fileExists(atPath: backupsDirectory.appendingPathComponent(Self.pendingRestoreFileName).path)
+    }
+
+    /// The file name of the backup a staged restore will use, or nil when none is waiting.
+    var pendingRestoreBackupName: String? {
+        let marker = backupsDirectory.appendingPathComponent(Self.pendingRestoreFileName)
+        guard let data = try? Data(contentsOf: marker) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: String])?["file"]
     }
 
     func cancelPendingRestore() {
