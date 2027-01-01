@@ -87,6 +87,11 @@
     <string name="transactions_search_placeholder">Search transactions...</string>
     <string name="transactions_filter">Filter</string>
     <string name="transactions_empty_state_description">You have not yet recorded expenses or income this month</string>
+    <string name="search_part_next">Coming up</string>
+    <string name="search_part_done">Until today</string>
+    <string name="search_total">Total until today</string>
+    <string name="search_nothing_found">Nothing found in any month.</string>
+    <string name="search_statement_due">Due %1$s</string>
     <string name="credit_card_statement_title">%1$s Statement</string>
     <string name="credit_card_statement_subtitle">%1$d transactions · Tap to view</string>
     <string name="credit_card_statement_subtitle_singular">%1$d transaction · Tap to view</string>

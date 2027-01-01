@@ -54,13 +54,8 @@ data class TransactionFilters(
     }
 }
 
-/** The rows a month shows for a search text and a set of filters. */
-fun List<TransactionRowUi>.filtered(query: String, filters: TransactionFilters): List<TransactionRowUi> {
-    val needle = TransactionFilters.normalizeForSearch(query.trim())
-    return filter { row ->
-        (needle.isEmpty() || TransactionFilters.normalizeForSearch(row.title).contains(needle)) && filters.matches(row)
-    }
-}
+/** The rows a month shows for a set of filters. */
+fun List<TransactionRowUi>.filtered(filters: TransactionFilters): List<TransactionRowUi> = filter(filters::matches)
 
 /** What the month card shows while filtering: income adds, expenses subtract. */
 fun List<TransactionRowUi>.filteredTotal(): Long = sumOf { if (it.isMove) 0 else if (it.isIncome) it.amount else -it.amount }

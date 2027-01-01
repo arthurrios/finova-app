@@ -122,20 +122,28 @@ private val MainNames = object {
 
 /** "From Nubank", "To Main". */
 @Composable
-internal fun transferTitle(isIn: Boolean, other: Wallet?): String {
-    val name = other?.name ?: mainAccountNameOrNull()
-        ?: return stringResource(if (isIn) R.string.wallet_entry_from_main else R.string.wallet_entry_to_main)
-    return stringResource(if (isIn) R.string.wallet_leg_from else R.string.wallet_leg_to, name)
-}
+internal fun transferTitle(isIn: Boolean, other: Wallet?): String =
+    transferTitle(LocalContext.current, isIn, other?.name ?: mainAccountNameOrNull())
+
+/** [name]: the account on the other side. Null: the main one, without a name of its own. */
+private fun transferTitle(context: android.content.Context, isIn: Boolean, name: String?): String =
+    if (name == null) context.getString(if (isIn) R.string.wallet_entry_from_main else R.string.wallet_entry_to_main)
+    else context.getString(if (isIn) R.string.wallet_leg_from else R.string.wallet_leg_to, name)
+
+private val WalletEntry.isTransferLeg: Boolean get() = kind == WalletEntryKind.TransferIn || kind == WalletEntryKind.TransferOut
 
 /** [other]: the wallet on the other side of a transfer. Null: the main account. */
 @Composable
-fun walletEntryTitle(entry: WalletEntry, other: Wallet? = null): String = when (entry.kind) {
-    WalletEntryKind.TransferIn, WalletEntryKind.TransferOut -> transferTitle(entry.kind == WalletEntryKind.TransferIn, other)
-    WalletEntryKind.Adjustment -> stringResource(R.string.wallet_entry_adjustment)
+fun walletEntryTitle(entry: WalletEntry, other: Wallet? = null): String =
+    walletEntryTitle(LocalContext.current, entry, other, if (entry.isTransferLeg && other == null) mainAccountNameOrNull() else null)
+
+/** [mainName]: the name the person gave the main account, if any. */
+fun walletEntryTitle(context: android.content.Context, entry: WalletEntry, other: Wallet?, mainName: String?): String = when (entry.kind) {
+    WalletEntryKind.TransferIn, WalletEntryKind.TransferOut -> transferTitle(context, entry.kind == WalletEntryKind.TransferIn, other?.name ?: mainName)
+    WalletEntryKind.Adjustment -> context.getString(R.string.wallet_entry_adjustment)
     else -> entry.title?.takeIf { it.isNotBlank() }
-        ?.let { if (entry.card?.kind == com.arthurrios.finova.domain.wallet.CardEntry.Kind.Statement) stringResource(R.string.credit_card_statement_title, it) else it }
-        ?: WalletText.category(entry.category, entry.kind == WalletEntryKind.Income).displayName()
+        ?.let { if (entry.card?.kind == com.arthurrios.finova.domain.wallet.CardEntry.Kind.Statement) context.getString(R.string.credit_card_statement_title, it) else it }
+        ?: WalletText.category(entry.category, entry.kind == WalletEntryKind.Income).displayName(context)
 }
 
 /** A white card with the iOS corner radius (WalletViews.card). */

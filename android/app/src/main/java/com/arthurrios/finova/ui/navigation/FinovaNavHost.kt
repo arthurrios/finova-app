@@ -493,11 +493,12 @@ fun FinovaNavHost(
                         onManage = { selectTab(FinovaTab.Wallets) },
                     )
                 },
+                account = activeWallet,
                 walletPage = walletUuid?.let { uuid ->
                     { month, budgetSide, onFlip, main ->
                         if (com.arthurrios.finova.domain.wallet.PlanKey.isTotal(uuid)) com.arthurrios.finova.ui.wallets.AllWalletsPage(
                             view = uuid.takeIf { com.arthurrios.finova.domain.wallet.PlanKey.viewUuid(it) != null },
-                            viewModel = wallets, month = month, hidden = state.valuesHidden,
+                            viewModel = wallets, month = month, search = main.search, hidden = state.valuesHidden,
                             showsChart = state.showsDailyChart, onToggleChart = viewModel::onToggleDailyChart,
                             onToggleValues = viewModel::onToggleValues, showingBudget = budgetSide, onFlip = onFlip, tagBook = state.tagBook,
                             actions = com.arthurrios.finova.ui.wallets.AllWalletsActions(
@@ -521,6 +522,7 @@ fun FinovaNavHost(
                             viewModel = wallets,
                             walletUuid = uuid,
                             month = month,
+                            search = main.search,
                             showingBudget = budgetSide,
                             onFlip = onFlip,
                             tagBook = state.tagBook,

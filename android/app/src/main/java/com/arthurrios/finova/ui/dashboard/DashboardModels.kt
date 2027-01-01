@@ -26,6 +26,8 @@ data class DashboardUiState(
     /** The month card shows the daily balance chart instead of the day slider. Off by default. */
     val showsDailyChart: Boolean = false,
     val months: List<MonthPageUi> = emptyList(),
+    /** Every month's rows, the ones past [months] too: what a search looks in. */
+    val everyRow: List<TransactionRowUi> = emptyList(),
     val selectedMonth: Int = 0,
     val isLoading: Boolean = true,
     /** The cards the add sheet offers. */
@@ -116,6 +118,8 @@ data class TransactionRowUi(
     val currencyCode: String? = null,
     /** Money moved between two of the person's accounts: neither income nor expense, and it adds 0. */
     val isMove: Boolean = false,
+    /** The same for every row of one repeat or installment plan, and for every statement of one card. */
+    val series: String = "row:$id",
 )
 
 /** How a stored (or statement) row shows in a list. Shared by the dashboard and statement details. */
@@ -143,4 +147,5 @@ fun Transaction.toRowUi() = TransactionRowUi(
     familyTransfer = familyTransfer,
     foreign = foreign.takeUnless { isCreditCardStatement },
     oneDay = com.arthurrios.finova.domain.series.RepeatSeries.oneDay(this),
+    series = if (isCreditCardStatement && creditCardId != null) "card:$creditCardId" else "row:${parentTransactionId ?: id}",
 )

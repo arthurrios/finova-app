@@ -98,7 +98,10 @@ class DashboardViewModel(
         // (iOS rule). The balance above still reads every stored row.
         val splitSent = wallets?.splitTotals().orEmpty()
         val shown = wallets?.let { com.arthurrios.finova.domain.wallet.SplitRows.listed(rows, it.splitLegTransactionIds(), splitSent) } ?: rows
-        val listed = com.arthurrios.finova.domain.ledger.MonthList.listed(shown).groupBy { YearMonth.from(it.date) }
+        val listed = com.arthurrios.finova.domain.ledger.MonthList.listed(shown)
+            .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
+            .map { tx -> tx.toRowUi().let { if (tx.id in splitSent) it.copy(isSplit = true) else it } }
+        val byMonth = listed.groupBy { YearMonth.from(it.date) }
         // One table for every open month, the one the budget history reads.
         val commitments = Allocations.balanceCommitments(allocations, stored, statements, Allocations.statementsDue(rows), thisMonth, months.last())
         DashboardUiState(
@@ -126,11 +129,10 @@ class DashboardViewModel(
                     commitment = commitments[summary.month],
                     unplanned = if (summary.month < thisMonth) emptyList()
                     else com.arthurrios.finova.domain.allocation.AllocationDrafts.missing(allocations, stored, summary.month, today()),
-                    transactions = listed[summary.month].orEmpty()
-                        .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
-                        .map { tx -> tx.toRowUi().let { if (tx.id in splitSent) it.copy(isSplit = true) else it } },
+                    transactions = byMonth[summary.month].orEmpty(),
                 ).let { page -> if (part == null) page else page.limited(part.view(page.month), part.card(page.month)) }
             },
+            everyRow = listed,
             selectedMonth = selected,
             isLoading = false,
             cards = cards,

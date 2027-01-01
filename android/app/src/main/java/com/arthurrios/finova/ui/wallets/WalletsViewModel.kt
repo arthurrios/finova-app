@@ -90,6 +90,12 @@ data class AllDashboardPage(
     val histories: Map<com.arthurrios.finova.domain.model.TransactionCategory, com.arthurrios.finova.domain.allocation.CategorySpendHistory>,
 )
 
+/** Every month's rows of a wallet, for a search. [entries] maps each row id to its entry. */
+class WalletEveryRow(val rows: List<com.arthurrios.finova.ui.dashboard.TransactionRowUi>, val entries: Map<Long, WalletEntry>)
+
+/** Every month's rows of "All wallets", for a search. */
+class AllEveryRow(val rows: List<com.arthurrios.finova.ui.dashboard.TransactionRowUi>, val byId: Map<Long, AllWallets.Row>)
+
 /** How the form calls a part: a wallet's [name], the wallets of [sharedCurrency] together, or (both null) the main account. */
 data class PartName(val name: String?, val sharedCurrency: String?)
 
@@ -335,8 +341,7 @@ class WalletsViewModel(
         val day = today()
         val current = YearMonth.from(day)
         val monthEntries = service.listEntries(walletUuid).filter { it.monthAnchor == month }
-        // A card's row keeps the ledger's id: it opens and is deleted there.
-        val ids = monthEntries.mapIndexed { i, e -> (e.card?.transaction?.id ?: (WALLET_ROW_ID_BASE - i)) to e }.toMap()
+        val ids = rowIds(monthEntries)
         val rows = ids.map { (id, e) -> rowOf(id, e) }
         val daily = (1..month.lengthOfMonth()).map { service.balance(walletUuid, month.atDay(it)) }
         val key = service.plans().viewKey(wallet, month)
@@ -362,6 +367,22 @@ class WalletsViewModel(
             deferredCardSpending = service.cards().deferred(listOf(walletUuid), month),
         )
         return WalletDashboardPage(wallet, key, page, daily, ids, service.otherWallets(), history.spendHistories(month, day))
+    }
+
+    /** A card's row keeps the ledger's id: it opens and is deleted there. */
+    private fun rowIds(entries: List<WalletEntry>): Map<Long, WalletEntry> =
+        entries.mapIndexed { i, e -> (e.card?.transaction?.id ?: (WALLET_ROW_ID_BASE - i)) to e }.toMap()
+
+    suspend fun everyRow(walletUuid: String): WalletEveryRow {
+        val ids = rowIds(service.listEntries(walletUuid))
+        return WalletEveryRow(ids.map { (id, e) -> rowOf(id, e) }, ids)
+    }
+
+    /** [view]: one of the person's own views. Null: "All wallets". */
+    suspend fun allEveryRow(view: String? = null): AllEveryRow {
+        val all = allWallets(view)
+        val byId = linkedMapOf<Long, AllWallets.Row>()
+        return AllEveryRow(rowsOf(all.rows(null, mainMonths.rows(null), mainMonths::exists), byId), byId)
     }
 
     /** A wallet entry as a list row. */
@@ -395,6 +416,7 @@ class WalletsViewModel(
             // A part of a split income carries the split mark (iOS WalletScreens: isSplit: splitRow != nil).
             isSplit = splitRow != null,
             addedByUid = e.createdByUid,
+            series = "entry:" + (series?.uuid ?: e.uuid),
         )
     }
 
@@ -456,23 +478,10 @@ class WalletsViewModel(
 
     fun mainMonth(month: YearMonth): AllWallets.MainMonth = mainMonths.month(month)
 
-    suspend fun allPage(month: YearMonth, view: String? = null): AllDashboardPage {
-        val all = allWallets(view)
-        val day = today()
-        val current = YearMonth.from(day)
-        // A past month is converted at its own close, when the phone has it.
-        if (month < current) for (code in all.plans.wallets.map { it.currency }.toSet() - service.mainCurrency) {
-            val close = RateBook.closeDay(month)
-            if (fx.cachedClose(code, close) == null) askOnce("$code|$close") { fx.close(code, close) }
-        }
-        val ledger = mainMonths
-        val figures = all.month(month, ledger::month)
-        val mainDays = ledger.dailyBalances(month)
-        val days = mainDays.mapIndexed { i, balance -> all.balance(balance, month.atDay(i + 1)) }
-        val now = if (month == current) all.balance(ledger.balance(day), day) else null
+    /** The rows as the list draws them. [rows] gets each one by its id. */
+    private suspend fun rowsOf(list: List<AllWallets.Row>, rows: MutableMap<Long, AllWallets.Row>): List<com.arthurrios.finova.ui.dashboard.TransactionRowUi> {
         val split = service.splitIncomeIds()
-        val rows = linkedMapOf<Long, AllWallets.Row>()
-        val listed = all.rows(month, ledger.rows(month), ledger::exists).mapIndexed { i, row ->
+        return list.mapIndexed { i, row ->
             when (row) {
                 is AllWallets.Row.Main -> {
                     rows[row.transaction.id] = row
@@ -494,6 +503,24 @@ class WalletsViewModel(
                 }
             }
         }
+    }
+
+    suspend fun allPage(month: YearMonth, view: String? = null): AllDashboardPage {
+        val all = allWallets(view)
+        val day = today()
+        val current = YearMonth.from(day)
+        // A past month is converted at its own close, when the phone has it.
+        if (month < current) for (code in all.plans.wallets.map { it.currency }.toSet() - service.mainCurrency) {
+            val close = RateBook.closeDay(month)
+            if (fx.cachedClose(code, close) == null) askOnce("$code|$close") { fx.close(code, close) }
+        }
+        val ledger = mainMonths
+        val figures = all.month(month, ledger::month)
+        val mainDays = ledger.dailyBalances(month)
+        val days = mainDays.mapIndexed { i, balance -> all.balance(balance, month.atDay(i + 1)) }
+        val now = if (month == current) all.balance(ledger.balance(day), day) else null
+        val rows = linkedMapOf<Long, AllWallets.Row>()
+        val listed = rowsOf(all.rows(month, ledger.rows(month), ledger::exists), rows)
         val planned = figures.lines.filter { it.allocated > 0 && it.category != null }.mapIndexed { i, line ->
             com.arthurrios.finova.domain.allocation.BudgetAllocation(-(i + 1L), month, line.category!!, line.allocated, false, null, line.used)
         }

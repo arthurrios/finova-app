@@ -97,6 +97,8 @@ fun MonthCard(
     onHistory: () -> Unit = {},
     /** Set while a search or filter is on: the card shows the shown rows' total instead. */
     filteredTotal: Long? = null,
+    /** The total is a search's: only its rows until today, in every month. */
+    isSearchTotal: Boolean = false,
     /** The daily balance chart takes the slider's place (one choice for every month, kept). */
     showsChart: Boolean = false,
     onToggleChart: () -> Unit = {},
@@ -197,7 +199,7 @@ fun MonthCard(
 
             if (filteredTotal != null && !hasHeadline) {
                 // No budget, so no balance row to borrow: the total takes the button's place.
-                FilteredLabel()
+                FilteredLabel(isSearchTotal)
                 Spacer(Modifier.height(Spacing.S3))
                 Text(
                     text = money(filteredTotal, all?.isFilterConverted),
@@ -207,7 +209,7 @@ fun MonthCard(
             } else if (hasHeadline) {
                 val balance = filteredTotal ?: if (showsBalance) balanceForDay(selectedDay) else page.family!!.card.headline
                 if (filteredTotal != null) {
-                    FilteredLabel()
+                    FilteredLabel(isSearchTotal)
                 } else {
                     Text(
                         text = if (showsBalance) stringResource(R.string.month_card_balance_on_day, localizedDayOfMonth(selectedDay)) + all?.caption.orEmpty()
@@ -327,7 +329,7 @@ data class AllWalletsCard(
 
 /** MonthBudgetCard's filtered indicator: a small magenta filter badge and "Filtered total". */
 @Composable
-private fun FilteredLabel() {
+private fun FilteredLabel(isSearch: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             contentAlignment = Alignment.Center,
@@ -341,7 +343,7 @@ private fun FilteredLabel() {
             )
         }
         Spacer(Modifier.width(Spacing.S2))
-        Text(stringResource(R.string.filter_result_label), style = FinovaType.TextSM, color = FinovaColors.OnDark.Magenta)
+        Text(stringResource(if (isSearch) R.string.search_total else R.string.filter_result_label), style = FinovaType.TextSM, color = FinovaColors.OnDark.Magenta)
     }
 }
 

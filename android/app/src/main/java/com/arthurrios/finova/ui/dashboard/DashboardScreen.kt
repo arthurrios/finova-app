@@ -67,6 +67,9 @@ import com.arthurrios.finova.ui.filter.TransactionFilterSheet
 import com.arthurrios.finova.ui.filter.TransactionFilters
 import com.arthurrios.finova.ui.filter.filtered
 import com.arthurrios.finova.ui.filter.filteredTotal
+import com.arthurrios.finova.ui.filter.HomeSearch
+import com.arthurrios.finova.ui.filter.RowPart
+import com.arthurrios.finova.ui.filter.rememberSearchResult
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaTheme
 import com.arthurrios.finova.ui.theme.Spacing
@@ -109,6 +112,8 @@ class WalletPageActions(
     val onAddToMain: () -> Unit,
     /** Opens the main account's "Adjust balance". */
     val onAdjustMain: () -> Unit,
+    /** What is typed in the page's search field. */
+    val search: HomeSearch = HomeSearch(),
 )
 
 /** Port of DashboardView / DashboardViewController layout on iOS. */
@@ -143,9 +148,15 @@ fun DashboardScreen(
     walletPage: (@Composable (YearMonth, Boolean, () -> Unit, WalletPageActions) -> Unit)? = null,
     /** The + on a wallet: an entry, or on the budget side an allocation for that month. [WalletPageActions] reaches the main account's forms. */
     onAddToWallet: ((budget: Boolean, month: YearMonth?, main: WalletPageActions) -> Unit)? = null,
+    /** The account on screen: another one starts without the search. */
+    account: String? = null,
 ) {
     val pagerState = rememberPagerState(initialPage = state.selectedMonth) { state.months.size }
     val scope = rememberCoroutineScope()
+    val search = rememberSaveable(saver = HomeSearch.Saver) { HomeSearch() }
+    val noSearch = remember { HomeSearch() }
+    var searchedAccount by rememberSaveable { mutableStateOf(account) }
+    LaunchedEffect(account) { if (searchedAccount != account) { searchedAccount = account; search.text = "" } }
     // iOS always asks before deleting; a swipe or the trash icon only opens the question.
     var pendingDelete by remember { mutableStateOf<TransactionRowUi?>(null) }
     var pendingSplitDelete by remember { mutableStateOf<Pair<TransactionRowUi, SeriesDeleteOption>?>(null) }
@@ -202,6 +213,8 @@ fun DashboardScreen(
         snapshotFlow { pagerState.settledPage }.collect { index ->
             actions.onSelectMonth(index)
             if (previous != null && previous != index) coachMarks?.post(CoachMarkEvent.DashboardMonthChanged)
+            // A search is of every month. The next month's page starts without one.
+            if (previous != null && previous != index) search.text = ""
             previous = index
             if (dayFiltered?.first != state.months.getOrNull(index)?.month) dayFiltered = null
         }
@@ -225,7 +238,8 @@ fun DashboardScreen(
             } else pendingDelete = row
         }
     }
-    val walletPageActions = WalletPageActions(
+    fun walletPageActions(search: HomeSearch) = WalletPageActions(
+        search = search,
         onDeleteMain = ::requestDelete,
         onAddToMain = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true },
         onAdjustMain = { adjustFrom = actions.currentBalanceToday() },
@@ -264,9 +278,13 @@ fun DashboardScreen(
                     onSelect = { scope.launch { pagerState.animateScrollToPage(it) } },
                     modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardMonthSelector),
                 )
-                HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).pullAnywhere()) { index ->
+                // A search's results are of every month, so a swipe does not change the month under them.
+                HorizontalPager(
+                    state = pagerState, userScrollEnabled = !search.isOn || showingBudget, modifier = Modifier.weight(1f).pullAnywhere(),
+                ) { index ->
+                    val pageSearch = if (index == pagerState.settledPage) search else noSearch
                     if (walletPage != null) {
-                        walletPage(state.months[index].month, showingBudget, { showingBudget = !showingBudget }, walletPageActions)
+                        walletPage(state.months[index].month, showingBudget, { showingBudget = !showingBudget }, walletPageActions(pageSearch))
                         return@HorizontalPager
                     }
                     MonthPage(
@@ -274,6 +292,7 @@ fun DashboardScreen(
                         state = state,
                         actions = actions,
                         filters = filtersFor(state.months[index]),
+                        search = pageSearch,
                         onOpenFilter = { filterFor = it },
                         onRequestDelete = ::requestDelete,
                         onAdjustBalance = { adjustFrom = actions.currentBalanceToday() },
@@ -296,7 +315,7 @@ fun DashboardScreen(
         }
         // On the budget face the add button adds an allocation, as on iOS.
         val onAdd = {
-            if (onAddToWallet != null) onAddToWallet(showingBudget, state.months.getOrNull(pagerState.currentPage)?.month, walletPageActions)
+            if (onAddToWallet != null) onAddToWallet(showingBudget, state.months.getOrNull(pagerState.currentPage)?.month, walletPageActions(search))
             else if (showingBudget && state.family == null) {
                 if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addBudgetLock)) addAllocationFor = state.months.getOrNull(pagerState.currentPage)?.month
             } else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true
@@ -494,6 +513,7 @@ private fun MonthPage(
     state: DashboardUiState,
     actions: DashboardActions,
     filters: TransactionFilters,
+    search: HomeSearch,
     onOpenFilter: (MonthPageUi) -> Unit,
     onRequestDelete: (TransactionRowUi) -> Unit,
     onAdjustBalance: () -> Unit,
@@ -518,12 +538,13 @@ private fun MonthPage(
         )
         return
     }
-    var query by rememberSaveable(page.month) { mutableStateOf("") }
-    val rows = remember(page.transactions, query, filters) { page.transactions.filtered(query, filters) }
+    val found = rememberSearchResult(search, state.everyRow, filters)
+    val parts = remember(found, page.transactions, filters) { found?.parts ?: listOf(RowPart(null, page.transactions.filtered(filters))) }
     val filterActive = !filters.isEmpty(page.month.lengthOfMonth())
-    // iOS swaps the card's balance for the shown rows' total whenever a search or filter is on.
-    val filteredTotal = if (filterActive || query.isNotBlank()) rows.filteredTotal() else null
-    val adAfterRow = if (showsAd) AdsPolicy.dashboardAdAfterRow(rows.size) else null
+    // iOS swaps the card's balance for the shown rows' total whenever a search or filter is on. A
+    // search adds up only what is done: the next one of a repeat is not spent yet.
+    val filteredTotal = found?.done?.filteredTotal() ?: if (filterActive) parts.flatMap { it.rows }.filteredTotal() else null
+    val adAfterRow = if (showsAd) AdsPolicy.dashboardAdAfterRow(parts.firstOrNull()?.rows?.size ?: 0) else null
     // Like iOS, the card, the search bar and the list header stay put; only the rows scroll,
     // inside the rounded list box that fills the rest of the page.
     Column(
@@ -550,48 +571,33 @@ private fun MonthPage(
             onSettings = { onOpenBudgets(null) },
             onDefineBudget = { onOpenBudgets(page.month) },
             filteredTotal = filteredTotal,
+            isSearchTotal = found != null,
         )
         Spacer(Modifier.height(Spacing.S4))
         TransactionSearchBar(
-            query = query,
-            onQueryChange = { query = it },
+            query = search.text,
+            onQueryChange = { search.text = it },
             onFilter = { onOpenFilter(page) },
             filterActive = filterActive,
         )
         Spacer(Modifier.height(Spacing.S3))
-        TransactionListHeader(count = rows.size)
-        if (rows.isEmpty()) {
-            Box(Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions)) { TransactionEmptyState() }
-        } else {
-            // Like iOS: the box is as tall as its rows, up to the rest of the page. It no longer
-            // stretches to the bottom under a short list.
-            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            TransactionListBox(modifier = Modifier.weight(1f, fill = false).coachMarkTarget(CoachMarkTarget.DashboardTransactions)) {
-                LazyColumn(
-                    state = listState,
-                    contentPadding = addButtonClearance(listState),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
-                        if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)
-                        TransactionRow(
-                            row = row,
-                            currencyCode = state.currencyCode,
-                            valuesHidden = state.valuesHidden,
-                            showsFullDate = false,
-                            onClick = {
-                                val statementId = row.statementId
-                                if (row.statementTransactionCount != null && statementId != null) onOpenStatement(statementId)
-                                else onOpenTransaction(row.id)
-                            },
-                            onDelete = { onRequestDelete(row) },
-                        )
-                        // Ads (1.7.0): one native ad under the third row, part of that row's item so
-                        // the row keys and the swipe-to-delete stay as they were.
-                        if (index == adAfterRow) NativeAdSlot(AdPlacement.DASHBOARD, dividerAbove = true)
-                    }
-                }
-            }
+        TransactionListHeader(count = parts.sumOf { it.rows.size })
+        TransactionListBody(
+            parts, search, isReady = true, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), adAfterRow = adAfterRow,
+        ) { row ->
+            TransactionRow(
+                row = row,
+                currencyCode = state.currencyCode,
+                valuesHidden = state.valuesHidden,
+                showsFullDate = search.isOn,
+                showsStatementDue = search.isOn,
+                onClick = {
+                    val statementId = row.statementId
+                    if (row.statementTransactionCount != null && statementId != null) onOpenStatement(statementId)
+                    else onOpenTransaction(row.id)
+                },
+                onDelete = { onRequestDelete(row) },
+            )
         }
     }
 }

@@ -50,8 +50,9 @@ class MainMonths(
         )
     }
 
-    fun rows(month: YearMonth): List<Transaction> =
-        listed[month].orEmpty().sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
+    /** A month's list, or every month's (null). */
+    fun rows(month: YearMonth?): List<Transaction> =
+        (if (month == null) listed.values.flatten() else listed[month].orEmpty()).sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
 
     fun exists(id: Long): Boolean = id in ids
 }

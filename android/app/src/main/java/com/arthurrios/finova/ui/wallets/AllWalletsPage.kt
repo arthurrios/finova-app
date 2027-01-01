@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,6 +57,10 @@ import com.arthurrios.finova.ui.dashboard.addButtonClearance
 import com.arthurrios.finova.ui.filter.TransactionFilterSheet
 import com.arthurrios.finova.ui.filter.TransactionFilters
 import com.arthurrios.finova.ui.filter.filtered
+import com.arthurrios.finova.ui.filter.HomeSearch
+import com.arthurrios.finova.ui.filter.RowPart
+import com.arthurrios.finova.ui.filter.rememberSearchResult
+import com.arthurrios.finova.ui.dashboard.TransactionListBody
 import com.arthurrios.finova.ui.fx.FxFormat
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
@@ -93,10 +98,13 @@ fun AllWalletsPage(
     onFlip: () -> Unit,
     tagBook: AllocationTagBook,
     actions: AllWalletsActions,
+    search: HomeSearch = remember { HomeSearch() },
     view: String? = null,
 ) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
     val data by produceState<AllDashboardPage?>(null, month, revision, view) { value = viewModel.allPage(month, view) }
+    // Every month's rows are read when a search starts, and again after a change.
+    val every by produceState<AllEveryRow?>(null, search.isOn, revision, view) { value = if (search.isOn) viewModel.allEveryRow(view) else null }
     val d = data ?: return
     val main = viewModel.service.mainCurrency
     if (showingBudget) {
@@ -109,7 +117,7 @@ fun AllWalletsPage(
         )
         return
     }
-    AllWalletsMonth(d, main, hidden, showsChart, onToggleChart, onToggleValues, onFlip, actions) { viewModel.write({ deleteRow(it) }) }
+    AllWalletsMonth(d, main, hidden, showsChart, onToggleChart, onToggleValues, onFlip, actions, search, every) { viewModel.write({ deleteRow(it) }) }
 }
 
 private suspend fun com.arthurrios.finova.domain.wallet.WalletService.deleteRow(request: RowDelete) {
@@ -134,27 +142,39 @@ internal fun AllWalletsMonth(
     onToggleValues: () -> Unit,
     onFlip: () -> Unit,
     actions: AllWalletsActions,
+    search: HomeSearch = remember { HomeSearch() },
+    every: AllEveryRow? = null,
     onDelete: (RowDelete) -> Unit,
 ) {
     val page = d.page
     val month = page.month
     val mainName = mainAccountName()
-    var query by rememberSaveable(month) { mutableStateOf("") }
     var filters by remember { mutableStateOf(TransactionFilters()) }
     var filterOpen by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<TransactionRowUi?>(null) }
-    val titled = page.transactions.map { row ->
-        when (val it = d.rows[row.id]) {
-            is AllWallets.Row.Move -> row.copy(title = moveTitle(it.transfer, mainName))
+    var deleting by remember { mutableStateOf<Pair<TransactionRowUi, AllWallets.Row>?>(null) }
+    val context = LocalContext.current
+    /** "Itaú → Nubank". */
+    val moveTitle = stringResource(R.string.all_wallets_move)
+    fun titled(rows: List<TransactionRowUi>, byId: Map<Long, AllWallets.Row>) = rows.map { row ->
+        when (val it = byId[row.id]) {
+            is AllWallets.Row.Move ->
+                row.copy(title = moveTitle.format(it.transfer.from?.name ?: mainName, it.transfer.to?.name ?: mainName))
             is AllWallets.Row.Main -> row.copy(account = mainName)
-            is AllWallets.Row.Entry -> if (it.entry.splitOfTransactionId != null || row.title.isNotBlank()) row else row.copy(title = walletEntryTitle(it.entry))
+            is AllWallets.Row.Entry ->
+                if (it.entry.splitOfTransactionId != null || row.title.isNotBlank()) row else row.copy(title = walletEntryTitle(context, it.entry, null, mainName))
             null -> row
         }
     }
-    val rows = remember(titled, query, filters) { titled.filtered(query, filters) }
+    val everyTitled = remember(every, mainName, context) { every?.let { titled(it.rows, it.byId) } }
+    val found = rememberSearchResult(search, everyTitled, filters)
+    val parts = remember(found, search.isOn, page, mainName, context, filters) {
+        if (search.isOn) found?.parts.orEmpty() else listOf(RowPart(null, titled(page.transactions, d.rows).filtered(filters)))
+    }
+    val byId = if (search.isOn) every?.byId.orEmpty() else d.rows
     val filterActive = !filters.isEmpty(month.lengthOfMonth())
     // The rows are in several currencies: their sum is the view's, not the list's.
-    val filteredTotal = if (filterActive || query.isNotBlank()) d.all.total(rows.mapNotNull { d.rows[it.id] }) else null
+    val summed = found?.done ?: if (filterActive && !search.isOn) parts.flatMap { it.rows } else null
+    val filteredTotal = summed?.let { rows -> d.all.total(rows.mapNotNull { byId[it.id] }) }
     Column(
         Modifier.fillMaxSize()
             .padding(start = Spacing.S4, end = Spacing.S4, top = Spacing.S4)
@@ -176,6 +196,7 @@ internal fun AllWalletsMonth(
             onSettings = { actions.onOpenLimit(month) },
             onDefineBudget = { actions.onOpenLimit(month) },
             filteredTotal = filteredTotal?.minor,
+            isSearchTotal = found != null,
             all = AllWalletsCard(
                 caption = " · " + allWalletsCaption(d.shown),
                 isBalanceConverted = d.shown.isConverted,
@@ -185,32 +206,28 @@ internal fun AllWalletsMonth(
             ),
         )
         Spacer(Modifier.height(Spacing.S4))
-        TransactionSearchBar(query = query, onQueryChange = { query = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
+        TransactionSearchBar(query = search.text, onQueryChange = { search.text = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
         Spacer(Modifier.height(Spacing.S3))
-        TransactionListHeader(count = rows.size)
-        if (rows.isEmpty()) Box(Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions)) { TransactionEmptyState() } else {
-            val listState = rememberLazyListState()
-            TransactionListBox(modifier = Modifier.weight(1f, fill = false).coachMarkTarget(CoachMarkTarget.DashboardTransactions)) {
-                LazyColumn(state = listState, contentPadding = addButtonClearance(listState), modifier = Modifier.fillMaxWidth()) {
-                    itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
-                        if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)
-                        TransactionRow(
-                            row = row, currencyCode = main, valuesHidden = hidden, showsFullDate = false,
-                            onClick = {
-                                when (val it = d.rows[row.id]) {
-                                    is AllWallets.Row.Entry -> actions.onOpenEntry(it.entry.uuid)
-                                    is AllWallets.Row.Move -> actions.onOpenEntry(it.transfer.entry.uuid)
-                                    else -> actions.onOpenMain(row)
-                                }
-                            },
-                            onDelete = {
-                                val it = d.rows[row.id]
-                                // A wallet's card row is the main ledger's, like the main account's own.
-                                if (it is AllWallets.Row.Main || (it as? AllWallets.Row.Entry)?.entry?.card != null) actions.onDeleteMain(row) else deleting = row },
-                        )
+        TransactionListHeader(count = parts.sumOf { it.rows.size })
+        TransactionListBody(
+            parts, search, isReady = !search.isOn || found != null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions),
+        ) { row ->
+            TransactionRow(
+                row = row, currencyCode = main, valuesHidden = hidden, showsFullDate = search.isOn, showsStatementDue = search.isOn,
+                onClick = {
+                    when (val it = byId[row.id]) {
+                        is AllWallets.Row.Entry -> actions.onOpenEntry(it.entry.uuid)
+                        is AllWallets.Row.Move -> actions.onOpenEntry(it.transfer.entry.uuid)
+                        else -> actions.onOpenMain(row)
                     }
-                }
-            }
+                },
+                onDelete = {
+                    val it = byId[row.id]
+                    // A wallet's card row is the main ledger's, like the main account's own.
+                    if (it is AllWallets.Row.Main || (it as? AllWallets.Row.Entry)?.entry?.card != null) actions.onDeleteMain(row)
+                    else if (it != null) deleting = row to it
+                },
+            )
         }
     }
     if (filterOpen) TransactionFilterSheet(
@@ -219,8 +236,8 @@ internal fun AllWalletsMonth(
         onClear = { filterOpen = false; filters = TransactionFilters() },
         onDismiss = { filterOpen = false },
     )
-    deleting?.let { row ->
-        when (val it = d.rows[row.id]) {
+    deleting?.let { (row, it) ->
+        when (it) {
             is AllWallets.Row.Entry -> DeleteTransactionDialog(
                 kind = row.seriesKind,
                 onDelete = { option -> deleting = null; onDelete(RowDelete(it.entry, option)) },
@@ -243,11 +260,6 @@ internal fun AllWalletsMonth(
         }
     }
 }
-
-/** "Itaú → Nubank". */
-@Composable
-private fun moveTitle(t: AllWallets.Transfer, mainName: String): String =
-    stringResource(R.string.all_wallets_move, t.from?.name ?: mainName, t.to?.name ?: mainName)
 
 /** "all wallets", the name of a view, or "2 of 4 wallets · without US$". */
 @Composable

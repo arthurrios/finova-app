@@ -96,6 +96,34 @@ class AllWalletsTest {
     private fun AllWallets.month() = month(january, ::mainMonth)
     private fun AllWallets.Month.line(name: String) = lines.first { it.category == categories.getValue(name) }
 
+    /** A search looks in every month of every wallet in the view, and only in those. */
+    @Test fun noMonthGivesEveryMonthsRows() = runBlocking {
+        build()
+        val own = uuids.values.first()
+        val before = all().rows().size
+        service.addEntry(own, WalletEntryKind.Expense, 1_000, LocalDate.of(2026, 3, 4), "Old one", TransactionCategory.Groceries.key)
+        service.addEntry(own, WalletEntryKind.Expense, 1_000, LocalDate.of(2027, 6, 4), "Later one", TransactionCategory.Groceries.key)
+        fun every(out: Set<String> = emptySet()) = all(out).rows(null, store.main) { id -> store.main.any { it.id == id } }
+        assertEquals(before, all().rows().size)
+        assertEquals(before + 2, every().size)
+        assertEquals(LocalDate.of(2027, 6, 4) to LocalDate.of(2026, 3, 4), every().first().date to every().last().date)
+        assertTrue(every(setOf(own)).none { it is AllWallets.Row.Entry && it.entry.walletUuid == own })
+    }
+
+    /** In one of the person's own views, a search looks only in its accounts, in every month. */
+    @Test fun everyMonthOfAViewHasOnlyItsAccounts() = runBlocking {
+        build()
+        for (id in listOf("nubank", "wise")) {
+            service.addEntry(uuids.getValue(id), WalletEntryKind.Expense, 1_000, LocalDate.of(2026, 3, 4), "Old $id", TransactionCategory.Groceries.key)
+        }
+        fun every(vararg names: String) = sums(view(*names)).rows(null, store.main) { id -> store.main.any { it.id == id } }
+        fun old(rows: List<AllWallets.Row>) = rows.mapNotNull { (it as? AllWallets.Row.Entry)?.entry?.title }.filter { it.startsWith("Old") }
+        assertEquals(listOf("Old nubank"), old(every("nubank", "bradesco")))
+        assertTrue(every("nubank", "bradesco").none { it is AllWallets.Row.Main })
+        assertTrue(every("main", "wise").any { it is AllWallets.Row.Main })
+        assertEquals(listOf("Old wise"), old(every("main", "wise")))
+    }
+
     @Test fun theSampleAddsUp() = runBlocking {
         build()
         val expected = map(sample["expected"])

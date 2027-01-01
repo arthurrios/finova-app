@@ -25,7 +25,7 @@ class TransactionFiltersTest {
 
     @Test fun emptyFiltersKeepEveryRow() {
         val rows = listOf(row(1), row(2, isIncome = true))
-        assertEquals(rows, rows.filtered("", TransactionFilters()))
+        assertEquals(rows, rows.filtered(TransactionFilters()))
         assertTrue(TransactionFilters().isEmpty(30))
     }
 
@@ -36,33 +36,27 @@ class TransactionFiltersTest {
             row(3, category = TransactionCategory.Meals, isIncome = true),
         )
         val meals = TransactionFilters(categories = setOf(TransactionCategory.Meals, TransactionCategory.Travel))
-        assertEquals(listOf(2L, 3L), rows.filtered("", meals).map { it.id })
+        assertEquals(listOf(2L, 3L), rows.filtered(meals).map { it.id })
         val mealsExpenses = meals.copy(types = setOf(false))
-        assertEquals(listOf(2L), rows.filtered("", mealsExpenses).map { it.id })
+        assertEquals(listOf(2L), rows.filtered(mealsExpenses).map { it.id })
         val recurring = TransactionFilters(modes = setOf(TransactionModeUi.Recurring))
-        assertEquals(listOf(2L), rows.filtered("", recurring).map { it.id })
-    }
-
-    @Test fun searchIgnoresCaseAndAccents() {
-        val rows = listOf(row(1, title = "Café da Manhã"), row(2, title = "Mercado"))
-        assertEquals(listOf(1L), rows.filtered("  cafe da manha ", TransactionFilters()).map { it.id })
-        assertEquals(listOf(1L), rows.filtered("CAFÉ", TransactionFilters()).map { it.id })
+        assertEquals(listOf(2L), rows.filtered(recurring).map { it.id })
     }
 
     @Test fun dayRangeOnlyCountsInCustomMode() {
         val rows = listOf(row(1, day = 5), row(2, day = 15))
         val global = TransactionFilters(startDay = 10, endDay = 20, useGlobalFilter = true)
-        assertEquals(2, rows.filtered("", global).size)
+        assertEquals(2, rows.filtered(global).size)
         assertFalse(global.hasDayFilter(30))
         val custom = global.copy(useGlobalFilter = false)
-        assertEquals(listOf(2L), rows.filtered("", custom).map { it.id })
+        assertEquals(listOf(2L), rows.filtered(custom).map { it.id })
         assertTrue(custom.hasDayFilter(30))
     }
 
     @Test fun crossedThumbsWrapRoundTheMonth() {
         val rows = listOf(row(1, day = 5), row(2, day = 15), row(3, day = 25), row(4, day = 13), row(5, day = 20))
         val wrap = TransactionFilters(startDay = 20, endDay = 13, useGlobalFilter = false)
-        assertEquals(listOf(1L, 3L, 4L, 5L), rows.filtered("", wrap).map { it.id })
+        assertEquals(listOf(1L, 3L, 4L, 5L), rows.filtered(wrap).map { it.id })
     }
 
     @Test fun aWholeMonthRangeIsNotAFilter() {

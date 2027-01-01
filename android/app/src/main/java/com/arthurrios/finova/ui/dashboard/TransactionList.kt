@@ -30,6 +30,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.semantics.heading
+import com.arthurrios.finova.ui.filter.HomeSearch
+import com.arthurrios.finova.ui.filter.RowPart
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.ui.Alignment
@@ -213,6 +218,73 @@ fun TransactionEmptyState(message: String = stringResource(R.string.transactions
 }
 
 /**
+ * The rows under the list's header: a month's, or a search's in its two parts. Like iOS, the box is as
+ * tall as its rows, up to the rest of the page. It does not stretch to the bottom under a short list.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun androidx.compose.foundation.layout.ColumnScope.TransactionListBody(
+    parts: List<RowPart>,
+    search: HomeSearch,
+    /** False while a search's rows are still being read. */
+    isReady: Boolean,
+    modifier: Modifier = Modifier,
+    /** The place in the first part after which an ad goes. */
+    adAfterRow: Int? = null,
+    row: @Composable (TransactionRowUi) -> Unit,
+) {
+    if (parts.all { it.rows.isEmpty() }) {
+        if (isReady) Box(modifier) {
+            TransactionEmptyState(stringResource(if (search.isOn) R.string.search_nothing_found else R.string.transactions_empty_state_description))
+        }
+        return
+    }
+    // A search and the month have each their own place.
+    androidx.compose.runtime.key(search.isOn) {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        // Each letter makes a new list, and it starts at its top. Coming back to the same search does not.
+        var textAtTop by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(search.text) }
+        androidx.compose.runtime.LaunchedEffect(search.text) {
+            if (textAtTop != search.text) {
+                textAtTop = search.text
+                listState.scrollToItem(0)
+            }
+        }
+        TransactionListBox(modifier = Modifier.weight(1f, fill = false).then(modifier)) {
+            androidx.compose.foundation.lazy.LazyColumn(
+                state = listState,
+                contentPadding = addButtonClearance(listState),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                parts.forEachIndexed { place, part ->
+                    part.heading?.let { heading -> stickyHeader(key = "heading-$heading") { PartHeading(stringResource(heading)) } }
+                    itemsIndexed(part.rows, key = { _, it -> it.id }) { index, it ->
+                        if (index > 0 || part.heading != null) HorizontalDivider(color = FinovaColors.Gray300)
+                        row(it)
+                        // Ads (1.7.0): one native ad under the third row, part of that row's item so
+                        // the row keys and the swipe-to-delete stay as they were.
+                        if (place == 0 && index == adAfterRow) {
+                            com.arthurrios.finova.ads.NativeAdSlot(com.arthurrios.finova.ads.AdPlacement.DASHBOARD, dividerAbove = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Coming up" or "Until today" over its rows. */
+@Composable
+private fun PartHeading(text: String) {
+    Text(
+        text, style = FinovaType.TitleXS, color = FinovaColors.Gray600,
+        modifier = Modifier.fillMaxWidth().background(FinovaColors.Gray100)
+            .padding(horizontal = Spacing.S5, vertical = Spacing.S2)
+            .semantics { heading() },
+    )
+}
+
+/**
  * One transaction. Port of TransactionCell.swift. Swiping left deletes, as on iOS; the trash icon
  * does the same.
  */
@@ -228,6 +300,8 @@ fun TransactionRow(
      * lists keep the full date, because a statement or an allocation can cross months.
      */
     showsFullDate: Boolean = true,
+    /** A search lists every month: a statement says the day it is due before its count. */
+    showsStatementDue: Boolean = false,
 ) {
     // Half the row, not Material's 56dp default, and the row never stays dismissed: a swipe only
     // asks the dashboard to confirm, then springs back, as the iOS delete action does.
@@ -248,7 +322,7 @@ fun TransactionRow(
             enableDismissFromEndToStart = canDelete,
             backgroundContent = { DeleteBackground() },
         ) {
-            RowContent(row, currencyCode, valuesHidden, canDelete, showsFullDate, onClick, onDelete)
+            RowContent(row, currencyCode, valuesHidden, canDelete, showsFullDate, showsStatementDue, onClick, onDelete)
         }
     }
 }
@@ -260,6 +334,7 @@ private fun RowContent(
     valuesHidden: Boolean,
     canDelete: Boolean,
     showsFullDate: Boolean,
+    showsStatementDue: Boolean,
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -303,7 +378,7 @@ private fun RowContent(
                     Spacer(Modifier.width(Spacing.S1))
                 }
                 val subtitle = row.statementTransactionCount?.let { count ->
-                    stringResource(
+                    (if (showsStatementDue) stringResource(R.string.search_statement_due, row.date.format(DateFormatter)) + " · " else "") + stringResource(
                         if (count == 1) R.string.credit_card_statement_subtitle_singular else R.string.credit_card_statement_subtitle,
                         count,
                     )

@@ -308,10 +308,10 @@ class AllWallets(
     }
 
     /**
-     * The month's list, newest first. [mainRows]: the main account's list of the month, a split income
-     * whole and its legs still in. [liveIncome]: an income of the main account that still exists.
+     * The month's list, or every month's for a search (null), newest first. [mainRows]: the main account's
+     * list of the same time, a split income whole and its legs still in. [liveIncome]: an income of the main account that still exists.
      */
-    fun rows(month: YearMonth, mainRows: List<Transaction>, liveIncome: (Long) -> Boolean): List<Row> {
+    fun rows(month: YearMonth?, mainRows: List<Transaction>, liveIncome: (Long) -> Boolean): List<Row> {
         val all = plans.wallets
         val byUuid = all.associateBy { it.uuid }
         val entries = all.flatMap { plans.entriesOf(it.uuid) }
@@ -339,7 +339,7 @@ class AllWallets(
             )
         }
         for (wallet in open.filter(::shows)) for (entry in plans.entriesOf(wallet.uuid)) {
-            if (entry.monthAnchor != month) continue
+            if (month != null && entry.monthAnchor != month) continue
             val uuid = entry.transferUuid
             when {
                 uuid == null -> rows += Row.Entry(entry, wallet)
@@ -348,7 +348,7 @@ class AllWallets(
                 else -> join(uuid)
             }
         }
-        for (wallet in open.filter(::shows)) for (entry in plans.cards.listed(wallet.uuid)) if (entry.monthAnchor == month) rows += Row.Entry(entry, wallet)
+        for (wallet in open.filter(::shows)) for (entry in plans.cards.listed(wallet.uuid)) if (month == null || entry.monthAnchor == month) rows += Row.Entry(entry, wallet)
         // A stable order inside one day: as read (the main account first).
         return rows.sortedByDescending { it.date }
     }

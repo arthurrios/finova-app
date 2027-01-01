@@ -62,6 +62,10 @@ import com.arthurrios.finova.ui.filter.TransactionFilterSheet
 import com.arthurrios.finova.ui.filter.TransactionFilters
 import com.arthurrios.finova.ui.filter.filtered
 import com.arthurrios.finova.ui.filter.filteredTotal
+import com.arthurrios.finova.ui.filter.HomeSearch
+import com.arthurrios.finova.ui.filter.RowPart
+import com.arthurrios.finova.ui.filter.rememberSearchResult
+import com.arthurrios.finova.ui.dashboard.TransactionListBody
 import com.arthurrios.finova.ui.fx.FxFormat
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
@@ -199,10 +203,15 @@ fun WalletMonthPage(
     onOpenTags: () -> Unit = {},
     onEditTag: (String) -> Unit = {},
     createTag: (String) -> String? = { null },
+    search: HomeSearch = remember { HomeSearch() },
 ) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
     val data by produceState<WalletDashboardPage?>(null, walletUuid, month, revision) {
         value = viewModel.dashboardPage(walletUuid, month)
+    }
+    // Every month's rows are read when a search starts, and again after a change.
+    val every by produceState<WalletEveryRow?>(null, walletUuid, search.isOn, revision) {
+        value = if (search.isOn) viewModel.everyRow(walletUuid) else null
     }
     val d = data ?: return
     val page = d.page
@@ -227,21 +236,27 @@ fun WalletMonthPage(
         )
         return
     }
-    var query by rememberSaveable(month, walletUuid) { mutableStateOf("") }
     var filters by remember(walletUuid) { mutableStateOf(TransactionFilters()) }
     var filterOpen by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<TransactionRowUi?>(null) }
+    var pendingDelete by remember { mutableStateOf<Pair<TransactionRowUi, com.arthurrios.finova.domain.wallet.WalletEntry>?>(null) }
     var adjustFrom by remember { mutableStateOf<Long?>(null) }
     // Transfer and adjustment rows take the same names as on the wallet's own screen.
-    val titled = page.transactions.map { row ->
-        val e = d.entries[row.id]
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val mainName = mainAccountNameOrNull()
+    fun titled(rows: List<TransactionRowUi>, entries: Map<Long, com.arthurrios.finova.domain.wallet.WalletEntry>) = rows.map { row ->
+        val e = entries[row.id]
         if (e == null || e.card != null || e.splitOfTransactionId != null || row.title.isNotBlank() && e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferIn &&
             e.kind != com.arthurrios.finova.domain.wallet.WalletEntryKind.TransferOut
-        ) row else row.copy(title = walletEntryTitle(e, d.others[e.uuid]))
+        ) row else row.copy(title = walletEntryTitle(context, e, d.others[e.uuid], mainName))
     }
-    val rows = remember(titled, query, filters) { titled.filtered(query, filters) }
+    val everyTitled = remember(every, d.others, mainName, context) { every?.let { titled(it.rows, it.entries) } }
+    val found = rememberSearchResult(search, everyTitled, filters)
+    val parts = remember(found, search.isOn, page, mainName, context, filters) {
+        if (search.isOn) found?.parts.orEmpty() else listOf(RowPart(null, titled(page.transactions, d.entries).filtered(filters)))
+    }
+    val entries = if (search.isOn) every?.entries.orEmpty() else d.entries
     val filterActive = !filters.isEmpty(month.lengthOfMonth())
-    val filteredTotal = if (filterActive || query.isNotBlank()) rows.filteredTotal() else null
+    val filteredTotal = found?.done?.filteredTotal() ?: if (filterActive) parts.flatMap { it.rows }.filteredTotal() else null
     val currency = d.wallet.currency
     Column(
         Modifier.fillMaxSize()
@@ -264,36 +279,22 @@ fun WalletMonthPage(
             onSettings = { if (page.hasBudget) onOpenBudgets(d.planKey) else onDefineBudget() },
             onDefineBudget = onDefineBudget,
             filteredTotal = filteredTotal,
+            isSearchTotal = found != null,
         )
         Spacer(Modifier.height(Spacing.S4))
-        TransactionSearchBar(query = query, onQueryChange = { query = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
+        TransactionSearchBar(query = search.text, onQueryChange = { search.text = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
         Spacer(Modifier.height(Spacing.S3))
-        TransactionListHeader(count = rows.size)
-        if (rows.isEmpty()) {
-            TransactionEmptyState()
-        } else {
-            // Like the main list (and iOS): the box is as tall as its rows, up to the rest of the
-            // page. It does not stretch to the bottom under a short list.
-            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            TransactionListBox(modifier = Modifier.weight(1f, fill = false)) {
-                LazyColumn(
-                    state = listState,
-                    contentPadding = com.arthurrios.finova.ui.dashboard.addButtonClearance(listState),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    itemsIndexed(rows, key = { _, row -> row.id }) { index, row ->
-                        if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)
-                        TransactionRow(
-                            row = row,
-                            currencyCode = currency,
-                            valuesHidden = hidden,
-                            showsFullDate = false,
-                            onClick = { d.entries[row.id]?.let { onOpenEntry(it.uuid) } },
-                            onDelete = { if (d.entries[row.id]?.card != null) onDeleteCardRow(row) else pendingDelete = row },
-                        )
-                    }
-                }
-            }
+        TransactionListHeader(count = parts.sumOf { it.rows.size })
+        TransactionListBody(parts, search, isReady = !search.isOn || found != null) { row ->
+            TransactionRow(
+                row = row,
+                currencyCode = currency,
+                valuesHidden = hidden,
+                showsFullDate = search.isOn,
+                showsStatementDue = search.isOn,
+                onClick = { entries[row.id]?.let { onOpenEntry(it.uuid) } },
+                onDelete = { if (entries[row.id]?.card != null) onDeleteCardRow(row) else entries[row.id]?.let { pendingDelete = row to it } },
+            )
         }
     }
     if (filterOpen) {
@@ -306,12 +307,12 @@ fun WalletMonthPage(
             onDismiss = { filterOpen = false },
         )
     }
-    pendingDelete?.let { row ->
+    pendingDelete?.let { (row, entry) ->
         DeleteTransactionDialog(
             kind = row.seriesKind,
             onDelete = { option ->
                 pendingDelete = null
-                d.entries[row.id]?.let { viewModel.deleteRow(it, option) }
+                viewModel.deleteRow(entry, option)
             },
             onDismiss = { pendingDelete = null },
         )
