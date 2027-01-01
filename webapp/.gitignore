@@ -1,0 +1,6 @@
+node_modules/
+server/app/
+public/
+.firebase/
+*.log
+!*.html

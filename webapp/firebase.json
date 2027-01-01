@@ -1,0 +1,22 @@
+{
+  "hosting": {
+    "site": "nituva-web-test",
+    "public": "public",
+    "cleanUrls": true,
+    "predeploy": ["npm --prefix client run test", "npm --prefix client run build"],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+          { "key": "X-Content-Type-Options", "value": "nosniff" },
+          { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+          { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://mybudget-9ac94.firebaseapp.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" }
+        ]
+      }
+    ],
+    "rewrites": [{ "source": "**", "function": { "functionId": "nituvaWebTest", "region": "us-central1" } }]
+  },
+  "functions": [{ "codebase": "web", "source": "server", "predeploy": ["npm --prefix server test", "npm --prefix client run build"], "ignore": ["node_modules", "test", ".git", "*.log"] }],
+  "emulators": { "hosting": { "port": 5055 }, "functions": { "port": 5001 }, "auth": { "port": 9099 }, "firestore": { "port": 8085 }, "ui": { "enabled": false }, "singleProjectMode": true }
+}

@@ -1,0 +1,303 @@
+// The parts the screens share: month card, budget ring, rows, windows.
+import { useState } from 'react';
+import { addMonths, dailyBalance, dateLabel, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, statementDates, type Allocation, type Tx } from './model';
+import { CATEGORIES, EUR_RATE, INCOME_CATEGORIES } from './sample';
+import { useStore } from './store';
+import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, plain, Seg, Select, short, SIGN, Switch } from './ui';
+import { go } from './router';
+
+export const catIcon = (cat: string) => CATEGORIES[cat] ?? 'Tag';
+const GREY = '#7E807E';
+export const useTagOf = () => { const { data } = useStore(); return (cat: string) => data.tags.find((t) => t.cats.includes(cat)) ?? { id: '', name: 'Untagged', color: GREY, cats: [] }; };
+const DarkTitle = ({ month }: { month: string }) => <h2 className="b" style={{ textTransform: 'uppercase' }}>{monthShort(month)} <span className="mut xs">/ {month.slice(0, 4)}</span></h2>;
+
+export function MonthCard() {
+  const { rows, main, month, today, plan } = useStore();
+  const total = daysIn(month);
+  const now = monthOf(today) === month ? dayOf(today) : month < monthOf(today) ? total : 0;
+  const [picked, setPicked] = useState<{ month: string; day: number } | null>(null);
+  const day = picked?.month === month ? picked.day : total;
+  const days = dailyBalance(rows, main.opening, month);
+  const lo = Math.min(...days), hi = Math.max(...days), room = (hi - lo) * 0.12 || 1000;
+  const x = (d: number) => ((d - 1) / (total - 1)) * 1000;
+  const y = (v: number) => 120 - ((v - lo + room) / (hi - lo + 2 * room)) * 120;
+  const line = (from: number, to: number) => { let p = ''; for (let d = from; d <= to; d++) p += d === from ? `M${x(d)} ${y(days[d - 1])}` : `H${x(d)}V${y(days[d - 1])}`; return p; };
+  const at = `${((day - 1) / (total - 1)) * 100}%`;
+  const marks = [1, 8, 15, 22, total].filter((d) => !now || now === total || Math.abs(d - now) > 2);
+  return (
+    <section className="dk" aria-label={`${monthName(month)} balance`}>
+      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={() => go('/budgets/monthly')} /></div><hr />
+      <div className="row wrap"><div><div className="mut">Balance on the {ordinal(day)}</div><div className="t-lg"><Money c={days[day - 1]} sign /></div></div><span className="sp" />
+        <div className="hide-s row g16">{now > 0 && now < total && <div style={{ textAlign: 'right' }}><div className="mut xs">Today, {monthShort(month)} {now}</div><Money c={days[now - 1]} sign /></div>}<div style={{ textAlign: 'right' }}><div className="mut xs">End of month</div><Money c={days[total - 1]} sign /></div></div></div>
+      <div style={{ position: 'relative', height: 130, margin: '18px 12px 6px', flex: '1 0 130px' }}>
+        <svg width="100%" height="100%" viewBox="0 0 1000 120" preserveAspectRatio="none" role="img" aria-label={`Balance for each day of ${monthName(month)}`} style={{ overflow: 'visible' }}>
+          <path d={`${line(1, total)}V120H0Z`} fill="rgba(218,75,221,.10)" />
+          {now > 1 && <path d={line(1, now)} fill="none" stroke="var(--dmag)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />}
+          {now < total && <path d={line(Math.max(now, 1), total)} fill="none" stroke="var(--dmag)" strokeWidth="2" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" opacity=".8" />}
+        </svg>
+        <div style={{ position: 'absolute', top: 0, bottom: 0, width: 1, background: '#676767', left: at }} />
+        <div style={{ position: 'absolute', width: 12, height: 12, borderRadius: '50%', background: '#F9FBF9', border: '3px solid var(--dmag)', transform: 'translate(-50%,-50%)', left: at, top: `${(y(days[day - 1]) / 120) * 100}%` }} />
+      </div>
+      <input className="rng" type="range" min={1} max={total} value={day} onChange={(e) => setPicked({ month, day: Number(e.target.value) })} aria-label="Day of the month" aria-valuetext={`${monthName(month)} ${day}`} style={{ '--p': at } as React.CSSProperties} />
+      <div className="xs mut" aria-hidden style={{ position: 'relative', height: 16, margin: '2px 12px 14px' }}>
+        {marks.map((d) => <span key={d} style={{ position: 'absolute', transform: 'translateX(-50%)', left: `${((d - 1) / (total - 1)) * 100}%` }}>{d}</span>)}
+        {now > 0 && now < total && <span style={{ position: 'absolute', transform: 'translateX(-50%)', left: `${((now - 1) / (total - 1)) * 100}%`, color: '#F9FBF9', fontWeight: 700 }}>Today</span>}
+      </div>
+      <div className="row"><div><div className="mut xs">Used</div><Money c={plan.used} className="n" /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">Limit</div><Money c={plan.budget} className="n" /></div></div>
+      <Bar edge part={plan.budget ? plan.used / plan.budget : 0} />
+    </section>
+  );
+}
+
+/** One piece of the ring, with the same gap at both edges. */
+function arc(a0: number, a1: number, r0: number, r1: number, inset = 2) {
+  const gap = inset + 0.6, p = (r: number, a: number) => `${(85 + r * Math.sin(a)).toFixed(2)} ${(85 - r * Math.cos(a)).toFixed(2)}`;
+  r0 += inset; r1 -= inset;
+  const d0 = gap / r1, d1 = gap / r0;
+  if (a1 - a0 < 2 * d1 + 0.01) { const m = (a0 + a1) / 2; return `M${p(r0, m)}L${p(r1, m)}`; }
+  const big = a1 - a0 - 2 * d0 > Math.PI ? 1 : 0;
+  return `M${p(r1, a0 + d0)}A${r1} ${r1} 0 ${big} 1 ${p(r1, a1 - d0)}L${p(r0, a1 - d1)}A${r0} ${r0} 0 ${big} 0 ${p(r0, a0 + d1)}Z`;
+}
+export function BudgetCard() {
+  const { plan, month, rows, main, data } = useStore();
+  const days = dailyBalance(rows, main.opening, month);
+  const end = days[days.length - 1];
+  const left = plan.allocations.reduce((a, x) => a + Math.max(0, x.planned - x.used), 0);
+  const whole = Math.max(plan.budget, plan.allocated, 1), turn = 2 * Math.PI, most = plan.allocations[0]?.planned ?? 1;
+  let a = 0;
+  const outer = plan.allocations.map((x) => { const w = (x.planned / whole) * turn, k = 0.35 + 0.65 * Math.sqrt(x.planned / most), from = a; a += w; return { key: x.cat, d: arc(from, a, 66, 85), color: `rgb(${[218, 75, 221].map((c) => Math.round(c * k)).join()})`, title: `${x.cat}, $${plain(x.planned)}` }; });
+  const free = turn - a > 0.02 ? arc(a, turn, 66, 85) : null;
+  a = 0;
+  const tagged = (cat: string) => data.tags.find((t) => t.cats.includes(cat));
+  const groups = [...data.tags.map((t) => ({ name: t.name, color: t.color, sum: plan.allocations.filter((x) => tagged(x.cat)?.id === t.id).reduce((s, x) => s + x.planned, 0) })), { name: 'Untagged', color: GREY, sum: plan.allocations.filter((x) => !tagged(x.cat)).reduce((s, x) => s + x.planned, 0) }].filter((g) => g.sum);
+  const inner = groups.map((g) => { const from = a; a += (g.sum / whole) * turn; return { ...g, d: arc(from, a, 55, 62, 1) }; });
+  return (
+    <section className="dk" aria-label="Budget">
+      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={() => go('/budgets/monthly')} /></div><hr />
+      <div className="row" style={{ alignItems: 'flex-start', marginBottom: 12 }}><div><div className="mut xs">By {monthShort(month)} {ordinal(days.length)}</div><div className="b v">{end < 0 ? '−' : ''}{short(end)}</div></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">If fully used</div><div className={`b v ${end - left >= 0 ? 'gr' : ''}`} style={end - left < 0 ? { color: 'var(--dred)' } : undefined}>{end - left < 0 ? '−' : ''}{short(end - left)}</div></div></div>
+      <div style={{ position: 'relative', width: 190, height: 190, margin: '0 auto' }}>
+        <svg width="190" height="190" viewBox="0 0 170 170" role="img" aria-label={`Budget split by allocation, ${plain(plan.budget)} dollars in total`}>
+          {outer.map((o) => <path key={o.key} d={o.d} fill={o.color} stroke={o.color} strokeWidth="3" strokeLinejoin="round"><title>{o.title}</title></path>)}
+          {free && <path d={free} fill="#494A49" stroke="#494A49" strokeWidth="3" strokeLinejoin="round"><title>Unallocated</title></path>}
+          {inner.map((o) => <path key={o.name} d={o.d} fill={o.color} stroke={o.color} strokeWidth="2" strokeLinejoin="round"><title>{o.name}</title></path>)}
+        </svg>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}><span className="t-md v">${Math.round(plan.budget / 100).toLocaleString('en-US')}</span><span className="xs mut">Total Budget</span></div>
+      </div>
+      <div className="row" style={{ marginTop: 'auto', paddingTop: 16 }}><div><div className="mut xs">{plan.unallocated < 0 ? 'Over the budget' : 'Unallocated'}</div><Money c={plan.unallocated} /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">Used</div><Money c={plan.used} /></div></div>
+      <Bar edge part={plan.budget ? plan.used / plan.budget : 0} />
+    </section>
+  );
+}
+
+export const openRow = (t: Tx, open: ReturnType<typeof useStore>['open']) => (t.statement ? go(`/cards/${t.statement}`) : open({ kind: 'details', id: t.id }));
+export function TxRow({ t, full, cur = 'USD' }: { t: Tx; full?: boolean; cur?: 'USD' | 'EUR' }) {
+  const { open, plan, statements } = useStore();
+  const count = t.statement ? statements.find((s) => s.id === t.statement)?.txs.length : 0;
+  const off = t.cents < 0 && !t.statement && !t.transfer && plan.outside.some((o) => o.cat === t.cat);
+  return (
+    <button type="button" className="li" onClick={() => openRow(t, open)}>
+      <Box n={t.transfer ? 'arrow-right-left' : catIcon(t.cat)} off={off} />
+      <span className="tx"><b>{t.title}</b><span className="xs mut">{full ? dateLabel(t.date) : dayOf(t.date)}{count ? ` · ${count} transactions` : ''}</span></span>
+      {t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}
+      <Money c={t.cents} cur={cur} /><Arrow up={t.cents > 0} />
+    </button>
+  );
+}
+export function AllocationRow({ a }: { a: Allocation }) {
+  const { open } = useStore();
+  const tag = useTagOf()(a.cat);
+  return (
+    <button type="button" className="li" onClick={() => open({ kind: 'allocationDetails', cat: a.cat })}>
+      <Box n={catIcon(a.cat)} /><span className="tx"><b>{a.cat}</b><span className="xs mut" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span className="dot" style={{ background: tag.color }} title={tag.name} /><span className="v n">${plain(a.used)} / ${plain(a.planned)}</span></span></span>
+      <Money c={a.planned - a.used} /><Arrow up={a.planned >= a.used} />
+    </button>
+  );
+}
+
+export const COLORS: Record<string, string> = { purple: '#8B5CF6,#6D28D9', gold: '#F59E0B,#D97706', blue: '#3B82F6,#1D4ED8', green: '#10B981,#059669', platinum: '#64748B,#475569', red: '#EF4444,#B91C1C' };
+export const CardFace = ({ name, last4, brand, color, main }: { name: string; last4: string; brand: string; color: string; main?: boolean }) => (
+  <div className="cc" style={{ background: `linear-gradient(135deg,${COLORS[color]})` }}><div className="row"><span className="b">{name}</span><span className="sp" />{main && <span className="pill" style={{ background: 'rgba(0,0,0,.28)', color: '#fff', fontSize: 10 }}>DEFAULT</span>}</div><div className="row"><span style={{ opacity: 0.8 }}>**** **** **** {last4}</span><span className="sp" /><b>{brand}</b></div></div>
+);
+
+const catOptions = (income: boolean): [string, string][] => (income ? INCOME_CATEGORIES : Object.keys(CATEGORIES).filter((c) => c !== 'Salary' && c !== 'Credit Card')).map((c) => [c, c]);
+export const CategorySelect = ({ value, onChange, income, skip = [] }: { value: string; onChange: (v: string) => void; income?: boolean; skip?: string[] }) => <Select label="Category" value={value} onChange={onChange} options={catOptions(!!income).filter(([c]) => !skip.includes(c))} lead={<span className="ic"><Icon n={catIcon(value)} /></span>} />;
+const inputMoney = (cents?: number) => (cents ? plain(cents) : '');
+const Option = ({ title, sub, on, onClick, disabled }: { title: string; sub: string; on: boolean; onClick: () => void; disabled?: boolean }) => <button type="button" className={`opt ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick} disabled={disabled}><span className="rad" /><span><b style={{ display: 'block' }}>{title}</b><span className="xs mut">{sub}</span></span></button>;
+
+export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
+  const s = useStore();
+  const inMonth = monthOf(s.today) === s.month ? s.today : `${s.month}-01`;
+  const [title, setTitle] = useState(edit?.title ?? '');
+  const [income, setIncome] = useState(edit ? edit.cents > 0 : false);
+  const [value, setValue] = useState(inputMoney(edit?.cents));
+  const [date, setDate] = useState(edit?.date ?? inMonth);
+  const [cat, setCat] = useState(edit?.cat ?? given ?? 'Groceries');
+  const [card, setCard] = useState(edit?.card ?? '');
+  const [mode, setMode] = useState<'once' | 'monthly' | 'installments'>('once');
+  const [parts, setParts] = useState('2');
+  const [tried, setTried] = useState(false);
+  const cents = parseMoney(value);
+  const errors = { title: title.trim() ? '' : 'Write a title', value: cents ? '' : 'Write an amount above zero', date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? '' : 'Choose a date' };
+  const chosen = s.data.cards.find((c) => c.id === card);
+  const dates = chosen && !errors.date ? statementDates(chosen, date) : null;
+  const save = () => {
+    setTried(true);
+    if (errors.title || errors.value || errors.date || !cents) return;
+    const signed = income ? cents : -cents;
+    if (edit) s.editTx(edit.id, { title: title.trim(), cat, cents: signed, date, card: income ? undefined : card || undefined });
+    else s.addTx({ title: title.trim(), cat, cents: signed, date, card: income ? undefined : card || undefined, mode, parts: Number(parts), wallet: s.main.id });
+    s.setMonth(monthOf(date));
+    s.close();
+  };
+  const pick = (to: boolean) => { setIncome(to); setCat(to ? 'Salary' : 'Groceries'); if (to && mode === 'installments') setMode('once'); };
+  return (
+    <Modal title={edit ? 'Edit transaction' : 'New transaction'} sub={edit?.series ? 'This changes only this one.' : undefined} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
+      <Field label="Transaction title" error={tried ? errors.title : ''}>{(p) => <input {...p} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} autoComplete="off" />}</Field>
+      <div className="row" role="group" aria-label="Type"><button type="button" className={`tsel sp gr ${income ? 'in' : ''}`} aria-pressed={income} onClick={() => pick(true)}><Icon n="up" s={16} />Income</button><button type="button" className={`tsel sp rd ${income ? '' : 'on'}`} aria-pressed={!income} onClick={() => pick(false)}><Icon n="down" s={16} />Expense</button></div>
+      <div className="row" style={{ alignItems: 'flex-start' }}>
+        <Field label={mode === 'installments' ? 'Total value' : 'Value'} error={tried ? errors.value : ''} lead={<span className="mut">$</span>}>{(p) => <input {...p} inputMode="decimal" placeholder="0.00" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
+        <Field label={mode === 'once' ? 'Date' : 'Initial date'} error={tried ? errors.date : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field></div>
+      <CategorySelect value={cat} onChange={setCat} income={income} />
+      {!income && <><div className="fld"><span>Payment Method</span><div className="row" style={{ alignItems: 'stretch' }}><Option title="Cash / Debit" sub="Affects balance immediately" on={!card} onClick={() => setCard('')} /><Option title="Credit Card" sub="Goes to card statement" on={!!card} onClick={() => setCard((s.data.cards.find((c) => c.main) ?? s.data.cards[0]).id)} /></div></div>
+        {card && <div><Select label="Card" value={card} onChange={setCard} options={s.data.cards.map((c) => [c.id, `${c.name} ****${c.last4}`])} />{dates && <p className="xs mut" style={{ marginTop: 6 }}>Goes to the statement due {dateLabel(dates.due)}</p>}</div>}</>}
+      {!edit && <div className="fld"><span>Transaction mode</span><Seg label="Transaction mode" value={mode} onChange={setMode} options={income ? [['once', 'Normal'], ['monthly', 'Every month']] : [['once', 'Normal'], ['monthly', 'Every month'], ['installments', 'Installments']]} /></div>}
+      {!edit && mode === 'installments' && <Select label="Number of Installments" value={parts} onChange={setParts} options={Array.from({ length: 23 }, (_, k) => [String(k + 2), `${k + 2} × $${cents ? plain(cents / (k + 2)) : '0.00'}`])} />}
+    </Modal>
+  );
+}
+
+export function TxDetails({ id }: { id: string }) {
+  const s = useStore();
+  const [asking, setAsking] = useState(false);
+  const t = s.data.txs.find((x) => x.id === id);
+  if (!t) return null;
+  const wallet = s.data.wallets.find((w) => w.id === t.wallet)!;
+  const card = s.data.cards.find((c) => c.id === t.card);
+  const a = monthOf(t.date) === s.month && wallet.main ? s.plan.allocations.find((x) => x.cat === t.cat) : undefined;
+  const list = s.rows.filter((r) => monthOf(r.date) === monthOf(t.date) && !r.statement).map((r) => r.id).reverse();
+  const at = list.indexOf(id);
+  const jump = (k: number) => (at >= 0 && list[at + k] ? () => s.open({ kind: 'details', id: list[at + k] }) : undefined);
+  const later = t.series ? s.data.txs.filter((x) => x.series === t.series && x.date >= t.date) : [];
+  const remove = (ids: string[], text: string) => { s.deleteTxs(ids, text); s.close(); };
+  return (
+    <Drawer title="Transaction Details" onClose={s.close} step={[jump(-1), jump(1)]}
+      foot={asking ? <><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button><span className="sp" /><Button look="sm r" onClick={() => remove([t.id], `“${t.title}” was deleted`)}>Only this one</Button><Button look="sm r" onClick={() => remove(later.map((x) => x.id), `${later.length} transactions were deleted`)}>This and later</Button></>
+        : <><Button look="sm r" icon="trash-2" onClick={() => (later.length > 1 ? setAsking(true) : remove([t.id], `“${t.title}” was deleted`))}>Delete</Button><span className="sp" />{!t.transfer && <Button look="sm" icon="pencil" onClick={() => s.open({ kind: 'tx', edit: t })}>Edit</Button>}</>}>
+      <div className="row"><Box big n={t.transfer ? 'arrow-right-left' : catIcon(t.cat)} /><div className="sp"><b className="t-md">{t.title}</b><p className="mut">{t.transfer ? 'Transfer' : t.cat}</p></div><span className="pill">{t.installment ? 'Installments' : t.repeats ? 'Recurring' : 'Normal'}</span></div>
+      <div className="t-lg row g8"><Money c={t.cents} cur={wallet.currency} /><Arrow up={t.cents > 0} s={20} /></div>
+      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Date', dateLabel(t.date)], ['Type', t.transfer ? 'Transfer' : t.cents > 0 ? 'Income' : 'Expense'], ['Payment method', card ? card.name : 'Cash / Debit'], ...(t.installment ? [['Installment', `${t.installment[0]} of ${t.installment[1]}`] as [string, string]] : []), ...(card ? [['Statement due', dateLabel(statementDates(card, t.date).due)] as [string, string]] : []), ['Wallet', `${wallet.name} · ${wallet.currency}`]]} /></div>
+      {a && t.cents < 0 && <button type="button" className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface)' }} onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><span className="row"><b className="sp">{a.cat} allocation</b><span className="v">${plain(a.planned - a.used)} {a.used > a.planned ? 'over' : 'left'}</span></span><Bar part={a.planned ? a.used / a.planned : 2} /><span className="xs mut v n">${plain(a.used)} of ${plain(a.planned)} used in {monthName(s.month)}</span></button>}
+    </Drawer>
+  );
+}
+
+export function AllocationWindow({ cat: given }: { cat?: string }) {
+  const s = useStore();
+  const now = s.data.allocations[s.month] ?? {};
+  const editing = !!given && given in now;
+  const free = Object.keys(CATEGORIES).filter((c) => !(c in now) && c !== 'Salary' && c !== 'Credit Card');
+  const [cat, setCat] = useState(given ?? free[0] ?? '');
+  const [value, setValue] = useState(inputMoney(editing ? now[given!] : s.plan.outside.find((o) => o.cat === given)?.used));
+  const [later, setLater] = useState(true);
+  const [tried, setTried] = useState(false);
+  const cents = parseMoney(value);
+  const used = [...s.plan.allocations, ...s.plan.outside].find((x) => x.cat === cat)?.used ?? 0;
+  const left = s.plan.unallocated + (editing ? now[given!] : 0) - (cents ?? 0);
+  const save = () => { setTried(true); if (!cents || !cat) return; s.setAllocation(s.month, cat, cents, later); s.close(); };
+  return (
+    <Modal title={editing ? `Edit ${given}` : 'New Allocation'} sub={`$${plain(s.plan.unallocated)} ${s.plan.unallocated < 0 ? 'over the budget' : 'still unallocated'} in ${monthName(s.month)}`} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>{editing ? 'Save' : 'Create Allocation'}</Button></>}>
+      {!editing && <CategorySelect value={cat} onChange={setCat} skip={Object.keys(now)} />}
+      <Field label="Amount" error={tried && !cents ? 'Write an amount above zero' : ''} lead={<span className="mut">$</span>}>{(p) => <input {...p} inputMode="decimal" placeholder="0.00" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
+      <div className="row"><div className="sp"><b>{editing ? 'Change the next months too' : 'Repeat every month'}</b><p className="xs mut">The amount is for the whole month.</p></div><Switch label="Repeat every month" on={later} onChange={setLater} /></div>
+      <div className="bn m lines"><span className="acc"><Icon n="info" /></span><span>You already spent <b>${plain(used)}</b> on {cat} this month. {left >= 0 ? <>This leaves <b>${plain(left)}</b> unallocated.</> : <>This goes <b>${plain(left)}</b> over the budget.</>}</span></div>
+    </Modal>
+  );
+}
+export function AllocationDetails({ cat }: { cat: string }) {
+  const s = useStore();
+  const tag = useTagOf()(cat);
+  const order = s.plan.allocations.map((a) => a.cat);
+  const at = order.indexOf(cat);
+  const a = s.plan.allocations[at];
+  if (!a) return null;
+  const txs = s.data.txs.filter((t) => t.cat === cat && t.cents < 0 && !t.transfer && t.wallet === s.main.id);
+  const spent = (m: string) => txs.filter((t) => monthOf(t.date) === m).reduce((x, t) => x - t.cents, 0);
+  const history = Array.from({ length: 6 }, (_, k) => addMonths(s.month, k - 5)).map((m) => ({ m, used: spent(m), planned: s.data.allocations[m]?.[cat] ?? 0 }));
+  const top = Math.max(...history.map((h) => h.used), 1);
+  const jump = (k: number) => (order[at + k] ? () => s.open({ kind: 'allocationDetails', cat: order[at + k] }) : undefined);
+  const mine = txs.filter((t) => monthOf(t.date) === s.month).sort((x, y) => y.date.localeCompare(x.date));
+  const part = a.planned ? a.used / a.planned : 2;
+  return (
+    <Drawer title={`${cat} Budget`} onClose={s.close} step={[jump(-1), jump(1)]} foot={<><Button look="sm r" onClick={() => { s.setAllocation(s.month, cat, null, false); s.close(); }}>Delete</Button><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'allocation', cat })}>Edit Allocation</Button></>}>
+      <div className="row"><Box big n={catIcon(cat)} /><div className="sp"><b className="t-md">{cat}</b><div className="row mut" style={{ gap: 6 }}><span className="dot" style={{ background: tag.color }} />{tag.name}</div></div>{part >= 0.75 && <span className={`pill ${part > 1 ? 'r' : 'a'}`}>{part > 1 ? 'Over' : 'Near'}</span>}</div>
+      <div><div className="mut xs">{a.used > a.planned ? 'Over by' : 'Remaining'}</div><div className="t-lg"><Money c={a.planned - a.used} /></div></div>
+      <div><Bar part={part} /><div className="row xs mut" style={{ marginTop: 6 }}><span className="v n">Used ${plain(a.used)}</span><span className="sp" /><span className="v n">Allocated ${plain(a.planned)}</span></div></div>
+      <div style={{ flex: 'none' }}><Panel title="Transactions" n={mine.length}>{mine.length ? mine.map((t) => <TxRow key={t.id} t={t} />) : <p className="mut pad">Nothing spent yet.</p>}</Panel></div>
+      <div style={{ flex: 'none' }}><Panel title="Last months"><div className="pad" style={{ display: 'flex', gap: 12 }}>{history.map((h) => <div key={h.m} style={{ flex: 1, textAlign: 'center' }} title={`$${plain(h.used)}`}><div style={{ height: 72, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max((h.used / top) * 100, 2)}%`, borderRadius: '4px 4px 0 0', background: h.used > h.planned ? 'var(--red)' : 'var(--mag)' }} /></div><span className="xs mut">{monthShort(h.m)}</span></div>)}</div></Panel></div>
+    </Drawer>
+  );
+}
+
+export function CardWindow() {
+  const s = useStore();
+  const [name, setName] = useState('');
+  const [last4, setLast4] = useState('');
+  const [brand, setBrand] = useState('Visa');
+  const [limit, setLimit] = useState('');
+  const [closes, setCloses] = useState('4');
+  const [due, setDue] = useState('13');
+  const [color, setColor] = useState('purple');
+  const [main, setMain] = useState(false);
+  const [tried, setTried] = useState(false);
+  const bad = { name: name.trim() ? '' : 'Write a name', last4: /^\d{4}$/.test(last4) ? '' : 'Write the 4 digits' };
+  const save = () => { setTried(true); if (bad.name || bad.last4) return; s.addCard({ id: crypto.randomUUID(), name: name.trim(), last4, brand, color, closes: Number(closes), due: Number(due), limit: parseMoney(limit) ?? 0, main }); s.close(); };
+  const days: [string, string][] = Array.from({ length: 31 }, (_, k) => [String(k + 1), String(k + 1)]);
+  return (
+    <Modal title="Add Credit Card" onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
+      <CardFace name={name || 'Main card'} last4={last4 || '0000'} brand={brand} color={color} main={main} />
+      <div className="row" style={{ alignItems: 'flex-start' }}><Field label="Card Name" error={tried ? bad.name : ''}>{(p) => <input {...p} maxLength={30} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field><Field label="Last 4 Digits" error={tried ? bad.last4 : ''}>{(p) => <input {...p} inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} autoComplete="off" />}</Field></div>
+      <div className="row"><Select label="Card Brand" value={brand} onChange={setBrand} options={['Visa', 'Mastercard', 'Amex', 'Elo', 'Other'].map((b) => [b, b])} /><Field label="Credit Limit (optional)" lead={<span className="mut">$</span>}>{(p) => <input {...p} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} autoComplete="off" />}</Field></div>
+      <div className="row"><Select label="Closing Day" value={closes} onChange={setCloses} options={days} /><Select label="Due Day" value={due} onChange={setDue} options={days} /></div>
+      <div className="fld"><span>Card Color</span><div className="row g8">{Object.keys(COLORS).map((c) => <button key={c} type="button" aria-label={c} aria-pressed={c === color} onClick={() => setColor(c)} style={{ width: 32, height: 32, borderRadius: '50%', background: `linear-gradient(135deg,${COLORS[c]})`, boxShadow: c === color ? '0 0 0 2px var(--sheet),0 0 0 4px var(--g700)' : undefined }} />)}</div></div>
+      <div className="row"><div className="sp"><b>Default Card</b><p className="xs mut">Pre-select this card when adding transactions</p></div><Switch label="Default Card" on={main} onChange={setMain} /></div>
+    </Modal>
+  );
+}
+
+export function PayWindow({ id }: { id: string }) {
+  const s = useStore();
+  const st = s.statements.find((x) => x.id === id);
+  const [date, setDate] = useState(st && st.due > s.today ? st.due : s.today);
+  if (!st) return null;
+  const save = () => { if (!date) return; s.pay(id, date); s.close(); };
+  return (
+    <Modal title="Pay statement" sub="The amount leaves your balance on the date you choose." onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={!date}>Save</Button></>}>
+      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Card', `${st.card.name} ****${st.card.last4}`], ['Due date', dateLabel(st.due)], ['Total', <Money c={st.total} />]]} /></div>
+      <div className="row" style={{ alignItems: 'stretch' }}><Option title="Pay today" sub="Recorded with today’s date" on={date === s.today} onClick={() => setDate(s.today)} />{st.due > s.today && <Option title="Schedule" sub="Recorded on a future date" on={date > s.today} onClick={() => setDate(st.due)} />}</div>
+      <Field label="Payment date">{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+      <p className="xs mut">This only records the payment in Nituva. No money is moved.</p>
+    </Modal>
+  );
+}
+
+export function TransferWindow() {
+  const s = useStore();
+  const [from, setFrom] = useState(s.main.id);
+  const other = s.data.wallets.find((w) => w.id !== from)!;
+  const mine = s.data.wallets.find((w) => w.id === from)!;
+  const [sent, setSent] = useState('');
+  const [got, setGot] = useState('');
+  const [date, setDate] = useState(s.today);
+  const [tried, setTried] = useState(false);
+  const a = parseMoney(sent), b = parseMoney(got);
+  const usd = mine.currency === 'USD' ? a : b, eur = mine.currency === 'USD' ? b : a;
+  const save = () => { setTried(true); if (!a || !b || !date) return; s.transfer(from, other.id, a, b, date); s.close(); };
+  const side = (label: string, w: typeof mine, l: string, v: string, set: (t: string) => void, bad: boolean) => <div className="card" style={{ flex: '1 1 200px', padding: 16, background: 'var(--surface)', display: 'flex', flexDirection: 'column', gap: 12 }}><span className="xs mut">{label}</span><div className="row g8"><Box n={w.currency === 'USD' ? 'Dollar' : 'Euro'} /><b>{w.name} · {w.currency}</b></div><Field label={l} error={bad ? 'Write an amount' : ''} lead={<span className="mut">{SIGN[w.currency]}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder="0.00" value={v} onChange={(e) => set(e.target.value)} autoComplete="off" />}</Field></div>;
+  return (
+    <Modal title="New transfer" sub="Between your own wallets, in two currencies" width={640} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Transfer</Button></>}>
+      <div className="row wrap" style={{ alignItems: 'stretch' }}>{side('From', mine, 'You send', sent, setSent, tried && !a)}<div style={{ alignSelf: 'center' }}><IconButton label="Swap wallets" n="arrow-right-left" on onClick={() => setFrom(other.id)} /></div>{side('To', other, 'You receive', got, setGot, tried && !b)}</div>
+      <Field label="Date">{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Rate used', usd && eur ? `€1 = $${(usd / eur).toFixed(4)}` : 'Type both amounts'], ['Made-up market rate', `€1 = $${EUR_RATE.toFixed(4)}`]]} /></div>
+    </Modal>
+  );
+}

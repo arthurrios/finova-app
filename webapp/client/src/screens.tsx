@@ -1,0 +1,213 @@
+// One function per screen.
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AllocationRow, CardFace, catIcon, openRow, TxRow, useTagOf, MonthCard, BudgetCard } from './parts';
+import { addMonths, dateLabel, dayOf, ledger, matches, monthLabel, monthName, monthOf, monthShort, NO_FILTER, parseMoney, plan as planOf, type Filter, type Month } from './model';
+import { go } from './router';
+import { CATEGORIES, EUR_RATE } from './sample';
+import { useStore } from './store';
+import { Arrow, Bar, Box, Button, Check, Empty, Facts, Icon, Money, Panel, plain, Popover, Seg, Select, short } from './ui';
+
+const Link = ({ to, children, className = 'lk' }: { to: string; children: ReactNode; className?: string }) => <a className={className} href={to} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(to); }}>{children}</a>;
+
+/** Spending and plan of a run of months that ends at `last`. */
+function useHistory(last: Month, count: number) {
+  const { data, main } = useStore();
+  return useMemo(() => Array.from({ length: count }, (_, k) => addMonths(last, k - count + 1)).map((m) => { const p = planOf(data, m, main.id); return { m, used: p.used, budget: p.budget }; }), [data, main.id, last, count]);
+}
+
+export function Home() {
+  const s = useStore();
+  const [show, setShow] = useState<'next' | 'done' | 'all'>('next');
+  const [tag, setTag] = useState<string | null>(null);
+  const tagOf = useTagOf();
+  const inMonth = s.rows.filter((t) => monthOf(t.date) === s.month);
+  const list = show === 'all' ? [...inMonth].reverse() : show === 'done' ? inMonth.filter((t) => t.date <= s.today).reverse() : inMonth.filter((t) => t.date > s.today);
+  const sums = new Map<string, { name: string; color: string; sum: number }>();
+  for (const a of s.plan.allocations) { const t = tagOf(a.cat); const e = sums.get(t.id) ?? { name: t.name, color: t.color, sum: 0 }; e.sum += a.planned; sums.set(t.id, e); }
+  const allocations = s.plan.allocations.filter((a) => tag == null || tagOf(a.cat).id === tag);
+  const history = useHistory(addMonths(monthOf(s.today), -1), 6).filter((h) => h.budget);
+  const good = history.filter((h) => h.used <= h.budget).length, used = history.map((h) => h.used), top = Math.max(...used, 1);
+  return <>
+    <div className="cols hm"><MonthCard /><BudgetCard /></div>
+    <div className="cols">
+      <Panel title="Transactions" n={inMonth.length} end={<Link to="/transactions">See all</Link>}>
+        <div style={{ padding: '12px 20px', borderBottom: '1px solid var(--g300)' }}><Seg label="Which transactions" value={show} onChange={setShow} options={[['next', 'Coming up'], ['done', 'Done'], ['all', 'All']]} /></div>
+        {list.slice(0, 10).map((t) => <TxRow key={t.id} t={t} />)}{!list.length && <Empty>{show === 'next' ? 'Nothing else is coming up this month.' : 'No transactions here yet.'}</Empty>}
+      </Panel>
+      <div className="col g20">
+        <Panel title="Allocations" n={s.plan.allocations.length} end={<><Link to="/budgets/tags">Tags</Link><Link to="/budgets">See all</Link></>}>
+          <div className="row g8 wrap" style={{ padding: '12px 20px', borderBottom: '1px solid var(--g300)' }}>{[...sums].map(([id, t]) => <button key={id} type="button" className={`chip ${tag === id ? 'on' : ''}`} aria-pressed={tag === id} onClick={() => setTag(tag === id ? null : id)}><span className="dot" style={{ background: t.color }} />{t.name}<b className="v">{short(t.sum)}</b></button>)}</div>
+          {allocations.slice(0, 7).map((a) => <AllocationRow key={a.cat} a={a} />)}{!allocations.length && <Empty>No allocations in {monthName(s.month)}.</Empty>}
+        </Panel>
+        {history.length > 0 && <Link className="card pad row g16 hist" to="/budgets/history"><div><h2 className="cap">Budget history</h2><p className="t-md" style={{ marginTop: 6 }}>{good} of {history.length} months on plan</p><p className="mut">You usually spend between <span className="v n">{short(Math.min(...used))}</span> and <span className="v n">{short(Math.max(...used))}</span>.</p></div>
+          <div className="row" style={{ alignItems: 'flex-end', gap: 8 }}>{history.map((h) => <div key={h.m} className="col" style={{ alignItems: 'center', gap: 4 }}><div style={{ width: 22, height: (h.used / top) * 52, borderRadius: '4px 4px 0 0', background: h.used > h.budget ? 'var(--red)' : 'var(--mag)' }} /><span className="xs mut">{monthShort(h.m)[0]}</span></div>)}</div><span className="mut"><Icon n="chevron-right" s={18} /></span></Link>}
+      </div>
+    </div>
+  </>;
+}
+
+export function Transactions({ text, setText }: { text: string; setText: (t: string) => void }) {
+  const s = useStore();
+  const [filter, setFilter] = useState<Filter>(NO_FILTER);
+  const [asking, setAsking] = useState(false);
+  const [oldest, setOldest] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  useEffect(() => setPicked(new Set()), [s.month]);
+  const planned = s.data.allocations[s.month] ?? {};
+  const all = s.rows.filter((t) => monthOf(t.date) === s.month);
+  const full = { ...filter, text };
+  const list = all.filter((t) => matches(t, full, planned));
+  if (!oldest) list.reverse();
+  const real = all.filter((t) => !t.transfer);
+  const sum = (x: typeof all) => x.reduce((a, t) => a + t.cents, 0);
+  const end = [...s.rows].reverse().find((t) => monthOf(t.date) <= s.month)?.after ?? s.main.opening;
+  const active = [filter.type !== 'all', filter.cat, filter.method !== 'all', filter.repeats, filter.installments, filter.unplanned].filter(Boolean).length;
+  const filtered = active > 0 || !!text;
+  const can = list.filter((t) => !t.statement && !t.transfer);
+  const chosen = list.filter((t) => picked.has(t.id));
+  const toggle = (id: string, on: boolean) => setPicked((p) => { const n = new Set(p); if (on) n.add(id); else n.delete(id); return n; });
+  const set = (f: Partial<Filter>) => setFilter((x) => ({ ...x, ...f }));
+  const chip = (label: string, on: boolean, f: Partial<Filter>) => <button key={label} type="button" className={`chip ${on ? 'on' : ''}`} style={{ height: 36 }} aria-pressed={on} onClick={() => set(f)}>{label}</button>;
+  return <>
+    <div className="row g16 wrap">{([['Income', sum(real.filter((t) => t.cents > 0)), 'gr'], ['Expenses', sum(real.filter((t) => t.cents < 0)), 'rd'], [`Left at the end of ${monthName(s.month)}`, end, '']] as const).map(([l, v, c]) => <div key={l} className="card" style={{ flex: '1 1 160px', padding: '14px 20px' }}><div className="xs mut">{l}</div><div className={c} style={{ fontSize: 16, lineHeight: '24px' }}><Money c={v} sign={!c} /></div></div>)}</div>
+    <label className="in only-s" style={{ height: 40, flex: 'none' }}><Icon n="search" s={18} /><span className="sr">Search transactions</span><input type="search" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} /></label>
+    <div style={{ position: 'relative' }}>
+      {chosen.length ? <div className="row g8 wrap" style={{ minHeight: 40 }}><b>{chosen.length} selected</b><Money c={sum(chosen)} /><span className="sp" />
+        <label className="chip" style={{ height: 40, borderRadius: 8, fontSize: 14 }}><Icon n="tag" s={18} /><span className="sr">Change category</span><span className="in" style={{ border: 0, padding: 0, background: 'none', fontSize: 14 }}><select value="" onChange={(e) => { s.setCategory(chosen.map((t) => t.id), e.target.value); setPicked(new Set()); }}><option value="" disabled>Change category</option>{Object.keys(CATEGORIES).filter((c) => c !== 'Credit Card').map((c) => <option key={c}>{c}</option>)}</select></span><Icon n="chevron-down" s={16} /></label>
+        <Button look="sm r" icon="trash-2" onClick={() => { s.deleteTxs(chosen.map((t) => t.id), `${chosen.length} ${chosen.length === 1 ? 'transaction was' : 'transactions were'} deleted`); setPicked(new Set()); }}>Delete</Button><Button look="sm q" onClick={() => setPicked(new Set())}>Cancel</Button></div>
+        : <div className="row g8 wrap"><button type="button" className={`chip ${active ? 'on' : ''}`} style={{ height: 36, borderRadius: 8 }} aria-expanded={asking} onClick={() => setAsking(true)}><Icon n="sliders-horizontal" s={16} /><b>Filters{active ? ` · ${active}` : ''}</b></button>
+          {chip('All', !active, NO_FILTER)}{chip('Income', filter.type === 'income', { type: filter.type === 'income' ? 'all' : 'income' })}{chip('Expense', filter.type === 'expense', { type: filter.type === 'expense' ? 'all' : 'expense' })}{chip('Recurring', filter.repeats, { repeats: !filter.repeats })}{chip('Installments', filter.installments, { installments: !filter.installments })}{chip('No allocation', filter.unplanned, { unplanned: !filter.unplanned })}
+          {text && <button type="button" className="chip on" style={{ height: 36 }} onClick={() => setText('')}>“{text}” <Icon n="x" s={14} /><span className="sr">clear search</span></button>}
+          <span className="sp" /><button type="button" className="chip" style={{ height: 36, borderRadius: 8 }} onClick={() => setOldest(!oldest)}><Icon n="arrow-down-up" s={16} />{oldest ? 'Oldest first' : 'Newest first'}</button></div>}
+      {asking && <Popover label="Filters" onClose={() => setAsking(false)} style={{ left: 0, top: 44, width: 360, maxWidth: '100%', padding: 20, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="row"><b className="t-md sp">Filters</b><button type="button" className="lk" onClick={() => setFilter(NO_FILTER)}>Clear</button></div>
+        <div className="fld"><span>Type</span><Seg label="Type" value={filter.type} onChange={(type) => set({ type })} options={[['all', 'All'], ['income', 'Income'], ['expense', 'Expense']]} /></div>
+        <Select label="Category" value={filter.cat} onChange={(cat) => set({ cat })} options={[['', 'All categories'], ...Object.keys(CATEGORIES).map((c) => [c, c] as [string, string])]} />
+        <Select label="Payment Method" value={filter.method} onChange={(m) => set({ method: m as Filter['method'] })} options={[['all', 'All'], ['cash', 'Cash / Debit'], ['card', 'Credit Card']]} />
+        <div className="row"><div className="sp"><div className="xs mut">Filtered total</div><Money c={sum(list)} className={sum(list) < 0 ? 'rd' : 'gr'} /></div><Button look="sm" onClick={() => setAsking(false)}>Done</Button></div></Popover>}
+    </div>
+    {!list.length ? <div className="card"><Empty>{filtered ? 'Nothing matches these filters.' : `No transactions in ${monthName(s.month)} yet.`}</Empty></div> : <>
+      <div className="card scr hide-s" style={{ flex: 'none' }}><table className="tb" style={{ minWidth: 720 }}><thead><tr><th style={{ width: 40 }}><Check label="Select all" on={can.length > 0 && can.every((t) => picked.has(t.id))} onChange={(on) => setPicked(new Set(on ? can.map((t) => t.id) : []))} /></th><th scope="col" style={{ width: 88 }}>Day</th><th scope="col">Transaction</th><th scope="col" className="hide-m">Category</th><th scope="col" className="r">Amount</th>{!filtered && <th scope="col" className="r">Balance after</th>}</tr></thead>
+        <tbody>{list.map((t) => <tr key={t.id} className={`hit ${picked.has(t.id) ? 'sel' : ''}`} onClick={() => openRow(t, s.open)}><td>{!t.statement && !t.transfer && <Check label={`Select ${t.title}`} on={picked.has(t.id)} onChange={(on) => toggle(t.id, on)} />}</td><td className="mut" style={{ whiteSpace: 'nowrap' }}>{monthShort(s.month)} {dayOf(t.date)}</td>
+          <td><div className="row"><Box n={t.transfer ? 'arrow-right-left' : catIcon(t.cat)} off={t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned)} /><button type="button" className="b" style={{ textAlign: 'left' }}>{t.title}</button>{t.repeats && <span className="mut" title="Repeats"><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}</div></td>
+          <td className="mut hide-m">{t.transfer ? 'Transfer' : t.cat}{t.cents < 0 && !t.statement && !t.transfer && !(t.cat in planned) && <span className="xs"> (no allocation)</span>}</td><td className="r"><span className="row g8" style={{ justifyContent: 'flex-end' }}><Money c={t.cents} /><Arrow up={t.cents > 0} /></span></td>{!filtered && <td className="r mut"><Money c={t.after} className="n" sign /></td>}</tr>)}</tbody></table></div>
+      <div className="card only-s" style={{ flexDirection: 'column', flex: 'none' }}>{list.map((t) => <TxRow key={t.id} t={t} />)}</div></>}
+  </>;
+}
+
+const TABS = [['/budgets', 'Month plan'], ['/budgets/history', 'History'], ['/budgets/monthly', 'Monthly budgets'], ['/budgets/tags', 'Tags']];
+export function Budgets({ path }: { path: string }) {
+  return <><nav className="tabs scr" aria-label="Budgets">{TABS.map(([to, t]) => <a key={to} href={to} aria-current={to === path ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}>{t}</a>)}</nav>
+    {path === '/budgets/history' ? <History /> : path === '/budgets/monthly' ? <Monthly /> : path === '/budgets/tags' ? <Tags /> : <Plan />}</>;
+}
+function Plan() {
+  const s = useStore();
+  const tagOf = useTagOf();
+  const groups = [...s.data.tags, { id: '', name: 'Untagged', color: '#7E807E' }].map((g) => ({ ...g, list: s.plan.allocations.filter((a) => tagOf(a.cat).id === g.id) })).filter((g) => g.list.length);
+  const sum = (x: number[]) => x.reduce((a, b) => a + b, 0);
+  return <div className="cols mr"><div className="col g20">{groups.map((g) => <section className="card" key={g.name}><div className="ch"><span className="dot" style={{ background: g.color }} /><h2 className="cap">{g.name}</h2><span className="count">{g.list.length}</span><span className="sp" /><span className="xs mut v n">${plain(sum(g.list.map((a) => a.used)))} / ${plain(sum(g.list.map((a) => a.planned)))}</span></div>
+    {g.list.map((a) => <button key={a.cat} type="button" className="li" onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><Box n={catIcon(a.cat)} /><span className="tx" style={{ flex: '1 0 130px' }}><b>{a.cat}</b><span className="xs mut only-s v n">${plain(a.used)} / ${plain(a.planned)}</span></span><span className="hide-s" style={{ flex: '0 1 200px', minWidth: 60 }}><Bar part={a.planned ? a.used / a.planned : 2} /></span><span className="xs mut v n hide-s" style={{ width: 140, textAlign: 'right' }}>${plain(a.used)} / ${plain(a.planned)}</span><span style={{ minWidth: 96, textAlign: 'right' }}><Money c={a.planned - a.used} /></span><Arrow up={a.planned >= a.used} /></button>)}</section>)}
+    {!groups.length && <div className="card"><Empty>No allocations in {monthName(s.month)} yet.</Empty></div>}</div>
+    <div className="col g20"><BudgetCard />{s.plan.outside.length > 0 && <Panel title="Spent outside the plan" n={s.plan.outside.length} end={<Money c={sum(s.plan.outside.map((o) => o.used))} />}>{s.plan.outside.map((o) => <div className="li" key={o.cat}><Box n={catIcon(o.cat)} off /><span className="tx"><b>{o.cat}</b><span className="xs mut">No allocation</span></span><Money c={o.used} /><button type="button" className="lk" onClick={() => s.open({ kind: 'allocation', cat: o.cat })}>Create</button></div>)}</Panel>}</div></div>;
+}
+function History() {
+  const s = useStore();
+  const [range, setRange] = useState<'6' | '12'>('6');
+  const now = monthOf(s.today);
+  const past = useHistory(now, Number(range)).filter((h) => h.budget);
+  const done = past.filter((h) => h.m < now);
+  const top = Math.max(...past.map((h) => Math.max(h.used, h.budget)), 1) * 1.08;
+  const good = done.filter((h) => h.used <= h.budget).length;
+  let streak = 0;
+  for (const h of [...done].reverse()) { if (h.used > h.budget) break; streak++; }
+  const current = planOf(s.data, now, s.main.id);
+  const inside = current.allocations.reduce((a, x) => a + x.used, 0);
+  const H = 240;
+  const tile = (i: string, t: string, v: ReactNode, d: string) => <div className="card pad"><div className="row mut g8"><Icon n={i} s={18} /><span className="cap">{t}</span></div><p className="t-md" style={{ marginTop: 10 }}>{v}</p><p className="mut">{d}</p></div>;
+  return <>
+    <div className="row wrap"><Seg label="How many months" value={range} onChange={setRange} options={[['6', '6M'], ['12', '12M']]} /><span className="sp" />{[['var(--mag)', 'Spent', 12], ['var(--red)', 'Over', 12], ['var(--g700)', 'Plan', 2]].map(([c, t, h]) => <span key={t} className="row xs mut" style={{ gap: 6 }}><span style={{ width: 14, height: h, borderRadius: h === 2 ? 0 : 3, background: c as string }} />{t}</span>)}</div>
+    <div className="cols mr"><section className="card pad" aria-label="Spent and planned for each month"><div style={{ display: 'flex', height: H, position: 'relative', borderBottom: '1px solid var(--g400)' }}>{past.map((h) => <button key={h.m} type="button" onClick={() => { s.setMonth(h.m); go('/budgets'); }} aria-label={s.hide ? monthLabel(h.m) : `${monthLabel(h.m)}: spent $${plain(h.used)} of $${plain(h.budget)}`} title={s.hide ? undefined : `$${plain(h.used)} of $${plain(h.budget)}`} style={{ flex: 1, position: 'relative', background: h.m === now ? 'var(--lowmag)' : undefined }}><span style={{ position: 'absolute', bottom: 0, left: '22%', right: '22%', height: (h.used / top) * H, borderRadius: '6px 6px 0 0', background: h.used > h.budget ? `linear-gradient(var(--red) ${((h.used - h.budget) / h.used) * 100}%,var(--mag) 0)` : 'var(--mag)' }} /><span style={{ position: 'absolute', left: '10%', right: '10%', bottom: (h.budget / top) * H, height: 2, background: 'var(--g700)' }} /></button>)}</div><div style={{ display: 'flex', marginTop: 8 }}>{past.map((h) => <span key={h.m} style={{ flex: 1, textAlign: 'center' }} className={`xs ${h.m === now ? 'b acc' : 'mut'}`}>{monthShort(h.m)}</span>)}</div></section>
+      <Panel title={`${monthName(now)} ${now.slice(0, 4)}`} end={<span className="pill a">In progress</span>}><div className="pad" style={{ paddingBottom: 8 }}><div className="mut">Spent so far or planned</div><div className="t-lg"><Money c={current.used} /></div><div className="mut">of <span className="v n">${plain(current.budget)}</span></div></div><Facts rows={[['Inside allocations', <Money c={inside} />], ['Outside allocations', <Money c={current.used - inside} />], [current.used > current.budget ? 'Over the budget' : 'Still in the budget', <Money c={current.budget - current.used} />]]} /></Panel></div>
+    {done.length > 0 && <div className="cols c3">{tile('check', 'On plan', `${good} of ${done.length} months`, good === done.length ? 'No month went over.' : `${done.length - good} went over the budget.`)}{tile('chart-line', 'Usual range', <span className="v">{short(Math.min(...done.map((h) => h.used)))} to {short(Math.max(...done.map((h) => h.used)))}</span>, 'All the finished months are in here.')}{tile('history', 'Streak', `${streak} ${streak === 1 ? 'month' : 'months'}`, 'In a row inside the budget, until now.')}</div>}
+  </>;
+}
+function Monthly() {
+  const s = useStore();
+  const now = monthOf(s.today);
+  const months = Object.keys(s.data.budgets).sort();
+  const row = (m: Month) => { const p = planOf(s.data, m, s.main.id); return <MonthlyRow key={`${m}${p.budget}`} m={m} used={p.used} budget={p.budget} now={m === now} />; };
+  return <><div className="bn m"><span className="acc"><Icon n="info" /></span><span className="sp">Click an amount to change it. Press Enter to save.</span></div>
+    <div className="card scr"><table className="tb" style={{ minWidth: 520 }}><thead><tr><th scope="col">Month</th><th scope="col">Budget</th><th scope="col">Spent</th><th scope="col" className="hide-s">Progress</th></tr></thead><tbody>{months.map(row)}</tbody></table></div></>;
+}
+function MonthlyRow({ m, used, budget, now }: { m: Month; used: number; budget: number; now: boolean }) {
+  const s = useStore();
+  const [text, setText] = useState(plain(budget));
+  const save = () => { const c = parseMoney(text); if (c && c !== budget) s.setBudget(m, c); else setText(plain(budget)); };
+  return <tr className={now ? 'sel' : ''}><td><span className="row g8 nw">{monthName(m)} {m.slice(0, 4)}{now && <span className="pill a hide-s">In progress</span>}</span></td><td><span className="in" style={{ height: 40, width: 132 }}><span className="mut">$</span><input className="v" inputMode="decimal" aria-label={`Budget for ${monthName(m)} ${m.slice(0, 4)}`} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setText(plain(budget)); }} /></span></td><td className="mut">{used ? <Money c={used} className="n" /> : 'Nothing yet'}</td><td className="hide-s"><Bar part={used / budget} /></td></tr>;
+}
+function Tags() {
+  const s = useStore();
+  const [id, setId] = useState(s.data.tags[0].id);
+  const tag = s.data.tags.find((t) => t.id === id)!;
+  const tagOf = useTagOf();
+  const sum = (cats: string[]) => s.plan.allocations.filter((a) => cats.includes(a.cat)).reduce((x, a) => x + a.planned, 0);
+  const toggle = (c: string) => s.setTag(id, tag.cats.includes(c) ? tag.cats.filter((x) => x !== c) : [...tag.cats, c]);
+  return <div className="cols ml"><div className="card">{s.data.tags.map((t) => <button key={t.id} type="button" className="li" aria-pressed={t.id === id} style={t.id === id ? { background: 'var(--lowmag)' } : undefined} onClick={() => setId(t.id)}><span className="dot" style={{ background: t.color }} /><span className="tx"><b>{t.name}</b><span className="xs mut">{t.cats.length} categories</span></span><Money c={sum(t.cats)} /></button>)}</div>
+    <Panel title={`What is in ${tag.name}`}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: 8, padding: 20 }}>{Object.keys(CATEGORIES).filter((c) => c !== 'Salary' && c !== 'Credit Card').map((c) => { const on = tag.cats.includes(c), other = tagOf(c); return <button key={c} type="button" role="checkbox" aria-checked={on} className={`opt ${on ? 'on' : ''}`} style={{ padding: '10px 12px' }} onClick={() => toggle(c)}><span className={`ck ${on ? 'on' : ''}`}>{on && <Icon n="check" s={13} w={3} />}</span><span className="ic"><Icon n={catIcon(c)} s={18} /></span><span>{c}{!on && other.id && <span className="xs mut" style={{ display: 'block' }}>In {other.name}</span>}</span></button>; })}</div></Panel></div>;
+}
+
+const LOOK = { Open: 'm', 'Awaiting Payment': 'a', Overdue: 'r', Paid: 'g' } as const;
+export function Cards() {
+  const s = useStore();
+  const [show, setShow] = useState<'due' | 'all'>('due');
+  const list = s.statements.filter((x) => (show === 'all' ? true : x.status === 'Awaiting Payment' || x.status === 'Overdue' || (x.status === 'Open' && x.closing <= addMonths(monthOf(s.today), 1) + '-31')));
+  if (show === 'due') list.reverse();
+  return <><div className="cols c3">{s.data.cards.map((c) => <div key={c.id}><CardFace {...c} /><p className="mut" style={{ marginTop: 10 }}>Closes: {c.closes} · Due: {c.due}{c.limit ? <> · Limit: <span className="v n">${Math.round(c.limit / 100).toLocaleString('en-US')}</span></> : ''}</p></div>)}<button type="button" onClick={() => s.open({ kind: 'card' })} style={{ height: 190, border: '1px dashed var(--g400)', borderRadius: 12, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }} className="b acc"><Icon n="plus" s={24} />Add Credit Card</button></div>
+    <Panel title="Statements" n={list.length} end={<Seg label="Which statements" value={show} onChange={setShow} options={[['due', 'To pay'], ['all', 'All']]} />}>{list.length ? <div className="scr"><table className="tb" style={{ minWidth: 560 }}><thead><tr><th scope="col">Card</th><th scope="col">Due date</th><th scope="col" className="hide-s">Transactions</th><th scope="col">Status</th><th scope="col" className="r">Total</th></tr></thead><tbody>{list.map((x) => <tr key={x.id} className="hit" onClick={() => go(`/cards/${x.id}`)}><td><button type="button" className="b">{x.card.name}</button></td><td>{dateLabel(x.due)}</td><td className="mut hide-s">{x.txs.length}</td><td><span className={`pill ${LOOK[x.status]}`}>{x.status}</span></td><td className="r"><Money c={x.total} /></td></tr>)}</tbody></table></div> : <Empty>Nothing to pay.</Empty>}</Panel></>;
+}
+export function StatementScreen({ id }: { id: string }) {
+  const s = useStore();
+  const x = s.statements.find((y) => y.id === id);
+  const [oldest, setOldest] = useState(true);
+  if (!x) return <div className="card"><Empty>This statement has no transactions.</Empty></div>;
+  const list = oldest ? x.txs : [...x.txs].reverse();
+  const planned = s.data.paid[id];
+  return <div className="cols ml"><div className="col g20"><CardFace {...x.card} /><div className="card"><Facts rows={[['Closing Date', dateLabel(x.closing)], ['Due Date', dateLabel(x.due)], ['Status', <span className={`pill ${LOOK[x.status]}`}>{x.status}</span>], ...(planned ? [[x.status === 'Paid' ? 'Paid on' : 'Scheduled for', dateLabel(planned)] as [string, string]] : []), ['Total', <Money c={x.total} />]]} /></div>
+    {planned ? <Button look="w o" onClick={() => s.unpay(id)}>{x.status === 'Paid' ? 'Mark as not paid' : 'Cancel the schedule'}</Button> : <Button look="w" onClick={() => s.open({ kind: 'pay', id })}>Pay Statement</Button>}</div>
+    <Panel title="Transactions" n={x.txs.length} end={<button type="button" className="lk" onClick={() => setOldest(!oldest)}>{oldest ? 'Oldest first' : 'Newest first'}</button>}>{list.map((t) => <TxRow key={t.id} t={t} full />)}</Panel></div>;
+}
+
+/** What a wallet has today: rows after today do not count yet. */
+const useNow = () => { const s = useStore(); return (id: string) => ledger(s.data, id, s.today).filter((t) => t.date <= s.today).at(-1)?.after ?? s.data.wallets.find((w) => w.id === id)!.opening; };
+export function Wallets() {
+  const s = useStore();
+  const now = useNow();
+  const inUsd = (id: string) => Math.round(now(id) * (s.data.wallets.find((w) => w.id === id)!.currency === 'EUR' ? EUR_RATE : 1));
+  const total = s.data.wallets.reduce((a, w) => a + inUsd(w.id), 0);
+  const income = s.rows.filter((t) => t.cents > 0 && !t.transfer && monthOf(t.date) === monthOf(s.today));
+  const moves = s.data.txs.filter((t) => t.transfer && t.cents > 0 && t.date <= s.today).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+  return <div className="cols mr"><div className="col g20"><section className="dk" style={{ paddingBottom: 24 }}><div className="row wrap"><span className="mut">Approximate total</span><span className="sp" /><span className="xs mut">Estimate at a made-up rate: €1 = ${EUR_RATE.toFixed(4)}</span></div><div className="t-lg" style={{ marginTop: 4 }}>≈ <Money c={total} sign /></div></section>
+    <Panel title="By currency" n={s.data.wallets.length}>{s.data.wallets.map((w) => <button key={w.id} type="button" className="li" style={{ minHeight: 72 }} onClick={() => go(`/wallets/${w.id}`)}><Box big n={w.currency === 'USD' ? 'Dollar' : 'Euro'} /><span className="tx"><b>{w.name}</b><span className="xs mut">{w.currency === 'USD' ? 'US Dollar' : 'Euro'}{w.main ? ' · main wallet' : ''}</span></span><span style={{ textAlign: 'right' }}><Money c={now(w.id)} cur={w.currency} sign />{w.currency !== 'USD' && <span className="xs mut v n" style={{ display: 'block', fontSize: 12, lineHeight: '16px' }}>≈ ${plain(inUsd(w.id))}</span>}</span><span className="mut"><Icon n="chevron-right" s={18} /></span></button>)}</Panel></div>
+    <div className="col g20"><Panel title={`Income in ${monthName(monthOf(s.today))}`}><div className="pad"><div className="t-lg"><Money c={income.reduce((a, t) => a + t.cents, 0)} /></div><p className="xs mut"><span className="v n">${plain(income.filter((t) => t.date > s.today).reduce((a, t) => a + t.cents, 0))}</span> still to come</p></div>{income.map((t) => <TxRow key={t.id} t={t} />)}</Panel>
+      <Panel title="Last transfers">{moves.map((t) => { const w = s.data.wallets.find((y) => y.id === t.wallet)!; return <div className="li" key={t.id}><Box n="arrow-right-left" /><span className="tx"><b>{t.title.replace('From ', '')} to {w.name}</b><span className="xs mut">{dateLabel(t.date)}</span></span><Money c={t.cents} cur={w.currency} /></div>; })}{!moves.length && <Empty>No transfers yet.</Empty>}</Panel></div></div>;
+}
+export function WalletScreen({ id }: { id: string }) {
+  const s = useStore();
+  const now = useNow();
+  const w = s.data.wallets.find((y) => y.id === id);
+  if (!w) return <div className="card"><Empty>This wallet does not exist.</Empty></div>;
+  const rows = ledger(s.data, id, s.today).filter((t) => t.date <= s.today).reverse().slice(0, 40);
+  return <div className="cols ml"><div className="col g20"><section className="dk" style={{ paddingBottom: 24 }}><div className="mut">Balance today</div><div className="t-lg"><Money c={now(id)} cur={w.currency} sign /></div>{w.currency === 'EUR' && <div className="mut v n">≈ ${plain(Math.round(now(id) * EUR_RATE))}</div>}</section><div className="card"><Facts rows={[['Currency', w.currency === 'USD' ? 'US Dollar (USD)' : 'Euro (EUR)'], ['Opening balance', <Money c={w.opening} cur={w.currency} />]]} /></div></div>
+    <Panel title="Latest transactions" n={rows.length}>{rows.map((t) => <TxRow key={t.id} t={t} full cur={w.currency} />)}</Panel></div>;
+}
+
+export function Settings({ logout }: { logout: () => void }) {
+  const s = useStore();
+  const keys = [['New transaction', 'N'], ['Search', '/'], ['Previous and next month', ''], ['Hide values', 'H']];
+  return <div className="col g20" style={{ maxWidth: 720 }}>
+    <div className="card pad row"><span className="ini" style={{ width: 56, height: 56, fontSize: 28 }}>{s.me.name[0]?.toUpperCase()}</span><div className="sp" style={{ minWidth: 0 }}><b className="t-md">{s.me.name}</b><p className="mut" style={{ overflowWrap: 'anywhere' }}>{s.me.email} · signed in with Google</p></div></div>
+    <div className="bn a"><span className="am"><Icon n="flask-conical" s={22} /></span><div className="sp"><b>This is a private test with made-up data</b><p className="mut">Google Drive is not connected. What you change stays in this tab and goes away when you close it.</p></div><Button look="sm q" icon="refresh-cw" onClick={s.reset}>Start again</Button></div>
+    <Panel title="Preferences"><div className="li"><span className="mut"><Icon n="sun-moon" /></span><span className="tx"><b>Theme</b></span><Seg label="Theme" value={s.theme as 'system'} onChange={s.setTheme} options={[['system', 'Computer'], ['light' as 'system', 'Light'], ['dark' as 'system', 'Dark']]} /></div></Panel>
+    <div className="hide-s"><Panel title="Keyboard">{keys.map(([t, k]) => <div className="li" key={t} style={{ minHeight: 48 }}><span className="tx">{t}</span>{k ? <span className="kbd">{k}</span> : <><span className="kbd"><Icon n="chevron-left" s={12} /></span><span className="kbd"><Icon n="chevron-right" s={12} /></span></>}</div>)}</Panel></div>
+    <div><Button look="sm q" icon="log-out" onClick={logout}>Logout</Button></div></div>;
+}
