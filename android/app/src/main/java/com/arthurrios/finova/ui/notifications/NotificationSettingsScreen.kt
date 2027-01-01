@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -66,6 +67,9 @@ fun NotificationSettingsScreen(store: NotificationSettingsStore, reminders: Pers
     var remindersOn by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(reminders) { remindersOn = !reminders.isOff() }
+    // Each family group has its own: id, name, off.
+    var groups by remember { mutableStateOf(emptyList<Triple<String, String, Boolean>>()) }
+    LaunchedEffect(reminders) { groups = reminders.groups() }
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(title = stringResource(R.string.notif_settings_title), subtitle = null, onBack = onBack)
         Column(
@@ -81,6 +85,12 @@ fun NotificationSettingsScreen(store: NotificationSettingsStore, reminders: Pers
                 remindersOn, enabled) { on ->
                 remindersOn = on
                 scope.launch { reminders.setOff(!on) }
+            }
+            groups.forEach { (id, name, off) ->
+                ToggleRow(Icons.Outlined.Groups, stringResource(R.string.notif_settings_reminders_title) + " · " + name, stringResource(R.string.groups_reminders_detail), !off, enabled) { on ->
+                    groups = groups.map { if (it.first == id) it.copy(third = !on) else it }
+                    scope.launch { reminders.setOff(!on, id) }
+                }
             }
             ToggleRow(Icons.Outlined.ReceiptLong, R.string.notif_settings_transactions_title, R.string.notif_settings_transactions_description,
                 prefs.transactions, enabled) { store.update { p -> p.copy(transactions = it) } }
@@ -101,7 +111,11 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun ToggleRow(icon: ImageVector, title: Int, description: Int, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+private fun ToggleRow(icon: ImageVector, title: Int, description: Int, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) =
+    ToggleRow(icon, stringResource(title), stringResource(description), checked, enabled, onChange)
+
+@Composable
+private fun ToggleRow(icon: ImageVector, title: String, description: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -116,8 +130,8 @@ private fun ToggleRow(icon: ImageVector, title: Int, description: Int, checked: 
         Icon(icon, contentDescription = null, tint = FinovaColors.Gray600, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(Spacing.S3))
         Column(Modifier.weight(1f)) {
-            Text(stringResource(title), style = FinovaType.TitleSM, color = FinovaColors.Gray700)
-            Text(stringResource(description), style = FinovaType.TextXS, color = FinovaColors.Gray500)
+            Text(title, style = FinovaType.TitleSM, color = FinovaColors.Gray700)
+            Text(description, style = FinovaType.TextXS, color = FinovaColors.Gray500)
         }
         Spacer(Modifier.width(Spacing.S2))
         Switch(

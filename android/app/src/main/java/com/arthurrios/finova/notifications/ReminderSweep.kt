@@ -41,8 +41,9 @@ class ReminderSweep(private val context: Context, private val container: AppCont
         val offset = repo.balanceOffset.first()
         val prefs = container.notificationSettings.preferences.value
         val remindersOff = personalRemindersOff(container)
+        val groups = groupReminders(container)
         notifier.reconcile(container.settings.currencyCode) { day ->
-            NotificationPlanner.plan(day, rows, statements, cards, offset, prefs, forSweep = true, personalRemindersOff = remindersOff)
+            NotificationPlanner.plan(day, rows, statements, cards, offset, prefs, forSweep = true, personalRemindersOff = remindersOff, groups = groups)
         }.also { if (it > 0) Log.i(TAG, "Reminder sweep fixed $it reminder(s)") }
     }
 
@@ -81,6 +82,21 @@ class ReminderSweep(private val context: Context, private val container: AppCont
         fun personalRemindersOff(container: AppContainer): Boolean = runCatching {
             com.arthurrios.finova.data.sync.SyncedSettings.personalRemindersOff(container.currentDatabase().openHelper.readableDatabase)
         }.getOrDefault(false)
+
+        /** The rows of every family group of this login whose "Reminders" switch is on (iOS `ReminderEligibility`). */
+        suspend fun groupReminders(container: AppContainer): List<NotificationPlanner.GroupReminders> = runCatching {
+            val account = container.groups.account() ?: return emptyList()
+            val db = container.currentDatabase().openHelper.readableDatabase
+            val appCurrency = container.settings.currencyCode
+            container.groups.groups(account).filter { it.activeMember(account) != null }
+                .filterNot { com.arthurrios.finova.data.sync.SyncedSettings.groupRemindersOff(db, it.id) }
+                .map { group ->
+                    NotificationPlanner.GroupReminders(
+                        group.id, group.currency.takeIf { !it.equals(appCurrency, ignoreCase = true) },
+                        container.financeRepository(com.arthurrios.finova.data.db.DataSpace(group.id, account)).ledgerRows.first(),
+                    )
+                }
+        }.onFailure { Log.w(TAG, "Group reminders not read", it) }.getOrDefault(emptyList())
 
         private const val TAG = "NituvaReminders"
         private const val DEBOUNCE_MILLIS = 1_500L

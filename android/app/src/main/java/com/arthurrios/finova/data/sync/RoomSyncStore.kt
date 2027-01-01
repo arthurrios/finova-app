@@ -599,7 +599,10 @@ class RoomSyncStore(
             }
             out
         }
-        return dirty.mapNotNull { (key, fields) ->
+        // A group's own row and its members first: a data row the cloud keeps refusing ends the send, and a later
+        // batch with someone's photo or new phone would then never go.
+        val first = setOf(com.arthurrios.finova.domain.groups.GroupWire.GROUPS_TABLE, com.arthurrios.finova.domain.groups.GroupWire.MEMBERS_TABLE)
+        return dirty.entries.sortedBy { it.key.table !in first }.mapNotNull { (key, fields) ->
             val row = row(key) ?: return@mapNotNull null
             // Only what changed here: a row this device made (`*`) goes whole; a row from the cloud
             // sends just its edited fields. Untouched fields are not sent back in Android's units

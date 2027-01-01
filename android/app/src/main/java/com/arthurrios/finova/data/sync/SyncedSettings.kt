@@ -86,19 +86,25 @@ object SyncedSettings {
 
     /**
      * The personal space's "Reminders" switch, one value per login on every phone: 1 = off, 0 or no
-     * row = on. Android has no groups, so only the personal row. Not in [all]: it is read here.
+     * row = on. A family group has its own row (`remindersOff.group.<id>`). Not in [all]: they are read here.
      */
     const val REMINDERS_OFF_PERSONAL = "remindersOff.personal"
 
     /** True when the login switched its personal reminders off (on any of its phones). */
-    fun personalRemindersOff(db: SupportSQLiteDatabase): Boolean =
-        db.query("SELECT value FROM $TABLE WHERE uuid = ? AND is_deleted = 0", arrayOf(uuid(REMINDERS_OFF_PERSONAL))).use {
+    fun personalRemindersOff(db: SupportSQLiteDatabase): Boolean = isOn(db, REMINDERS_OFF_PERSONAL)
+
+    fun groupRemindersOff(db: SupportSQLiteDatabase, groupId: String): Boolean = isOn(db, remindersOffGroup(groupId))
+
+    fun remindersOffGroup(groupId: String) = "remindersOff.group.$groupId"
+
+    private fun isOn(db: SupportSQLiteDatabase, name: String): Boolean =
+        db.query("SELECT value FROM $TABLE WHERE uuid = ? AND is_deleted = 0", arrayOf(uuid(name))).use {
             it.moveToFirst() && !it.isNull(0) && it.getLong(0) == 1L
         }
 
     /** The user flipped the switch: a user edit (with a clock), so it syncs to the login's other phones. */
-    fun recordPersonalRemindersOff(db: SupportSQLiteDatabase, off: Boolean) {
-        recordEdit(db, REMINDERS_OFF_PERSONAL, if (off) 1L else 0L)
+    fun recordRemindersOff(db: SupportSQLiteDatabase, off: Boolean, groupId: String? = null) {
+        recordEdit(db, groupId?.let(::remindersOffGroup) ?: REMINDERS_OFF_PERSONAL, if (off) 1L else 0L)
     }
 
     private const val TABLE = SyncFieldClocks.SETTINGS_TABLE

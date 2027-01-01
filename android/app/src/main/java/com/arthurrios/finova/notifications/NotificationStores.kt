@@ -46,11 +46,21 @@ class PersonalRemindersSwitch(private val container: com.arthurrios.finova.AppCo
         ReminderSweep.personalRemindersOff(container)
     }
 
-    suspend fun setOff(off: Boolean) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    /** One family group's switch, by group id. */
+    suspend fun groups(): List<Triple<String, String, Boolean>> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val account = container.groups.account() ?: return@runCatching emptyList()
+            val db = container.currentDatabase().openHelper.readableDatabase
+            container.groups.groups(account).filter { it.activeMember(account) != null }
+                .map { Triple(it.id, it.name, com.arthurrios.finova.data.sync.SyncedSettings.groupRemindersOff(db, it.id)) }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun setOff(off: Boolean, groupId: String? = null) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
             val db = container.currentDatabase()
             db.runInTransaction {
-                com.arthurrios.finova.data.sync.SyncedSettings.recordPersonalRemindersOff(db.openHelper.writableDatabase, off)
+                com.arthurrios.finova.data.sync.SyncedSettings.recordRemindersOff(db.openHelper.writableDatabase, off, groupId)
             }
         }.onFailure { android.util.Log.w("NituvaReminders", "Reminder switch not saved", it) }
         runCatching { container.reminderSweep.run() }

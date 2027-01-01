@@ -224,6 +224,10 @@ class GroupRuntime(private val context: Context, private val container: AppConta
 
     private fun activityText(): GroupActivityText = java.util.Locale.getDefault().let { GroupActivityText.forLanguage(it.toLanguageTag(), it) }
 
+    private val webAccess = com.arthurrios.finova.domain.groups.GroupWebAccess(
+        name = { groupId -> account()?.let { local(it).load(groupId)?.name } }, keys = keys, log = { Log.i(TAG, it) }, files = { container.sync.personalFiles() },
+    )
+
     private fun runner(account: String): GroupDriveRunner {
         val local = local(account)
         val money = money(account)
@@ -252,6 +256,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
                 val notices = money.notices(groupId)
                 if (notices.isNotEmpty()) tell(notices, account)
             },
+            webAccess = webAccess,
         )
     }
 
@@ -364,6 +369,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
             changed = ::notifyChanged,
             runBridge = { older, login -> runner.run(older, login, bridge = true).also { notifyChanged() } },
             parts = parts(account),
+            webAccess = webAccess,
         ).also { runner.onMembersChanged = it::applyFolderPermissions }
     }
 
