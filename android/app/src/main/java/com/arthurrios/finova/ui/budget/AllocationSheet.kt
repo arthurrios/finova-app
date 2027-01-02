@@ -187,8 +187,14 @@ fun AllocationSheet(
     }
 
     fun save() {
-        val c = category ?: return run { error = R.string.alloc_error_category_title to R.string.alloc_error_category_message }
-        if (amount <= 0) return run { error = R.string.alloc_error_amount_title to R.string.alloc_error_amount_message }
+        val c = category ?: return run {
+            error = R.string.alloc_error_category_title to R.string.alloc_error_category_message
+            coachMarks?.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.AllocationCategory))
+        }
+        if (amount <= 0) return run {
+            error = R.string.alloc_error_amount_title to R.string.alloc_error_amount_message
+            coachMarks?.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.AllocationAmount))
+        }
         if (editing != null) {
             if (repeatChanged) checkRepeat(c)
             else if (inSeries) askScope = true

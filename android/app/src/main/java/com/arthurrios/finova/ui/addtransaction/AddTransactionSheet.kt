@@ -473,7 +473,10 @@ fun AddTransactionSheet(
                 },
                 repeatNote = repeatPossible && !repeatAvailable && account != null && !shownRepeat.isPlainMonthly(repeatDate),
                 onOpen = { closeKeyboard() },
-                onSelect = { show(entryWallet().pickWallet(it, wallets.owners, isExpense)) },
+                onSelect = {
+                    show(entryWallet().pickWallet(it, wallets.owners, isExpense))
+                    coachMarks?.post(CoachMarkEvent.FieldFilled(CoachMarkTarget.TransactionWallet))
+                },
                 modifier = Modifier.coachMarkTarget(CoachMarkTarget.TransactionWallet),
             )
 
@@ -652,15 +655,30 @@ fun AddTransactionSheet(
                     showErrors = true
                     val valid = title.isNotBlank() && category != null && amount > 0 && date != null &&
                         (mode != AddMode.Installments || installmentCount >= 2) && !(wallets != null && account == null) && !cardMissing
-                    if (!valid) return@FinovaButton
+                    if (!valid) {
+                        when {
+                            title.isBlank() -> CoachMarkTarget.TransactionTitle
+                            category == null -> CoachMarkTarget.TransactionCategory
+                            mode == AddMode.Installments && installmentCount < 2 -> null
+                            wallets != null && account == null -> CoachMarkTarget.TransactionWallet
+                            amount <= 0 -> CoachMarkTarget.TransactionAmount
+                            date == null -> CoachMarkTarget.TransactionDate
+                            else -> null
+                        }.let { coachMarks?.post(CoachMarkEvent.SaveRefused(it)) }
+                        return@FinovaButton
+                    }
                     // Parts larger than the income: the row shows the rest in red and nothing is saved.
-                    if (splitInvalid) return@FinovaButton
+                    if (splitInvalid) {
+                        coachMarks?.post(CoachMarkEvent.SaveRefused(null))
+                        return@FinovaButton
+                    }
                     if (repeatAvailable && pickedRepeat != null && shownRepeat.nextDates(date!!).isEmpty()) {
                         showNoDates = true
                         return@FinovaButton
                     }
                     val chosenType = type ?: run {
                         showTypeAlert = true
+                        coachMarks?.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.TransactionType))
                         return@FinovaButton
                     }
                     // Foreign-currency income: convert now, so the draft's amount is in the app

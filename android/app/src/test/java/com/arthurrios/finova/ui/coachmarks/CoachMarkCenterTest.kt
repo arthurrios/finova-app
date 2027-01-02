@@ -521,6 +521,108 @@ class CoachMarkCenterTest {
         assertEquals("back", rig.stepId)
     }
 
+    /** Opens the form and goes through every field with Next, to Save. */
+    private fun atSave(guide: CoachMarkGuideId, opens: List<CoachMarkTarget>, absent: Set<CoachMarkTarget> = emptySet()): Rig {
+        val rig = Rig()
+        rig.replay(guide)
+        val fields = CoachMarkTarget.entries.filter { it !in absent }
+        opens.forEach { rig.stage.visible[it] = rect; rig.step(33); rig.land() }
+        rig.stage.top = Any()
+        fields.forEach { rig.stage.visible[it] = rect }
+        repeat(20) { if (rig.stepId != "save") { rig.center.post(CoachMarkEvent.TransactionModeRecurring); rig.center.nextTapped(); rig.land() } }
+        assertEquals("save", rig.stepId)
+        return rig
+    }
+
+    @Test fun aRefusedSaveGoesToItsFieldAndThenStraightBackToSave() {
+        val rig = atSave(CoachMarkGuideId.CreditCard, listOf(CoachMarkTarget.ProfileCreditCards, CoachMarkTarget.CreditCardsAdd, CoachMarkTarget.AddCardForm))
+        val saving = rig.center.presentation.value!!.content
+        rig.center.nextTapped()
+        assertEquals("save", rig.stepId)
+        // Two things are missing: each Save leads to the next one.
+        for ((field, id) in listOf(CoachMarkTarget.AddCardLastFour to "lastFour", CoachMarkTarget.AddCardDueDay to "dueDay")) {
+            rig.stage.scrolled.clear()
+            rig.center.post(CoachMarkEvent.SaveRefused(field))
+            assertEquals(id, rig.stepId)
+            rig.land()
+            assertEquals("the field comes into view", listOf(field), rig.stage.scrolled)
+            val card = rig.center.presentation.value!!.content
+            assertTrue(card.position < saving.position)
+            assertEquals(saving.total, card.total)
+            rig.center.post(CoachMarkEvent.FieldFilled(field))
+            rig.step(CoachMarkCenter.TRIED_PAUSE)
+            assertEquals("not through the fields between", "save", rig.stepId)
+            rig.land()
+            assertEquals(saving, rig.center.presentation.value!!.content)
+        }
+        rig.center.post(CoachMarkEvent.CreditCardSaved)
+        assertEquals("note", rig.stepId)
+    }
+
+    @Test fun aRefusedSaveLeadsToTheTypeAndNextAlsoGoesBackToSave() {
+        val rig = atSave(
+            CoachMarkGuideId.SalaryAndExpenses,
+            listOf(CoachMarkTarget.DashboardBudgetToggle, CoachMarkTarget.TransactionSheet, CoachMarkTarget.TransactionMode),
+        )
+        rig.center.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.TransactionType))
+        assertEquals("type", rig.stepId)
+        rig.land()
+        rig.center.nextTapped()
+        assertEquals("save", rig.stepId)
+        // A field with no step here, such as the card to pay with: Save goes on with its card put away.
+        for (field in listOf(null, CoachMarkTarget.TransactionWallet)) {
+            rig.center.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.TransactionType))
+            rig.center.nextTapped()
+            rig.land()
+            assertNotNull(rig.center.presentation.value)
+            rig.center.post(CoachMarkEvent.SaveRefused(field))
+            rig.land()
+            assertEquals("save", rig.stepId)
+            assertNull(rig.center.presentation.value)
+        }
+        rig.center.post(CoachMarkEvent.TransactionSaved)
+        assertEquals("note", rig.stepId)
+    }
+
+    @Test fun aSaveTappedEarlyGoesBackOnlyToAFieldAlreadyPassed() {
+        val rig = Rig()
+        rig.replay(CoachMarkGuideId.CreditCard)
+        listOf(CoachMarkTarget.ProfileCreditCards, CoachMarkTarget.CreditCardsAdd, CoachMarkTarget.AddCardForm).forEach { rig.stage.visible[it] = rect; rig.step(33); rig.land() }
+        // No wallet field: its step is passed without being shown.
+        CoachMarkTarget.entries.filter { it != CoachMarkTarget.AddCardAccount }.forEach { rig.stage.visible[it] = rect }
+        repeat(60) { if (rig.stepId != "brand") { rig.land(); if (rig.center.presentation.value?.isBetweenSteps == false) rig.center.nextTapped() } }
+        rig.land()
+        assertEquals("brand", rig.stepId)
+        val brand = rig.center.presentation.value!!.content.position
+        rig.center.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.AddCardDueDay))
+        assertEquals("never ahead", "brand", rig.stepId)
+
+        rig.center.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.AddCardName))
+        rig.land()
+        assertEquals("name", rig.stepId)
+        assertEquals("its own number, whatever was skipped after it", brand - 2, rig.center.presentation.value!!.content.position)
+        // Filled, and refused again before it moves on: it stays. Another field is now the first wrong one.
+        rig.center.post(CoachMarkEvent.FieldFilled(CoachMarkTarget.AddCardName))
+        rig.center.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.AddCardName))
+        rig.step(CoachMarkCenter.TRIED_PAUSE)
+        assertEquals("name", rig.stepId)
+        rig.center.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.AddCardLastFour))
+        assertEquals("lastFour", rig.stepId)
+        rig.land()
+        rig.center.nextTapped()
+        assertEquals("brand", rig.stepId)
+    }
+
+    @Test fun aRefusedWalletMovesOnOnceItIsChosen() {
+        val rig = atSave(CoachMarkGuideId.FirstTransaction, listOf(CoachMarkTarget.DashboardBudgetToggle, CoachMarkTarget.TransactionSheet))
+        rig.center.post(CoachMarkEvent.SaveRefused(CoachMarkTarget.TransactionWallet))
+        rig.land()
+        assertEquals("wallet", rig.stepId)
+        rig.center.post(CoachMarkEvent.FieldFilled(CoachMarkTarget.TransactionWallet))
+        rig.step(CoachMarkCenter.TRIED_PAUSE)
+        assertEquals("save", rig.stepId)
+    }
+
     @Test fun aKeyboardThatIsNotTheStepsHidesTheMarkAndAFormsDoesNot() {
         val rig = Rig()
         rig.replay(CoachMarkGuideId.DashboardTour)

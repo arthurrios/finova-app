@@ -146,6 +146,9 @@ class CoachMarkCenter(
     private var triedAdvanceAt: Long? = null
     private var keyboardWasUp = false
 
+    /** The step goes on, with nothing drawn: see [saveRefused]. */
+    private var isCardAway = false
+
     // Entry points -----------------------------------------------------------------------------
 
     /** The dashboard is the only place an automatic guide can begin. */
@@ -169,8 +172,22 @@ class CoachMarkCenter(
     fun post(event: CoachMarkEvent) {
         val session = _session.value ?: return
         if (session.isSatisfied(by = event)) return moveOn(session.recorded(event))
+        if (event is CoachMarkEvent.SaveRefused) return saveRefused(event.target, session)
         if (session.isTried(by = event) && isShowingStep && triedAdvanceAt == null) {
             triedAdvanceAt = now() + TRIED_PAUSE
+        }
+    }
+
+    private fun saveRefused(target: CoachMarkTarget?, session: CoachMarkSession) {
+        val back = session.refused(target)
+        when {
+            // Still wrong: it stays, also when what was typed was about to move it on.
+            back == session -> triedAdvanceAt = null
+            back != null -> show(back)
+            session.hidesWhenRefused(target) -> {
+                isCardAway = true
+                _presentation.value = null
+            }
         }
     }
 
@@ -291,16 +308,21 @@ class CoachMarkCenter(
     private fun begin(guide: CoachMarkGuideId, mode: CoachMarkRunMode, facts: CoachMarkFacts) {
         val steps = CoachMarkGuides.steps(guide, facts, mode)
         if (steps.isEmpty()) return
+        // Before the session: whoever watches it may tick at once.
+        resetStepTracking()
         _session.value = CoachMarkSession(guide, mode, steps)
         _reminder.value = null
-        resetStepTracking()
     }
 
     private fun moveOn(session: CoachMarkSession, skipping: Boolean = false) {
         val next = if (skipping) session.skipped() else session.advanced()
         if (next == null) return endSession(Ending.Completed)
-        _session.value = next
+        show(next)
+    }
+
+    private fun show(next: CoachMarkSession) {
         resetStepTracking()
+        _session.value = next
         // The old message goes at once. Touches go through until the next lands: the user's first
         // tap on the next control may come before it, and must not be eaten.
         _presentation.value = _presentation.value?.copy(isBetweenSteps = true)
@@ -316,6 +338,7 @@ class CoachMarkCenter(
         stepScreen = null
         didLeaveStepScreen = false
         triedAdvanceAt = null
+        isCardAway = false
     }
 
     private fun endSession(ending: Ending) {
@@ -476,7 +499,7 @@ class CoachMarkCenter(
     private fun present(hole: MarkRect?, session: CoachMarkSession) {
         val stage = stage ?: return
         val current = _presentation.value
-        _presentation.value = CoachMarkPresentation(
+        _presentation.value = if (isCardAway) null else CoachMarkPresentation(
             host = stage.overlayHost,
             content = content(session),
             hole = hole,

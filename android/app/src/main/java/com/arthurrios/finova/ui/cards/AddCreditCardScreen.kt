@@ -208,7 +208,18 @@ fun AddCreditCardScreen(viewModel: AddCreditCardViewModel, onBack: () -> Unit, o
         Box(Modifier.background(FinovaColors.Gray100).navigationBarsPadding().padding(Spacing.S4)) {
             FinovaButton(
                 text = stringResource(if (viewModel.isEditMode) R.string.edit_card_save else R.string.add_card_save),
-                onClick = { viewModel.save(onSaved) },
+                onClick = {
+                    viewModel.save(onSaved)
+                    val account = viewModel.account.value
+                    when {
+                        form.nameError -> CoachMarkTarget.AddCardName
+                        account != null && account.selected == null -> CoachMarkTarget.AddCardAccount
+                        form.lastFourError -> CoachMarkTarget.AddCardLastFour
+                        form.closingDayError -> CoachMarkTarget.AddCardClosingDay
+                        form.dueDayError -> CoachMarkTarget.AddCardDueDay
+                        else -> null
+                    }?.let { coachMarks?.post(CoachMarkEvent.SaveRefused(it)) }
+                },
                 modifier = Modifier.coachMarkTarget(CoachMarkTarget.AddCardSave),
             )
         }

@@ -97,6 +97,8 @@ sealed interface CoachMarkEvent {
 
     /** A form field now holds a value. Says nothing about whether it is valid. */
     data class FieldFilled(val target: CoachMarkTarget) : CoachMarkEvent
+    /** Save did not take the form. [target] is the first field that is missing or wrong, null for one no guide points at. */
+    data class SaveRefused(val target: CoachMarkTarget?) : CoachMarkEvent
     data object CreditCardSaved : CoachMarkEvent
     data object GroupCreated : CoachMarkEvent
     data object DashboardMonthChanged : CoachMarkEvent
@@ -209,18 +211,20 @@ data class CoachMarkSession(
     val mode: CoachMarkRunMode,
     val steps: List<CoachMarkStep>,
     val index: Int = 0,
-    /** Steps passed without being shown. The counter on the card must not include them. */
-    val skippedStepCount: Int = 0,
+    /** The places of steps passed without being shown. The counter on the card must not include them. */
+    val skippedSteps: Set<Int> = emptySet(),
     /** The events that really moved this run on. A text may only claim a save that is in here. */
     val firedEvents: List<CoachMarkEvent> = emptyList(),
+    /** On a field Save refused: the place of the step it came from, where the run goes on once it is filled. */
+    val comesFrom: Int? = null,
 ) {
     val step: CoachMarkStep get() = steps[index]
     val isLastStep: Boolean get() = index == steps.lastIndex
 
     /** The intro card asks first. It is not one of the steps the counter talks about. */
     private val introCount: Int get() = steps.takeWhile { it.isIntro }.size
-    val shownPosition: Int get() = index + 1 - skippedStepCount - introCount
-    val shownTotal: Int get() = steps.size - skippedStepCount - introCount - steps.drop(index + 1).count { it.isOnlyIfNeeded }
+    val shownPosition: Int get() = index + 1 - skippedSteps.count { it < index } - introCount
+    val shownTotal: Int get() = steps.size - skippedSteps.size - introCount - steps.drop(index + 1).count { it.isOnlyIfNeeded }
 
     fun recorded(event: CoachMarkEvent): CoachMarkSession =
         if (event in firedEvents) this else copy(firedEvents = firedEvents + event)
@@ -233,18 +237,39 @@ data class CoachMarkSession(
         }
 
     /** The next session, or null when there was no next step: the guide is finished. */
-    fun advanced(): CoachMarkSession? = if (isLastStep) null else copy(index = index + 1)
+    fun advanced(): CoachMarkSession? = when {
+        comesFrom != null -> copy(index = comesFrom, comesFrom = null)
+        isLastStep -> null
+        else -> copy(index = index + 1)
+    }
 
     /** Passes a step whose result already holds. Null when it was the last one. */
-    fun skipped(): CoachMarkSession? = copy(skippedStepCount = skippedStepCount + 1).advanced()
+    fun skipped(): CoachMarkSession? = copy(skippedSteps = skippedSteps + index).advanced()
 
     fun isSatisfied(by: CoachMarkEvent): Boolean =
         step.kind == CoachMarkStepKind.Action(CoachMarkAdvance.Event(by))
 
-    fun isTried(by: CoachMarkEvent): Boolean = step.triedBy == CoachMarkAdvance.Event(by)
+    fun isTried(by: CoachMarkEvent): Boolean = step.triedBy == CoachMarkAdvance.Event(by) ||
+        // A field that came filled in waits for Next, but not once Save has refused it.
+        (comesFrom != null && by is CoachMarkEvent.FieldFilled && by.target == step.target)
 
     fun wentBack(to: String): CoachMarkSession {
         val target = steps.indexOfFirst { it.id == to }
-        return if (target >= 0) copy(index = target) else this
+        return if (target >= 0) copy(index = target, comesFrom = null) else this
     }
+
+    /**
+     * Back to the field Save refused, if this run already passed it: never ahead. The same session when it
+     * is on that field already, and null when there is nowhere to go.
+     */
+    fun refused(target: CoachMarkTarget?): CoachMarkSession? {
+        val form = step.touchArea ?: return null
+        val from = comesFrom ?: index
+        val field = steps.take(from).indexOfLast { it.target == target && it.touchArea == form }
+        return if (field < 0) null else copy(index = field, skippedSteps = skippedSteps - field, comesFrom = from)
+    }
+
+    /** On Save, refused for a field this guide has no step for: its card must not lie over that field. */
+    fun hidesWhenRefused(target: CoachMarkTarget?): Boolean =
+        step.isAction && step.touchArea != null && steps.none { it.target == target && it.touchArea == step.touchArea }
 }
