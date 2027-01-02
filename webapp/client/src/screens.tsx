@@ -5,6 +5,7 @@ import { GuideList } from './coach';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Amount, AllocationRow, useSlice, CardFace, look, openRow, TxRow, By, MissingRow, useTagOf, MonthCard, BudgetCard } from './parts';
 import { addMonths, dateLabel, dayLabel, ledger, listed, matches, missing, monthLabel, monthName, monthOf, monthShort, NO_FILTER, budgetMonth, parseMoney, search, plan as planOf, sumListed, type Filter, type Month } from './model';
+import { BadBackup, planRestore, readBackup, spanOf, type Backup, type Plan } from './backup';
 import { placeId } from './door';
 import { LinkField } from './join';
 import { PeopleCard, WaitingPanel } from './people';
@@ -291,6 +292,23 @@ function FamilyPanel() {
     {s.join && <div><p className="b" style={{ marginBottom: 8 }}>{tr('Did someone invite you?')}</p><LinkField onInvite={async (i) => { if (s.saver?.unsent) await s.saver.send(); if (!s.saver?.unsent) s.join!(i); }} /></div>}
   </div></Panel>;
 }
+const BAD = { file: tr('This file is not a backup of Nituva on the web, or it is damaged. A backup from a phone opens on the phone.'), newer: tr('This backup was made by a newer version of Nituva. Load this page again, then try once more.'), other: tr('This backup is from another account.') };
+/** Personal in a file, and back. */
+function Backups() {
+  const s = useStore(), pick = useRef<HTMLInputElement>(null), [held, setHeld] = useState<{ b: Backup; p: Plan } | null>(null), [wrong, setWrong] = useState('');
+  const take = async (file?: File) => { setWrong(''); setHeld(null); if (!file) return; try { const b = readBackup(await file.text(), s.saver!.space); setHeld({ b, p: planRestore(s.saver!.tables, b.tables) }); } catch (e) { setWrong(e instanceof BadBackup ? BAD[e.why] : BAD.file); } };
+  const span = held && spanOf(held.b), same = held && !held.p.changes.length;
+  return <Panel title={tr('Backups')}><div className="pad col g16">
+    <p className="mut">{tr('A backup is a file on this computer with everything in your Personal. It is not locked, so keep it in a safe place.')}</p>
+    <input ref={pick} type="file" accept=".json,application/json" hidden onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ''; }} />
+    {held ? <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp"><b style={{ display: 'block' }}>{same ? tr('Everything is already as in this backup') : tr('Restore the backup of {0}?', clock(new Date(held.b.at)))}</b>
+      {span && <span style={{ display: 'block' }}>{tr('It has {0} transactions, from {1} to {2}.', held.b.transactions, dateLabel(span[0]), dateLabel(span[1]))}</span>}
+      {!same && <span style={{ display: 'block' }}>{tr('Rows that come back: {0}. Rows that change: {1}. Newer rows that go away: {2}.', held.p.back, held.p.changed, held.p.gone)} {tr('It also changes your phones at their next sync. What you have now is saved in a file first.')}</span>}
+      <span className="row wrap g8" style={{ marginTop: 10 }}>{!same && <Button look="sm r" onClick={() => { const { changes } = held.p; setHeld(null); s.restore(changes); }}>{tr('Restore')}</Button>}<Button look="sm q" onClick={() => setHeld(null)}>{same ? tr('Close') : tr('Cancel')}</Button></span></span></div>
+      : <div className="row wrap g8"><Button look="sm" onClick={() => s.saveBackup()}>{tr('Back up now')}</Button><Button look="sm o" onClick={() => pick.current?.click()}>{tr('Restore from a file')}</Button></div>}
+    {wrong && <p className="rd" role="alert">{wrong}</p>}
+  </div></Panel>;
+}
 /** This person's photo, and the way to choose another. */
 function OwnPhoto() {
   const s = useStore(), pick = useRef<HTMLInputElement>(null), [wrong, setWrong] = useState(false);
@@ -319,6 +337,7 @@ export function Settings({ logout }: { logout: () => void }) {
       <div className="row wrap" style={{ padding: '0 20px 20px' }}><Button look="sm" icon="refresh-cw" onClick={() => s.leave?.(false)}>{tr('Read again')}</Button><Button look="sm q" icon="cloud-off" onClick={() => s.leave?.(true)}>{tr('Close my data')}</Button></div></Panel>
       : <><div className="bn a"><span className="am"><Icon n="flask-conical" s={22} /></span><div className="sp"><b>{tr('This is a private test with made-up data')}</b><p className="mut">{tr('What you change stays in this tab and goes away when you close it.')}</p></div><Button look="sm q" icon="refresh-cw" onClick={s.reset}>{tr('Start again')}</Button></div>
       {s.leave && <div className="card pad row wrap"><span className="acc"><Icon n="cloud" /></span><div className="sp"><b>{tr('See your own data')}</b><p className="mut">{tr('Open the copy your phone keeps in Google Drive.')}</p></div><Button look="sm" onClick={() => s.leave?.(false)}>{tr('Connect Google Drive')}</Button></div>}</>}
+    {s.own && !s.group && <Backups />}
     <Panel title={tr('Preferences')}><div className="li"><span className="mut"><Icon n="sun-moon" /></span><span className="tx"><b>{tr('Theme')}</b></span><Seg label={tr('Theme')} value={s.theme as 'system'} onChange={s.setTheme} options={[['system', tr('Computer')], ['light' as 'system', tr('Light')], ['dark' as 'system', tr('Dark')]]} /></div><div className="li"><span className="mut"><Icon n="languages" /></span><span className="tx"><b>{tr('Language')}</b></span><Seg label={tr('Language')} value={LANG} onChange={(v) => void s.setLang(v)} options={[['en', 'English'], ['pt', 'Português']]} /></div></Panel>
     {!s.mine && <Panel title={tr('Categories and tags')}>{[['/categories', 'layout-grid', tr('Categories'), tr('Names, icons, colors and order')], ['/budgets/tags', 'tag', tr('Allocation tags'), tr('Group categories to see what a set costs')]].map(([to, n, t, sub]) => <button key={to} type="button" className="li" onClick={() => go(to)}><span className="mut"><Icon n={n} /></span><span className="tx"><b>{t}</b><span className="xs mut">{sub}</span></span><Icon n="chevron-right" s={18} /></button>)}</Panel>}
     <GuideList />

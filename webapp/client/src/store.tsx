@@ -20,6 +20,7 @@ import { closeOut, deleteGroup, fromICloud, leaveGroup, makeGroup, outRow, ownLi
 import { incoming, questions, refusals, settle, touches, type Sides } from './family-money';
 import { browserDevice } from './groupsave';
 import { remember } from './invite';
+import { backupName, backupText, download } from './backup';
 import { keepPhoto, photoOf, square, toSend } from './photo';
 import { askKey, keepPlace, quietKey } from './key';
 import { landing, turns, type Pattern, type Scope, type Weekend } from './repeat';
@@ -384,6 +385,10 @@ function useStoreValue(me: Me, source: Source) {
       if (mine.length) { putRows(saver!, mine); reread(); }
       setToast({ text });
     },
+    /** Saves every row of Personal in a file on this computer. */
+    saveBackup(before = false) { download(backupName(today, before), backupText(saver!.tables, saver!.space, latest.current.wallets[0]?.currency ?? '')); if (!before) setToast({ text: tr('The backup is in your downloads') }); },
+    /** The rows are as in the backup again. What is there now is saved in a file first. */
+    restore(changes: write.Change[]) { this.saveBackup(true); change(tr('The backup is back'), (d) => d, () => changes); },
     async takeBack() {
       if (!saver || !real) return;
       try { const n = await saver.takeBack(); const r = realData(saver.tables, real.currency, saver.member?.group); latest.current = r.data; setFresh(r); setData(r.data); setToast({ text: n ? tr('{0} rows are back as your phone had them', n) : tr('The web changed nothing here') }); } catch { setToast({ text: tr('Google Drive did not answer, so nothing was taken back. Try again.') }); }
