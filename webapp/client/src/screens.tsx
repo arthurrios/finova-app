@@ -2,7 +2,7 @@
 import { LANG, LOCALE, tr, trx } from './i18n';
 import { canHaveCards, cardWallet, firstOpen, ownerOf } from './accounts';
 import { GuideList } from './coach';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Amount, AllocationRow, useSlice, CardFace, look, openRow, TxRow, By, MissingRow, useTagOf, MonthCard, BudgetCard } from './parts';
 import { addMonths, dateLabel, dayLabel, ledger, listed, matches, missing, monthLabel, monthName, monthOf, monthShort, NO_FILTER, budgetMonth, parseMoney, search, plan as planOf, sumListed, type Filter, type Month } from './model';
 import { placeId } from './door';
@@ -291,12 +291,23 @@ function FamilyPanel() {
     {s.join && <div><p className="b" style={{ marginBottom: 8 }}>{tr('Did someone invite you?')}</p><LinkField onInvite={async (i) => { if (s.saver?.unsent) await s.saver.send(); if (!s.saver?.unsent) s.join!(i); }} /></div>}
   </div></Panel>;
 }
+/** This person's photo, and the way to choose another. */
+function OwnPhoto() {
+  const s = useStore(), pick = useRef<HTMLInputElement>(null), [wrong, setWrong] = useState(false);
+  const face = s.photo ? <img className="av" src={s.photo} width={56} height={56} alt="" /> : <span className="ini" style={{ width: 56, height: 56, fontSize: 28 }}>{s.me.name[0]?.toUpperCase()}</span>;
+  if (!s.me.id) return face;
+  const take = async (file?: File) => { setWrong(false); if (file) try { await s.setPhoto(file); } catch { setWrong(true); } };
+  return <>{face}<input ref={pick} type="file" accept="image/*" hidden onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ''; }} />
+    <span className="row g8 wrap" style={{ order: 2 }}><Button look="sm o" onClick={() => pick.current?.click()}>{s.photo ? tr('Change photo') : tr('Add a photo')}</Button>{s.photo && <Button look="sm q" onClick={() => void s.setPhoto(null)}>{tr('Remove photo')}</Button>}</span>
+    {wrong && <p className="rd" role="alert" style={{ order: 3, width: '100%' }}>{tr('This picture could not be opened. Try a JPEG or PNG.')}</p>}
+    <p className="xs mut" style={{ order: 4, width: '100%' }}>{tr('The people of your family groups see your photo. Your name comes from your Google account.')}</p></>;
+}
 const clock = (d: Date) => d.toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 export function Settings({ logout }: { logout: () => void }) {
   const s = useStore();
   const keys = [...(s.can ? [[tr('New transaction'), 'N']] : []), [tr('Search'), '/'], [tr('Previous and next month'), ''], [tr('Hide values'), 'H']];
   return <div className="col g20" style={{ maxWidth: 720 }}>
-    <div className="card pad row"><span className="ini" style={{ width: 56, height: 56, fontSize: 28 }}>{s.me.name[0]?.toUpperCase()}</span><div className="sp" style={{ minWidth: 0 }}><b className="t-md">{s.me.name}</b><p className="mut" style={{ overflowWrap: 'anywhere' }}>{trx('{0} · signed in with Google', s.me.email)}</p></div></div>
+    <div className="card pad row wrap"><OwnPhoto /><div className="sp" style={{ minWidth: 0 }}><b className="t-md">{s.me.name}</b><p className="mut" style={{ overflowWrap: 'anywhere' }}>{trx('{0} · signed in with Google', s.me.email)}</p></div></div>
     <PeopleCard />
     <FamilyPanel />
     {s.real ? <Panel title={s.own ? tr('Your data in Google Drive') : tr('Your data from Google Drive')} end={s.own ? undefined : <span className="pill m">{tr('Only viewing')}</span>}>

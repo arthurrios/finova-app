@@ -20,6 +20,7 @@ import { closeOut, deleteGroup, fromICloud, leaveGroup, makeGroup, outRow, ownLi
 import { incoming, questions, refusals, settle, touches, type Sides } from './family-money';
 import { browserDevice } from './groupsave';
 import { remember } from './invite';
+import { keepPhoto, photoOf, square, toSend } from './photo';
 import { askKey, keepPlace, quietKey } from './key';
 import { landing, turns, type Pattern, type Scope, type Weekend } from './repeat';
 import { firstOpen, moveTo, withOwners, without, ownerOf } from './accounts';
@@ -407,9 +408,22 @@ function useStoreValue(me: Me, source: Source) {
     const no = refusals(saver.tables, group, (real?.people ?? []).filter((p) => p.decides).map((p) => p.id));
     return { incoming: incoming(saver.tables, group, me.id), asked: mayTake ? (real?.asks ?? []).filter((a) => a.by !== me.id) : [], mine: questions(saver.tables, group, me.id, no), refused: no };
   }, [real, saver, group, me.id, mayTake]);
+  const [ownPhoto, setOwnPhoto] = useState(() => (me.id ? photoOf(me.id) : undefined));
+  const publish = useCallback((chosen = false) => {
+    if (!group || !saver?.member || !me.id) return;
+    const [id, row] = [...(saver.tables.group_members ?? [])].find(([, r]) => r.uid === me.id) ?? [], photo = toSend(me.id, group, row, write.seconds(), chosen);
+    if (id && photo !== undefined) { putRows(saver, [write.change('group_members', id, { photo })]); reread(); }
+  }, [group, saver, me.id, reread]);
+  useEffect(() => { publish(); }, [publish]);
+  /** A picture from this computer, or null for none. */
+  const setPhoto = async (file: Blob | null) => {
+    const text = file ? await square(file) : '';
+    keepPhoto(me.id!, text); setOwnPhoto(text); publish(true); setToast({ text: tr('Saved') });
+  };
+  const photo = ownPhoto === undefined ? self?.photo : ownPhoto && `data:image/jpeg;base64,${ownPhoto}`;
   const mayRemove = (uid: string) => { const p = real?.people.find((x) => x.id === uid); if (!group || !saver?.member || !p || p.gone || p.owner || uid === me.id) return false; if (self?.owner) return true; try { return !mine && (JSON.parse(String([...(saver.tables.group_members?.values() ?? [])].find((r) => r.uid === me.id)?.permissions ?? '')) as Record<string, boolean>)['members.remove'] === true; } catch { return false; } };
   const places = useMemo(() => (source.places ?? []).map((p) => (p.kind === 'group' && p.record.group === group && real ? { ...p, name: real.place.name } : p)), [source.places, group, real]);
-  return { me, real, can, /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places, /** This person may have groups of their own here. */ makes: !!me.id && !!source.join && !!source.leave, group, self, money, mayAdd, mayTake, mayRemove, /** Money can go between Personal and a group. */ moves: !!saver && !mine && !!ownPlace && (group ? mayAdd : places.some((p) => p.kind === 'group')), /** Only an iPhone can delete this group. */ inICloud: !!group && !!saver && fromICloud(saver.tables, group), personal: personal?.tables, ownPlace, beside, goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : choices?.split ?? localPreset, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places, /** This person may have groups of their own here. */ makes: !!me.id && !!source.join && !!source.leave, group, self, /** This person's own, as an address for a picture. */ photo, setPhoto, money, mayAdd, mayTake, mayRemove, /** Money can go between Personal and a group. */ moves: !!saver && !mine && !!ownPlace && (group ? mayAdd : places.some((p) => p.kind === 'group')), /** Only an iPhone can delete this group. */ inICloud: !!group && !!saver && fromICloud(saver.tables, group), personal: personal?.tables, ownPlace, beside, goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : choices?.split ?? localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

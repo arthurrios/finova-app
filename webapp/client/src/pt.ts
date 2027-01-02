@@ -1260,4 +1260,9 @@ export const PT: Record<string, string> = {
   'The group closes on this website. Nothing changes on your iPhone. To open it here again, you need a new invite.': 'O grupo fecha neste site. Nada muda no seu iPhone. Para abrir aqui de novo, você precisa de um novo convite.',
   'Only on this website. Your iPhone keeps it.': 'Só neste site. Seu iPhone continua com ele.',
   'You are in this group through iCloud, so here you can look. To change something, use your iPhone.': 'Você está neste grupo pelo iCloud, então aqui você pode ver. Para mudar algo, use seu iPhone.',
+  'Add a photo': 'Adicionar foto',
+  'Change photo': 'Alterar foto',
+  'Remove photo': 'Remover foto',
+  'This picture could not be opened. Try a JPEG or PNG.': 'Não foi possível abrir esta imagem. Tente um JPEG ou PNG.',
+  'The people of your family groups see your photo. Your name comes from your Google account.': 'As pessoas dos seus grupos familiares veem sua foto. Seu nome vem da sua conta do Google.',
 };
