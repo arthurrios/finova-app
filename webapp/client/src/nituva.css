@@ -110,7 +110,7 @@ font-family:Lato,sans-serif;font-size:14px;line-height:20px;color:var(--g700);ba
 
 /* real app: the page fills the window, only the middle scrolls, so menus and windows stay in place */
 body{margin:0}.app{height:100dvh}.app .shell{height:100dvh}.app .main{overflow-y:auto;scrollbar-width:thin}.app .side{overflow-y:auto}
-.app .scrim{overflow-y:auto;position:absolute}.app .drawer>.dbody{overflow-y:auto}
+.app .scrim{overflow-y:auto;position:absolute}.app .drawer>.dbody{overflow-y:auto}.dbody>*{flex-shrink:0}
 .in select{appearance:none;background:none;border:0;outline:0;font:inherit;color:inherit;width:100%;min-width:0;cursor:pointer;text-overflow:ellipsis}.nv[data-theme=dark] option{background:var(--sheet)}
 button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;line-height:16px}
 .linkrow{width:100%}button.li{width:100%}button.li:hover,.tb tr.hit:hover td{background:var(--lowmag)}.tb tr.hit{cursor:pointer}

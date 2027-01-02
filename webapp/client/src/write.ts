@@ -13,7 +13,7 @@ export interface Change { t: string; id: string; v: Row }
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; /** "main", or the id of another wallet: once only. */ wallet?: string; /** How it repeats, when that is not every month on its day. */ repeat?: Pattern; weekend?: Weekend }
 export interface TxEdit { title?: string; cat?: string; cents?: number; date?: string; card?: string; weekend?: Weekend }
 /** What a rule needs to know: the rows, the login that owns them, today, and the key of a category. */
-export interface Ground { tables: Tables; space: string; /** A family group, when the rows are its own. */ group?: string; today: string; keyOf: (category: string) => string }
+export interface Ground { tables: Tables; space: string; /** A family group, when the rows are its own. */ group?: string; today: string; keyOf: (category: string) => string; /** In a family group: may this login change or delete a transaction that `by` made. */ may?: (what: 'edit' | 'delete', by: string) => boolean }
 
 /** The phone fills a repeat this many months ahead, and adds months later with the same ids. */
 export const AHEAD = 36;
@@ -514,16 +514,45 @@ export const adjustBalance = (g: Ground, by: number): Change[] => (!by ? [] : g.
   : [make('settings', SETTING.offset, { value: num(g.tables.settings?.get(SETTING.offset)?.value) + by })]);
 
 const RATE = ['fx_rate_micros', 'fx_rate_date', 'fx_rate_source', 'fx_locked_at'];
-/** FxEditPlanner.received: what the bank really paid. From then on no rate changes it. */
-export function finalValue(g: Ground, id: string, cents: number, digits: (from: string) => number): Change[] {
-  const r = g.tables.transactions?.get(id), paid = num(r?.fx_amount);
+const micros = (cents: number, paid: number, apart: number) => Math.round((cents / paid) * 10 ** (6 + apart)), worth = (paid: number, rate: number, apart: number) => Math.round((paid * rate) / 10 ** (6 + apart));
+/** The parts of a split income, each in the income's currency. */
+function splitParts(g: Ground, id: string) {
+  const cur = str(g.tables.transactions?.get(id)?.fx_currency).toUpperCase();
+  return [...(g.tables.wallet_entries ?? [])].filter(([, r]) => str(r.split_of_tx_uuid) === id).map(([entry, r]) => {
+    const wallet = str(g.tables.wallets?.get(str(r.wallet_uuid))?.currency).toUpperCase(), same = wallet === cur;
+    return { entry, r, wallet, same, paid: same ? num(r.amount_minor) : num(r.split_source_minor) };
+  });
+}
+/** What the main wallet sent to each part follows the income (WalletService.repriceInPlace). What arrived changes only in another currency. */
+function splitAgain(g: Ground, id: string, cents: number, digits: (from: string) => number, main: string): Change[] {
+  const r = g.tables.transactions.get(id)!, cur = str(r.fx_currency).toUpperCase(), rate = micros(cents, num(r.fx_amount), digits(cur));
+  return splitParts(g, id).flatMap((p) => {
+    const sent = worth(p.paid, rate, digits(cur)), market = p.wallet === main ? 1e6 : num(p.r.market_rate_micros), got = p.same ? p.paid : market > 0 ? Math.round((sent * 10 ** (6 + digits(p.wallet))) / market) - num(p.r.cost_fixed_fee_minor) : 0;
+    const leg = [...g.tables.transactions].find(([, x]) => str(x.wallet_transfer_uuid) && str(x.wallet_transfer_uuid) === str(p.r.transfer_uuid))?.[0];
+    if (!leg || sent <= 0 || got <= 0) return [];
+    return [change('transactions', leg, { amount: sent }), change('wallet_entries', p.entry, { amount_minor: got, counter_amount_minor: sent, rate_micros: micros(sent, got, digits(p.wallet)) })];
+  });
+}
+/** What one typed value is for: the part that stayed in the main wallet, or the whole income when nothing stayed. */
+export function stayed(g: Ground, id: string): number {
+  const whole = num(g.tables.transactions?.get(id)?.fx_amount), rest = whole - splitParts(g, id).reduce((a, p) => a + p.paid, 0);
+  return rest || whole;
+}
+/** FxEditPlanner.received: what the bank really paid. From then on no rate changes it. In a split income it is the value of the part that
+    stayed, so the whole row is worth that plus what the parts sent, at the same rate. `digits`: of a currency, beyond those of the main one. */
+export function finalValue(g: Ground, id: string, cents: number, digits: (from: string) => number, main = ''): Change[] {
+  const r = g.tables.transactions?.get(id), whole = num(r?.fx_amount), paid = stayed(g, id);
   if (!r || paid <= 0 || cents <= 0) return [];
-  return [change('transactions', id, { amount: cents, fx_rate_micros: Math.round((cents / paid) * 10 ** (6 + digits(str(r.fx_currency).toUpperCase()))), fx_is_received: true, fx_locked_at: r.fx_locked_at ?? seconds() })];
+  const apart = digits(str(r.fx_currency).toUpperCase()), rate = micros(cents, paid, apart), sent = paid < whole ? splitParts(g, id).map((p) => p.paid) : [];
+  let amount = sent.length ? worth(whole, rate, apart) : cents;
+  // The parts depend on the amount and the amount on the parts: a few rounds settle both.
+  for (let k = 0; sent.length && k < 8; k++) { const at = micros(amount, whole, apart), next = cents + sent.reduce((a, p) => a + worth(p, at, apart), 0); if (next === amount) break; amount = next; }
+  return [change('transactions', id, { amount, fx_rate_micros: rate, fx_is_received: true, fx_locked_at: r.fx_locked_at ?? seconds() }), ...splitAgain(g, id, amount, digits, main)];
 }
 /** And back: the row follows the rate again. A phone gives it the newest one. `rate`: one unit in the main currency. */
-export function followRate(g: Ground, id: string, rate: number | undefined, digits: (from: string) => number): Change[] {
+export function followRate(g: Ground, id: string, rate: number | undefined, digits: (from: string) => number, main = ''): Change[] {
   const r = g.tables.transactions?.get(id), micros = rate ? rate * 1e6 : num(r?.fx_entry_rate_micros) || num(r?.fx_rate_micros);
   if (!r || !micros) return [];
   const cents = Math.round(num(r.fx_amount) * (Math.max(0, micros - num(r.fx_spread_micros)) / 1e6) * 10 ** -digits(str(r.fx_currency).toUpperCase()) * (1 - num(r.fx_fee_bps) / 1e4));
-  return [change('transactions', id, { amount: cents, fx_is_received: false, ...Object.fromEntries(RATE.map((f) => [f, null])) })];
+  return [change('transactions', id, { amount: cents, fx_is_received: false, ...Object.fromEntries(RATE.map((f) => [f, null])) }), ...splitAgain(g, id, cents, digits, main)];
 }

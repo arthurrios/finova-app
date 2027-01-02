@@ -9,6 +9,7 @@ import { begin, Clock, personalBox, Saver, webChanges } from './save';
 import { like } from './allocate';
 import { moved, nextTint, PALETTE, putTag, tagText, wrongName } from './categories';
 import * as write from './write';
+import { dropCopies, link, repairOf } from './loose';
 
 const ME = 'login1', TODAY = '2027-01-10', KEYS: Record<string, string> = { Market: 'market', Salary: 'salary', Meals: 'meals', 'Home Maintenance': 'homeMaintenance' };
 class Fake {
@@ -439,6 +440,72 @@ describe('categories, tags, the balance, a final value and an allocation from a 
     s.apply(write.followRate(ground(s), id, 5.5, same2));
     expect(row()).toMatchObject({ amount: Math.round(100000 * 5.4 * 0.998), fx_is_received: false, fx_rate_micros: null, fx_locked_at: null });
     await same(d, s);
+  });
+  it('a final value of a split income is for the part that stayed, and the parts follow its rate', async () => {
+    const { d, s } = await started(), g = ground(s), two = () => 0;
+    s.apply(write.addTx(g, tx({ title: 'Pay', cat: 'Salary', cents: 500000 })));
+    const id = live(s)[0][0], at = write.dayValue('2027-01-12');
+    s.apply([write.change('transactions', id, { fx_currency: 'USD', fx_amount: 100000, fx_entry_rate_micros: 5000000 }), write.make('wallets', 'D', { name: 'Dollars', currency: 'USD', opening_balance_minor: 0 }), write.make('wallets', 'E', { name: 'Euros', currency: 'EUR', opening_balance_minor: 0 }), write.make('wallets', 'B', { name: 'Bank', currency: 'BRL', opening_balance_minor: 0 }),
+      // 200 dollars stay dollars, 300 become euros at 6.00 with a fee of 1 euro, 100 go to another bank. 400 stay.
+      ...([['D', 20000, 20000, 100000, null], ['E', 24900, 30000, 150000, 6000000], ['B', 50000, 10000, 50000, 1000000]] as const).flatMap(([w, got, from, sent, market]) => [write.make('wallet_entries', `e${w}`, { wallet_uuid: w, kind: 'transfer_in', amount_minor: got, split_source_minor: from, counter_currency: 'BRL', counter_amount_minor: sent, market_rate_micros: market, cost_fixed_fee_minor: w === 'E' ? 100 : 0, transfer_uuid: `t${w}`, split_of_tx_uuid: id, date: at }), write.make('transactions', `l${w}`, { title: w, category: 'transfer', type: 'expense', amount: sent, date: at, wallet_transfer_uuid: `t${w}` })])]);
+    expect([write.stayed(g, id), see(s).txs.find((t) => t.id === id)!.sent]).toEqual([40000, 300000]);
+    const now = () => [s.tables.transactions.get(id)!.amount, ...['D', 'E', 'B'].map((w) => [s.tables.transactions.get(`l${w}`)!.amount, s.tables.wallet_entries.get(`e${w}`)!.amount_minor, s.tables.wallet_entries.get(`e${w}`)!.counter_amount_minor])];
+    s.apply(write.finalValue(g, id, 204000, two, 'BRL'));
+    // 400 dollars brought 2,040.00: 5.10 for each. What is left in the main wallet is exactly what was typed.
+    expect(now()).toEqual([510000, [102000, 20000, 102000], [153000, 25400, 153000], [51000, 51000, 51000]]);
+    expect(see(s).txs.find((t) => t.id === id)).toMatchObject({ cents: 510000, sent: 306000, fx: { typed: true, rate: 5.1 } });
+    await same(d, s);
+    s.apply(write.followRate(g, id, 5, two, 'BRL'));
+    expect(now()).toEqual([500000, [100000, 20000, 100000], [150000, 24900, 150000], [50000, 50000, 50000]]);
+    for (const odd of [203333, 199999, 123457]) { s.apply(write.finalValue(g, id, odd, two, 'BRL')); const [whole, ...legs] = now() as [number, ...number[][]]; expect(whole - legs.reduce((a, l) => a + l[0], 0)).toBe(odd); }
+  });
+  describe('months that lost their repeat', () => {
+    const loose = (s: Saver, months: string[], more: Partial<write.NewTx> = {}, day = '12') => months.map((m) => { const c = write.addTx(ground(s), tx({ title: 'Rent', date: `${m}-${day}`, ...more })); s.apply(c); return c.at(-1)!.id; });
+    const count = (s: Saver, m: string) => see(s).txs.filter((t) => t.title === 'Rent' && t.date.startsWith(m)).length;
+    it('links them, one for each month, and fills the gaps only when it repeats', async () => {
+      const { d, s } = await started(), ids = loose(s, ['2026-12', '2027-01', '2027-03']), [twin] = loose(s, ['2027-03'], { title: ' rent ', cents: -6000 });
+      loose(s, ['2027-04'], { title: 'Rent', cat: 'Meals' });
+      const plan = repairOf(ground(s), ids[0]);
+      expect(plan).toMatchObject({ kind: 'link', ids, from: '2026-12', to: '2027-03', extra: 1, overlap: 'none' });
+      if (plan?.kind !== 'link') return;
+      expect([plan.missing[0], plan.missing[1], plan.missing.at(-1), plan.missing.length]).toEqual(['2027-02', '2027-04', '2030-01', 35]);
+      const back = s.apply(link(ground(s), plan, false));
+      expect([see(s).txs.length, new Set(ids.map((i) => see(s).txs.find((t) => t.id === i)!.series)).size, see(s).txs.find((t) => t.id === twin)!.series]).toEqual([5, 1, undefined]);
+      s.apply(back);
+      s.apply(link(ground(s), plan, true));
+      expect([count(s, '2027-02'), count(s, '2030-01'), count(s, '2030-02'), s.tables.transactions.get(ids[0])!.is_recurring]).toEqual([1, 1, 0, true]);
+      expect(s.tables.transactions.get(write.derived(`txinstance|${ids[0]}|202702`))).toMatchObject({ amount: 5000, parent_transaction_uuid: ids[0] });
+      // The second row of March is now an old copy next to a repeat.
+      expect(repairOf(ground(s), ids[0])).toMatchObject({ kind: 'copies', ids: [twin] });
+      await same(d, s);
+    });
+    it('offers nothing for what only shares a name', async () => {
+      const { s } = await started(), past = loose(s, ['2026-10', '2026-11', '2027-01']), other = loose(s, ['2027-05'], { title: 'Trip' });
+      expect([...past, ...other].map((id) => repairOf(ground(s), id))).toEqual([undefined, undefined, undefined, undefined]);
+      loose(s, ['2027-02']);
+      expect(repairOf(ground(s), past[0])).toMatchObject({ kind: 'link' });
+      expect(repairOf({ ...ground(s), may: () => false }, past[0])).toBeUndefined();
+    });
+    it('asks when another repeat has the months on another day, and never fills a day that is taken', async () => {
+      const { s } = await started(), ids = loose(s, ['2027-01', '2027-02']);
+      loose(s, ['2027-01'], { mode: 'monthly' }, '25');
+      expect(repairOf(ground(s), ids[0])).toMatchObject({ kind: 'link', overlap: 'other' });
+    });
+    it('deletes the old copies from today on, and keeps the amounts that the person wants', async () => {
+      for (const old of [true, false]) {
+        const { d, s } = await started(), ids = loose(s, ['2026-12', '2027-01', '2027-02', '2027-03'], {}, '12');
+        loose(s, ['2026-12'], { mode: 'monthly', cents: -7000 }, '12');
+        s.apply(write.editTx(ground(s), ids[2], { cents: -7000 }));
+        const plan = repairOf(ground(s), ids[1]), same2 = repairOf(ground(s), see(s).txs.find((t) => t.repeats)!.id);
+        expect(plan).toMatchObject({ kind: 'copies', ids: ids.slice(1), from: '2027-01', to: '2027-03', amounts: [[ids[1], expect.any(String)], [ids[3], expect.any(String)]] });
+        expect(same2).toMatchObject({ kind: 'copies', ids: ids.slice(1) });
+        if (plan?.kind !== 'copies') return;
+        s.apply(dropCopies(ground(s), plan, old));
+        const left = see(s).txs.filter((t) => t.title === 'Rent' && t.date >= '2026-12' && t.date < '2027-04').sort((a, b) => a.date.localeCompare(b.date) || a.cents - b.cents).map((t) => [t.date.slice(0, 7), t.cents]);
+        expect(left).toEqual([['2026-12', -7000], ['2026-12', -5000], ['2027-01', old ? -5000 : -7000], ['2027-02', -7000], ['2027-03', old ? -5000 : -7000]]);
+        await same(d, s);
+      }
+    });
   });
   it('an allocation follows a repeat, and keeps the months that were planned', async () => {
     const { d, s } = await started(), g = ground(s), months = () => Object.fromEntries(Object.entries(see(s).allocations).filter(([, x]) => 'Market' in x).map(([m, x]) => [m, x.Market]));

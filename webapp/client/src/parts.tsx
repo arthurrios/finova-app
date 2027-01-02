@@ -1,7 +1,7 @@
 // The parts the screens share: month card, budget ring, rows, windows.
 import { LOCALE, tr, trx } from './i18n';
 import { canHaveCards, cardWallet, firstOpen, ownerOf, startWallet } from './accounts';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { addMonths, budgetMonth, dailyBalance, dateLabel, ledger, monthLabel, split, dayIn, dayNumber, dayOf, turnsAt, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Missing, type Card, type Month, type Tx } from './model';
 import { like, likeMissing } from './allocate';
 import { CATEGORIES, nameOf, pickable, TINTS } from './sample';
@@ -15,6 +15,8 @@ import { useStore } from './store';
 import { account } from './views';
 import { Arrow, Bar, Box, Button, Drawer, Facts, Field, Icon, IconButton, Modal, Money, Panel, cash, CURRENCIES, currencyIcon, currencyName, decimalsOf, plain, rateText, Roll, round, Seg, Select, short, sign, Switch } from './ui';
 import { go } from './router';
+import { repairOf } from './loose';
+import { stayed } from './write';
 
 export const catIcon = (cat: string) => CATEGORIES[cat] ?? 'Tag';
 /** How a category looks in a row: its icon, in the color the person chose. */
@@ -313,6 +315,28 @@ function LinkNote({ link }: { link: Link }) {
   return <div className="bn m lines" style={{ flex: 'none' }}><span className="acc"><Icon n="arrow-right-left" /></span><span>{link.note && <b style={{ display: 'block' }}>{link.note}</b>}{link.waiting && <span style={{ display: 'block' }}>{trx('{0} has not added it to Personal yet.', find(link.to)?.name ?? tr('This person'))}</span>}{trx('Linked between Personal and {0}. Changing or deleting one side changes the other.', group)}</span></div>;
 }
 
+/** Months that lost their repeat, or old copies next to one: the phones offer the same (LooseSeries.kt). */
+function Repairs({ id }: { id: string }) {
+  const s = useStore(), plan = useMemo(() => s.ask((g) => repairOf(g, id)), [s.data, id]), [asking, setAsking] = useState(false);
+  if (!plan) return null;
+  const done = (act: () => void) => { s.close(); act(); }, no = <Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button>, n = plan.ids.length, from = monthLabel(plan.from), to = monthLabel(plan.to);
+  const extra = plan.extra > 0 && <span className="mut" style={{ display: 'block' }}>{tr('Second copies in the same month: {0}. They stay as they are.', plan.extra)}</span>;
+  if (!asking) return <Button look="w o" icon={plan.kind === 'link' ? 'repeat' : 'trash-2'} onClick={() => setAsking(true)}>{plan.kind === 'link' ? tr('Link matching months') : tr('Delete old copies')} ({n})</Button>;
+  if (plan.kind === 'link') return (
+    <div className="bn m lines" role="alert" style={{ flex: 'none' }}><span className="acc"><Icon n="info" /></span><span className="sp"><b>{tr('Link these months?')}</b>
+      <span className="mut" style={{ display: 'block' }}>{tr('{0} transactions with this name, from {1} to {2}, will become one repeat. You can then change or delete them together. Amounts and dates stay the same.', n, from, to)}</span>{extra}
+      {plan.overlap !== 'none' && <span className="mut" style={{ display: 'block' }}>{plan.overlap === 'same' ? tr('Another repeat with this name already uses some of these months. These will be linked, but will not repeat.') : tr('Another repeat with this name, on another day, already uses some of these months. Repeat this one only if you want both.')}</span>}
+      {plan.overlap !== 'same' && plan.missing.length > 0 && <span className="mut" style={{ display: 'block' }}>{tr('“Link and repeat” also adds the missing months: {0}.', plan.missing.length)}</span>}
+      <span className="row g8 wrap" style={{ marginTop: 10 }}>{plan.overlap !== 'same' && <Button look="sm" onClick={() => done(() => s.link(plan, true))}>{tr('Link and repeat')}</Button>}<Button look={plan.overlap === 'same' ? 'sm' : 'sm o'} onClick={() => done(() => s.link(plan, false))}>{tr('Only link')}</Button>{no}</span></span></div>
+  );
+  return (
+    <div className="bn lines a" role="alert" style={{ flex: 'none' }}><span className="am"><Icon n="info" /></span><span className="sp"><b>{tr('Delete the old copies?')}</b>
+      <span className="mut" style={{ display: 'block' }}>{tr('{0} old transactions with this name, from {1} to {2}, are in the same months as the recurring one. They will be deleted. The recurring one and past dates stay.', n, from, to)}</span>{extra}
+      {plan.amounts.length > 0 && <span className="mut" style={{ display: 'block' }}>{tr('The amount is different in some months: {0}. Which amounts do you want to keep?', plan.amounts.length)}</span>}
+      <span className="row g8 wrap" style={{ marginTop: 10 }}>{plan.amounts.length ? <><Button look="sm r" onClick={() => done(() => s.dropCopies(plan, true))}>{tr('Keep the old amounts')}</Button><Button look="sm r" onClick={() => done(() => s.dropCopies(plan, false))}>{tr('Keep the new amounts')}</Button></> : <Button look="sm r" onClick={() => done(() => s.dropCopies(plan, false))}>{tr('Delete copies')}</Button>}{no}</span></span></div>
+  );
+}
+
 export function TxDetails({ id }: { id: string }) {
   const s = useStore(), coming = useComing();
   const [asking, setAsking] = useState(false);
@@ -344,7 +368,8 @@ export function TxDetails({ id }: { id: string }) {
       <div className="t-lg row g8"><Money roll c={t.cents} cur={wallet.currency} /><Arrow up={t.cents > 0} s={20} /></div>
       <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[[tr('Date'), dateLabel(t.date)], [tr('Type'), t.transfer ? tr('Transfer') : t.cents > 0 ? tr('Income') : tr('Expense')], [tr('Payment method'), card ? card.name : tr('Cash / Debit')], ...(t.every ? [[tr('Repeats'), t.every] as [string, string]] : []), ...(t.fx ? [[tr('Received in'), `${cash(t.fx.cents, t.fx.cur)} ${t.fx.cur}`], [t.fx.typed ? tr('Rate received') : tr('Rate'), t.fx.rate ? rateText(t.fx.cur, t.fx.rate) : tr('Follows the market until payday')], ...(t.fx.typed ? [[tr('Final value'), tr('Typed by hand, rates do not change it')]] : [])] as [string, string][] : []), ...(t.installment ? [[tr('Installment'), tr('{0} of {1}', t.installment[0], t.installment[1])] as [string, string]] : []), ...(t.whole ? [[tr('Installments'), `${t.whole}x`] as [string, string]] : []), ...(t.early ? [[tr('Status'), tr('Paid early, not counted again')] as [string, string]] : []), ...(t.sent ? [[tr('Sent to other wallets'), cash(t.sent)], [tr('Stayed here'), cash(Math.max(0, t.cents - t.sent))]] as [string, string][] : []), ...(due ? [[tr('Statement due'), dateLabel(due)] as [string, string]] : []), ...(s.mine ? [] : [[tr('Wallet'), held ? `${wallet.name} · ${wallet.currency}` : tr('A wallet you no longer have')] as [string, string]])]} /></div>
       {a && t.cents < 0 && <button type="button" className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface)' }} onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><span className="row"><b className="sp">{trx('{0} allocation', a.cat)}</b><span className="v">{cash(a.planned - a.used)} {a.used > a.planned ? tr('over') : tr('left')}</span></span><Bar part={a.planned ? a.used / a.planned : 2} /><span className="xs mut v n">{trx('{0} of {1} used in {2}', cash(a.used), cash(a.planned), monthName(s.month))}</span></button>}
-      {t.fx && s.can && !s.mine && !t.early && t.cents > 0 && !locked && (t.sent ? <p className="mut">{tr('This income is split between wallets, so its final value is typed on your phone.')}</p> : <Button look="w o" icon="pencil" onClick={() => s.open({ kind: 'final', id: t.id })}>{t.fx.typed ? tr('Change the final value') : tr('Enter final value')}</Button>)}
+      {t.fx && s.can && !s.mine && !t.early && t.cents > 0 && (!locked || (t.sent && !t.link)) && <Button look="w o" icon="pencil" onClick={() => s.open({ kind: 'final', id: t.id })}>{t.fx.typed ? tr('Change the final value') : tr('Enter final value')}</Button>}
+      {s.own && s.can && !s.mine && !t.installment && !t.transfer && <Repairs key={t.id} id={t.id} />}
       {ahead.length > 0 && <Button look="w o" icon="calendar" onClick={() => s.open({ kind: 'early', id: ahead[0].id })}>{tr('Pay installments early')}</Button>}
       {ahead.length > 0 && !dropping && <Button look="w o" icon="undo-2" onClick={() => setDropping(true)}>{tr('Cancel purchase')}</Button>}
       {ahead.length > 0 && dropping && <div className="bn lines a" role="alert" style={{ flex: 'none' }}><span className="am"><Icon n="info" /></span><span className="sp"><b>{tr('Cancel this purchase?')}</b><span className="mut" style={{ display: 'block' }}>{ahead[0].card ? trx('A credit of {0} goes on your next statement, for what is still to be billed ({1}). Those installments keep being charged, so the two cancel each other out.', <Money c={back} />, left) : trx('A credit of {0} is added today, for what is still to come ({1}). Those installments stay, so the two cancel each other out.', <Money c={back} />, left)}</span><span className="row g8 wrap" style={{ marginTop: 10 }}><Button look="sm r" onClick={() => { s.close(); s.cancelPurchase(ahead.map((x) => x.id), s.data.cards.find((c) => c.id === ahead[0].card && !c.gone)?.id, ahead[0].title); }}>{tr('Cancel purchase')}</Button><Button look="sm q" onClick={() => setDropping(false)}>{tr('Keep it')}</Button></span></span></div>}
@@ -570,14 +595,16 @@ export function AdjustWindow() {
 
 /** What the bank really paid for money in another currency. */
 export function FinalWindow({ id }: { id: string }) {
-  const s = useStore(), t = s.data.txs.find((x) => x.id === id), [value, setValue] = useState(t?.fx?.typed ? inputMoney(t.cents) : ''), [tried, setTried] = useState(false), cents = parseMoney(value);
+  const s = useStore(), t = s.data.txs.find((x) => x.id === id), paid = (t?.sent && s.ask((g) => stayed(g, id))) || t?.fx?.cents || 0, part = !!t?.fx && paid < t.fx.cents, now = (t?.cents ?? 0) - (part ? t!.sent! : 0);
+  const [value, setValue] = useState(t?.fx?.typed ? inputMoney(now) : ''), [tried, setTried] = useState(false), cents = parseMoney(value);
   if (!t?.fx) return null;
-  const rate = cents ? (cents / 10 ** decimalsOf(s.main.currency)) / (t.fx.cents / 10 ** decimalsOf(t.fx.cur)) : 0;
+  const rate = cents ? (cents / 10 ** decimalsOf(s.main.currency)) / (paid / 10 ** decimalsOf(t.fx.cur)) : 0;
   const save = () => { setTried(true); if (!cents) return; s.setFinal(t, cents); s.close(); };
   return (
-    <Modal width={440} title={tr('Final value')} sub={tr('How much do you get for {0}? The exchange rate will not change this value.', cash(t.fx.cents, t.fx.cur))} onClose={s.close} onSubmit={save} foot={<>{t.fx.typed && <><Button look="sm q" icon="refresh-cw" onClick={() => { s.setFinal(t); s.close(); }}>{tr('Use the exchange rate')}</Button><span className="sp" /></>}<Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
-      <Field label={tr('Final value')} error={tried && !cents ? tr('Write an amount above zero') : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(t.cents)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
+    <Modal width={440} title={tr('Final value')} sub={tr('How much do you get for {0}? The exchange rate will not change this value.', cash(paid, t.fx.cur))} onClose={s.close} onSubmit={save} foot={<>{t.fx.typed && <><Button look="sm q" icon="refresh-cw" onClick={() => { s.setFinal(t); s.close(); }}>{tr('Use the exchange rate')}</Button><span className="sp" /></>}<Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
+      <Field label={tr('Final value')} error={tried && !cents ? tr('Write an amount above zero') : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(now)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
       <p className="xs mut" role="status">{rate ? tr('That is {0}, with every fee in it.', rateText(t.fx.cur, rate)) : tr('Only this one changes.')}</p>
+      {part && <p className="xs mut">{trx('This is for the part that stayed in {0}. What went to your other wallets follows the same rate.', s.main.name)}</p>}
     </Modal>
   );
 }

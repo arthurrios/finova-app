@@ -16,6 +16,7 @@ import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import { imported, takeOut, type Done, type Imported } from './bank-write';
 import * as write from './write';
+import { dropCopies, link, type CopiesPlan, type LinkPlan } from './loose';
 import { choicesFor, isQuiet, openBeside, setQuiet, put as putRows, putBeside, type Beside } from './beside';
 import { closeOut, deleteGroup, fromICloud, leaveGroup, makeGroup, outRow, ownLink } from './group-life';
 import { incoming, questions, refusals, settle, touches, type Sides } from './family-money';
@@ -140,15 +141,19 @@ function useStoreValue(me: Me, source: Source) {
   }, [toast]);
 
   const saving = useSyncExternalStore(saver?.listen ?? never, () => saver?.status ?? QUIET);
+  const ground = useCallback((): write.Ground | undefined => {
+    if (!real || !saver) return undefined;
+    const keys = new Map(real.categories.map((c) => [c.name, c.key])), member = saver.member;
+    return { tables: saver.tables, space: saver.space, group: member?.group, today, keyOf: (c) => keys.get(c) ?? 'miscellaneous', ...(member ? { may: (what: 'edit' | 'delete', by: string) => member.may('transactions', what, by) } : {}) };
+  }, [real, saver, today]);
   /** Every change goes through here, so every change can be undone. `rows`: the same change for real data. */
   const change = useCallback((text: string, edit: (d: Data) => Data, rows: (g: write.Ground) => write.Change[]) => {
     const put = (d: Data) => { latest.current = d; setData(d); };
     if (real) {
       if (!saver) return;
-      const keys = new Map(real.categories.map((c) => [c.name, c.key]));
       const redo = () => { const r = realData(saver.tables, real.currency, saver.member?.group); setFresh(r); put(r.data); };
       let back: write.Change[];
-      try { back = saver.apply(rows({ tables: saver.tables, space: saver.space, group: saver.member?.group, today, keyOf: (c) => keys.get(c) ?? 'miscellaneous' })); } catch (e) {
+      try { back = saver.apply(rows(ground()!)); } catch (e) {
         if (!(e instanceof Refused)) throw e;
         return setToast({ text: tr('The owner of this group has not turned this on for you.') });
       }
@@ -159,7 +164,7 @@ function useStoreValue(me: Me, source: Source) {
     const before = latest.current;
     put(withOwners(edit(before)));
     setToast({ text, undo: () => { put(before); setToast(null); } });
-  }, [real, saver, today]);
+  }, [real, saver, ground]);
 
   /** The screens again, after rows changed outside `change`. */
   const reread = useCallback(() => {
@@ -258,7 +263,7 @@ function useStoreValue(me: Me, source: Source) {
     /** `cents` undefined: follow the exchange rate again. */
     setFinal(t: Tx, cents?: number) {
       const main = latest.current.wallets.find((w) => w.main)!.currency, fx = t.fx!, apart = (from: string) => digits(from) - digits(main), rate = latest.current.rates[fx.cur];
-      change(tr('Saved'), (d) => ({ ...d, txs: d.txs.map((x) => (x.id !== t.id ? x : cents ? { ...x, cents, fx: { ...fx, typed: true, rate: (cents / fx.cents) * 10 ** apart(fx.cur) } } : { ...x, cents: rate ? Math.round(fx.cents * rate * 10 ** -apart(fx.cur)) : x.cents, fx: { cur: fx.cur, cents: fx.cents, typed: false } })) }), (g) => (cents ? write.finalValue(g, t.id, cents, apart) : write.followRate(g, t.id, rate, apart)));
+      change(tr('Saved'), (d) => ({ ...d, txs: d.txs.map((x) => (x.id !== t.id ? x : cents ? { ...x, cents, fx: { ...fx, typed: true, rate: (cents / fx.cents) * 10 ** apart(fx.cur) } } : { ...x, cents: rate ? Math.round(fx.cents * rate * 10 ** -apart(fx.cur)) : x.cents, fx: { cur: fx.cur, cents: fx.cents, typed: false } })) }), (g) => (cents ? write.finalValue(g, t.id, cents, apart, main) : write.followRate(g, t.id, rate, apart, main)));
     },
     /** More than this row of a repeat, and maybe a new repeat from it on. */
     editSeries(id: string, to: write.TxEdit, scope: Scope, repeat?: Pattern) {
@@ -318,6 +323,10 @@ function useStoreValue(me: Me, source: Source) {
       const title = tr('Cancellation refund — {0}', name), by = crypto.randomUUID(), on = (t: Tx) => ids.includes(t.id);
       change(tr('The purchase was cancelled'), (d) => { const left = d.txs.filter(on); return { ...d, txs: [...d.txs.map((t) => (on(t) ? { ...t, refunded: by } : t)), { id: by, date: today, title, cat: tr('Credit Card'), cents: -left.reduce((a, t) => a + t.cents, 0), wallet: left[0].wallet, card, refund: true }] }; }, (g) => write.cancelPurchase(g, ids, card, title));
     },
+    /** Real data only: what its rows say about one of them. */
+    ask<T>(about: (g: write.Ground) => T): T | undefined { const g = ground(); return g && about(g); },
+    link(plan: LinkPlan, repeats: boolean) { change(tr('The months are linked'), (d) => d, (g) => link(g, plan, repeats)); },
+    dropCopies(plan: CopiesPlan, old: boolean) { change(tr('The old copies were deleted'), (d) => d, (g) => dropCopies(g, plan, old)); },
     undoCancel(id: string) { change(tr('Saved'), (d) => ({ ...d, txs: d.txs.filter((t) => t.id !== id).map((t) => { if (t.refunded !== id) return t; const { refunded: _r, ...rest } = t; return rest; }) }), (g) => write.undoCancel(g, id)); },
     undoEarly(id: string) { change(tr('Saved'), (d) => ({ ...d, early: (d.early ?? []).filter((t) => t.paidBy !== id), txs: [...d.txs.filter((t) => t.id !== id), ...(d.early ?? []).filter((t) => t.paidBy === id).map(({ early: _e, paidBy: _p, ...t }) => t)] }), (g) => write.undoEarly(g, id)); },
     unpay(id: string) { change(tr('Saved'), (d) => { const { [id]: _gone, ...paid } = d.paid; return { ...d, paid }; }, () => write.unpay(id)); },
@@ -417,7 +426,7 @@ function useStoreValue(me: Me, source: Source) {
       try { const n = await saver.takeBack(); const r = realData(saver.tables, real.currency, saver.member?.group); latest.current = r.data; setFresh(r); setData(r.data); setToast({ text: n ? tr('{0} rows are back as your phone had them', n) : tr('The web changed nothing here') }); } catch { setToast({ text: tr('Google Drive did not answer, so nothing was taken back. Try again.') }); }
     },
     reset() { change(tr('Made-up data is back to the start'), () => sample(today), () => []); },
-  }), [change, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey, categories, localTags, keepTags, imports, keepImports, group, personal, keepChoice, saved, me, opened, source, reread, beside, ownPlace]);
+  }), [change, ground, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey, categories, localTags, keepTags, imports, keepImports, group, personal, keepChoice, saved, me, opened, source, reread, beside, ownPlace]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const sent = async () => {
