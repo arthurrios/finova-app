@@ -70,10 +70,11 @@ export const GUIDES: Guide[] = [
     { id: 'note', text: 'Your limits appear here. Add one for each big spending area.', at: panel('Allocations') },
     { id: 'allSet', text: 'You are all set. Wallets and your data have guides too. Go to Settings, App guides.' },
   ]) },
-  { id: 'firstTransaction', title: 'Add a transaction', sub: 'Record money in or out.', saved: (s) => s.data.txs.length, steps: () => [
+  { id: 'firstTransaction', title: 'Add a transaction', sub: 'Record money in or out.', saved: (s) => s.data.txs.length, steps: (s) => [
     ...opens('You record money in or out with +. Tap + to continue.', 'Transaction', 'tx'),
     ...inLayer('tx', [
       { id: 'title', text: 'Give it a name.', at: field(/title/) }, { id: 'type', text: 'Is it money coming in or going out?', at: q('.modal [aria-label="Type"]') },
+      ...(s.data.wallets.length > 1 ? [{ id: 'wallet', text: 'Is this the right wallet? Change it here if not.', at: field(/^wallet/i) }] : []),
       { id: 'amount', text: 'Type the amount.', at: field(/value/i) }, { id: 'date', text: 'Pick the date.', at: field(/date/i) }, { id: 'category', text: 'Pick a category.', at: field(/category/i) }, sure(),
     ]),
     { id: 'note', text: 'Your transactions for the month appear here.', at: panel('Transactions') },
@@ -126,7 +127,7 @@ export const GUIDES: Guide[] = [
     { id: 'transactions', text: 'The transactions of these wallets are together here. Each one shows its wallet.', at: panel('Transactions') },
     { id: 'budget', text: 'The gear sets one total for all these wallets. If you want, split it between them with the sliders.', at: q('.dk button[aria-label="Edit budget"]') },
     // On the phones + asks for the wallet first.
-    { id: 'add', text: 'A new transaction goes to the wallet that you choose in its form.', at: add },
+    { id: 'add', text: 'In this view, + opens the form with the wallet you used last. You can change it there.', at: add },
     { id: 'count', text: 'You choose which wallets count. Later, tap here and open Wallets in this view.', at: wallets },
     { id: 'views', text: 'You can also make your own views with just some wallets. Later, tap here and choose New view.', at: wallets },
   ]) : [
