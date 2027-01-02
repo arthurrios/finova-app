@@ -107,9 +107,12 @@ fun AllWalletsPage(
     view: String? = null,
 ) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
-    val data by produceState<AllDashboardPage?>(null, month, revision, view) { value = viewModel.allPage(month, view) }
+    // A new key starts empty: another view never shows the rows of the one before while it loads.
+    val data by androidx.compose.runtime.key(month, view) { produceState<AllDashboardPage?>(null, revision) { value = viewModel.allPage(month, view) } }
     // Every month's rows are read when a search starts, and again after a change.
-    val every by produceState<AllEveryRow?>(null, search.isOn, revision, view) { value = if (search.isOn) viewModel.allEveryRow(view) else null }
+    val every by androidx.compose.runtime.key(view) {
+        produceState<AllEveryRow?>(null, search.isOn, revision) { value = if (search.isOn) viewModel.allEveryRow(view) else null }
+    }
     val d = data ?: return
     val main = viewModel.service.mainCurrency
     if (showingBudget) {

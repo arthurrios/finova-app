@@ -211,12 +211,13 @@ fun WalletMonthPage(
     search: HomeSearch = remember { HomeSearch() },
 ) {
     val revision by viewModel.revision.collectAsStateWithLifecycle()
-    val data by produceState<WalletDashboardPage?>(null, walletUuid, month, revision) {
-        value = viewModel.dashboardPage(walletUuid, month)
+    // A new key starts empty: another wallet never shows the rows of the one before while it loads.
+    val data by androidx.compose.runtime.key(walletUuid, month) {
+        produceState<WalletDashboardPage?>(null, revision) { value = viewModel.dashboardPage(walletUuid, month) }
     }
     // Every month's rows are read when a search starts, and again after a change.
-    val every by produceState<WalletEveryRow?>(null, walletUuid, search.isOn, revision) {
-        value = if (search.isOn) viewModel.everyRow(walletUuid) else null
+    val every by androidx.compose.runtime.key(walletUuid) {
+        produceState<WalletEveryRow?>(null, search.isOn, revision) { value = if (search.isOn) viewModel.everyRow(walletUuid) else null }
     }
     val d = data ?: return
     val page = d.page

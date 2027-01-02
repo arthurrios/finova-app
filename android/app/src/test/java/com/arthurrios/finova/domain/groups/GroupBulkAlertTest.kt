@@ -171,6 +171,19 @@ class GroupBulkAlertTest {
         assertEquals(listOf("Arthur Rios deleted the repeating Investments in Rios Family"), notices.map { it.body })
     }
 
+    @Test fun oneDeletedMonthOfARepeatIsToldAsThatMonth() {
+        // The first month, and a later one. The app's own new last month may be in the same run.
+        val head = Change("head", month(0, parent = "head", recurring = true), null)
+        val later = Change("m5", month(5), null)
+        val made = Change("m12", null, month(12))
+        // An iPhone makes the next month the first one.
+        val next = Change("m1", month(1, recurring = false), month(1, parent = "m1", recurring = true))
+        val moved = (2..11).map { Change("m$it", month(it), month(it, parent = "m1")) }
+        for (changes in listOf(listOf(head), listOf(later), listOf(head, made), listOf(head, next) + moved)) {
+            assertEquals(listOf("Arthur Rios deleted Investments, ${en.money(1_900_000, group.currency)} in Rios Family"), body(changes).map { it.body })
+        }
+    }
+
     private fun installment(n: Int, amount: Long = 10_000): Map<String, SyncValue> = mapOf(
         "title" to t("TV"), "amount" to i(amount), "parent_transaction_uuid" to t("tv"),
         "installment_number" to i(n.toLong()), "total_installments" to i(10),

@@ -185,6 +185,15 @@ object GroupActivityNotifier {
         return changed.isNotEmpty() && BOOKKEEPING_FIELDS.containsAll(changed)
     }
 
+    /** The first month was deleted: the next one became the first, and the others point at it. Nobody edited them. */
+    private fun onlyTookOver(before: SyncRowState?, after: SyncRowState?, run: GroupRunChanges): Boolean {
+        if (before == null || after == null) return false
+        val first = text(before.values["parent_transaction_uuid"]) ?: return false
+        val key = SyncRowKey("transactions", first)
+        return key in run.changed && kind(run.before[key], run.after[key]) == Kind.DELETED &&
+            (BOOKKEEPING_FIELDS + "is_recurring").containsAll(changedFields(before, after))
+    }
+
     /** A main-ledger leg of a split part: the person edits the income; its parts follow it. */
     fun isSplitLeg(row: SyncRowState, lookup: RowLookup): Boolean {
         val transfer = text(row.values["wallet_transfer_uuid"]) ?: return false
@@ -287,10 +296,17 @@ object GroupActivityNotifier {
             rows.any { int(it.row.values["installment_number"]) != null }
     }
 
+    /** The only month of a repeat deleted in this run, or null: "deleted the repeating X" would sound like all of them. */
+    private fun onlyMonthDeleted(rows: List<SeriesRow>): SyncRowState? {
+        if (isInstallments(rows) || rows.any { it.kind == Kind.EDITED }) return null
+        return rows.singleOrNull { it.kind == Kind.DELETED }?.row
+    }
+
     /** The example name of a series: "Chargeblast (repeating, 12 months)", "TV (10 installments)". */
     private fun seriesLabel(rows: List<SeriesRow>, t: GroupActivityText): String {
         val row = (rows.firstOrNull { it.isHead } ?: rows[0]).row
         val title = baseTitle(row).ifEmpty { t["groups.activity.aTransaction"] }
+        if (onlyMonthDeleted(rows) != null) return title
         if (isInstallments(rows)) {
             val count = int(row.values["total_installments"]) ?: rows.count { !it.isHead }.toLong()
             return if (count > 1) t.format("groups.activity.example.installments", title, count.toString()) else title
@@ -307,6 +323,10 @@ object GroupActivityNotifier {
         val row = (head ?: rows[0]).row
         val who = name(maker, group, t)
         val title = baseTitle(row).ifEmpty { t["groups.activity.aTransaction"] }
+        onlyMonthDeleted(rows)?.let { month ->
+            val amount = t.money(kotlin.math.abs(int(month.values["amount"]) ?: 0), group.currency)
+            return t.format("groups.activity.transaction.deleted", who, title, amount, group.name)
+        }
         if (isInstallments(rows)) {
             return when (kind) {
                 Kind.ADDED -> {
@@ -372,6 +392,7 @@ object GroupActivityNotifier {
             }
             val kind = kind(before, after) ?: continue
             val row = after ?: before ?: SyncRowState()
+            if (key.table == "transactions" && kind == Kind.EDITED && onlyTookOver(before, after, run)) continue
             // The app's own follow-up writes are not news (iOS d7817168): a foreign row moved to a new
             // rate, and a split leg whose amount followed its income. Added or deleted parts still are.
             if (key.table == "transactions" && kind == Kind.EDITED && onlyRateMoved(before, after)) continue
