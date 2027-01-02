@@ -48,6 +48,12 @@ export interface Tx {
   whole?: number;
   /** An installment that was paid early: shown, never counted. */
   early?: boolean;
+  /** The payment that settled it. */
+  paidBy?: string;
+  /** The payment itself: installments paid before their month. */
+  advance?: boolean;
+  /** The purchase was cancelled on a phone, and the money came back. */
+  refunded?: boolean;
   /** How often it repeats, in words. Real data only. */
   every?: string;
   /** Real data: why this row is changed on the phone, not here. */

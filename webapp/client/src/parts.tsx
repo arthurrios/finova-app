@@ -305,7 +305,7 @@ function LinkNote({ link }: { link: Link }) {
 }
 
 export function TxDetails({ id }: { id: string }) {
-  const s = useStore();
+  const s = useStore(), coming = useComing();
   const [asking, setAsking] = useState(false);
   const t = s.data.txs.find((x) => x.id === id) ?? s.list.find((x) => x.id === id);
   if (!t) return null;
@@ -322,16 +322,19 @@ export function TxDetails({ id }: { id: string }) {
   const locked = t.locked ?? (t.whole ? later.find((x) => x.locked)?.locked : undefined), fits = !s.own || later.every((x) => !x.locked);
   // In a part of a group: only what the owner lets this person change.
   const may = !s.mine || s.mine.rights.edits === 'all' || (s.mine.rights.edits === 'own' && t.log?.by === s.me.id);
+  const ahead = s.can && !t.advance ? coming(s.data.txs.find((x) => x.series === t.series && x.installment) ?? t) : [], settled = t.advance ? (s.data.early ?? []).filter((x) => x.paidBy === t.id) : [];
   const remove = (ids: string[], text: string, stop = false) => { s.deleteTxs(ids, text, stop); s.close(); };
   return (
     <Drawer title={tr('Transaction Details')} onClose={s.close} step={[jump(-1), jump(1)]}
-      foot={!s.can || !may || (s.own && locked) ? undefined : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button><span className="sp" /><Button look="sm r" onClick={() => remove([t.id], tr('“{0}” was deleted', t.title))}>{tr('Only this one')}</Button><Button look="sm r" onClick={() => remove(later.map((x) => x.id), tr('{0} transactions were deleted', later.length), true)} disabled={!fits}>{tr('This and later')}</Button></>
+      foot={!s.can || !may || t.advance || (s.own && locked) ? undefined : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button><span className="sp" /><Button look="sm r" onClick={() => remove([t.id], tr('“{0}” was deleted', t.title))}>{tr('Only this one')}</Button><Button look="sm r" onClick={() => remove(later.map((x) => x.id), tr('{0} transactions were deleted', later.length), true)} disabled={!fits}>{tr('This and later')}</Button></>
         : <><Button look="sm r" icon="trash-2" onClick={() => (t.whole ? remove(later.map((x) => x.id), tr('“{0}” was deleted', t.title)) : later.length > 1 ? setAsking(true) : remove([t.id], tr('“{0}” was deleted', t.title)))}>{tr('Delete')}</Button><span className="sp" />{!t.transfer && !t.whole && <Button look="sm" icon="pencil" onClick={() => s.open({ kind: 'tx', edit: t })}>{tr('Edit')}</Button>}</>}>
       <div className="row"><Box big {...look(t.cat, t.transfer)} /><div className="sp"><b className="t-md">{t.title}</b><p className="mut">{t.transfer ? tr('Transfer') : t.cat}</p></div><span className="pill">{t.installment || t.whole ? tr('Installments') : t.repeats ? tr('Recurring') : tr('Normal')}</span></div>
       <div className="t-lg row g8"><Money roll c={t.cents} cur={wallet.currency} /><Arrow up={t.cents > 0} s={20} /></div>
       <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[[tr('Date'), dateLabel(t.date)], [tr('Type'), t.transfer ? tr('Transfer') : t.cents > 0 ? tr('Income') : tr('Expense')], [tr('Payment method'), card ? card.name : tr('Cash / Debit')], ...(t.every ? [[tr('Repeats'), t.every] as [string, string]] : []), ...(t.fx ? [[tr('Received in'), `${cash(t.fx.cents, t.fx.cur)} ${t.fx.cur}`], [t.fx.typed ? tr('Rate received') : tr('Rate'), t.fx.rate ? rateText(t.fx.cur, t.fx.rate) : tr('Follows the market until payday')], ...(t.fx.typed ? [[tr('Final value'), tr('Typed by hand, rates do not change it')]] : [])] as [string, string][] : []), ...(t.installment ? [[tr('Installment'), tr('{0} of {1}', t.installment[0], t.installment[1])] as [string, string]] : []), ...(t.whole ? [[tr('Installments'), `${t.whole}x`] as [string, string]] : []), ...(t.early ? [[tr('Status'), tr('Paid early, not counted again')] as [string, string]] : []), ...(t.sent ? [[tr('Sent to other wallets'), cash(t.sent)], [tr('Stayed here'), cash(Math.max(0, t.cents - t.sent))]] as [string, string][] : []), ...(due ? [[tr('Statement due'), dateLabel(due)] as [string, string]] : []), ...(s.mine ? [] : [[tr('Wallet'), held ? `${wallet.name} · ${wallet.currency}` : tr('A wallet you no longer have')] as [string, string]])]} /></div>
       {a && t.cents < 0 && <button type="button" className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface)' }} onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><span className="row"><b className="sp">{trx('{0} allocation', a.cat)}</b><span className="v">{cash(a.planned - a.used)} {a.used > a.planned ? tr('over') : tr('left')}</span></span><Bar part={a.planned ? a.used / a.planned : 2} /><span className="xs mut v n">{trx('{0} of {1} used in {2}', cash(a.used), cash(a.planned), monthName(s.month))}</span></button>}
-      {t.link && <LinkNote link={t.link} />}{s.own && locked && <p className="mut">{trx('{0} Change it on your phone.', locked)}</p>}{asking && !fits && <p className="mut">{tr('A later one is linked to other money, so only the phone can delete them all.')}</p>}
+      {ahead.length > 0 && <Button look="w o" icon="calendar" onClick={() => s.open({ kind: 'early', id: ahead[0].id })}>{tr('Pay installments early')}</Button>}
+      {t.advance && <><Panel title={tr('Installments included')} n={settled.length}>{settled.map((x) => <div className="li" key={x.id}><span className="tx"><b>{tr('Installment {0} of {1}', x.installment?.[0] ?? 1, x.installment?.[1] ?? 1)}</b><span className="xs mut">{dateLabel(x.date)}</span></span><Money c={x.cents} /></div>)}</Panel>{s.can && !s.mine && <div><Button look="sm r" onClick={() => { s.undoEarly(t.id); s.close(); }}>{tr('Undo early payment')}</Button><p className="xs mut" style={{ marginTop: 6 }}>{tr('The installments go back to their statements, and this payment is deleted.')}</p></div>}</>}
+      {t.link && <LinkNote link={t.link} />}{s.own && locked && !t.advance && <p className="mut">{trx('{0} Change it on your phone.', locked)}</p>}{asking && !fits && <p className="mut">{tr('A later one is linked to other money, so only the phone can delete them all.')}</p>}
       <InGroup log={t.log} />
     </Drawer>
   );
@@ -418,6 +421,30 @@ export function CardWindow({ id }: { id?: string }) {
       <div className="fld"><span>{tr('Card Color')}</span><div className="row g8">{Object.keys(COLORS).map((c) => <button key={c} type="button" aria-label={c} aria-pressed={c === color} onClick={() => setColor(c)} style={{ width: 32, height: 32, borderRadius: '50%', background: `linear-gradient(135deg,${COLORS[c]})`, boxShadow: c === color ? '0 0 0 2px var(--sheet),0 0 0 4px var(--g700)' : undefined }} />)}</div></div>
       <div className="row"><div className="sp"><b>{tr('Default Card')}</b><p className="xs mut">{tr('Pre-select this card when adding transactions')}</p></div><Switch label={tr('Default Card')} on={main} onChange={setMain} /></div>
       {old && asking && <div className="bn lines a" role="alert" ref={(e) => e?.scrollIntoView({ block: 'end' })} style={{ flex: 'none' }}><span className="am"><Icon n="info" /></span><span className="sp"><b>{trx('Delete {0}?', old.name)}</b><span className="mut" style={{ display: 'block' }}>{tr('Its purchases and statements stay.')}</span><span className="row g8" style={{ marginTop: 10 }}><Button look="sm r" onClick={() => { s.close(); s.deleteCard(old.id, old.name); }}>{tr('Delete card')}</Button><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button></span></span></div>}
+    </Modal>
+  );
+}
+
+/** Installments of a purchase that are not on a closed statement yet. None when the phone cancelled the purchase. */
+export function useComing() {
+  const s = useStore();
+  return (t: Tx): Tx[] => {
+    const all = t.series ? s.data.txs.filter((x) => x.series === t.series && x.installment) : [];
+    if (s.mine || t.cents >= 0 || all.some((x) => x.refunded || x.transfer || (!x.card && x.wallet !== s.main.id))) return [];
+    return all.filter((x) => { const st = x.card ? s.statements.find((y) => y.txs.some((z) => z.id === x.id)) : undefined; return st ? st.status === 'Open' : x.date > s.today; }).sort((a, b) => b.installment![0] - a.installment![0]);
+  };
+}
+export function EarlyWindow({ id }: { id: string }) {
+  const s = useStore(), coming = useComing(), t = s.data.txs.find((x) => x.id === id), list = t ? coming(t) : [], card = s.data.cards.find((c) => c.id === t?.card && !c.gone);
+  const [on, setOn] = useState<string[]>([]), [date, setDate] = useState(s.today), [to, setTo] = useState(card ? 'card' : 'out'), [tried, setTried] = useState(false);
+  if (!t) return null;
+  const chosen = list.filter((x) => on.includes(x.id)), total = -chosen.reduce((a, x) => a + x.cents, 0), ok = /^\d{4}-\d{2}-\d{2}$/.test(date), flip = (x: string) => setOn(on.includes(x) ? on.filter((y) => y !== x) : [...on, x]);
+  const save = () => { setTried(true); if (!chosen.length || !ok) return; s.payEarly(chosen.map((x) => x.id), date, to === 'card' ? card?.id : undefined, t.title); s.close(); };
+  return (
+    <Modal title={tr('Pay installments early')} sub={tr('Each one you select stops counting in its own month.')} onClose={s.close} onSubmit={save} foot={<><span className="sp"><span className="xs mut" style={{ display: 'block' }}>{chosen.length === 1 ? tr('1 installment selected') : tr('{0} installments selected', chosen.length)}</span><b><Money c={total} /></b></span><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit disabled={!chosen.length}>{tr('Confirm')}</Button></>}>
+      <Panel title={tr('Future installments')} n={list.length} end={<button type="button" className="lk" onClick={() => setOn(chosen.length === list.length ? [] : list.map((x) => x.id))}>{chosen.length === list.length ? tr('Clear') : tr('Select all')}</button>}><div style={{ maxHeight: 260, overflowY: 'auto' }}>{list.map((x) => <button key={x.id} type="button" role="checkbox" aria-checked={on.includes(x.id)} className="li" onClick={() => flip(x.id)}><span className={`ck ${on.includes(x.id) ? 'on' : ''}`}>{on.includes(x.id) && <Icon n="check" s={13} w={3} />}</span><span className="tx"><b>{tr('Installment {0} of {1}', x.installment![0], x.installment![1])}</b><span className="xs mut">{dateLabel(x.date)}</span></span><Money c={x.cents} /></button>)}</div></Panel>
+      <div className="row" style={{ alignItems: 'flex-start' }}><Field label={tr('Payment date')} error={tried && !ok ? tr('Choose a date') : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>{card && <Select label={tr('Charge to')} value={to} onChange={setTo} options={[['card', tr('Card’s open statement')], ['out', tr('Outside the card')]]} />}</div>
+      <p className="xs mut">{to === 'card' && card ? tr('It goes on the open statement of {0}.', card.name) : tr('It is a separate debit, outside the card.')}</p>
     </Modal>
   );
 }

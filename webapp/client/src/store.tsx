@@ -21,7 +21,7 @@ import { accountsAfter, shownViews, walletsOf } from './views';
 export interface Me { id?: string; name: string; email: string; features: string[]; /** The server can keep this person connected to Google Drive for weeks. */ connect?: boolean }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'early'; id: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string; repeat?: Pattern; weekend?: Weekend }
 
 /** One for each language: the made-up names are written in it. */
@@ -41,7 +41,7 @@ function load(today: string): Data {
 export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void; /** Opens the page of an invite link. Missing when this person may not join on the web. */ join?: (i: Invite) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
-const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new'];
+const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'early', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
   const opened = source.real, saver = opened?.saver, owner = opened?.owner;
@@ -210,6 +210,11 @@ function useStoreValue(me: Me, source: Source) {
     setTag(id: string, cats: string[]) { change(tr('Saved'), (d) => ({ ...d, tags: d.tags.map((t) => ({ ...t, cats: t.id === id ? cats : t.cats.filter((c) => !cats.includes(c)) })) }), () => []); },
     addCard(card: Card) { change(tr('{0} was added', card.name), (d) => ({ ...d, cards: [...(card.main ? d.cards.map((c) => ({ ...c, main: false })) : d.cards), card] }), (g) => write.addCard(g, card)); },
     pay(id: string, date: string, cents: number) { change(tr('Saved'), (d) => ({ ...d, paid: { ...d.paid, [id]: date } }), () => write.pay(id, cents, date)); },
+    payEarly(ids: string[], date: string, card: string | undefined, name: string) {
+      const title = tr('Early payment — {0}', name), by = crypto.randomUUID(), on = (t: Tx) => ids.includes(t.id);
+      change(tr('Saved'), (d) => { const paid = d.txs.filter(on); return { ...d, early: [...(d.early ?? []), ...paid.map((t) => ({ ...t, early: true, paidBy: by }))], txs: [...d.txs.filter((t) => !on(t)), { id: by, date, title, cat: tr('Credit Card'), cents: paid.reduce((a, t) => a + t.cents, 0), wallet: paid[0].wallet, card, advance: true }] }; }, (g) => write.payEarly(g, ids, date, card, title));
+    },
+    undoEarly(id: string) { change(tr('Saved'), (d) => ({ ...d, early: (d.early ?? []).filter((t) => t.paidBy !== id), txs: [...d.txs.filter((t) => t.id !== id), ...(d.early ?? []).filter((t) => t.paidBy === id).map(({ early: _e, paidBy: _p, ...t }) => t)] }), (g) => write.undoEarly(g, id)); },
     unpay(id: string) { change(tr('Saved'), (d) => { const { [id]: _gone, ...paid } = d.paid; return { ...d, paid }; }, () => write.unpay(id)); },
     transfer(from: string, to: string, sent: number, received: number, date: string) {
       change(tr('Transfer saved'), (d) => {

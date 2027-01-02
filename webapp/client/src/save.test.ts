@@ -187,6 +187,28 @@ describe('what people do', () => {
     expect(see(s).cards[0].gone).toBeUndefined();
     await same(d, s);
   });
+  it('installments paid early: one payment on the open statement, or outside the card, and back again', async () => {
+    const { d, s } = await started();
+    s.apply(write.addCard(ground(s), CARD));
+    const card = live(s, 'credit_cards')[0][0];
+    s.apply(write.addTx(ground(s), tx({ title: 'TV', cents: -9000, date: '2027-01-05', mode: 'installments', parts: 3, card })));
+    const last = see(s).txs.filter((t) => t.installment![0] > 1).map((t) => t.id), bills = () => statements(see(s), TODAY).map((y) => [y.due, y.charged]).reverse();
+    s.apply(write.payEarly(ground(s), last, TODAY, card, 'Early'));
+    expect(bills()).toEqual([['2027-02-13', 9000]]);
+    await same(d, s);
+    const pay = see(s).txs.find((t) => t.advance)!;
+    expect([pay.cents, pay.cat, see(s).early!.map((t) => t.paidBy)]).toEqual([-6000, 'Credit Card', [pay.id, pay.id]]);
+    s.apply(write.undoEarly(ground(s), pay.id));
+    expect(bills()).toEqual([['2027-02-13', 3000], ['2027-03-13', 3000], ['2027-04-13', 3000]]);
+    s.apply(write.payEarly(ground(s), last, TODAY, undefined, 'Early'));
+    expect([bills(), ledger(see(s), 'main', TODAY).map((t) => [t.date, t.cents])]).toEqual([[['2027-02-13', 3000]], [[TODAY, -6000], ['2027-02-13', -3000]]]);
+    // Never on a statement that is paid already.
+    s.apply(write.undoEarly(ground(s), see(s).txs.find((t) => t.advance)!.id));
+    s.apply(write.pay(statements(see(s), TODAY).at(-1)!.id, 3000, TODAY));
+    s.apply(write.payEarly(ground(s), last, TODAY, card, 'Early'));
+    expect(bills()).toEqual([['2027-02-13', 3000], ['2027-03-13', 6000]]);
+    await same(d, s);
+  });
   it('a card purchase in 3 parts: one row in the list, each part on the next statement, odd cents on the first', async () => {
     const { d, s } = await started();
     s.apply(write.addCard(ground(s), CARD));

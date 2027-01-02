@@ -104,7 +104,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
       // Left out of spending, kept in the balance: wallet transfers and the debits that pay a statement.
       ...(str(r.wallet_transfer_uuid) || yes(r.is_statement_payment) ? { transfer: true } : {}),
       ...(lock ? { locked: lock } : {}), ...(str(r.fx_currency) ? { rated: true } : {}),
-      ...(unlisted ? { unlisted } : {}), ...(unlisted === 'leg' ? { partOf: splitOf.get(str(r.wallet_transfer_uuid)) } : {}), ...(sign > 0 && sent.get(id) ? { sent: sent.get(id) } : {}), ...(paidEarly ? { early: true } : {}),
+      ...(unlisted ? { unlisted } : {}), ...(unlisted === 'leg' ? { partOf: splitOf.get(str(r.wallet_transfer_uuid)) } : {}), ...(sign > 0 && sent.get(id) ? { sent: sent.get(id) } : {}), ...(paidEarly ? { early: true, paidBy: str(r.settled_by_transaction_uuid) } : {}), ...(yes(r.is_early_payment) ? { advance: true } : {}), ...(str(r.cancelled_by_transaction_uuid) ? { refunded: true } : {}),
       ...(card && part && parent && (head || full) ? { purchase: { date: head ? day(head.date) : date, cents: full ? sign * full : 0 } } : {}),
     });
   }
