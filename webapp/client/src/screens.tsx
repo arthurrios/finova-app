@@ -163,7 +163,7 @@ const MOST = 200;
 const TABS = [['/budgets', tr('Month plan')], ['/budgets/history', tr('History')], ['/budgets/monthly', tr('Monthly budgets')], ['/budgets/tags', tr('Tags')]];
 export function Budgets({ path }: { path: string }) {
   const { can, mine, data } = useStore(), tags = data.tags.length > 0 || (can && !mine);
-  return <><nav className="tabs scr" aria-label={tr('Budgets')}>{TABS.filter(([to]) => to !== '/budgets/tags' || tags).map(([to, t]) => <a key={to} href={to} aria-current={to === path ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}>{t}</a>)}</nav>
+  return <><nav className="tabs scr" aria-label={tr('Budgets')}>{TABS.filter(([to]) => to !== '/budgets/tags' || tags).map(([to, t]) => <a key={to} href={to} ref={to === path ? (e) => { const n = e?.parentElement; if (n) n.scrollLeft = Math.max(0, e.offsetLeft + e.offsetWidth - n.clientWidth); } : undefined} aria-current={to === path ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}>{t}</a>)}</nav>
     {path === '/budgets/history' ? <History /> : path === '/budgets/monthly' ? <Monthly /> : path === '/budgets/tags' && tags ? <Tags /> : <Plan />}</>;
 }
 function PlanRow({ cat, children }: { cat: string; children: ReactNode }) {
