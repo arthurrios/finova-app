@@ -12,10 +12,11 @@ import { HomeSkeleton, PlacesSkeleton } from './skeleton';
 import { todayIso } from './sample';
 import type { Me } from './store';
 import { askKey, connected, dropKey, keepPlace, lastPlace, quietKey, renewing } from './key';
-import { invite as giveAccess, type Invite } from './invite';
+import { forgetGroup, invite as giveAccess, remember, type Invite } from './invite';
 import { collect, folderOf, isPart, placeOf, readPart, readPending, type Owner } from './private';
 import { isLimited, readRights, readView, type Rights, type View } from './rights';
 import type { Tables } from './drive';
+import { letBack } from './group-life';
 import { Join, LinkField } from './join';
 import { Button, Icon, Mark } from './ui';
 
@@ -35,6 +36,7 @@ const SAY: Record<string, string> = {
   group: tr('Google did not let this page open the files of your group. Your Personal data still opens. Nothing was changed.'),
   update: tr('This group was saved by a newer Nituva than this page can read. Reload the page, then try again.'),
   setup: tr('The owner of this group chose what you see, and your part is not ready yet. It comes when they open Nituva. Try again later.'),
+  left: tr('You are not in this group any more. To come back, ask the owner for a new invite.'),
   waiting: tr('A phone is sending a fresh copy to Google Drive now. Try again when it finishes.'),
 };
 /** Nothing is broken: it only takes time. */
@@ -86,6 +88,11 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
       const owner = str(tables.groups?.get(id)?.owner_uid), row = [...(tables.group_members?.values() ?? [])].find((r) => str(r.uid) === me.id), to = owner === me.id ? undefined : placeOf(row);
       // The owner moved this person: into a place of their own, or back to the whole group.
       if (to && folderOf(to.record) !== folderOf(place.record) && canJoin) { setOpening(false); setBusy(''); return onInvite({ record: to.record, from: to.from, move: true }); }
+      // The group says this person is out. Google may still open the files until the owner's Nituva closes them.
+      if (row && owner !== me.id && (row.is_removed === true || row.is_removed === 1)) { if (canJoin) void forgetGroup(id, me.id!, from.token).catch(() => {}); throw 'left'; }
+      // The list of places shows the name that the group has now.
+      const called = str(tables.groups?.get(id)?.name);
+      if (!part && canJoin && called && called !== place.record.name) void remember({ ...place.record, name: called }, me.id!, from.token, (u, i) => fetch(u, i)).catch(() => {});
       // Never the whole group for someone who may not see it, and never a part as if it were the group.
       const rights = readRights(row?.access), view = part ? readView(tables.groups?.get(id)?.part_view) : undefined;
       if (owner !== me.id && (part || isLimited(row?.access)) && !(part && rights && view)) throw 'setup';
@@ -97,7 +104,7 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
         // What people with a part of the group wrote. When it can not be read now, the open page tries again and says so.
         await collect(mine).catch(() => {});
       }
-      return onOpen({ ...realData(tables, guess(), id), place, readAt: new Date(), sentAt: last, missing, saver, owner: mine, invite: mine && ((email, key) => giveAccess(place.record, copy, email, me.name, key)), limited: part && rights && view ? { rights, months: view.months, tables, from: str([...(tables.group_members?.values() ?? [])].find((r) => str(r.uid) === owner)?.name) } : undefined }, from);
+      return onOpen({ ...realData(tables, guess(), id), place, readAt: new Date(), sentAt: last, missing, saver, owner: mine, invite: mine && ((email, key) => giveAccess(place.record, copy, email, me.name, key, undefined, (cloud) => letBack(saver!, cloud))), limited: part && rights && view ? { rights, months: view.months, tables, from: str([...(tables.group_members?.values() ?? [])].find((r) => str(r.uid) === owner)?.name) } : undefined }, from);
     }
     if (place.space.waiting) throw 'waiting';
     const tables = await readSpace(place.space, from.token, progress);

@@ -5,7 +5,7 @@ import { API, DriveError, get, listFiles, type DriveFile, type Fetch } from './d
 import { bytes, readGroup, type GroupCopy, type GroupRecord } from './group';
 import { groupBox, lastSeq } from './groupsave';
 import { isPart, folderOf, readPart } from './private';
-import { readRights, sorted, switchesOf } from './rights';
+import { isLimited, readRights, sorted, switchesOf } from './rights';
 import { Saver, upload } from './save';
 import { derived, type Change } from './write';
 
@@ -49,7 +49,7 @@ const slotsOf = (r: GroupRecord) => r.place.slice(6).split(',').slice(1);
  * The owner gives one Google account the group's files, and a file of its own to write in. Gives back the link.
  * Google sends no e-mail: the owner sends the link.
  */
-export async function invite(record: GroupRecord, copy: GroupCopy, email: string, from: string, token: string, fetcher: Fetch = FETCH): Promise<string> {
+export async function invite(record: GroupRecord, copy: GroupCopy, email: string, from: string, token: string, fetcher: Fetch = FETCH, /** Google's id of who got in. */ seen?: (cloud: string) => void): Promise<string> {
   if ((await whoAmI(token, fetcher)) !== record.owner) throw new DriveError('owner');
   const folder = record.place.slice(6).split(',')[0], first = slotsOf(record)[0], base = `drive/v3/files/${folder}/permissions`;
   const people = async () => ((await send('GET', `${base}?fields=permissions(id)&pageSize=100`, null, token, fetcher)).permissions as { id: string }[] | undefined) ?? [];
@@ -74,9 +74,14 @@ export async function invite(record: GroupRecord, copy: GroupCopy, email: string
     if (!before.has(person)) await send('DELETE', `${base}/${person}`, null, token, fetcher).catch(() => {});
     throw e;
   }
+  seen?.(person);
   const current = Math.max(...copy.keys.keys()), key = btoa(String.fromCharCode(...copy.keys.get(current)!));
   return fragmentOf({ ...record, name: str(copy.tables.groups?.get(record.group)?.name) || record.name, place: `slots:${[folder, ...(await ids())].join(',')}`, keys: { [current]: key }, current }, from);
 }
+
+const records = async (group: string, account: string, token: string, fetcher: Fetch) => (await listFiles(token, fetcher)).filter((f) => f.appProperties?.kind === 'group-access' && f.appProperties.group === group && f.appProperties.space === account);
+/** This person is not in the group any more: their Drive keeps no key of it. */
+export async function forgetGroup(group: string, account: string, token: string, fetcher: Fetch = FETCH) { for (const f of await records(group, account, token, fetcher)) await send('DELETE', `drive/v3/files/${f.id}`, null, token, fetcher); }
 
 /** The files of the group that Google does not open for this person yet. They must choose them once in Google's list. */
 export async function closedFiles(record: GroupRecord, token: string, fetcher: Fetch = FETCH): Promise<string[]> {
@@ -95,7 +100,7 @@ export async function closedFiles(record: GroupRecord, token: string, fetcher: F
 }
 
 /** What a phone gives someone new: their own transactions, budgets and allocations. Only the owner can change it. */
-const START = Object.fromEntries(['budgets', 'cards', 'transactions'].flatMap((k) => ['create', 'deleteAll', 'deleteOwn', 'editAll', 'editOwn'].map((a) => [`${k}.${a}`, k !== 'cards' && !a.endsWith('All')])).concat([['members.invite', false], ['members.remove', false], ['publishesPersonalLedger', false]]));
+export const START = Object.fromEntries(['budgets', 'cards', 'transactions'].flatMap((k) => ['create', 'deleteAll', 'deleteOwn', 'editAll', 'editOwn'].map((a) => [`${k}.${a}`, k !== 'cards' && !a.endsWith('All')])).concat([['members.invite', false], ['members.remove', false], ['publishesPersonalLedger', false]]));
 
 /** Puts this person in the group and remembers the group in their own hidden folder. Safe to do again. */
 export async function join(inv: Invite, me: { id: string; name: string }, device: string, token: string, fetcher: Fetch = FETCH, now = Date.now()): Promise<GroupRecord> {
@@ -103,14 +108,15 @@ export async function join(inv: Invite, me: { id: string; name: string }, device
   if (!group) throw new DriveError('waiting');
   const row = [...(copy.tables.group_members?.values() ?? [])].find((r) => str(r.uid) === me.id), rights = part ? readRights(inv.access) : undefined, changes: Change[] = [];
   if (row?.is_removed === true || row?.is_removed === 1) throw new DriveError('removed');
-  // The others check each change against the account in this row, and in iCloud that is another one.
-  if (row && cloud !== record.owner && str(row.cloud_id).startsWith('_')) throw new DriveError('icloud');
+  // The others check each change against the account in this row, and in iCloud that is another one. So they can look, and change things on their iPhone.
+  const looks = !!row && cloud !== record.owner && str(row.cloud_id).startsWith('_');
+  if (looks && (part || isLimited(row!.access))) throw new DriveError('icloud');
   if (!row) {
     if (cloud === record.owner) throw new DriveError('login');
     // A part never counts as the whole group, so without the owner's choice there is nothing to show.
     if (part && !rights) throw new DriveError('waiting');
     changes.push({ t: 'group_members', id: derived(`groupmember|${record.group}|${me.id}`), v: { uid: me.id, name: me.name, role: 'member', permissions: rights ? switchesOf(rights, false) : JSON.stringify(START), publishes: false, device_ids: JSON.stringify([device]), cloud_id: cloud, is_removed: false, joined_at: Math.floor(now / 1000), _deleted: false, ...(rights ? { access: inv.access!, family_notes: sorted({ at: folderOf(record) }) } : {}) } });
-  } else if (cloud !== record.owner && (part || str(row.place))) {
+  } else if (!looks && cloud !== record.owner && (part || str(row.place))) {
     // The owner's page waits for this word before it closes the place they come from.
     const notes = (() => { try { return (JSON.parse(str(row.family_notes)) as Record<string, unknown>) ?? {}; } catch { return {}; } })(), phones = (() => { try { return JSON.parse(str(row.device_ids)) as string[]; } catch { return []; } })();
     if (notes.at !== folderOf(record) || !phones.includes(device)) changes.push({ t: 'group_members', id: derived(`groupmember|${record.group}|${me.id}`), v: { family_notes: sorted({ ...notes, at: folderOf(record) }), device_ids: JSON.stringify([...new Set([...phones, device])].sort()) } });
@@ -127,10 +133,10 @@ export async function join(inv: Invite, me: { id: string; name: string }, device
 }
 
 /** The same small record that an iPhone leaves there, so the next visit and another browser find the group. */
-async function remember(r: GroupRecord, account: string, token: string, fetcher: Fetch) {
+export async function remember(r: GroupRecord, account: string, token: string, fetcher: Fetch) {
   const text = JSON.stringify({ current: r.current, group: r.group, keys: r.keys, name: r.name, owner: r.owner, place: r.place, v: 1 });
   const rev = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
-  const old = (await listFiles(token, fetcher)).filter((f) => f.appProperties?.kind === 'group-access' && f.appProperties.group === r.group && f.appProperties.space === account);
+  const old = await records(r.group, account, token, fetcher);
   if (!old.some((f) => f.appProperties?.rev === rev)) await upload(`${account}.group.${r.group}.json`, { space: account, kind: 'group-access', group: r.group, rev }, text, 'application/json', token, fetcher);
   // Who sees only a part keeps no key of the whole group.
   if (isPart(r)) for (const f of old.filter((x) => x.appProperties?.rev !== rev)) await send('DELETE', `drive/v3/files/${f.id}`, null, token, fetcher);

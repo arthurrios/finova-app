@@ -9,7 +9,7 @@ import { asksFrom, familyFrom, isWaiting, linkFrom, repeatText, type Ask, type P
 import { readTags } from './categories';
 import { type Category, dayOf, iso, ledger, monthOf, type Card, type Data, type Month, type Purse, type Tx, type Wallet } from './model';
 
-export interface Real { data: Data; currency: string; /** False: no device saved it, so it is a guess. */ currencyKnown: boolean; categories: Category[]; counts: { transactions: number; cards: number; wallets: number }; /** A family group: its people, the owner first. */ people: Person[]; /** Who asks for money and waits for an answer. */ asks: Ask[] }
+export interface Real { data: Data; currency: string; /** False: no device saved it, so it is a guess. */ currencyKnown: boolean; categories: Category[]; counts: { transactions: number; cards: number; wallets: number }; /** A family group: its people, the owner first. */ people: Person[]; /** Who asks for money and waits for an answer. */ asks: Ask[]; /** What the group is called now. */ groupName?: string }
 
 /** DeterministicIdentity.v5("setting|<name>"): the same on every phone. */
 const patternFrom = (rule: string, date: string): Pattern => { const r = ruleOf(rule); return r ? { unit: r.unit, every: r.every, days: r.days, ...(r.until ? { until: r.until } : {}) } : { unit: 'm', every: 1, days: [dayOf(date)] }; };
@@ -192,5 +192,5 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   const before = from ? ledger(data, MAIN, '9999-12-31').filter((t) => monthOf(t.date) < from).reduce((a, t) => a + t.cents, 0) : 0;
   wallets[0].opening = num(group ? own?.balance_offset : tables.settings?.get(SETTING.offset)?.value) - before;
 
-  return { data, currency, currencyKnown: !!stored, categories: [...looks.values()].sort((a, b) => a.order - b.order), counts: { transactions: txs.length, cards: cards.filter((c) => !c.gone).length, wallets: wallets.length }, people: family?.people ?? [], asks: family ? asksFrom(family, txs.flatMap((t) => t.link ?? []), day) : [] };
+  return { data, currency, currencyKnown: !!stored, categories: [...looks.values()].sort((a, b) => a.order - b.order), counts: { transactions: txs.length, cards: cards.filter((c) => !c.gone).length, wallets: wallets.length }, people: family?.people ?? [], ...(own ? { groupName: str(own.name) } : {}), asks: family ? asksFrom(family, txs.flatMap((t) => t.link ?? []), day) : [] };
 }

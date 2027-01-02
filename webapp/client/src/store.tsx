@@ -7,6 +7,7 @@ import { moved, readTags, renamed, tagText } from './categories';
 import { type Category, type Tag, addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Missing, type Month, type Tx, type View } from './model';
 import type { Opened, Place } from './door';
 import { DriveError } from './drive';
+import type { Link } from './family';
 import { cancel, collect, entriesOf, fillParts, inviteLimited, limitedLink, memberId, type Pending } from './private';
 import { leftAfter, monthOfPerson, rightsText, switchesOf, type Rights } from './rights';
 import { digits, realData, type Real } from './real';
@@ -14,6 +15,12 @@ import { MADE_UP_LIST, showCategories, sample, todayIso } from './sample';
 import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import * as write from './write';
+import { choicesFor, openBeside, put as putRows, putBeside, type Beside } from './beside';
+import { closeOut, deleteGroup, fromICloud, leaveGroup, makeGroup, outRow, ownLink } from './group-life';
+import { incoming, questions, refusals, settle, touches, type Sides } from './family-money';
+import { browserDevice } from './groupsave';
+import { remember } from './invite';
+import { askKey, keepPlace, quietKey } from './key';
 import { landing, turns, type Pattern, type Scope, type Weekend } from './repeat';
 import { firstOpen, moveTo, withOwners, without, ownerOf } from './accounts';
 import { allWallets } from './all';
@@ -23,7 +30,7 @@ import { accountsAfter, shownViews, walletsOf } from './views';
 export interface Me { id?: string; name: string; email: string; features: string[]; /** The server can keep this person connected to Google Drive for weeks. */ connect?: boolean }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string; /** A repeating expense without one. */ from?: Missing } | { kind: 'adjust' } | { kind: 'final'; id: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'category'; id?: string } | { kind: 'tag'; id?: string } | { kind: 'early'; id: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'group'; /** What to do with the group. Missing: a new one. */ act?: 'rename' | 'leave' | 'delete' } | { kind: 'out'; id: string } | { kind: 'money'; /** To this person's Personal. */ person?: string; ask?: boolean; /** One that is there already. */ link?: Link } | { kind: 'answer'; id: string; asked?: boolean } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'category'; id?: string } | { kind: 'tag'; id?: string } | { kind: 'early'; id: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string; repeat?: Pattern; weekend?: Weekend }
 
 /** One for each language: the made-up names are written in it. */
@@ -46,13 +53,14 @@ function load(today: string): Data {
 export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void; /** Opens the page of an invite link. Missing when this person may not join on the web. */ join?: (i: Invite) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
-const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'category', 'adjust', 'final', 'early', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new'];
+const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'category', 'adjust', 'final', 'early', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new', 'out', 'money', 'answer'];
 
 function useStoreValue(me: Me, source: Source) {
   const opened = source.real, saver = opened?.saver, owner = opened?.owner;
   /** What a change or a limited person's work made of the rows since they were read. */
   const [fresh, setFresh] = useState<Real | null>(null);
-  const real = useMemo(() => opened && { ...opened, ...fresh }, [opened, fresh]);
+  const real = useMemo(() => { if (!opened) return opened; const r = { ...opened, ...fresh }; return r.groupName && r.place.kind === 'group' ? { ...r, place: { ...r.place, name: r.groupName } } : r; }, [opened, fresh]);
+  const group = opened?.place.kind === 'group' ? opened.place.record.group : undefined;
   /** Made-up data, and real data that began on the web. */
   const can = !real || !!saver;
   const [today] = useState(todayIso);
@@ -79,13 +87,39 @@ function useStoreValue(me: Me, source: Source) {
   // Own views too: in a group they stay on this computer.
   const [localViews, chooseViews] = useState<View[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-views`) ?? '[]') as unknown; return Array.isArray(v) ? (v as View[]).filter((x) => typeof x?.id === 'string' && typeof x.name === 'string' && Array.isArray(x.accounts)) : []; } catch { return []; } });
   const keepViews = useCallback((v: View[]) => { localStorage.setItem(`${viewKey}-views`, JSON.stringify(v)); chooseViews(v); }, [viewKey]);
+  // Personal next to an open group: the person's own choices for the group are kept there, and so is their side of money that moved.
+  const mine1 = source.places?.find((p) => p.kind === 'personal' && p.space.id === me.id), ownPlace = me.features.includes('save') ? mine1 : undefined;
+  const besides = useRef(new Map<string, Promise<Beside>>()), [personal, setPersonal] = useState<Beside | null>(null), [choices, setChoices] = useState<ReturnType<typeof choicesFor> | null>(null);
+  const beside = useCallback((p: Place) => {
+    const id = p.kind === 'group' ? p.record.group : 'personal', old = besides.current.get(id);
+    if (old) return old;
+    const now = (async () => openBeside(p, me, (await quietKey(me)) || await askKey(me)))();
+    besides.current.set(id, now);
+    now.catch(() => besides.current.delete(id));
+    return now;
+  }, [me]);
+  useEffect(() => {
+    if (!group || !ownPlace) return;
+    let on = true;
+    // Quietly: Google's window only opens from a click.
+    void (async () => {
+      if (!(await quietKey(me))) return;
+      const b = await beside(ownPlace), held = choicesFor(b.tables, group);
+      // What was chosen in this browser before is the person's, so it moves along once.
+      const rows = [...(localViews.filter((v) => !held.views.some((x) => x.id === v.id)).flatMap((v) => write.putView(v, group))), ...(local.length && held.out == null ? write.leaveOut(local, group) : []), ...(localPreset && held.split == null ? write.keepPreset(localPreset, group) : [])];
+      if (rows.length) await putBeside(b, rows);
+      for (const k of ['views', 'skip', 'split']) localStorage.removeItem(`${viewKey}-${k}`);
+      if (on) { setPersonal(b); setChoices(choicesFor(b.tables, group)); }
+    })().catch(() => { /* the choices of this browser go on */ });
+    return () => { on = false; };
+  }, [group, ownPlace, beside]);
   const categories = real?.categories ?? data.cats ?? MADE_UP_LIST;
   showCategories(categories);
   const [localTags, chooseTags] = useState(() => localStorage.getItem(`${viewKey}-tags`) ?? '');
   const keepTags = useCallback((v: string) => { localStorage.setItem(`${viewKey}-tags`, v); chooseTags(v); }, [viewKey]);
   const groupTags = useMemo(() => (shared ? undefined : readTags(localTags || '{}', (k) => categories.find((c) => c.key === k)?.name)), [shared, localTags, categories]);
-  const saved = shared ? data.views : localViews;
-  const skip = useMemo(() => (shared ? data.out ?? [] : local), [shared, data.out, local]);
+  const saved = shared ? data.views : choices?.views ?? localViews;
+  const skip = useMemo(() => (shared ? data.out ?? [] : choices?.out != null ? choices.out.split(',').filter(Boolean) : local), [shared, data.out, local, choices]);
   const [hide, setHide] = useState(() => localStorage.getItem('hide') === '1');
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') ?? 'system');
 
@@ -120,6 +154,29 @@ function useStoreValue(me: Me, source: Source) {
     setToast({ text, undo: () => { put(before); setToast(null); } });
   }, [real, saver, today]);
 
+  /** The screens again, after rows changed outside `change`. */
+  const reread = useCallback(() => {
+    if (!saver || !opened) return;
+    const r = realData(saver.tables, opened.currency, saver.member?.group);
+    latest.current = r.data; setFresh(r); setData(r.data);
+  }, [saver, opened]);
+  /** In a group: a choice of this person only. False: there is no Personal to keep it in, so it stays in this browser. */
+  const keepChoice = useCallback((text: string, rows: write.Change[]) => {
+    if (!personal || !group) return false;
+    const back = write.reverse(personal.tables, rows), to = (x: write.Change[]) => { const done = putBeside(personal, x); setChoices(choicesFor(personal.tables, group)); done.catch(() => setToast({ text: tr('Google Drive did not answer. This choice is saved with your next one.') })); };
+    to(rows);
+    setToast({ text, undo: () => { to(back); setToast(null); } });
+    return true;
+  }, [personal, group]);
+  const self = real?.people.find((p) => p.id === me.id), mayAdd = !!group && !!saver?.member?.may('transactions', 'create', me.id ?? ''), mayTake = mayAdd && !!self?.decides;
+  // Both sides of money that moved stay the same, and money that someone sent back leaves the group.
+  useEffect(() => {
+    if (!group || !saver?.member || !me.id || !touches(saver.tables, group, me.id) && !mayTake) return;
+    const x = settle(saver.tables, group, me.id, personal?.tables, mayTake, (by) => saver.member!.may('transactions', 'delete', by));
+    if (x.group.length) { putRows(saver, x.group); reread(); }
+    if (x.personal.length && personal) putBeside(personal, x.personal).catch(() => { /* the next opening does it */ });
+  }, [real, personal, group, saver, mayTake, reread, me.id]);
+
   // The places of people who see only a part. One run at a time, and a change in between makes one more.
   const sharing = useRef({ on: false, again: false, read: Date.now() });
   const [unshared, setUnshared] = useState('');
@@ -138,6 +195,7 @@ function useStoreValue(me: Me, source: Source) {
       do {
         at.again = false;
         if (Date.now() - at.read > 60_000) { await collect(owner); at.read = Date.now(); }
+        await closeOut(owner);
         await fillParts(owner);
       } while (at.again);
       setUnshared('');
@@ -222,7 +280,7 @@ function useStoreValue(me: Me, source: Source) {
     setBudget(m: Month, cents: number) { change(tr('Saved'), (d) => ({ ...d, budgets: { ...d.budgets, [m]: cents } }), (g) => write.setBudget(g, m, cents)); },
     /** Totals and parts in one step, so one Undo takes all of it back. `cat` "": the limit of the month. `preset`: also the split for every new total. */
     setPlans(sets: PlanSet[], preset?: string) {
-      if (preset != null && !shared) keepPreset(preset);
+      if (preset != null && !shared && !(group && personal && keepChoice(tr('Saved'), write.keepPreset(preset, group)))) keepPreset(preset);
       const own = preset != null && shared;
       if (own || sets.some((x) => x.edits.length)) change(tr('Saved'), (d) => sets.reduce((x, { m, cat, edits, later }) => edits.reduce((y, e) => putPlan(y, m, cat, e, !!later), x), own ? { ...d, preset } : d), (g) => [...(own ? write.keepPreset(preset) : []), ...sets.flatMap(({ m, cat, edits, later }) => edits.flatMap(({ key, cents }) => (key === MAIN ? (cat ? write.setAllocation(g, m, cat, cents || null, !!later) : write.setBudget(g, m, cents, !!later)) : cat ? write.setPlanAllocation(g, key, m, cat, cents || null, later) : write.setPlanBudget(g, key, m, cents, !!later))))]);
     },
@@ -261,16 +319,16 @@ function useStoreValue(me: Me, source: Source) {
         return write.transfer(main.currency, w, out, out ? sent : received, out ? received : sent, date, digits);
       });
     },
-    setSkip(ids: string[]) { if (shared) change(tr('Saved'), (d) => ({ ...d, out: ids }), () => write.leaveOut(ids)); else keepSkip(ids); },
+    setSkip(ids: string[]) { if (shared) change(tr('Saved'), (d) => ({ ...d, out: ids }), () => write.leaveOut(ids)); else if (!group || !keepChoice(tr('Saved'), write.leaveOut(ids, group))) keepSkip(ids); },
     /** Makes a view and opens it, or changes one. */
     saveView(old: View | null, name: string, ticked: ReadonlySet<string>) {
-      const d = latest.current, all = (shared ? d.views : localViews) ?? [], v: View = { id: old?.id ?? crypto.randomUUID().toUpperCase(), name: name.trim(), accounts: accountsAfter(d, ticked, old?.accounts), order: old?.order ?? Math.max(-1, ...all.map((x) => x.order)) + 1 }, next = [...all.filter((x) => x.id !== v.id), v], text = old ? tr('Saved') : tr('“{0}” was created', v.name);
-      if (shared) change(text, (x) => ({ ...x, views: next }), () => write.putView(v)); else { keepViews(next); setToast({ text, undo: () => { keepViews(all); setToast(null); } }); }
+      const d = latest.current, all = (shared ? d.views : saved) ?? [], v: View = { id: old?.id ?? crypto.randomUUID().toUpperCase(), name: name.trim(), accounts: accountsAfter(d, ticked, old?.accounts), order: old?.order ?? Math.max(-1, ...all.map((x) => x.order)) + 1 }, next = [...all.filter((x) => x.id !== v.id), v], text = old ? tr('Saved') : tr('“{0}” was created', v.name);
+      if (shared) change(text, (x) => ({ ...x, views: next }), () => write.putView(v)); else if (!group || !keepChoice(text, write.putView(v, group))) { keepViews(next); setToast({ text, undo: () => { keepViews(all); setToast(null); } }); }
       setView(v.id);
     },
     deleteView(v: View) {
       const all = localViews, text = tr('“{0}” was deleted', v.name);
-      if (shared) change(text, (x) => ({ ...x, views: x.views?.filter((y) => y.id !== v.id), purses: x.purses?.filter((p) => p.view !== v.id) }), (g) => write.deleteView(g, v.id)); else { keepViews(all.filter((x) => x.id !== v.id)); setToast({ text, undo: () => { keepViews(all); setToast(null); } }); }
+      if (shared) change(text, (x) => ({ ...x, views: x.views?.filter((y) => y.id !== v.id), purses: x.purses?.filter((p) => p.view !== v.id) }), (g) => write.deleteView(g, v.id)); else if (!group || !keepChoice(text, [write.gone('settings', v.id)])) { keepViews(all.filter((x) => x.id !== v.id)); setToast({ text, undo: () => { keepViews(all); setToast(null); } }); }
     },
     addWallet(w: write.WalletForm) { change(tr('{0} was added', w.name), (d) => ({ ...d, wallets: [...d.wallets, { id: crypto.randomUUID(), name: w.name, currency: w.currency, opening: w.opening }] }), (g) => write.addWallet(g, w)); },
     editWallet(id: string, to: { name: string; opening: number }) { change(tr('Saved'), (d) => ({ ...d, wallets: d.wallets.map((w) => (w.id === id ? { ...w, ...to } : w)) }), (g) => write.editWallet(g, id, to)); },
@@ -296,12 +354,41 @@ function useStoreValue(me: Me, source: Source) {
     async inviteLimited(email: string, r: Rights) { const p = await inviteLimited(owner!, email, r); refresh(); return limitedLink(p, me.name); },
     linkFor: (p: Pending) => limitedLink(p, me.name),
     async cancelInvite(p: Pending) { try { await cancel(owner!, p); setToast({ text: tr('The invite does not work any more') }); } catch { setToast({ text: tr('Google Drive did not answer, so the invite is still there. Try again.') }); } refresh(); },
+    /** A new family group in this person's Google Drive, which then opens. */
+    async makeGroup(name: string, currency: string) {
+      const r = await makeGroup(name, currency, { id: me.id!, name: me.name }, await browserDevice(me.id!), (await quietKey(me)) || await askKey(me));
+      keepPlace(me.id!, r.group);
+      source.leave?.(false);
+    },
+    renameGroup(name: string) {
+      const rec = opened!.place.kind === 'group' ? opened!.place.record : undefined, to = name.trim();
+      change(tr('Saved'), (d) => d, () => [write.change('groups', rec!.group, { name: to })]);
+      // The list of places takes the name from this person's own record.
+      void (async () => { const k = await quietKey(me); if (k) await remember({ ...rec!, name: to }, me.id!, k, (u, i) => fetch(u, i)); })().catch(() => {});
+    },
+    /** Out of the group, or the whole group gone. Then the first page, with what is left. */
+    async endGroup(all: boolean) {
+      const k = (await quietKey(me)) || await askKey(me);
+      if (saver?.unsent) await saver.send(k);
+      if (all) await deleteGroup(owner!); else await leaveGroup((opened!.place as Extract<Place, { kind: 'group' }>).record, me.id!, saver, k);
+      for (const x of ['', '-last', '-tags', '-views', '-skip', '-split']) localStorage.removeItem(`${viewKey}${x}`);
+      source.leave?.(false);
+    },
+    removePerson(uid: string, name: string) { putRows(saver!, outRow(group!, uid)); reread(); setToast({ text: tr('{0} is out of the group', name) }); },
+    ownLink: () => ownLink((opened!.place as Extract<Place, { kind: 'group' }>).record, owner!.copy, me.name),
+    /** Both sides of one step with money. The side that is not on the screen goes first, and only then this one. */
+    async moveMoney(to: Sides, where: Place, text: string) {
+      const here = where.kind === 'group' && where.record.group === group, there = here ? to.personal : to.group, mine = here ? to.group : to.personal;
+      if (there.length) { if (here && !ownPlace) throw new DriveError('waiting'); await putBeside(await beside(here ? ownPlace! : where), there, (await quietKey(me)) || await askKey(me)); }
+      if (mine.length) { putRows(saver!, mine); reread(); }
+      setToast({ text });
+    },
     async takeBack() {
       if (!saver || !real) return;
       try { const n = await saver.takeBack(); const r = realData(saver.tables, real.currency, saver.member?.group); latest.current = r.data; setFresh(r); setData(r.data); setToast({ text: n ? tr('{0} rows are back as your phone had them', n) : tr('The web changed nothing here') }); } catch { setToast({ text: tr('Google Drive did not answer, so nothing was taken back. Try again.') }); }
     },
     reset() { change(tr('Made-up data is back to the start'), () => sample(today), () => []); },
-  }), [change, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey, categories, localTags, keepTags]);
+  }), [change, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey, categories, localTags, keepTags, group, personal, keepChoice, saved, me, opened, source, reread, beside, ownPlace]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const sent = async () => {
@@ -314,7 +401,15 @@ function useStoreValue(me: Me, source: Source) {
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
   const waiting = owner?.pending ?? [];
-  return { me, real, can, /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
+  /** What waits for this login in the open group, and what it asked for. */
+  const money = useMemo(() => {
+    if (!group || !saver?.member || !me.id) return undefined;
+    const no = refusals(saver.tables, group, (real?.people ?? []).filter((p) => p.decides).map((p) => p.id));
+    return { incoming: incoming(saver.tables, group, me.id), asked: mayTake ? (real?.asks ?? []).filter((a) => a.by !== me.id) : [], mine: questions(saver.tables, group, me.id, no), refused: no };
+  }, [real, saver, group, me.id, mayTake]);
+  const mayRemove = (uid: string) => { const p = real?.people.find((x) => x.id === uid); if (!group || !saver?.member || !p || p.gone || p.owner || uid === me.id) return false; if (self?.owner) return true; try { return !mine && (JSON.parse(String([...(saver.tables.group_members?.values() ?? [])].find((r) => r.uid === me.id)?.permissions ?? '')) as Record<string, boolean>)['members.remove'] === true; } catch { return false; } };
+  const places = useMemo(() => (source.places ?? []).map((p) => (p.kind === 'group' && p.record.group === group && real ? { ...p, name: real.place.name } : p)), [source.places, group, real]);
+  return { me, real, can, /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places, /** This person may have groups of their own here. */ makes: !!me.id && !!source.join && !!source.leave, group, self, money, mayAdd, mayTake, mayRemove, /** Money can go between Personal and a group. */ moves: !!saver && !mine && !!ownPlace && (group ? mayAdd : places.some((p) => p.kind === 'group')), /** Only an iPhone can delete this group. */ inICloud: !!group && !!saver && fromICloud(saver.tables, group), personal: personal?.tables, ownPlace, beside, goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : choices?.split ?? localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

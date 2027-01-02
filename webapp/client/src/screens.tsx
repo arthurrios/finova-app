@@ -286,7 +286,8 @@ function FamilyPanel() {
     {s.real.invite ? <div className="row wrap"><p className="sp mut" style={{ minWidth: 220 }}>{tr('Invite someone who uses the website or Android, and choose what they see. They need a Google account.')}</p><Button look="sm" icon="user-plus" onClick={() => s.open({ kind: 'invite' })}>{tr('Invite someone')}</Button></div>
       : s.mine ? <p className="mut">{trx('You see a part of this group. {0} chose what you see.', s.mine.from || tr('The owner'))}</p> : group ? <p className="mut">{tr('Only the owner of this group can invite people on the website.')}</p>
         : other ? <div className="row wrap"><p className="sp mut" style={{ minWidth: 220 }}>{tr('To invite someone, open your family group first.')}</p><Button look="sm o" icon="users" onClick={() => s.goTo?.(other)}>{trx('Open {0}', other.name)}</Button></div>
-          : <p className="mut">{tr('A family group starts on a phone. On the iPhone, open the group and turn on “Also keep in Google Drive”. Then you can open it here and invite people.')}</p>}
+          : !s.makes && <p className="mut">{tr('A family group starts on a phone. On the iPhone, open the group and turn on “Also keep in Google Drive”. Then you can open it here and invite people.')}</p>}
+    {s.makes && <div className="row wrap"><p className="sp mut" style={{ minWidth: 220 }}>{tr('A new group is its own space, with its own balance and budgets. If you have a group on your iPhone, turn on “Also keep in Google Drive” there instead.')}</p><Button look="sm o" icon="plus" onClick={() => s.open({ kind: 'group' })}>{tr('New family group')}</Button></div>}
     {s.join && <div><p className="b" style={{ marginBottom: 8 }}>{tr('Did someone invite you?')}</p><LinkField onInvite={async (i) => { if (s.saver?.unsent) await s.saver.send(); if (!s.saver?.unsent) s.join!(i); }} /></div>}
   </div></Panel>;
 }

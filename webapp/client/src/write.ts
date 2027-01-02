@@ -27,8 +27,8 @@ const at = (date: string, hour: number) => Math.round(new Date(Number(date.slice
 /** Noon, so a small change of time zone keeps the day. */
 export const dayValue = (date: string) => at(date, 12);
 export const monthValue = (m: Month) => at(`${m}-01`, 0);
-const dayFrom = (v: unknown) => { const d = new Date(num(v) * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const seconds = () => Math.floor(Date.now() / 1000);
+export const dayFrom = (v: unknown) => { const d = new Date(num(v) * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export const seconds = () => Math.floor(Date.now() / 1000);
 const packed = (currency: string) => [...currency].reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
 const yyyymm = (m: Month) => m.replace('-', '');
 
@@ -58,11 +58,11 @@ export function derived(name: string) {
   b[6] = (b[6] & 0x0f) | 0x50; b[8] = (b[8] & 0x3f) | 0x80;
   return b.map((x) => x.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-').toUpperCase();
 }
-const fresh = () => crypto.randomUUID().toUpperCase();
+export const fresh = () => crypto.randomUUID().toUpperCase();
 /** A new row. The mark matters when a row with the same id was deleted before: it comes back. */
-const make = (t: string, id: string, v: Row): Change => ({ t, id, v: { ...v, _deleted: false } });
-const change = (t: string, id: string, v: Row): Change => ({ t, id, v });
-const gone = (t: string, id: string): Change => ({ t, id, v: { _deleted: true } });
+export const make = (t: string, id: string, v: Row): Change => ({ t, id, v: { ...v, _deleted: false } });
+export const change = (t: string, id: string, v: Row): Change => ({ t, id, v });
+export const gone = (t: string, id: string): Change => ({ t, id, v: { _deleted: true } });
 
 /** The first rows of someone who starts here: the currency and what they have today. */
 export const startRows = (currency: string, cents: number): Change[] => [
@@ -448,15 +448,18 @@ export function deleteWallet(g: Ground, id: string, cards: { id: string; account
 export const nameMain = (name: string): Change[] => [make('settings', SETTING.mainName, { value: name.trim().slice(0, 40) })];
 
 /** Which wallets "All wallets" leaves out. It goes along to the person's phones. */
-export const leaveOut = (ids: string[]): Change[] => [make('settings', SETTING.walletsOut, { value: ids.join(',') })];
+/** `group`: the same choice for a family group. It is the person's own, so it is kept with their Personal. */
+export const leaveOut = (ids: string[], group?: string): Change[] => [make('settings', group ? settingFor('allWalletsOut', group) : SETTING.walletsOut, { value: ids.join(',') })];
+/** The id of a setting of this person for one family group (DeterministicIdentity.v5). */
+export const settingFor = (name: string, group: string) => derived(`setting|${name}|${group}`);
 
 /** A new view, or what an old one is now. It is the person's own, so it goes along to their phones. */
-export const putView = (v: View): Change[] => [make('settings', v.id, { value: viewText(v) })];
+export const putView = (v: View, group?: string): Change[] => [make('settings', v.id, { value: viewText(v, group) })];
 /** The view and its total. The wallets in it stay as they are. */
 export const deleteView = (g: Ground, id: string): Change[] => [...['currency_budgets', 'currency_budget_allocations'].flatMap((t) => [...(g.tables[t] ?? [])].filter(([, r]) => str(r.currency) === planOfView(id)).map(([k]) => gone(t, k))), gone('settings', id)];
 
 /** The ready-made split for every new total. */
-export const keepPreset = (text: string): Change[] => [make('settings', SETTING.walletSplit, { value: text })];
+export const keepPreset = (text: string, group?: string): Change[] => [make('settings', group ? settingFor('walletSplit', group) : SETTING.walletSplit, { value: text })];
 
 /** What takes a list of changes back. A row that was made is deleted, a field that changed gets its old value. */
 export const reverse = (tables: Tables, changes: Change[]): Change[] => changes.map(({ t, id, v }) => {

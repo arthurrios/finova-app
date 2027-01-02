@@ -16,13 +16,13 @@ const SAY: Record<string, string> = {
   network: tr('Google Drive did not answer. Check your connection, then try again.'),
   share: tr('Google did not accept this address. Check that it is the e-mail of a Google account.'),
   owner: tr('The group’s files belong to another Google account. Connect with the one that the group uses.'),
-  crowd: tr('This group is full in Google Drive: six people, with you. Remove someone on the phone first.'),
+  crowd: tr('This group is full in Google Drive: six people, with you. Remove someone first.'),
   already: tr('This person is in the group already. Choose what they see on the People page.'),
   popup: tr('The browser blocked the Google window. Allow pop-ups for this page, then try again.'),
   closed: tr('The Google window was closed before it finished.'),
   stranger: tr('These files do not belong to the person in the link, so nothing was opened. Ask for a new link.'),
   removed: tr('The owner removed you from this group. Only the owner can let you in again.'),
-  icloud: tr('You are already in this group through iCloud. Keep using it on your iPhone. The website can not open it for you yet.'),
+  icloud: tr('You see a part of this group through iCloud. Keep using it on your iPhone. The website can not open a part from iCloud.'),
   login: tr('This is the Google account that owns the group, but you are signed in to Nituva with another one.'),
   waiting: tr('The group is not complete in Google Drive yet. The owner’s iPhone has to sync first. Try again later.'),
   group: tr('Google did not open your file of this group. Ask the owner to invite this e-mail again.'),
@@ -30,12 +30,12 @@ const SAY: Record<string, string> = {
   full: tr('This Google Drive is full, so nothing could be saved. Free some space, then try again.'),
   other: tr('Something went wrong. Please try again.'),
 };
-const kind = (e: unknown): [string, string] => {
+export const kind = (e: unknown): [string, string] => {
   if (e instanceof DriveError) return [e.why in SAY ? e.why : 'other', e.detail];
   const code = (e as { code?: string } | null)?.code ?? '';
   return [/popup-blocked/.test(code) ? 'popup' : /closed|cancelled/.test(code) ? 'closed' : /network/.test(code) ? 'network' : 'other', code];
 };
-const Problem = ({ at: [why, detail] }: { at: [string, string] }) => (why ? <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp">{SAY[why]}{detail && <span className="xs mut" style={{ display: 'block' }}>{trx('Code: {0}', detail)}</span>}</span></div> : null);
+export const Problem = ({ at: [why, detail] }: { at: [string, string] }) => (why ? <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp">{SAY[why]}{detail && <span className="xs mut" style={{ display: 'block' }}>{trx('Code: {0}', detail)}</span>}</span></div> : null);
 
 /** The owner writes one Google address, and gets the link for that person. */
 export function InviteWindow() {

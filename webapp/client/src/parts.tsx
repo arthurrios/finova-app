@@ -308,7 +308,7 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
 function LinkNote({ link }: { link: Link }) {
   const { real, places } = useStore(), { find } = usePeople();
   const group = real?.place.kind === 'group' ? real.place.name : places.find((p) => p.kind === 'group' && p.record.group === link.groupId)?.name ?? tr('a family group');
-  return <div className="bn m lines" style={{ flex: 'none' }}><span className="acc"><Icon n="arrow-right-left" /></span><span>{link.note && <b style={{ display: 'block' }}>{link.note}</b>}{link.waiting && <span style={{ display: 'block' }}>{trx('{0} has not added it to Personal yet.', find(link.to)?.name ?? tr('This person'))}</span>}{trx('Linked between Personal and {0}. On the phone, a change on one side changes the other.', group)}</span></div>;
+  return <div className="bn m lines" style={{ flex: 'none' }}><span className="acc"><Icon n="arrow-right-left" /></span><span>{link.note && <b style={{ display: 'block' }}>{link.note}</b>}{link.waiting && <span style={{ display: 'block' }}>{trx('{0} has not added it to Personal yet.', find(link.to)?.name ?? tr('This person'))}</span>}{trx('Linked between Personal and {0}. Changing or deleting one side changes the other.', group)}</span></div>;
 }
 
 export function TxDetails({ id }: { id: string }) {
@@ -329,6 +329,8 @@ export function TxDetails({ id }: { id: string }) {
   const locked = t.locked ?? (t.whole ? later.find((x) => x.locked)?.locked : undefined), fits = !s.own || later.every((x) => !x.locked);
   // In a part of a group: only what the owner lets this person change.
   const may = !s.mine || s.mine.rights.edits === 'all' || (s.mine.rights.edits === 'own' && t.log?.by === s.me.id);
+  // Money between Personal and a group changes on both sides at once, when this login has both.
+  const linked = s.own && s.can && may && !!t.link && (s.group ?? t.link.groupId) === t.link.groupId && s.places.some((p) => p.kind === 'group' && p.record.group === t.link!.groupId);
   const ahead = s.can && !t.advance ? coming(s.data.txs.find((x) => x.series === t.series && x.installment) ?? t) : [], settled = t.advance ? (s.data.early ?? []).filter((x) => x.paidBy === t.id) : [];
   const remove = (ids: string[], text: string, stop = false) => { s.deleteTxs(ids, text, stop); s.close(); };
   return (
@@ -342,7 +344,7 @@ export function TxDetails({ id }: { id: string }) {
       {t.fx && s.can && !s.mine && !t.early && t.cents > 0 && !locked && (t.sent ? <p className="mut">{tr('This income is split between wallets, so its final value is typed on your phone.')}</p> : <Button look="w o" icon="pencil" onClick={() => s.open({ kind: 'final', id: t.id })}>{t.fx.typed ? tr('Change the final value') : tr('Enter final value')}</Button>)}
       {ahead.length > 0 && <Button look="w o" icon="calendar" onClick={() => s.open({ kind: 'early', id: ahead[0].id })}>{tr('Pay installments early')}</Button>}
       {t.advance && <><Panel title={tr('Installments included')} n={settled.length}>{settled.map((x) => <div className="li" key={x.id}><span className="tx"><b>{tr('Installment {0} of {1}', x.installment?.[0] ?? 1, x.installment?.[1] ?? 1)}</b><span className="xs mut">{dateLabel(x.date)}</span></span><Money c={x.cents} /></div>)}</Panel>{s.can && !s.mine && <div><Button look="sm r" onClick={() => { s.undoEarly(t.id); s.close(); }}>{tr('Undo early payment')}</Button><p className="xs mut" style={{ marginTop: 6 }}>{tr('The installments go back to their statements, and this payment is deleted.')}</p></div>}</>}
-      {t.link && <LinkNote link={t.link} />}{s.own && locked && !t.advance && <p className="mut">{trx('{0} Change it on your phone.', locked)}</p>}{asking && !fits && <p className="mut">{tr('A later one is linked to other money, so only the phone can delete them all.')}</p>}
+      {t.link && <LinkNote link={t.link} />}{linked && <Button look="w o" icon="pencil" onClick={() => s.open({ kind: 'money', link: t.link })}>{tr('Change or delete')}</Button>}{s.own && locked && !linked && !t.advance && <p className="mut">{trx('{0} Change it on your phone.', locked)}</p>}{asking && !fits && <p className="mut">{tr('A later one is linked to other money, so only the phone can delete them all.')}</p>}
       <InGroup log={t.log} />
     </Drawer>
   );

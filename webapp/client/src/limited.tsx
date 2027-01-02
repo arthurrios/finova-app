@@ -4,9 +4,9 @@ import { tr, trx } from './i18n';
 import { catIcon, look, TxRow } from './parts';
 import { budgetMonth, dayOf, daysIn, monthName, monthOf, monthShort, type Tx } from './model';
 import { faceOf, type Limit as Row } from './rights';
-import { PeopleCard } from './people';
+import { PeopleCard, WaitingPanel } from './people';
 import { useStore } from './store';
-import { Bar, Box, Empty, Icon, Money, Panel, Rows, cash } from './ui';
+import { Bar, Box, Button, Empty, Icon, Money, Panel, Rows, cash } from './ui';
 
 export function LimitedHome() {
   const s = useStore(), me = s.mine;
@@ -28,6 +28,7 @@ export function LimitedHome() {
           {face.limit != null && <><div className="row" style={{ marginTop: 18 }}><div><div className="mut xs">{face.kind === 'groupLimit' ? tr('Used') : tr('You spent')}</div><Money roll c={face.used} className="n" /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">{face.kind === 'groupLimit' ? tr('Limit') : tr('Your limit')}</div><Money roll c={face.limit} className="n" /></div></div><Bar edge part={face.limit ? face.used / face.limit : face.used ? 2 : 0} /></>}
           {face.limit != null && now && <p className="xs mut" style={{ marginTop: 10 }}>{trx('{0} days left in {1}, with today', daysIn(s.month) - dayOf(s.today) + 1, monthName(s.month))}</p>}
         </section>
+        {s.mayAdd && <Button look="w o" icon="arrow-right-left" onClick={() => s.open({ kind: 'money', ask: true })}>{tr('Ask for money')}</Button>}<WaitingPanel />
         {v.limits.length > 0 && <Panel title={tr('Your limits')} n={v.limits.length}>{v.limits.map(limit)}</Panel>}
         {v.whole.length > 0 && <Panel title={tr('Shared with you')} n={v.whole.length}>{v.whole.map(limit)}</Panel>}
         {v.progress.length > 0 && <Panel title={tr('How much is used')} n={v.progress.length}>{v.progress.map((p) => <div className="li" key={p.key}><Box {...look(p.name)} /><span className="tx"><b>{p.name}</b><span className="xs mut">{p.percent ? tr('About {0}% used', p.percent) : tr('Nothing used yet')}</span><Bar part={p.percent / 100} /></span></div>)}</Panel>}

@@ -113,6 +113,8 @@ export function memberOf(copy: GroupCopy, group: string, me: string, device: str
   if (!g || !found || str(g.moved_to) || found[1].is_removed === true || found[1].is_removed === 1) return undefined;
   const [id, row] = found, list = <T>(v: unknown, none: T): T => { try { return (JSON.parse(str(v)) as T) ?? none; } catch { return none; } };
   const can = list<Record<string, boolean>>(row.permissions, {}), known = list<string[]>(row.device_ids, []);
+  // In the group through iCloud: the phones take nothing from a device that their Apple account did not bring.
+  if (!owner && str(row.cloud_id).startsWith('_') && !known.includes(device)) return undefined;
   if (!owner && !Object.entries(can).some(([k, v]) => v === true && /^(transactions|budgets|cards)\./.test(k))) return undefined;
   return {
     group,

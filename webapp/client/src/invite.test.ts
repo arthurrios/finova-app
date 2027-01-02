@@ -5,6 +5,7 @@ import { readGroup, readRecords, type GroupRecord, type Slot } from './group';
 import { groupBox, lastSeq, memberOf, seal } from './groupsave';
 import { closedFiles, invite, join, readInvite } from './invite';
 import { realData } from './real';
+import { rightsOf, rightsText } from './rights';
 import { isEmpty, Saver } from './save';
 import * as write from './write';
 
@@ -107,12 +108,17 @@ describe('inviting and joining on the web', () => {
     await expect(invite(record, await readGroup(record, '1001', () => {}, d.fetch), 'bo@example.com', '', '1003', d.fetch)).rejects.toMatchObject({ why: 'owner' });
   });
 
-  it('does not open files of someone else, and keeps out who was removed or uses iCloud', async () => {
+  it('does not open files of someone else, and keeps out who was removed', async () => {
     const inv = await give('bo@example.com');
     d.ticked.add('1002 S1').add('1002 S2');
     await fill([line('group_members', 'M-BO', member('bo', '1002', { is_removed: true }))]);
     await expect(join(inv, bo, 'bbbbbbbb', '1002', d.fetch)).rejects.toMatchObject({ why: 'removed' });
     await fill([line('group_members', 'M-BO', member('bo', '_icloud2'))]);
+    // Someone in it through iCloud opens it to look. Nothing is written, because the phones would refuse it.
+    const before = d.files.S2.versions.length;
+    const r = await join(inv, bo, 'bbbbbbbb', '1002', d.fetch), seen = await readGroup(r, '1002', () => {}, d.fetch);
+    expect([seen.tables.group_members?.get('M-BO')?.device_ids, memberOf(seen, G, 'bo', 'bbbbbbbb'), d.files.S2.versions.length]).toEqual(['["aaaaaaaa"]', undefined, before]);
+    await fill([line('group_members', 'M-BO', member('bo', '_icloud2', { access: rightsText(rightsOf('teen')) }))]);
     await expect(join(inv, bo, 'bbbbbbbb', '1002', d.fetch)).rejects.toMatchObject({ why: 'icloud' });
     d.owner = '6666';
     await expect(closedFiles(inv.record, '1002', d.fetch)).rejects.toMatchObject({ why: 'stranger' });

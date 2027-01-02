@@ -123,12 +123,12 @@ export function mergeAll(files: string[], without?: Set<string>): Timed {
 export function merge(files: string[]): Tables {
   const out: Tables = {}, gone = goneOf(out);
   for (const [t, rows] of Object.entries(mergeAll(files))) out[t] = new Map([...rows].filter(([id, r]) => {
-    // The statements of a deleted card stay, with its name and in its wallet.
-    if (r.v._deleted === true && t === 'credit_cards') { clocks.set(r.v, r.c); gone.set(`${t}/${id}`, r.v); }
+    // The statements of a deleted card stay, with its name and in its wallet. Money that moved between Personal and a group goes on both sides.
+    if (r.v._deleted === true && (t === 'credit_cards' || (t === 'transactions' && r.v.family_transfer))) { clocks.set(r.v, r.c); gone.set(`${t}/${id}`, r.v); }
     return r.v._deleted !== true;
   }).map(([id, r]) => { clocks.set(r.v, r.c); return [id, r.v]; }));
   return out;
 }
 const bins = new WeakMap<Tables, Map<string, Row>>();
-/** Deleted rows by "table/id": the cards, and what was deleted here. */
+/** Deleted rows by "table/id": the cards, money that moved to or from a group, and what was deleted here. */
 export function goneOf(tables: Tables): Map<string, Row> { let m = bins.get(tables); if (!m) bins.set(tables, m = new Map()); return m; }
