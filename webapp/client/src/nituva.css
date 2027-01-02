@@ -226,3 +226,4 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 /* A tall window scrolls inside, so its title and its buttons are always in reach. */
 .app .modal{max-height:100%;display:flex;flex-direction:column}.modal>form{display:flex;flex-direction:column;min-height:0}.modal .mb{overflow-y:auto;overscroll-behavior:contain}.modal .mb>*{flex:none}.app .scrim{padding-block:48px}
 @media (max-width:700px){.app .scrim{padding-block:24px 0}}
+.rep{display:flex;flex-direction:column;gap:12px;padding:14px 16px;border:1px solid var(--g300);border-radius:12px}.rep .bad{color:var(--red)}.days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.days button{display:flex;align-items:center;justify-content:center;height:36px;border-radius:8px;background:var(--g200);font-weight:700;font-variant-numeric:tabular-nums}.days button[aria-pressed=true]{background:var(--mag);color:#F9FBF9}

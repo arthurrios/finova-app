@@ -3,13 +3,15 @@
 import { tr } from './i18n';
 import { readView } from './views';
 import { ownerOf } from './accounts';
+import { ruleOf, weekendOf, type Pattern } from './repeat';
 import { goneOf, type Row, type Tables } from './drive';
 import { asksFrom, familyFrom, isWaiting, linkFrom, repeatText, type Ask, type Person } from './family';
-import { iso, ledger, monthOf, type Card, type Data, type Month, type Purse, type Tx, type Wallet } from './model';
+import { dayOf, iso, ledger, monthOf, type Card, type Data, type Month, type Purse, type Tx, type Wallet } from './model';
 
 export interface Real { data: Data; currency: string; /** False: no device saved it, so it is a guess. */ currencyKnown: boolean; categories: { name: string; icon: string; tint?: number; /** What the phone calls it in its rows. */ key?: string }[]; counts: { transactions: number; cards: number; wallets: number }; /** A family group: its people, the owner first. */ people: Person[]; /** Who asks for money and waits for an answer. */ asks: Ask[] }
 
 /** DeterministicIdentity.v5("setting|<name>"): the same on every phone. */
+const patternFrom = (rule: string, date: string): Pattern => { const r = ruleOf(rule); return r ? { unit: r.unit, every: r.every, days: r.days, ...(r.until ? { until: r.until } : {}) } : { unit: 'm', every: 1, days: [dayOf(date)] }; };
 export const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC', mainName: '1BAB99CE-90BD-599A-A6CE-E496BD3E5ADF', walletsOut: '38579733-0FA1-5D5D-A1B4-E8DCB6676482', walletSplit: '98CB51AB-4861-51C0-97C1-8E9E8E4CD191' };
 const BRAND: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', elo: 'Elo', hipercard: 'Hipercard', other: '' };
 const MAIN = 'main';
@@ -96,7 +98,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
       // The first month of a repeat is not on a statement either (DBHelper.statementRowFilter).
       ...(card && !(repeats && !parent) && str(r.statement_uuid) ? { stmt: str(r.statement_uuid) } : {}),
       ...(part ? { installment: [n, of] as [number, number] } : repeats || rule || parent ? { repeats: true } : {}),
-      ...(!part && (rule || repeats || parent) ? { every: repeatText(rule, started.unadjusted_date ? day(started.unadjusted_date) : date) } : {}), ...log(r), ...moved(r),
+      ...(!part && (ruleOf(rule) || (!rule && (repeats || parent))) ? { pattern: patternFrom(rule, started.unadjusted_date ? day(started.unadjusted_date) : date), ...(weekendOf(r.business_day_rule) === 'exact' || ruleOf(rule)?.lane === 'W' ? {} : { weekend: weekendOf(r.business_day_rule) }) } : {}), ...(!part && (rule || repeats || parent) ? { every: repeatText(rule, started.unadjusted_date ? day(started.unadjusted_date) : date) } : {}), ...log(r), ...moved(r),
       ...(str(r.fx_currency) ? { fx: { cur: str(r.fx_currency).toUpperCase(), cents: num(r.fx_amount), typed: yes(r.fx_is_received), ...(num(r.fx_rate_micros) > 0 ? { rate: num(r.fx_rate_micros) / 1e6 } : {}) } } : {}),
       ...(parent || repeats || rule ? { series: rule ? rule.split('|')[1] : parent || id } : {}),
       // Left out of spending, kept in the balance: wallet transfers and the debits that pay a statement.

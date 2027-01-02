@@ -73,8 +73,8 @@ export const short = (cents: number) => {
 
 export const Arrow = ({ up, s = 14 }: { up: boolean; s?: number }) => <span className={up ? 'gr' : 'rd'} style={{ display: 'inline-flex' }}><Icon n={up ? 'up' : 'down'} s={s} /><span className="sr">{up ? tr('in') : tr('out')}</span></span>;
 export const Box = ({ n, off, big, tint }: { n: string; off?: boolean; big?: boolean; tint?: number }) => <span className={`bx ${off ? 'off' : tint != null ? `k${tint}` : ''} ${big ? 'l' : ''}`}><Icon n={n} s={big ? 22 : 20} /></span>;
-export const IconButton = ({ label, n, onClick, on, small, s = 20 }: { label: string; n: string; onClick: () => void; on?: boolean; small?: boolean; s?: number }) => (
-  <button type="button" className={`ib ${small ? 's' : ''} ${on ? 'on' : ''}`} aria-label={label} title={label} aria-pressed={on} onClick={onClick}><Icon n={n} s={s} /></button>
+export const IconButton = ({ label, n, onClick, on, small, disabled, s = 20 }: { label: string; n: string; onClick: () => void; on?: boolean; disabled?: boolean; small?: boolean; s?: number }) => (
+  <button disabled={disabled} type="button" className={`ib ${small ? 's' : ''} ${on ? 'on' : ''}`} aria-label={label} title={label} aria-pressed={on} onClick={onClick}><Icon n={n} s={s} /></button>
 );
 export const Button = ({ children, icon, look = '', onClick, submit, disabled }: { children: ReactNode; icon?: string; look?: string; onClick?: () => void; submit?: boolean; disabled?: boolean }) => (
   <button type={submit ? 'submit' : 'button'} className={`btn ${look}`} onClick={onClick} disabled={disabled}>{icon && <Icon n={icon} s={18} w={icon === 'plus' ? 2 : 1.5} />}{children}</button>

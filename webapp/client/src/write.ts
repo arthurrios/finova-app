@@ -3,12 +3,13 @@
 import type { Row, Tables, Value } from './drive';
 import { addMonths, datesOf, dayIn, dayOf, monthOf, statementDates, type Card, type Month, type View } from './model';
 import { monthFrom, SETTING } from './real';
+import { adjust, isPlain, landing, plusDays, ruleOf, samePattern, secondsOf, textOf, turns, weekendKey, weekendOf, type Pattern, type Rule, type Scope, type Turn, type Weekend } from './repeat';
 import { planOfView, viewText } from './views';
 
 /** One row and only the fields that change. */
 export interface Change { t: string; id: string; v: Row }
-export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; /** "main", or the id of another wallet: once only. */ wallet?: string }
-export interface TxEdit { title?: string; cat?: string; cents?: number; date?: string; card?: string }
+export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; /** "main", or the id of another wallet: once only. */ wallet?: string; /** How it repeats, when that is not every month on its day. */ repeat?: Pattern; weekend?: Weekend }
+export interface TxEdit { title?: string; cat?: string; cents?: number; date?: string; card?: string; weekend?: Weekend }
 /** What a rule needs to know: the rows, the login that owns them, today, and the key of a category. */
 export interface Ground { tables: Tables; space: string; /** A family group, when the rows are its own. */ group?: string; today: string; keyOf: (category: string) => string }
 
@@ -122,10 +123,92 @@ export function addTx(g: Ground, n: NewTx): Change[] {
     out.push(make('transactions', id, { ...same, ...when(date), amount: cents, is_recurring: false, has_installments: false, ...(st ? onCard(n.card!, st.id) : {}), ...more }));
   };
   if (n.mode === 'once') { row(head, n.date, {}); return out; }
-  row(head, n.date, { is_recurring: true, parent_transaction_uuid: head });
-  const now = monthOf(g.today), end = addMonths(first > now ? first : now, AHEAD);
-  for (let m = addMonths(first, 1); m <= end; m = addMonths(m, 1)) row(derived(`txinstance|${head}|${yyyymm(m)}`), dayIn(m, dayOf(n.date)), { parent_transaction_uuid: head });
+  const now = monthOf(g.today), end = addMonths(first > now ? first : now, AHEAD), off = n.card ? 'exact' : n.weekend ?? 'exact';
+  const placed = (day: string): Row => (off === 'exact' ? {} : { date: dayValue(adjust(day, off)), business_day_rule: weekendKey(off) });
+  if (n.repeat && !isPlain(n.repeat, n.date)) {
+    const rule: Rule = { ...n.repeat, group: head, from: n.date, lane: '' }, heads = new Map<string, string>();
+    for (const t of turns(rule, n.date, n.date, dayIn(end, 31))) { const id = turnId(rule, t); if (!heads.has(t.lane)) heads.set(t.lane, id); row(id, t.day, { ...turnDays(t, off), parent_transaction_uuid: heads.get(t.lane)!, repeat_rule: textOf({ ...rule, lane: t.lane }) }); }
+    return out;
+  }
+  row(head, n.date, { is_recurring: true, parent_transaction_uuid: head, ...placed(n.date) });
+  for (let m = addMonths(first, 1); m <= end; m = addMonths(m, 1)) row(derived(`txinstance|${head}|${yyyymm(m)}`), dayIn(m, dayOf(n.date)), { parent_transaction_uuid: head, ...placed(dayIn(m, dayOf(n.date))) });
   return out;
+}
+const turnId = (r: Rule, t: Turn) => derived(`txrepeat|${r.group}|${t.lane}|${t.day.replaceAll('-', '')}`);
+/** Where one day of a repeat is, and the month it counts in: the month of the day before it moved off a weekend. */
+const turnDays = (t: Turn, off: Weekend): Row => ({ date: dayValue(landing(t, off)) + secondsOf(t.lane), unadjusted_date: dayValue(t.day) + secondsOf(t.lane), budget_month_date: monthValue(monthOf(t.day)), series_period: monthValue(monthOf(t.day)), business_day_rule: weekendKey(t.lane === 'W' ? 'previous' : off) });
+
+/** The rows of a repeat: those of its group, or those of its first row. */
+function family(g: Ground, r: Row, id: string): [string, Row][] {
+  const rule = ruleOf(r.repeat_rule), head = str(r.parent_transaction_uuid) || id;
+  return [...g.tables.transactions].filter(([k, x]) => (rule ? ruleOf(x.repeat_rule)?.group === rule.group : k === head || str(x.parent_transaction_uuid) === head));
+}
+const plannedDay = (r: Row) => dayFrom(r.unadjusted_date ?? r.date);
+/** The days a row repeats on. A plain repeat is on the largest day it has: short months cut it. */
+export function patternOf(g: Ground, id: string): Pattern | undefined {
+  const r = g.tables.transactions?.get(id);
+  if (!r || num(r.installment_number) || (!str(r.parent_transaction_uuid) && !yes(r.is_recurring))) return undefined;
+  const rule = ruleOf(r.repeat_rule);
+  if (rule) return { unit: rule.unit, every: rule.every, days: rule.days, ...(rule.until ? { until: rule.until } : {}) };
+  return str(r.repeat_rule) ? undefined : { unit: 'm', every: 1, days: [Math.max(...family(g, r, id).map(([, x]) => dayOf(plannedDay(x))))] };
+}
+
+/** An edit of more than one row of a repeat, and maybe a new repeat (RepeatSeries.edit on the phone). Only what the person changed is written,
+    so each day keeps its own amount. New days start with the opened row, never before today: earlier rows stay where they are. */
+export function editSeries(g: Ground, id: string, to: TxEdit, scope: Scope, repeat?: Pattern): Change[] {
+  const target = g.tables.transactions?.get(id);
+  if (!target) return [];
+  const rule = ruleOf(target.repeat_rule), own = family(g, target, id), from = plannedDay(target), out: Change[] = [], rows = new Map(own.map(([k, r]) => [k, { ...r }]));
+  const shown = dayFrom(target.date), moved = !!to.date && to.date !== shown, picked = moved ? to.date! : from, was = patternOf(g, id);
+  let next = repeat && was && !samePattern(repeat, was) ? repeat : undefined;
+  // A new date here is a new day for the repeat.
+  if (!next && moved && was) next = was.unit === 'w' ? was : { ...was, days: [...new Set([...was.days.filter((d) => (rule ? String(d) !== rule.lane && !(d === 32 && rule.lane === 'W') : false)), dayOf(picked)])].sort((a, b) => a - b) };
+  const put = (r: Row, v: Row) => { for (const [f, x] of Object.entries(v)) if ((r[f] ?? null) !== x) r[f] = x; };
+  const value: Row = { ...(to.title != null && to.title !== str(target.title) ? { title: to.title } : {}), ...(to.cat != null && g.keyOf(to.cat) !== str(target.category) ? { category: g.keyOf(to.cat) } : {}),
+    ...(to.cents != null && Math.abs(to.cents) !== num(target.amount) ? { amount: Math.abs(to.cents) } : {}), ...(to.cents != null && (to.cents > 0 ? 'income' : 'expense') !== str(target.type) ? { type: to.cents > 0 ? 'income' : 'expense' } : {}) };
+  const card = 'card' in to ? to.card ?? '' : str(target.credit_card_uuid), newCard = card !== str(target.credit_card_uuid), off = card ? 'exact' : to.weekend ?? weekendOf(target.business_day_rule), newOff = (ruleOf(target.repeat_rule)?.lane !== 'W' || !!next) && off !== weekendOf(target.business_day_rule);
+  const onStatement = (r: Row) => put(r, str(r.credit_card_uuid) ? { statement_uuid: statementOn(g, str(r.credit_card_uuid), plannedDay(r), out).id } : {});
+  for (const r of rows.values()) {
+    if (scope === 'later' && plannedDay(r) < from) continue;
+    put(r, value);
+    if (newCard) { put(r, card ? { credit_card_uuid: card, is_credit_card_statement: false } : { credit_card_uuid: null, statement_uuid: null }); onStatement(r); }
+    if (newOff && ruleOf(r.repeat_rule)?.lane !== 'W') put(r, { business_day_rule: weekendKey(off), date: dayValue(adjust(plannedDay(r), off)) + secondsOf(ruleOf(r.repeat_rule)?.lane ?? '') });
+  }
+  const made: Change[] = [], left: string[] = [];
+  if (next) {
+    const start = moved && next.unit === 'w' ? picked : from, group = rule?.group ?? fresh(), now: Rule = { ...next, group, from: start, lane: '' }, first = start < from ? start : from, cut = first > g.today ? first : g.today;
+    const all = [...rows].sort(([a, x], [b, y]) => plannedDay(x).localeCompare(plannedDay(y)) || a.localeCompare(b)), pool = all.filter(([, r]) => plannedDay(r) >= cut), past = all.filter(([, r]) => plannedDay(r) < cut);
+    const head = (r: Row, k: string) => str(r.parent_transaction_uuid) || k, anchor = (k: string, r: Row) => Math.max(...all.filter(([j, x]) => head(x, j) === head(r, k)).map(([, x]) => dayOf(plannedDay(x)))), lane = (k: string, r: Row) => ruleOf(r.repeat_rule)?.lane ?? String(anchor(k, r));
+    // A month that the person deleted in between stays deleted.
+    const lanes = new Set(next.days.map((d) => (d === 32 ? 'W' : String(d)))), holes = new Set<string>();
+    for (const l of new Set(all.map(([k, r]) => lane(k, r)))) {
+      const mine = all.filter(([k, r]) => lane(k, r) === l), has = new Set(mine.map(([, r]) => monthOf(plannedDay(r)))), old = ruleOf(mine.at(-1)![1].repeat_rule) ?? { ...was!, from: plannedDay(mine[0][1]) };
+      if (old.unit === 'm') for (const t of turns({ ...old, days: [l === 'W' ? 32 : Number(l)], until: undefined }, old.from, plannedDay(mine[0][1]), plannedDay(mine.at(-1)![1]))) if (!has.has(monthOf(t.day))) for (const x of lanes.has(l) ? [l] : lanes) holes.add(`${x} ${monthOf(t.day)}`);
+    }
+    const thisMonth = monthOf(g.today), end = addMonths(monthOf(start) > thisMonth ? monthOf(start) : thisMonth, AHEAD), days = turns(now, start, cut, dayIn(end, 31)).filter((t) => !holes.has(`${t.lane} ${monthOf(t.day)}`));
+    // Which row goes to which day: first the same day, then the nearest one of the month.
+    const match: ([string, Row] | undefined)[] = days.map((t) => { const k = pool.findIndex(([, r]) => plannedDay(r) === t.day); return k < 0 ? undefined : pool.splice(k, 1)[0]; });
+    const far = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)), near = days.flatMap((t, k) => pool.filter(([, r]) => monthOf(plannedDay(r)) === monthOf(t.day)).map((x) => ({ k, x, n: far(plannedDay(x[1]), t.day) }))).sort((a, b) => a.n - b.n || a.k - b.k);
+    for (const { k, x } of near) if (!match[k] && pool.includes(x)) { match[k] = x; pool.splice(pool.indexOf(x), 1); }
+    const like = new Map<string, Row>(), heads = new Map<string, string>(), opened = rows.get(id)!;
+    days.forEach((t, k) => { if (match[k] && !like.has(t.lane)) like.set(t.lane, match[k]![1]); });
+    days.forEach((t, k) => {
+      const old = match[k], base = old?.[1] ?? like.get(t.lane) ?? opened, mine = str(base.credit_card_uuid) ? 'exact' : ruleOf(base.repeat_rule)?.lane === 'W' ? off : weekendOf(base.business_day_rule), key = old?.[0] ?? (g.tables.transactions.has(turnId(now, t)) ? fresh() : turnId(now, t));
+      if (!heads.has(t.lane)) heads.set(t.lane, key);
+      const v: Row = { ...(old && plannedDay(old[1]) === t.day && weekendOf(old[1].business_day_rule) === (t.lane === 'W' ? 'previous' : mine) ? {} : turnDays(t, mine)), is_recurring: false, parent_transaction_uuid: heads.get(t.lane)!, repeat_rule: textOf({ ...now, lane: t.lane }) };
+      if (old) { const other = plannedDay(old[1]) !== t.day; put(old[1], v); if (other) onStatement(old[1]); return; }
+      const r: Row = { title: base.title, category: base.category, type: base.type, amount: base.amount, has_installments: false, ...(str(base.credit_card_uuid) ? { credit_card_uuid: base.credit_card_uuid, is_credit_card_statement: false } : {}), ...turnDays(t, mine), ...v };
+      onStatement(r);
+      made.push(make('transactions', key, r));
+    });
+    // The old days end before the new ones start.
+    const last = plusDays(cut, -1);
+    for (const [k, r] of past) { const before = ruleOf(r.repeat_rule) ?? { unit: 'm', every: 1, days: [anchor(k, r)], group, from: plannedDay(r), lane: lane(k, r) }; put(r, { is_recurring: false, repeat_rule: textOf({ ...before, group, until: before.until && before.until < last ? before.until : last }) }); }
+    for (const [k] of pool) { left.push(k); rows.delete(k); }
+  }
+  const seen = new Set<string>();
+  return [...out.filter((c) => !seen.has(c.id) && seen.add(c.id)), ...own.flatMap(([k, r]) => { const x = rows.get(k), v = x && Object.fromEntries(Object.entries(x).filter(([f, y]) => (r[f] ?? null) !== y)); return v && Object.keys(v).length ? [change('transactions', k, v)] : []; }), ...made,
+    ...left.map((k) => change('transactions', k, { parent_transaction_uuid: k, repeat_rule: null, _deleted: true }))];
 }
 
 /** Changes one transaction only, also when it is part of a repeat. */

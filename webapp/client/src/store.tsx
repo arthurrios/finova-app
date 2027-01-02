@@ -12,6 +12,7 @@ import { sample, todayIso } from './sample';
 import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import * as write from './write';
+import { landing, turns, type Pattern, type Scope, type Weekend } from './repeat';
 import { firstOpen, moveTo, withOwners, without, ownerOf } from './accounts';
 import { allWallets } from './all';
 import { MAIN, putPlan, type PlanSet } from './split';
@@ -21,11 +22,13 @@ export interface Me { id?: string; name: string; email: string; features: string
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
   | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
-export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string }
+export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string; repeat?: Pattern; weekend?: Weekend }
 
 /** One for each language: the made-up names are written in it. */
 const KEY = `nituva-test-data-1${LANG === 'en' ? '' : `-${LANG}`}`;
 const HORIZON = 6;
+/** Made-up data: the rows of a repeat. */
+const repeated = (t: Tx, pattern: Pattern, weekend: Weekend, from: string, now: Month): Tx[] => turns(pattern, from, from, dayIn(addMonths(monthOf(from) > now ? monthOf(from) : now, HORIZON), 31)).map((x) => ({ ...t, id: crypto.randomUUID(), date: landing(x, weekend), repeats: true, pattern, ...(weekend === 'exact' ? { weekend: undefined } : { weekend }) }));
 
 function load(today: string): Data {
   try {
@@ -166,12 +169,21 @@ function useStoreValue(me: Me, source: Source) {
       if (n.mode === 'installments') {
         split(Math.abs(n.cents), n.parts).forEach((c, k) => rows.push({ ...base, id: crypto.randomUUID(), date: at(k), cents: n.cents < 0 ? -c : c, installment: [k + 1, n.parts] }));
       } else {
-        const last = n.mode === 'monthly' ? addMonths(first, HORIZON) : monthOf(n.date);
-        for (let k = 0; addMonths(monthOf(n.date), k) <= last || k === 0; k++) rows.push({ ...base, id: crypto.randomUUID(), date: at(k), cents: n.cents, ...(n.mode === 'monthly' ? { repeats: true } : {}) });
+        if (n.mode === 'monthly') rows.push(...repeated({ ...base, id: '', date: n.date, cents: n.cents }, n.repeat ?? { unit: 'm', every: 1, days: [dayOf(n.date)] }, n.card ? 'exact' : n.weekend ?? 'exact', n.date, first));
+        else rows.push({ ...base, id: crypto.randomUUID(), date: n.date, cents: n.cents });
       }
       localStorage.setItem(`${viewKey}-last`, n.wallet);
       const wallets = latest.current.wallets, to = wallets.length > 1 && wallets.find((w) => w.id === n.wallet);
       change(tr('“{0}” was added{1}', n.title, to ? tr(' to {0}', to.name) : ''), (d) => ({ ...d, txs: [...d.txs, ...rows] }), (g) => write.addTx(g, n));
+    },
+    /** More than this row of a repeat, and maybe a new repeat from it on. */
+    editSeries(id: string, to: write.TxEdit, scope: Scope, repeat?: Pattern) {
+      change(tr('Saved'), (d) => {
+        const t = d.txs.find((x) => x.id === id)!, { date, weekend, ...value } = to, inside = (x: Tx) => x.series === t.series && (scope === 'all' || x.date >= t.date), moved = date && date !== t.date ? date : '', from = moved || t.date;
+        if (!moved && !repeat && weekend === t.weekend) return { ...d, txs: d.txs.map((x) => (inside(x) ? { ...x, ...value } : x)) };
+        const p = repeat ?? (moved && t.pattern!.unit === 'm' ? { ...t.pattern!, days: [dayOf(moved)] } : t.pattern!), cut = t.date < today ? today : t.date;
+        return { ...d, txs: [...d.txs.filter((x) => x.series !== t.series || x.date < cut).map((x) => (inside(x) ? { ...x, ...value } : x)), ...repeated({ ...t, ...value }, p, weekend ?? 'exact', from, first).filter((x) => x.date >= cut)] };
+      }, (g) => write.editSeries(g, id, to, scope, repeat));
     },
     editTx(id: string, to: Partial<Tx>) { change(tr('Saved'), (d) => ({ ...d, txs: d.txs.map((t) => (t.id === id ? { ...t, ...to } : t)) }), (g) => write.editTx(g, id, to)); },
     /** `stop`: this and all later months of a repeat. */

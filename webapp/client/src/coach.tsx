@@ -36,7 +36,7 @@ const sure = (word = tr('Save')): Step => ({ id: 'save', text: tr('Check the det
 export const GUIDES: Guide[] = [
   { id: 'salaryAndExpenses', title: tr('Salary and main expenses'), sub: tr('Add what repeats every month.'), saved: (s) => s.data.txs.length, steps: (s) => (s.data.txs.some((t) => t.repeats && t.cents > 0) ? [
     { id: 'existingList', text: tr('Your salary and bills show up here on the day they fall.'), at: panel(tr('Transactions')) },
-    { id: 'existingAdd', text: tr('To add one, tap +, then Transaction, and choose Every month.'), at: add },
+    { id: 'existingAdd', text: tr('To add one, tap +, then Transaction, and choose Recurring. It can repeat by weeks or months, on one or more days.'), at: add },
   ] : [
     ...opens(tr('Start with your salary. Tap + to continue.'), tr('Transaction'), 'tx'),
     ...inLayer('tx', [
@@ -44,7 +44,7 @@ export const GUIDES: Guide[] = [
       { id: 'type', text: tr('Salary is money coming in. Tap Income to continue.'), at: q(`.modal [aria-label="${tr('Type')}"] button`), done: () => q(`.modal [aria-label="${tr('Type')}"] button`)()?.getAttribute('aria-pressed') === 'true' },
       { id: 'amount', text: tr('Type how much you receive each month.'), at: field('Value', 'Total value') },
       { id: 'date', text: tr('Pick the day you get paid. It repeats every month.'), at: field('Date', 'Initial date') },
-      { id: 'mode', text: tr('Your salary repeats every month. Tap Every month to continue.'), at: q(`.modal .seg[aria-label="${tr('Transaction mode')}"]`), done: () => q(`.modal .seg[aria-label="${tr('Transaction mode')}"] .on`)()?.textContent === tr('Every month') },
+      { id: 'mode', text: tr('Your salary repeats every month. Tap Recurring to continue.'), at: q(`.modal .seg[aria-label="${tr('Transaction mode')}"]`), done: () => q(`.modal .seg[aria-label="${tr('Transaction mode')}"] .on`)()?.textContent === tr('Recurring') },
       sure(),
     ]),
     { id: 'note', text: tr('Use + the same way for rent and your other main bills.'), at: add },

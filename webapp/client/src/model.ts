@@ -1,6 +1,7 @@
 // The rules of the app with no screen in them: months, card statements, balances, allocations.
 // Money is always whole cents, like in the app's database. Dates are text, YYYY-MM-DD.
 
+import type { Pattern, Weekend } from './repeat';
 import { LANG, tr } from './i18n';
 import type { Link, Log } from './family';
 
@@ -14,6 +15,8 @@ export interface Tx {
   wallet: string;
   card?: string;
   repeats?: boolean;
+  /** How it repeats, and where a day on a weekend goes. Missing when only a newer phone can say it. */
+  pattern?: Pattern; weekend?: Weekend;
   /** Rows that came from the same repeat or installment plan. */
   series?: string;
   installment?: [number, number];

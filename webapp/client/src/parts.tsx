@@ -7,6 +7,8 @@ import { CATEGORIES, INCOME_CATEGORIES, TINTS } from './sample';
 import { divided, seesAll, type Link, type Log, type Person } from './family';
 import { useTween } from './motion';
 import { FREE, hover, pin, sliceAt, tagKey, usePick, useUnpin, type Slice } from './pick';
+import { nextDays, samePattern, type Pattern, type Scope, type Weekend } from './repeat';
+import { RepeatForm, withDay } from './repeat-form';
 import { Shares } from './split-windows';
 import { useStore } from './store';
 import { account } from './views';
@@ -230,6 +232,7 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
   const [note, setNote] = useState('');
   const [mode, setMode] = useState<'once' | 'monthly' | 'installments'>('once');
   const [parts, setParts] = useState('2');
+  const [repeat, setRepeat] = useState<Pattern>(edit?.pattern ?? { unit: 'm', every: 1, days: [dayOf(edit?.date ?? inMonth)] }), [off, setOff] = useState<Weekend>(edit?.weekend ?? 'exact'), [scope, setScope] = useState<Scope>('one');
   const [tried, setTried] = useState(false);
   // Deleted while the form is open: never another one without a word.
   const here = s.data.wallets.find((w) => w.id === wallet), several = !edit && s.data.wallets.length > 1;
@@ -240,12 +243,21 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
   // Every card can pay: the card decides the wallet. Those of the chosen wallet come first. Another currency has no cards.
   const cards = s.data.cards.filter((c) => (!c.gone && (edit || !foreign)) || c.id === edit?.card).sort((a, b) => (edit ? 0 : Number(mine(b).id === wallet) - Number(mine(a).id === wallet))), chosen = cards.find((c) => c.id === card);
   const dates = chosen && !errors.date ? statementDates(chosen, date) : null;
+  // The whole repeat at once: never when one of its rows is tied to other money, an exchange rate or an owner's limits.
+  const row = edit && s.data.txs.find((t) => t.id === edit.id), series = row?.pattern && row.series && !s.mine && (row.wallet === s.main.id || row.card) ? s.data.txs.filter((t) => t.series === row.series) : [], free = (list: Tx[]) => list.length > 1 && list.every((t) => !t.locked && !t.rated);
+  const scopes: [Scope, string][] = [['one', tr('Only this one')], ...(row && free(series.filter((t) => t.date >= row.date)) ? [['later', tr('This and later')] as [Scope, string], ...(free(series) ? [['all', tr('All of them')] as [Scope, string]] : [])] : [])];
+  // Another wallet repeats every month on its day, like on the phones.
+  const choosing = edit ? scope !== 'one' : mode === 'monthly' && !s.mine && (wallet === s.main.id || (!income && !!card)), paid = !income && !!card, none = choosing && !errors.date && !nextDays(repeat, date, 'exact', 1).length;
+  const changeDate = (to: string) => { if (/^\d{4}-\d{2}-\d{2}$/.test(to) && to > '2000') { setRepeat((p) => withDay(p, date, to)); } setDate(to); };
   const save = () => {
     setTried(true);
-    if (Object.values(errors).some(Boolean) || !cents) return;
-    const signed = income ? cents : -cents;
-    if (edit) s.editTx(edit.id, { title: title.trim(), cat, ...(rated ? {} : { cents: signed }), date, card: income ? undefined : card || undefined });
-    else s.addTx({ title: title.trim(), cat, cents: signed, date, card: income ? undefined : card || undefined, mode, parts: Number(parts), wallet });
+    if (Object.values(errors).some(Boolean) || !cents || none) return;
+    const signed = income ? cents : -cents, off2 = paid ? 'exact' as const : off;
+    const to = { title: title.trim(), cat, ...(rated ? {} : { cents: signed }), date, card: income ? undefined : card || undefined };
+    const swapped = edit && scope !== 'one' && !samePattern(repeat, date === edit.date ? edit.pattern! : withDay(edit.pattern!, edit.date, date));
+    if (edit && scope !== 'one') s.editSeries(edit.id, { ...to, weekend: off2 }, scope, swapped ? repeat : undefined);
+    else if (edit) s.editTx(edit.id, to);
+    else s.addTx({ ...to, cents: signed, mode, parts: Number(parts), wallet, ...(choosing ? { repeat, weekend: off2 } : {}) });
     s.setMonth(monthOf(date));
     s.close();
   };
@@ -266,19 +278,21 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
     setWallet(id);
   };
   return (
-    <Modal title={edit ? tr('Edit transaction') : tr('New transaction')} sub={fixed ? tr('This changes only this one. Its day and card follow the statement.') : edit?.series ? tr('This changes only this one.') : undefined} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
+    <Modal title={edit ? tr('Edit transaction') : tr('New transaction')} sub={fixed ? tr('This changes only this one. Its day and card follow the statement.') : edit?.series && scopes.length < 2 ? tr('This changes only this one.') : undefined} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
       <Field label={tr('Transaction title')} error={tried ? errors.title : ''}>{(p) => <input {...p} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} autoComplete="off" />}</Field>
       <div className="row" role="group" aria-label={tr('Type')}><button type="button" className={`tsel sp gr ${income ? 'in' : ''}`} aria-pressed={income} onClick={() => pick(true)}><Icon n="up" s={16} />{tr('Income')}</button><button type="button" className={`tsel sp rd ${income ? '' : 'on'}`} aria-pressed={!income} onClick={() => pick(false)}><Icon n="down" s={16} />{tr('Expense')}</button></div>
       {several && <div><Select label={tr('Wallet')} value={here ? wallet : ''} onChange={moveTo} error={tried ? errors.wallet : ''} options={[...(here ? [] : [['', tr('Choose the wallet')] as [string, string]]), ...s.data.wallets.map((w) => [w.id, w.currency === s.main.currency ? w.name : `${w.name} · ${w.currency}`] as [string, string])]} />{!income && (note || (named && chosen)) && <p className="xs mut" role="status" style={{ marginTop: 6 }}>{note || tr('This card belongs to {0}.', mine(chosen!).name)}</p>}</div>}
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <Field label={mode === 'installments' ? tr('Total value') : tr('Value')} error={tried ? errors.value : ''} lead={<span className="mut">{sign(cur)}</span>}>{(p) => <input {...p} disabled={rated} title={rated ? tr('Its value follows an exchange rate. Change it on your phone.') : undefined} inputMode="decimal" placeholder={plain(0, cur)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
-        {!fixed && <Field label={mode === 'once' ? tr('Date') : tr('Initial date')} error={tried ? errors.date : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>}</div>
+        {!fixed && <Field label={mode === 'once' ? tr('Date') : tr('Initial date')} error={tried ? errors.date : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => changeDate(e.target.value)} />}</Field>}</div>
       <CategorySelect value={cat} onChange={setCat} income={income} />
       {left != null && <div className={`bn lines ${left < 0 ? 'a' : 'm'}`} role="status" style={{ flex: 'none' }}><span className={left < 0 ? 'am' : 'acc'}><Icon n={left < 0 ? 'info' : 'wallet'} /></span><span className="sp">{left < 0 ? <>{trx('This goes {0} over your limit in {1}. You can still save it.', <b className="v n">{cash(-left)}</b>, monthName(month))}</> : <>{trx('After this you can still spend {0} in {1}.', <b className="v n">{cash(left)}</b>, monthName(month))}</>}</span></div>}
       {!income && !fixed && !(away && edit && !edit.card) && cards.length > 0 && <><div className="fld"><span>{tr('Payment Method')}</span><div className="row" style={{ alignItems: 'stretch' }}><Option title={tr('Cash / Debit')} sub={tr('Affects balance immediately')} on={!byCard} onClick={() => payBy(false)} /><Option title={tr('Credit Card')} sub={tr('Goes to card statement')} on={byCard} onClick={() => payBy(true)} /></div></div>
         {byCard && <div><Select label={tr('Card')} value={card} onChange={payCard} error={tried ? errors.card : ''} options={[...(card ? [] : [['', tr('Choose a card')] as [string, string]]), ...cards.map((c) => [c.id, `${c.name} ****${c.last4}${named ? ` · ${mine(c).name}` : ''}`] as [string, string])]} />{chosen && dates && <p className="xs mut" style={{ marginTop: 6 }}>{trx('Goes to the statement due {0}{1}', dateLabel(dates.due), named && tr(', in {0}', mine(chosen, monthOf(dates.closing)).name))}</p>}</div>}</>}
-      {!edit && <div className="fld"><span>{tr('Transaction mode')}</span><Seg label={tr('Transaction mode')} value={mode} onChange={setMode} options={income ? [['once', tr('Normal')], ['monthly', tr('Every month')]] : [['once', tr('Normal')], ['monthly', tr('Every month')], ['installments', tr('Installments')]]} /></div>}
+      {scopes.length > 1 && <div className="fld"><span>{tr('What changes')}</span><Seg label={tr('What changes')} value={scope} onChange={setScope} options={scopes} /></div>}
+      {!edit && <div className="fld"><span>{tr('Transaction mode')}</span><Seg label={tr('Transaction mode')} value={mode} onChange={setMode} options={income ? [['once', tr('Normal')], ['monthly', tr('Recurring')]] : [['once', tr('Normal')], ['monthly', tr('Recurring')], ['installments', tr('Installments')]]} /></div>}
       {!edit && mode === 'installments' && <Select label={tr('Number of Installments')} value={parts} onChange={setParts} options={Array.from({ length: 23 }, (_, k) => [String(k + 2), `${k + 2} × ${cash((cents ?? 0) / (k + 2), cur)}`])} />}
+      {choosing && <RepeatForm value={repeat} set={setRepeat} date={date} today={s.today} weekend={off} setWeekend={setOff} onCard={paid} bad={none} note={edit ? tr('Days that already passed do not move.') : undefined} />}
     </Modal>
   );
 }
@@ -403,7 +417,7 @@ export function CardWindow({ id }: { id?: string }) {
       <div className="row"><Select label={tr('Closing Day')} value={closes} onChange={setCloses} options={days} /><Select label={tr('Due Day')} value={due} onChange={setDue} options={days} /></div>{newDays && <p className="xs mut" style={{ marginTop: -8 }}>{tr('The new days count for statements that have not closed yet.')}</p>}
       <div className="fld"><span>{tr('Card Color')}</span><div className="row g8">{Object.keys(COLORS).map((c) => <button key={c} type="button" aria-label={c} aria-pressed={c === color} onClick={() => setColor(c)} style={{ width: 32, height: 32, borderRadius: '50%', background: `linear-gradient(135deg,${COLORS[c]})`, boxShadow: c === color ? '0 0 0 2px var(--sheet),0 0 0 4px var(--g700)' : undefined }} />)}</div></div>
       <div className="row"><div className="sp"><b>{tr('Default Card')}</b><p className="xs mut">{tr('Pre-select this card when adding transactions')}</p></div><Switch label={tr('Default Card')} on={main} onChange={setMain} /></div>
-      {old && asking && <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp"><b>{trx('Delete {0}?', old.name)}</b><span className="mut" style={{ display: 'block' }}>{tr('Its purchases and statements stay.')}</span><span className="row g8" style={{ marginTop: 10 }}><Button look="sm r" onClick={() => { s.close(); s.deleteCard(old.id, old.name); }}>{tr('Delete card')}</Button><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button></span></span></div>}
+      {old && asking && <div className="bn lines a" role="alert" ref={(e) => e?.scrollIntoView({ block: 'end' })} style={{ flex: 'none' }}><span className="am"><Icon n="info" /></span><span className="sp"><b>{trx('Delete {0}?', old.name)}</b><span className="mut" style={{ display: 'block' }}>{tr('Its purchases and statements stay.')}</span><span className="row g8" style={{ marginTop: 10 }}><Button look="sm r" onClick={() => { s.close(); s.deleteCard(old.id, old.name); }}>{tr('Delete card')}</Button><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button></span></span></div>}
     </Modal>
   );
 }

@@ -138,7 +138,7 @@ export function limitsOf(data: Data, person: Person, month: Month): { cat?: stri
 
 // MARK: Repeats in words
 
-const join = (w: string[]) => (w.length > 1 ? tr('{0} and {1}', w.slice(0, -1).join(', '), w[w.length - 1]) : w[0] ?? '');
+export const join = (w: string[]) => (w.length > 1 ? tr('{0} and {1}', w.slice(0, -1).join(', '), w[w.length - 1]) : w[0] ?? '');
 /** "Every 2 months · day 15 and last workday · until Dec 31, 2027". `date` gives a repeat by weeks its weekday. */
 export function repeatText(rule: string, date: string, days = true): string {
   const p = rule.split('|'), every = Number(p[2]?.slice(1));
