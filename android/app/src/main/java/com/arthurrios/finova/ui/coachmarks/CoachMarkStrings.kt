@@ -23,6 +23,7 @@ object CoachMarkStrings {
         "coachMarks.firstBudget.existingBack" to R.string.coach_marks_first_budget_existing_back,
         "coachMarks.firstBudget.intro" to R.string.coach_marks_first_budget_intro,
         "coachMarks.salaryAndExpenses.intro" to R.string.coach_marks_salary_and_expenses_intro,
+        "coachMarks.firstTransaction.wallet" to R.string.coach_marks_first_transaction_wallet,
         "coachMarks.allocations.add" to R.string.coach_marks_allocations_add,
         "coachMarks.allocations.allSet" to R.string.coach_marks_allocations_all_set,
         "coachMarks.allocations.amount" to R.string.coach_marks_allocations_amount,

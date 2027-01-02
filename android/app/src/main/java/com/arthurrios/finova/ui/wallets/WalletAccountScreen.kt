@@ -53,7 +53,6 @@ import com.arthurrios.finova.ui.theme.Spacing
 
 private sealed interface AccountSheet {
     data object Transfer : AccountSheet
-    data class Entry(val kind: WalletEntryKind) : AccountSheet
     data object Edit : AccountSheet
 }
 
@@ -68,6 +67,7 @@ fun WalletAccountScreen(
     onBack: () -> Unit,
     onOpenBudget: (String) -> Unit,
     onOpenEntry: (String) -> Unit,
+    onAdd: (com.arthurrios.finova.domain.model.TransactionType) -> Unit,
 ) {
     LaunchedEffect(walletUuid) { viewModel.open(walletUuid) }
     val account by viewModel.account.collectAsStateWithLifecycle()
@@ -106,8 +106,8 @@ fun WalletAccountScreen(
                 Text(note, style = FinovaType.TextSM, color = FinovaColors.Gray400)
                 Row(Modifier.padding(top = Spacing.S2), horizontalArrangement = Arrangement.spacedBy(Spacing.S2)) {
                     DarkAction(stringResource(R.string.wallet_screen_transfer), primary = true, Modifier.weight(1.2f)) { sheet = AccountSheet.Transfer }
-                    DarkAction(stringResource(R.string.wallet_screen_add_expense), primary = false, Modifier.weight(1f)) { sheet = AccountSheet.Entry(WalletEntryKind.Expense) }
-                    DarkAction(stringResource(R.string.wallet_screen_add_income), primary = false, Modifier.weight(1f)) { sheet = AccountSheet.Entry(WalletEntryKind.Income) }
+                    DarkAction(stringResource(R.string.wallet_screen_add_expense), primary = false, Modifier.weight(1f)) { onAdd(com.arthurrios.finova.domain.model.TransactionType.Expense) }
+                    DarkAction(stringResource(R.string.wallet_screen_add_income), primary = false, Modifier.weight(1f)) { onAdd(com.arthurrios.finova.domain.model.TransactionType.Income) }
                 }
             }
             // Budget summary for the wallet's currency (shared by its wallets).
@@ -150,9 +150,8 @@ fun WalletAccountScreen(
                 locked = manageLock != null,
             )
         }
-        when (val s = sheet) {
+        when (sheet) {
             AccountSheet.Transfer -> WalletTransferSheet(viewModel, WalletTransferSide.Of(walletUuid), WalletTransferSide.Main, onDismiss = { sheet = null })
-            is AccountSheet.Entry -> WalletEntrySheet(viewModel, walletUuid, s.kind, onDismiss = { sheet = null })
             AccountSheet.Edit -> WalletFormSheet(viewModel, wallet, onDismiss = { sheet = null }, onDeleted = onBack)
             null -> Unit
         }
@@ -309,7 +308,7 @@ fun WalletEntryDetailsScreen(
                     editing = e,
                     onDismiss = { editing = false },
                 )
-            } else WalletEntrySheet(viewModel, wallet.uuid, e.kind, editing = e, onDismiss = { editing = false })
+            } else WalletEntrySheet(viewModel, wallet.uuid, editing = e, onDismiss = { editing = false })
         }
         if (confirmDelete) {
             val series = e.series

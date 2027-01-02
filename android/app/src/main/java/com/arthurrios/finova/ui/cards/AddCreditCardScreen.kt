@@ -106,7 +106,18 @@ fun AddCreditCardScreen(viewModel: AddCreditCardViewModel, onBack: () -> Unit, o
                     )
                 }
                 val account by viewModel.account.collectAsState()
-                account?.let { a -> Box(Modifier.coachMarkTarget(CoachMarkTarget.AddCardAccount)) { AccountField(a, viewModel::selectAccount) } }
+                val walletsFailed by viewModel.walletsFailed.collectAsState()
+                account?.let { a ->
+                    Box(Modifier.coachMarkTarget(CoachMarkTarget.AddCardAccount)) {
+                        AccountField(a, isError = errors && a.selected == null) {
+                            viewModel.selectAccount(it)
+                            coachMarks?.post(CoachMarkEvent.FieldFilled(CoachMarkTarget.AddCardAccount))
+                        }
+                    }
+                }
+                if (walletsFailed) Field(stringResource(R.string.entry_wallet)) {
+                    Text(stringResource(R.string.add_card_wallets_failed), style = FinovaType.TextXS, color = FinovaColors.MainRed)
+                }
                 Field(stringResource(R.string.add_card_last_four), stringResource(R.string.add_card_last_four_hint)) {
                     FinovaTextField(
                         value = form.lastFour,
@@ -217,18 +228,22 @@ private fun Field(label: String, hint: String? = null, content: @Composable () -
 
 /** Whose purchases this card's are. Under it: what a change means for a card in use. */
 @Composable
-private fun AccountField(account: CardAccountField, onSelect: (String) -> Unit) {
+private fun AccountField(account: CardAccountField, isError: Boolean, onSelect: (String) -> Unit) {
     val main = com.arthurrios.finova.ui.wallets.mainAccountName()
-    fun name(id: String) = account.choices.firstOrNull { it.id == id }?.name ?: main
+    fun name(id: String?) = account.choices.firstOrNull { it.id == id }?.name ?: main
+    val onlyIn = account.onlyIn
     val hint = when {
+        !account.canChoose -> if (onlyIn == null) stringResource(R.string.add_card_account_only) else stringResource(R.string.add_card_account_only_in, onlyIn, onlyIn)
         !account.moves -> stringResource(R.string.add_card_account_hint)
         account.nextDue == null -> stringResource(R.string.add_card_account_next)
         else -> stringResource(R.string.add_card_account_from, com.arthurrios.finova.ui.wallets.WalletText.shortDate(account.nextDue), name(account.saved))
     }
-    Field(stringResource(R.string.add_card_account), hint) {
-        DropdownField(
-            text = name(account.selected),
-            placeholder = "",
+    Field(stringResource(R.string.entry_wallet), hint) {
+        if (!account.canChoose) FinovaTextField(value = name(account.selected), onValueChange = {}, placeholder = "", enabled = false)
+        else DropdownField(
+            text = account.selected?.let(::name).orEmpty(),
+            placeholder = stringResource(R.string.entry_wallet_choose),
+            isError = isError,
             options = account.choices,
             optionLabel = { it.name ?: main },
             onSelect = { onSelect(it.id) },

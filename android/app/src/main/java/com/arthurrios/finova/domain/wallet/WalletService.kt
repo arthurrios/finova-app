@@ -213,10 +213,14 @@ class WalletService(
         return store.creditCards().filter { !it.isDeleted && owners[it.id] == walletUuid }
     }
 
-    /** The name of the wallet each card belongs to. The main account's cards are left out. */
-    suspend fun cardOwners(): Map<Long, String> {
-        val names = cardWallets().associate { it.uuid to it.name }
-        return cardAccounts().mapNotNull { (card, account) -> names[account]?.let { card to it } }.toMap()
+    /**
+     * The account a statement belongs to, which its payment leaves: [AllWallets.MAIN], a wallet (also an
+     * archived one), or null for the past of a wallet that is gone.
+     */
+    suspend fun statementAccount(cardId: Long, closing: YearMonth): String? {
+        val account = CardAccountHistory.parse(store.creditCards().firstOrNull { it.id == cardId }?.accounts).account(closing)
+        if (account == CardAccountHistory.NONE) return null
+        return account.takeIf { id -> store.wallets().any { it.uuid == id && !it.isDeleted && it.currency == mainCurrency } } ?: AllWallets.MAIN
     }
 
     /** From which statement a card would move, and the day it is due (null: no such statement yet). */

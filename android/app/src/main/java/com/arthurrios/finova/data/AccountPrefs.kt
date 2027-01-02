@@ -95,4 +95,11 @@ class AccountPrefs(
     fun openAccount(groupId: String?): String? = prefs.getString(openKey(groupId), null)
 
     fun setOpenAccount(groupId: String?, account: String?) = prefs.edit { if (account == null) remove(openKey(groupId)) else putString(openKey(groupId), account) }
+
+    private fun entryKey(groupId: String?) = "entry.account.${uid()}.${groupId ?: "personal"}"
+
+    /** The wallet the last new income or expense went to, on this phone: [AllWallets.MAIN] or a wallet's uuid. */
+    fun usedLast(groupId: String?): String? = prefs.getString(entryKey(groupId), null)
+
+    fun setUsedLast(groupId: String?, account: String) = prefs.edit { putString(entryKey(groupId), account) }
 }

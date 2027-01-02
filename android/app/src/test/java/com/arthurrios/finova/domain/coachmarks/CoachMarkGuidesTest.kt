@@ -87,7 +87,7 @@ class CoachMarkGuidesTest {
 
     @Test fun transactionGuideWalksEveryField() {
         assertEquals(
-            listOf("monthFace", "add", "title", "category", "amount", "date", "dateRule", "type", "save", "note"),
+            listOf("monthFace", "add", "title", "category", "wallet", "amount", "date", "dateRule", "type", "save", "note"),
             ids(CoachMarkGuideId.FirstTransaction),
         )
     }
@@ -100,6 +100,16 @@ class CoachMarkGuidesTest {
         assertEquals(
             listOf("avatar", "row", "add", "name", "account", "lastFour", "brand", "closingDay", "dueDay", "limit", "save", "note"),
             ids(CoachMarkGuideId.CreditCard),
+        )
+    }
+
+    /** Filled in with one wallet, so Next goes on. With more it starts empty and only choosing goes on. */
+    @Test fun theCardsWalletStepWaitsOnlyWhenThereIsAChoice() {
+        fun step(facts: CoachMarkFacts) = steps(CoachMarkGuideId.CreditCard, facts).first { it.id == "account" }
+        assertEquals(CoachMarkStepKind.Info, step(CoachMarkFacts()).kind)
+        assertEquals(
+            CoachMarkStepKind.Action(CoachMarkAdvance.Event(CoachMarkEvent.FieldFilled(Target.AddCardAccount))),
+            step(CoachMarkFacts(hasOtherWallets = true, choosesCardWallet = true)).kind,
         )
     }
 
@@ -180,7 +190,7 @@ class CoachMarkGuidesTest {
     @Test fun stepsAboutWalletsPassWhenThereIsOnlyTheMainAccount() {
         mapOf(
             CoachMarkGuideId.DashboardTour to listOf("hide", "search", "switcher"),
-            CoachMarkGuideId.CreditCard to listOf("account"),
+            CoachMarkGuideId.FirstTransaction to listOf("wallet"),
             CoachMarkGuideId.Wallets to listOf("rename", "total", "income", "transfer", "linked"),
         ).forEach { (guide, names) ->
             names.forEach { name -> assertTrue("$guide.$name", steps(guide).first { it.id == name }.skipsWhenAbsent) }

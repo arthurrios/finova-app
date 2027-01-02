@@ -60,7 +60,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.arthurrios.finova.R
 import com.arthurrios.finova.ui.addtransaction.AddTransactionRequest
-import com.arthurrios.finova.ui.addtransaction.AddTransactionSheet
 import com.arthurrios.finova.domain.series.SeriesDeleteOption
 import com.arthurrios.finova.domain.series.SeriesKind
 import com.arthurrios.finova.ui.filter.TransactionFilterSheet
@@ -108,8 +107,8 @@ interface DashboardActions : com.arthurrios.finova.ui.budget.AllocationSheetActi
 class WalletPageActions(
     /** Deletes a main account's row, after the questions its own list asks. */
     val onDeleteMain: (TransactionRowUi) -> Unit,
-    /** Opens the main account's form for a new transaction. */
-    val onAddToMain: () -> Unit,
+    /** Opens the form for a new transaction, which asks for its wallet. */
+    val onAdd: () -> Unit,
     /** Opens the main account's "Adjust balance". */
     val onAdjustMain: () -> Unit,
     /** What is typed in the page's search field. */
@@ -146,10 +145,12 @@ fun DashboardScreen(
     /** Set while a wallet is chosen in the chip: draws that wallet's month in place of the card and list. */
     /** A wallet's month; the flag and the flip are the card's budget side, shared with the main account. */
     walletPage: (@Composable (YearMonth, Boolean, () -> Unit, WalletPageActions) -> Unit)? = null,
-    /** The + on a wallet: an entry, or on the budget side an allocation for that month. [WalletPageActions] reaches the main account's forms. */
+    /** The + on a wallet: a new transaction, or on the budget side an allocation for that month. */
     onAddToWallet: ((budget: Boolean, month: YearMonth?, main: WalletPageActions) -> Unit)? = null,
     /** The account on screen: another one starts without the search. */
     account: String? = null,
+    /** The wallets a new transaction can go to. Null: only the main account. */
+    wallets: com.arthurrios.finova.ui.wallets.WalletsViewModel? = null,
 ) {
     val pagerState = rememberPagerState(initialPage = state.selectedMonth) { state.months.size }
     val scope = rememberCoroutineScope()
@@ -241,7 +242,7 @@ fun DashboardScreen(
     fun walletPageActions(search: HomeSearch) = WalletPageActions(
         search = search,
         onDeleteMain = ::requestDelete,
-        onAddToMain = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true },
+        onAdd = { if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) showAddSheet = true },
         onAdjustMain = { adjustFrom = actions.currentBalanceToday() },
     )
 
@@ -395,21 +396,20 @@ fun DashboardScreen(
     var transferring by remember { mutableStateOf(false) }
     if (transferring) com.arthurrios.finova.ui.family.FamilyTransferSheet(androidx.compose.ui.platform.LocalContext.current.appContainer.spaceNow().groupId) { transferring = false }
     if (showAddSheet) {
-        AddTransactionSheet(
-            onTransfer = { showAddSheet = false; transferring = true },
+        com.arthurrios.finova.ui.addtransaction.NewTransactionForm(
+            wallets = wallets,
+            openAccount = account,
             currencyCode = state.currencyCode,
             defaultRule = state.defaultBusinessDayRule,
-            onSave = {
+            cards = state.cards,
+            onSaveMain = actions::onSaveTransaction,
+            onSaved = {
                 showAddSheet = false
-                actions.onSaveTransaction(it)
                 coachMarks?.post(CoachMarkEvent.TransactionSaved)
             },
             onDismiss = { showAddSheet = false },
-            cards = state.cards,
-            onCreateCard = {
-                showAddSheet = false
-                onCreateCard()
-            },
+            onCreateCard = onCreateCard,
+            onTransfer = { showAddSheet = false; transferring = true },
             canAllocate = { category, month ->
                 addBudgetLock == null && com.arthurrios.finova.domain.allocation.AllocationDrafts.isFree(state.allocationRows, category, month)
             },

@@ -37,16 +37,20 @@ data class CardForm(
 /** An account a card can belong to. [name] null: the main account. */
 data class CardAccountChoice(val id: String, val name: String?)
 
-/** "Account" on the card form. [choices]: the main account first. */
+/** "Wallet" on the card form. [choices]: the main account first. */
 data class CardAccountField(
     val choices: List<CardAccountChoice>,
-    val selected: String,
+    /** Null: a new card, and the person has not chosen yet. Never filled in alone when there is a choice. */
+    val selected: String?,
     /** The account the saved card belongs to. */
     val saved: String,
     /** Set for a card in use: when the next open statement is due ([nextDue] null: there is none yet). */
     val isInUse: Boolean,
     val nextDue: java.time.LocalDate? = null,
+    /** There are other wallets, all in another currency: this one. Cards are in the main currency. */
+    val onlyIn: String? = null,
 ) {
+    val canChoose: Boolean get() = choices.size > 1
     val moves: Boolean get() = isInUse && selected != saved
 }
 
@@ -69,23 +73,13 @@ class AddCreditCardViewModel(
     private val _cardUuid = MutableStateFlow<String?>(null)
     val cardUuid: StateFlow<String?> = _cardUuid.asStateFlow()
 
-    /** Null while it is read, and when no wallet can hold a card. */
+    /** Null while it is read, and for someone who sees only a part of a group. A card is not saved before it is here. */
     private val _account = MutableStateFlow<CardAccountField?>(null)
     val account: StateFlow<CardAccountField?> = _account.asStateFlow()
     fun selectAccount(id: String) = _account.update { it?.copy(selected = id) }
 
     init {
-        if (wallets != null) viewModelScope.launch {
-            val open = wallets.cardWallets()
-            if (open.isEmpty()) return@launch
-            val main = com.arthurrios.finova.domain.wallet.AllWallets.MAIN
-            val saved = editingId?.let { wallets.cardAccounts()[it] } ?: main
-            _account.value = CardAccountField(
-                listOf(CardAccountChoice(main, null)) + open.map { CardAccountChoice(it.uuid, it.name) },
-                selected = saved, saved = saved, isInUse = editingId != null,
-                nextDue = editingId?.let { wallets.firstOpenStatement(it)?.second },
-            )
-        }
+        readWallets()
         if (editingId != null) viewModelScope.launch {
             cards.card(editingId)?.let { card ->
                 editing = card
@@ -104,12 +98,45 @@ class AddCreditCardViewModel(
         }
     }
 
+    /** The wallets could not be read: said on the form, and nothing is saved in the main account instead. */
+    private val _walletsFailed = MutableStateFlow(false)
+    val walletsFailed: StateFlow<Boolean> = _walletsFailed.asStateFlow()
+
+    private fun readWallets() {
+        if (wallets != null) viewModelScope.launch {
+            val field = runCatching { accountField(wallets) }.getOrNull()
+            _walletsFailed.value = field == null
+            // What was chosen stays while that wallet is there.
+            _account.update { old -> field?.copy(selected = old?.selected?.takeIf { id -> field.choices.any { it.id == id } } ?: field.selected) }
+        }
+    }
+
+    private suspend fun accountField(wallets: com.arthurrios.finova.domain.wallet.WalletService): CardAccountField {
+        val open = wallets.cardWallets()
+        val main = com.arthurrios.finova.domain.wallet.AllWallets.MAIN
+        val saved = editingId?.let { wallets.cardAccounts()[it] } ?: main
+        return CardAccountField(
+            listOf(CardAccountChoice(main, null)) + open.map { CardAccountChoice(it.uuid, it.name) },
+            selected = saved.takeIf { editingId != null || open.isEmpty() }, saved = saved, isInUse = editingId != null,
+            nextDue = editingId?.let { wallets.firstOpenStatement(it)?.second },
+            onlyIn = wallets.mainCurrency.takeIf { open.isEmpty() && wallets.hasWallets() },
+        )
+    }
+
     fun edit(change: (CardForm) -> CardForm) = _form.update(change)
+
+    private var isSaving = false
 
     /** Returns false and turns the errors on when the form is not complete. */
     fun save(onSaved: () -> Unit) {
+        if (isSaving) return
         val f = _form.value
-        if (!f.isValid) {
+        val account = _account.value
+        if (wallets != null && account == null) {
+            _form.update { it.copy(showErrors = true) }
+            return readWallets()
+        }
+        if (!f.isValid || (account != null && account.selected == null)) {
             _form.update { it.copy(showErrors = true) }
             return
         }
@@ -125,11 +152,23 @@ class AddCreditCardViewModel(
             isDefault = f.isDefault,
         )
         val daysChanged = editing?.let { it.closingDay != card.closingDay || it.dueDay != card.dueDay } == true
+        isSaving = true
         viewModelScope.launch {
+            // Deleted or archived on another device meanwhile: it is chosen again, never the main account without a word.
+            if (account != null && wallets != null && account.selected != account.saved) {
+                val now = runCatching { accountField(wallets) }.getOrNull()
+                if (now == null || now.choices.none { it.id == account.selected }) {
+                    _walletsFailed.value = now == null
+                    _account.value = now?.copy(selected = if (now.canChoose) null else now.selected)
+                    _form.update { it.copy(showErrors = true) }
+                    isSaving = false
+                    return@launch
+                }
+            }
             val id = cards.save(card)
             // New days reshape the cycles still ahead, as AddCreditCardViewModel does on iOS.
             if (daysChanged) finance.applyCardCycleChange(id)
-            _account.value?.takeIf { it.selected != it.saved }?.let { wallets?.setCardAccount(id, it.selected, isNew = !it.isInUse) }
+            account?.selected?.takeIf { it != account.saved }?.let { wallets?.setCardAccount(id, it, isNew = !account.isInUse) }
             onSaved()
         }
     }

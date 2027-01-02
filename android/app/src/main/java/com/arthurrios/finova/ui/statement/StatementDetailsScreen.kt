@@ -128,6 +128,7 @@ fun StatementDetailsScreen(
                     .padding(Spacing.S5),
             ) {
                 InfoRow(R.string.statement_details_card, card?.let { "${it.name} ****${it.lastFourDigits}" }.orEmpty())
+                com.arthurrios.finova.ui.wallets.rememberStatementWallet(statement)?.let { InfoRow(R.string.entry_wallet, it) }
                 InfoRow(
                     R.string.statement_details_period,
                     "${state.periodStart?.format(DateFormat)} — ${StatementPeriod.end(statement).format(DateFormat)}",

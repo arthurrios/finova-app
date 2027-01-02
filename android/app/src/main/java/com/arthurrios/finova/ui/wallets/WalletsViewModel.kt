@@ -701,24 +701,43 @@ class WalletsViewModel(
     val canNameMain: Boolean get() = accounts != null && groupId == null
     fun nameMain(name: String) { viewModelScope.launch { accounts?.setMainName(name) } }
 
-    /** An expense paid with a wallet's card: a purchase like any other. The card says whose it is. */
-    suspend fun addCardPurchase(draft: com.arthurrios.finova.domain.series.TransactionDraft, mode: com.arthurrios.finova.ui.addtransaction.AddMode, installments: Int) {
-        when (mode) {
-            com.arthurrios.finova.ui.addtransaction.AddMode.Normal -> {
-                val date = com.arthurrios.finova.domain.time.BusinessDayAdjuster.adjust(draft.date, draft.rule)
-                repository.add(
-                    com.arthurrios.finova.domain.model.Transaction(
-                        title = draft.title, category = draft.category, type = draft.type, amount = draft.amount, date = date,
-                        budgetMonth = YearMonth.from(date), businessDayRule = draft.rule, unadjustedDate = draft.date, creditCardId = draft.creditCardId,
-                    ),
-                )
-            }
-            com.arthurrios.finova.ui.addtransaction.AddMode.Recurring -> repository.addRecurring(draft, today())
-            com.arthurrios.finova.ui.addtransaction.AddMode.Installments -> repository.addInstallments(draft, installments)
+    /** A new income or expense that goes to a wallet, from the form every new transaction uses. [onDone]: see [write]. */
+    fun addEntry(walletUuid: String, request: com.arthurrios.finova.ui.addtransaction.AddTransactionRequest, onDone: (Throwable?) -> Unit) = write({
+        val draft = request.draft
+        val isIncome = draft.type == com.arthurrios.finova.domain.model.TransactionType.Income
+        val kind = if (isIncome) com.arthurrios.finova.domain.wallet.WalletEntryKind.Income else com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense
+        val currency = wallet(walletUuid)?.currency ?: throw com.arthurrios.finova.domain.wallet.WalletException(com.arthurrios.finova.domain.wallet.WalletException.Reason.NotFound)
+        // An income keeps its value in the main currency on the day received (history and the ≈ total only).
+        val quote = fx.cachedLatest(currency).takeIf { isIncome && request.mode != com.arthurrios.finova.ui.addtransaction.AddMode.Installments }
+        val rate = quote?.rateMicros
+        val counter = rate?.let { com.arthurrios.finova.domain.fx.FxConversion.convert(draft.amount, currency, it, mainCurrency) }
+        val exact = draft.rule == com.arthurrios.finova.domain.model.BusinessDayRule.Exact
+        val series = WalletService.SeriesDraft(walletUuid, kind, draft.amount, draft.date, draft.rule, draft.title, draft.category.key, rate, counter)
+        when (request.mode) {
+            com.arthurrios.finova.ui.addtransaction.AddMode.Normal -> addEntry(
+                walletUuid, kind, draft.amount, com.arthurrios.finova.domain.time.BusinessDayAdjuster.adjust(draft.date, draft.rule),
+                draft.title, draft.category.key, rate, counter,
+                businessDayRule = draft.rule.takeUnless { exact }, unadjustedDate = draft.date.takeUnless { exact },
+            )
+            com.arthurrios.finova.ui.addtransaction.AddMode.Recurring -> addRecurring(series)
+            com.arthurrios.finova.ui.addtransaction.AddMode.Installments -> addInstallments(series, request.installments)
         }
+    }, onDone)
+
+    /** The wallets a new transaction can go to. */
+    suspend fun entryWallets() = com.arthurrios.finova.domain.wallet.EntryWallet.options(service.mainCurrency, service.wallets())
+
+    /** What the form's wallet starts with while [openAccount] is on Home. */
+    suspend fun startWallet(options: List<com.arthurrios.finova.domain.wallet.EntryWalletOption>, openAccount: String?): String {
+        val view = openAccount?.let(com.arthurrios.finova.domain.wallet.PlanKey::viewUuid)
+        return com.arthurrios.finova.domain.wallet.EntryWallet.start(
+            options, openAccount, view?.let { uuid -> views().firstOrNull { it.uuid == uuid }?.accounts }, accounts?.usedLast(groupId),
+        )
     }
 
-    /** The accounts the dashboard switcher lists: the main balance, then each wallet by currency. Balances today. */
+    /** Where the last new transaction went, for the next form opened from "All wallets" or a view. */
+    fun wasUsed(account: String) { accounts?.setUsedLast(groupId, account) }
+
     /**
      * The accounts the dashboard switcher lists, in the menu's order: "All wallets"; each of the person's
      * views with its accounts inside; what counts in "All wallets" and is in no view; what was left out.

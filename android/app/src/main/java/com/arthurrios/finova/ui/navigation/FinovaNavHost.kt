@@ -250,6 +250,13 @@ fun FinovaNavHost(
     var addRequests by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     var transferOverTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var addOverTab by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    // The screen that form opened over, and the wallet and type it starts with when that is a wallet's screen.
+    var openedOver by rememberSaveable { mutableStateOf<String?>(null) }
+    var addInWallet by rememberSaveable { mutableStateOf<Pair<String, com.arthurrios.finova.domain.model.TransactionType>?>(null) }
+    // Family groups (layer 1): the + adds a transaction, so it is locked like the dashboard's.
+    val addLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
+        com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS),
+    )
     // Family groups: someone who sees a part of the group has no whole budget or wallet to open.
     val limitedOwner by androidx.compose.runtime.produceState<String?>(null, openSpace, groupChanges) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -434,8 +441,6 @@ fun FinovaNavHost(
                 androidx.compose.runtime.mutableStateOf(accountPrefs.openAccount(activeSpace.groupId))
             }
             val selectAccount = { account: String? -> activeWallet = account; accountPrefs.setOpenAccount(activeSpace.groupId, account) }
-            // The wallet the open form adds to.
-            var addToWallet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
             var homeSheet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.arthurrios.finova.ui.wallets.HomeWalletSheet?>(null) }
             val manageWalletsLock = com.arthurrios.finova.ui.groups.rememberGroupLock(com.arthurrios.finova.domain.groups.GroupAction.ManageWallets)
             val budgetsLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
@@ -450,7 +455,7 @@ fun FinovaNavHost(
                     accounts.firstOrNull { it.isSum && com.arthurrios.finova.domain.wallet.PlanKey.isTotal(activeWallet!!) }?.walletUuid,
                 )
             }
-            // A guide is about the main account, or about "All wallets": "+" and the gear ask for a wallet
+            // A guide is about the main account, or about "All wallets": the gear asks for a wallet
             // first anywhere else. Only shown, not saved, so the person's own account is back at the end.
             val guideSession by coachMarks.session.collectAsStateWithLifecycle()
             val guide = guideSession?.guide
@@ -502,6 +507,7 @@ fun FinovaNavHost(
                     )
                 },
                 account = activeWallet,
+                wallets = wallets.takeIf { state.family == null },
                 walletPage = walletUuid?.let { uuid ->
                     { month, budgetSide, onFlip, main ->
                         if (com.arthurrios.finova.domain.wallet.PlanKey.isTotal(uuid)) com.arthurrios.finova.ui.wallets.AllWalletsPage(
@@ -557,8 +563,7 @@ fun FinovaNavHost(
                         when {
                             budget && month != null -> if (!isAll) homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Target(uuid, month, isLimit = false)
                                 else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(budgetsLock)) homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.NewAllocation(month)
-                            isAll -> homeSheet = com.arthurrios.finova.ui.wallets.HomeWalletSheet.Add(main)
-                            else -> addToWallet = uuid
+                            else -> main.onAdd()
                         }
                     }
                 },
@@ -570,20 +575,12 @@ fun FinovaNavHost(
                     onShow = { homeSheet = it },
                     view = walletUuid?.takeIf { com.arthurrios.finova.domain.wallet.PlanKey.viewUuid(it) != null },
                     onViewSaved = selectAccount,
-                    onAddToWallet = { addToWallet = it },
                     onOpenPart = { key, month, category ->
                         navController.navigate(
                             if (key == com.arthurrios.finova.domain.wallet.AllWallets.MAIN) Routes.allocation(month, category) else Routes.walletAllocation(key, month, category),
                         )
                     },
                     onOpenLimit = { key -> navController.navigate(Routes.walletBudgets(key)) },
-                )
-            }
-            addToWallet?.takeIf { showsWallets }?.let { uuid ->
-                com.arthurrios.finova.ui.wallets.WalletEntrySheet(
-                    wallets, uuid, com.arthurrios.finova.domain.wallet.WalletEntryKind.Expense,
-                    defaultRule = state.defaultBusinessDayRule,
-                    onDismiss = { addToWallet = null },
                 )
             }
             // The "App updates" switch also governs this in-app prompt (Android has no update push).
@@ -982,7 +979,7 @@ fun FinovaNavHost(
                 factory = viewModelFactory {
                     initializer {
                         val container = appContext.appContainer
-                        AddCreditCardViewModel(container.cardRepository(), container.financeRepository(), container.settings, id, container.wallets)
+                        AddCreditCardViewModel(container.cardRepository(), container.financeRepository(), container.settings, id, container.wallets.takeIf { limitedOwner == null })
                     }
                 }
             )
@@ -995,7 +992,13 @@ fun FinovaNavHost(
                 },
             )
         }
-        walletRoutes(navController, appContext, ::selectTab)
+        walletRoutes(navController, appContext, ::selectTab, onAdd = { wallet, type ->
+            if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) {
+                addInWallet = wallet to type
+                openedOver = Routes.WALLET
+                addOverTab = true
+            }
+        })
     }
     }
     // The bar lives outside every screen, but a guide only looks at the screen on top. So its +
@@ -1003,10 +1006,6 @@ fun FinovaNavHost(
     if (currentTab != null) androidx.compose.runtime.CompositionLocalProvider(
         com.arthurrios.finova.ui.coachmarks.LocalCoachMarkScreen provides currentEntry,
     ) {
-        // Family groups (layer 1): the + adds a transaction, so it is locked like the dashboard's.
-        val addLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
-            com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS),
-        )
         FinovaTabBar(
             current = currentTab,
             onSelect = ::selectTab,
@@ -1014,7 +1013,11 @@ fun FinovaNavHost(
                 // Like iOS (nav.onPlus): on another tab the add sheet opens over that tab. On Home the
                 // dashboard checks the lock itself (its budget side adds an allocation instead).
                 if (currentTab == FinovaTab.Home) addRequests++
-                else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) addOverTab = true
+                else if (com.arthurrios.finova.ui.groups.GroupLocks.ensure(addLock)) {
+                    addInWallet = null
+                    openedOver = currentEntry?.destination?.route
+                    addOverTab = true
+                }
             },
             addLocked = addLock != null,
         )
@@ -1034,27 +1037,33 @@ fun FinovaNavHost(
             val budgetLock = com.arthurrios.finova.ui.groups.rememberGroupLock(
                 com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.BUDGETS),
             )
-            com.arthurrios.finova.ui.addtransaction.AddTransactionSheet(
-                onTransfer = { addOverTab = false; transferOverTab = true },
+            // The tab or screen under the form. Its card form opens over it, and the form waits for the way back.
+            val under = androidx.compose.runtime.remember { openedOver?.let { runCatching { navController.getBackStackEntry(it) }.getOrNull() } ?: dashboardEntry }
+            val openSpace = appContext.appContainer.spaceNow().groupId
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner provides dashboardEntry,
+                androidx.lifecycle.compose.LocalLifecycleOwner provides under,
+            ) { com.arthurrios.finova.ui.addtransaction.NewTransactionForm(
+                wallets = walletsViewModel(appContext).takeIf { dashboardState.family == null },
+                openAccount = addInWallet?.first ?: appContext.appContainer.accountPrefs.openAccount(openSpace),
+                startType = addInWallet?.second,
                 currencyCode = dashboardState.currencyCode,
                 defaultRule = dashboardState.defaultBusinessDayRule,
-                onSave = {
+                cards = dashboardState.cards,
+                onSaveMain = dashboard::onSaveTransaction,
+                onSaved = {
                     addOverTab = false
-                    dashboard.onSaveTransaction(it)
                     coachMarks.post(com.arthurrios.finova.domain.coachmarks.CoachMarkEvent.TransactionSaved)
                 },
                 onDismiss = { addOverTab = false },
-                cards = dashboardState.cards,
-                onCreateCard = {
-                    addOverTab = false
-                    navController.navigate(Routes.cardForm())
-                },
+                onCreateCard = { navController.navigate(Routes.cardForm()) },
+                onTransfer = { addOverTab = false; transferOverTab = true },
                 canAllocate = { category, month ->
                     budgetLock == null &&
                         com.arthurrios.finova.domain.allocation.AllocationDrafts.isFree(dashboardState.allocationRows, category, month)
                 },
                 previewAllocation = dashboard::previewRepeat,
-            )
+            ) }
         }
     }
     }

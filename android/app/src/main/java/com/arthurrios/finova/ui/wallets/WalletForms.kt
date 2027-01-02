@@ -500,98 +500,48 @@ private fun SideBox(caption: String, side: WalletTransferSide, wallets: List<Wal
 // ---- Income or expense in a wallet --------------------------------------------------------------
 
 /**
- * An income or an expense made in a wallet: once, repeating monthly, or in installments, with the
- * business-day rule (the main add sheet's wallet branch on iOS, AddTransactionModalView §wallet).
- * Editing a series row asks the scope (this / this and next / all); installments always edit all.
+ * Edits an income or an expense of a wallet. A new one is made in the form every new transaction uses
+ * ([com.arthurrios.finova.ui.addtransaction.NewTransactionForm]). Editing a series row asks the scope (this / this and next / all); installments always edit all.
  */
 @Composable
 fun WalletEntrySheet(
     viewModel: WalletsViewModel,
     walletUuid: String,
-    kind: WalletEntryKind,
-    editing: WalletEntry? = null,
-    defaultRule: BusinessDayRule = BusinessDayRule.Exact,
+    editing: WalletEntry,
     onDismiss: () -> Unit,
 ) {
     val service = viewModel.service
     var wallet by remember { mutableStateOf<Wallet?>(null) }
     LaunchedEffect(walletUuid) { wallet = service.wallet(walletUuid) }
     val currency = wallet?.currency ?: "USD"
-    var type by remember { mutableStateOf(editing?.kind ?: kind) }
+    var type by remember { mutableStateOf(editing.kind) }
     val isIncome = type == WalletEntryKind.Income
-    var title by remember { mutableStateOf(editing?.title.orEmpty()) }
-    var category by remember { mutableStateOf<TransactionCategory?>(editing?.category?.let { WalletText.category(it, editing.kind == WalletEntryKind.Income) }) }
-    val series = editing?.series
-    var mode by remember {
-        mutableStateOf(
-            when (series?.kind) {
-                WalletSeriesKind.Recurring -> AddMode.Recurring
-                WalletSeriesKind.Installments -> AddMode.Installments
-                null -> AddMode.Normal
-            }
-        )
-    }
-    var amount by remember { mutableLongStateOf(if (series?.kind == WalletSeriesKind.Installments) series.originalAmountMinor ?: editing.amountMinor else editing?.amountMinor ?: 0L) }
+    var title by remember { mutableStateOf(editing.title.orEmpty()) }
+    var category by remember { mutableStateOf<TransactionCategory?>(editing.category?.let { WalletText.category(it, editing.kind == WalletEntryKind.Income) }) }
+    val series = editing.series
+    val inInstallments = series?.kind == WalletSeriesKind.Installments
+    var amount by remember { mutableLongStateOf(if (inInstallments) series?.originalAmountMinor ?: editing.amountMinor else editing.amountMinor) }
     var installments by remember { mutableStateOf(series?.totalInstallments?.toString().orEmpty()) }
-    var date by remember { mutableStateOf(editing?.unadjustedDate ?: editing?.date ?: LocalDate.now()) }
-    var rule by remember { mutableStateOf(editing?.businessDayRule ?: defaultRule) }
+    var date by remember { mutableStateOf(editing.unadjustedDate ?: editing.date) }
+    var rule by remember { mutableStateOf(editing.businessDayRule ?: BusinessDayRule.Exact) }
     var error by remember { mutableStateOf<String?>(null) }
     var askScope by remember { mutableStateOf(false) }
     val amountsMissing = stringResource(R.string.wallet_transfer_amounts_missing)
     val failed = stringResource(R.string.wallet_form_failed)
     val count = installments.toIntOrNull() ?: 0
-    // The wallet's own cards, on a new expense only: an entry that exists was not paid with one.
-    val cards by androidx.compose.runtime.produceState(emptyList<com.arthurrios.finova.domain.model.CreditCard>(), walletUuid) {
-        if (editing == null) value = service.walletCards(walletUuid)
-    }
-    var payWithCard by remember { mutableStateOf(false) }
-    var cardId by remember { mutableStateOf<Long?>(null) }
-    val card = cards.firstOrNull { it.id == cardId }?.takeIf { payWithCard && !isIncome }
-
-    // A purchase needs a title: an untitled one takes its category's name, as the list shows it.
-    val cardTitle = (category ?: TransactionCategory.Miscellaneous).displayName()
-
     fun save(scope: WalletEditScope?) {
         val key = category?.key ?: if (isIncome) TransactionCategory.Salary.key else TransactionCategory.Miscellaneous.key
         val t = title.trim().ifEmpty { null }
         viewModel.write({
-            when {
-                card != null -> viewModel.addCardPurchase(
-                    com.arthurrios.finova.domain.series.TransactionDraft(
-                        t ?: cardTitle, TransactionCategory.fromKey(key), TransactionType.Expense, amount, date, rule, creditCardId = card.id,
-                    ), mode, count,
-                )
-                editing != null && editing.series != null -> editSeries(
-                    editing.uuid, scope ?: WalletEditScope.All, amount, date, rule, t, key, type,
-                    installmentCount = if (editing.series.kind == WalletSeriesKind.Installments) count else null,
-                )
-                editing != null -> updateEntry(editing.uuid, amount, date, t, key, type, rule)
-                mode == AddMode.Normal -> {
-                    val (rate, counter) = incomeValue(viewModel, isIncome, currency, amount)
-                    val adjusted = com.arthurrios.finova.domain.time.BusinessDayAdjuster.adjust(date, rule)
-                    addEntry(
-                        walletUuid, type, amount, adjusted, t, key, rate, counter,
-                        businessDayRule = rule.takeIf { it != BusinessDayRule.Exact },
-                        unadjustedDate = date.takeIf { rule != BusinessDayRule.Exact },
-                    )
-                }
-                else -> {
-                    val (rate, counter) = if (mode == AddMode.Recurring) incomeValue(viewModel, isIncome, currency, amount) else null to null
-                    val draft = WalletService.SeriesDraft(walletUuid, type, amount, date, rule, t, key, rate, counter)
-                    if (mode == AddMode.Recurring) addRecurring(draft) else addInstallments(draft, count)
-                }
-            }
+            if (series != null) editSeries(
+                editing.uuid, scope ?: WalletEditScope.All, amount, date, rule, t, key, type,
+                installmentCount = if (inInstallments) count else null,
+            ) else updateEntry(editing.uuid, amount, date, t, key, type, rule)
         }) { e -> if (e == null) onDismiss() else error = failed }
     }
 
-    val titleText = when {
-        editing != null -> stringResource(if (isIncome) R.string.wallet_entry_edit_income else R.string.wallet_entry_edit_expense)
-        else -> stringResource(if (isIncome) R.string.wallet_entry_new_income else R.string.wallet_entry_new_expense, wallet?.name.orEmpty())
-    }
-    WalletSheet(titleText, onDismiss) {
-        if (editing == null || editing.series == null || editing.series.kind == WalletSeriesKind.Recurring) {
-            TypeToggle(isIncome) { type = if (it) WalletEntryKind.Income else WalletEntryKind.Expense }
-        }
+    WalletSheet(stringResource(if (isIncome) R.string.wallet_entry_edit_income else R.string.wallet_entry_edit_expense), onDismiss) {
+        if (!inInstallments) TypeToggle(isIncome) { type = if (it) WalletEntryKind.Income else WalletEntryKind.Expense }
         FinovaTextField(title, { title = it }, stringResource(R.string.add_transaction_input_title))
         CategoryPickerField(
             selected = category,
@@ -599,8 +549,7 @@ fun WalletEntrySheet(
             type = if (isIncome) TransactionType.Income else TransactionType.Expense,
             onSelect = { category = it },
         )
-        if (editing == null) ModeSelector(mode, { mode = it })
-        if (mode == AddMode.Installments && (editing == null || series?.kind == WalletSeriesKind.Installments)) {
+        if (inInstallments) {
             FinovaTextField(
                 installments, { installments = it.filter(Char::isDigit).take(3) },
                 stringResource(R.string.add_transaction_installments_placeholder),
@@ -615,16 +564,7 @@ fun WalletEntrySheet(
                 BusinessDayRuleButton(rule, { rule = it })
             }
         }
-        if (cards.isNotEmpty() && !isIncome) com.arthurrios.finova.ui.addtransaction.PaymentMethodSection(
-            payWithCard = payWithCard, cards = cards, selected = card, purchaseDate = date, defaultRule = defaultRule,
-            onPayWithCard = { on ->
-                payWithCard = on
-                if (on && card == null) cardId = (cards.firstOrNull { it.isDefault } ?: cards.first()).id
-            },
-            onSelectCard = { cardId = it.id },
-            onCreateCard = {},
-        )
-        if (card == null) Text(
+        Text(
             stringResource(if (isIncome) R.string.wallet_entry_income_note else R.string.wallet_entry_expense_note, currency),
             style = FinovaType.TextXS, color = FinovaColors.Gray500,
         )
@@ -632,8 +572,8 @@ fun WalletEntrySheet(
         FinovaButton(stringResource(R.string.wallet_save), onClick = {
             when {
                 amount <= 0 -> error = amountsMissing
-                mode == AddMode.Installments && count < 2 -> error = amountsMissing
-                editing?.series?.kind == WalletSeriesKind.Recurring -> askScope = true
+                inInstallments && count < 2 -> error = amountsMissing
+                series?.kind == WalletSeriesKind.Recurring -> askScope = true
                 else -> save(null)
             }
         })
@@ -641,13 +581,6 @@ fun WalletEntrySheet(
     if (askScope) {
         EditScopeDialog(onDismiss = { askScope = false }) { askScope = false; save(it) }
     }
-}
-
-/** An income keeps its value in the main currency on the day received (history and the ≈ total only). */
-private fun incomeValue(viewModel: WalletsViewModel, isIncome: Boolean, currency: String, amount: Long): Pair<Long?, Long?> {
-    if (!isIncome) return null to null
-    val quote = viewModel.fx.cachedLatest(currency) ?: return null to null
-    return quote.rateMicros to FxConversion.convert(amount, currency, quote.rateMicros, viewModel.service.mainCurrency)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

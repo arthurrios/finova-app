@@ -101,6 +101,37 @@ object WalletText {
 @Composable
 fun mainAccountName(): String = mainAccountNameOrNull() ?: stringResource(R.string.wallet_balances_main)
 
+/** The wallet each card belongs to, by the card's id. Empty while only one wallet can hold a card: there is nothing to tell apart. */
+@Composable
+fun rememberCardWallets(): Map<Long, String> {
+    val container = (LocalContext.current.applicationContext as? com.arthurrios.finova.FinovaApplication)?.container ?: return emptyMap()
+    val changes by container.wallets.changes.collectAsState()
+    val main = mainAccountName()
+    val owners by produceState(emptyMap<Long, String>(), changes, main) {
+        value = runCatching {
+            val names = container.wallets.cardWallets().associate { it.uuid to it.name }
+            if (names.isEmpty()) emptyMap() else container.wallets.cardAccounts().mapValues { (_, account) -> names[account] ?: main }
+        }.getOrDefault(emptyMap())
+    }
+    return owners
+}
+
+/** The wallet whose balance a card's statement leaves. Null: not asked with one wallet, or that wallet is gone. */
+@Composable
+fun rememberStatementWallet(statement: com.arthurrios.finova.domain.model.CreditCardStatement?): String? {
+    val container = (LocalContext.current.applicationContext as? com.arthurrios.finova.FinovaApplication)?.container ?: return null
+    val changes by container.wallets.changes.collectAsState()
+    val main = mainAccountName()
+    val name by produceState<String?>(null, statement?.id, changes, main) {
+        value = if (statement == null) null else runCatching {
+            val service = container.wallets
+            val account = if (service.cardWallets().isEmpty()) null else service.statementAccount(statement.creditCardId, java.time.YearMonth.from(statement.closingDate))
+            account?.let { service.wallet(it)?.name ?: main }
+        }.getOrNull()
+    }
+    return name
+}
+
 /** Null: the person gave it no name. */
 @Composable
 fun mainAccountNameOrNull(): String? {

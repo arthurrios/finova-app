@@ -62,7 +62,10 @@ private fun planOf(appContext: Context, key: String): Pair<String, String>? {
 }
 
 /** The Budgets and Wallets tabs and the wallet screens (2.0). */
-fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: Context, selectTab: (FinovaTab) -> Unit) {
+fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: Context, selectTab: (FinovaTab) -> Unit,
+    /** The form of a new income or expense, filled in with a wallet. */
+    onAdd: (wallet: String, type: com.arthurrios.finova.domain.model.TransactionType) -> Unit,
+) {
     composable(Routes.BUDGETS_TAB) {
         val viewModel: BudgetsTabViewModel = viewModel(
             factory = viewModelFactory {
@@ -129,6 +132,7 @@ fun NavGraphBuilder.walletRoutes(navController: NavHostController, appContext: C
             onBack = { navController.popBackStack() },
             onOpenBudget = { navController.navigate(Routes.walletBudget(it)) },
             onOpenEntry = { navController.navigate(Routes.walletEntry(it)) },
+            onAdd = { onAdd(uuid, it) },
         )
     }
     composable(Routes.WALLET_ENTRY) { entry ->

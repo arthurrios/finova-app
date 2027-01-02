@@ -89,19 +89,20 @@ object CoachMarkGuides {
         touchArea = area,
     )
 
-    private fun transactionForm(guide: Guide, repeats: Boolean = false) = formSteps(
+    private fun transactionForm(guide: Guide, repeats: Boolean = false, wallet: Boolean = false) = formSteps(
         guide,
         fields = listOfNotNull(
             "title" to Target.TransactionTitle, "category" to Target.TransactionCategory,
-            "amount" to Target.TransactionAmount, "date" to Target.TransactionDate,
+            ("wallet" to Target.TransactionWallet).takeIf { wallet }, "amount" to Target.TransactionAmount, "date" to Target.TransactionDate,
             "dateRule" to Target.TransactionDateRule,
             ("repeat" to Target.TransactionRepeat).takeIf { repeats }, "type" to Target.TransactionType,
         ),
-        waitsForNext = setOf(Target.TransactionRepeat),
+        // Both are filled in already.
+        waitsForNext = setOf(Target.TransactionRepeat, Target.TransactionWallet),
         save = Target.TransactionSave,
         until = CoachMarkEvent.TransactionSaved,
         area = Target.TransactionSheet,
-    )
+    ).map { it.copy(skipsWhenAbsent = it.target == Target.TransactionWallet) }
 
     /** The `+` button adds a transaction only on the card's month face. */
     private fun monthFace(guide: Guide) = tap(
@@ -189,7 +190,7 @@ object CoachMarkGuides {
             return listOf(
                 monthFace(guide),
                 tap(guide, "add", Target.DashboardAdd, until = TargetVisible(Target.TransactionSheet)),
-            ) + transactionForm(guide) + info(guide, "note", Target.DashboardTransactions, optional = true)
+            ) + transactionForm(guide, wallet = true) + info(guide, "note", Target.DashboardTransactions, optional = true)
         }
         return listOf(
             monthFace(guide),
@@ -215,13 +216,16 @@ object CoachMarkGuides {
                     "brand" to Target.AddCardBrand, "closingDay" to Target.AddCardClosingDay,
                     "dueDay" to Target.AddCardDueDay, "limit" to Target.AddCardLimit,
                 ),
-                // It opens with an account already chosen.
+                // With one possible wallet it is filled in already.
                 waitsForNext = setOf(Target.AddCardAccount),
                 save = Target.AddCardSave,
                 until = CoachMarkEvent.CreditCardSaved,
                 area = Target.AddCardForm,
-                // Asked only with a wallet in the main currency.
-            ).map { it.copy(skipsWhenAbsent = it.target == Target.AddCardAccount) }
+            ).map { step ->
+                // With more it starts empty and has to be chosen: the step waits for that.
+                if (step.target != Target.AddCardAccount || !facts.choosesCardWallet) step
+                else step.copy(kind = CoachMarkStepKind.Action(Event(FieldFilled(Target.AddCardAccount))))
+            }
             steps += info(guide, "note", Target.CreditCardsList, optional = true)
                 .copy(claimsEvent = CoachMarkEvent.CreditCardSaved, neutralTextKey = key(guide, "noteNeutral"))
         }

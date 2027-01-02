@@ -551,7 +551,6 @@ sealed interface HomeWalletSheet {
     data object Choose : HomeWalletSheet
     /** The form of one of the person's own views: a new one, with [picked] ticked, or [view]. */
     data class ViewForm(val view: com.arthurrios.finova.domain.wallet.WalletView?, val picked: Set<String> = view?.accounts.orEmpty()) : HomeWalletSheet
-    class Add(val main: com.arthurrios.finova.ui.dashboard.WalletPageActions) : HomeWalletSheet
     class Adjust(val main: com.arthurrios.finova.ui.dashboard.WalletPageActions) : HomeWalletSheet
     data class AdjustWallet(val account: ViewAccount) : HomeWalletSheet
     data class Category(val month: YearMonth, val category: TransactionCategory) : HomeWalletSheet
@@ -571,7 +570,6 @@ fun HomeWalletSheets(
     view: String? = null,
     /** A view was saved: it opens. */
     onViewSaved: (String) -> Unit = {},
-    onAddToWallet: (String) -> Unit,
     /** The limits of one plan. */
     onOpenLimit: (String) -> Unit,
     /** A category in one account: [AllWallets.MAIN], or a plan's key. */
@@ -581,10 +579,6 @@ fun HomeWalletSheets(
     when (sheet) {
         HomeWalletSheet.Choose -> WalletsInViewSheet(viewModel, hidden, close, onSaveAs = { onShow(HomeWalletSheet.ViewForm(null, it)) })
         is HomeWalletSheet.ViewForm -> WalletViewSheet(viewModel, sheet.view, sheet.picked, hidden, close) { key -> close(); onViewSaved(key) }
-        is HomeWalletSheet.Add -> AccountPickerSheet(viewModel, stringResource(R.string.all_wallets_add_to), hidden, close, view) { account ->
-            close()
-            if (account.id == AllWallets.MAIN) sheet.main.onAddToMain() else onAddToWallet(account.id)
-        }
         is HomeWalletSheet.Adjust -> AccountPickerSheet(viewModel, stringResource(R.string.all_wallets_adjust), hidden, close, view) { account ->
             if (account.id == AllWallets.MAIN) { close(); sheet.main.onAdjustMain() } else onShow(HomeWalletSheet.AdjustWallet(account))
         }

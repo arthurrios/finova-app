@@ -110,6 +110,7 @@ fun StatementPaymentScreen(viewModel: StatementPaymentViewModel, onBack: () -> U
                 CardHeader(stringResource(R.string.pay_invoice_header))
                 CardBody {
                     InfoLine(stringResource(R.string.pay_invoice_card)) { Value(cardLabel) }
+                    com.arthurrios.finova.ui.wallets.rememberStatementWallet(state.statement)?.let { wallet -> InfoLine(stringResource(R.string.pay_wallet)) { Value(wallet) } }
                     InfoLine(stringResource(R.string.pay_invoice_due)) { Value(state.statement?.dueDate?.format(DateFormat).orEmpty()) }
                     InfoLine(stringResource(R.string.pay_invoice_balance)) {
                         Text(Money.annotated(state.remaining, state.currencyCode, FinovaType.TextXS, state.valuesHidden),

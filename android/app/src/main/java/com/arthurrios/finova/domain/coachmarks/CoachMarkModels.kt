@@ -75,7 +75,7 @@ enum class CoachMarkTarget {
     ProfileCreditCards, CreditCardsAdd, CreditCardsList, AddCardForm,
 
     TransactionTitle, TransactionCategory, TransactionAmount, TransactionDate, TransactionDateRule,
-    TransactionRepeat, TransactionType, TransactionSave,
+    TransactionRepeat, TransactionWallet, TransactionType, TransactionSave,
 
     AllocationCategory, AllocationAmount, AllocationRecurring, AllocationSave,
 
@@ -181,6 +181,8 @@ data class CoachMarkFacts(
     val hasIncomeThisMonth: Boolean = false,
     /** At least one wallet besides the main account, so there is an "All wallets" to show. */
     val hasOtherWallets: Boolean = false,
+    /** A wallet in the main currency besides the main account, so a new card asks for its wallet. */
+    val choosesCardWallet: Boolean = false,
     val group: CoachMarkGroupFact = CoachMarkGroupFact.None,
     /** The plan lets this login own a group. Anyone may join one. */
     val canCreateGroup: Boolean = false,

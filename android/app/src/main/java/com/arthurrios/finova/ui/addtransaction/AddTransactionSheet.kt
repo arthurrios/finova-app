@@ -102,6 +102,11 @@ import com.arthurrios.finova.domain.series.RepeatDay
 import com.arthurrios.finova.domain.series.RepeatPattern
 import com.arthurrios.finova.domain.series.TransactionDraft
 import com.arthurrios.finova.domain.time.BusinessDayAdjuster
+import com.arthurrios.finova.domain.series.RepeatRule
+import com.arthurrios.finova.domain.wallet.AllWallets
+import com.arthurrios.finova.domain.wallet.EntryWallet
+import com.arthurrios.finova.domain.wallet.EntryWalletOption
+import androidx.compose.runtime.saveable.Saver
 import com.arthurrios.finova.ui.components.CurrencyTextField
 import com.arthurrios.finova.ui.components.FinovaButton
 import com.arthurrios.finova.ui.components.FinovaTextField
@@ -136,6 +141,24 @@ data class AddTransactionRequest(
     val joining: Set<Long> = emptySet(),
     /** "Also create an allocation": saved after the new repeating or installment expense. */
     val allocation: AllocationRepeatRequest? = null,
+    /** A new entry's wallet: [AllWallets.MAIN], a wallet's uuid, or null in a form without the field. A card's purchase names the card's. */
+    val account: String? = null,
+)
+
+/** What the wallet field of a new transaction offers. */
+class EntryWalletField(
+    val options: List<EntryWalletOption>,
+    /** The wallet each card belongs to. */
+    val owners: Map<Long, String>,
+    /** What it is filled in with. */
+    val start: String,
+    /** Asked again when saving: is this wallet still there and open? */
+    val isOpen: suspend (String) -> Boolean,
+)
+
+private val RepeatSaver = Saver<RepeatPattern?, String>(
+    save = { pattern -> pattern?.let { RepeatRule("form", it, LocalDate.of(2000, 1, 1)).text } },
+    restore = { RepeatRule.parse(it)?.pattern },
 )
 
 // Display only, in the user's own order (en_US 12/20/2026, pt_BR 20/12/2026).
@@ -169,6 +192,12 @@ fun AddTransactionSheet(
     previewAllocation: suspend (AllocationRepeatRequest) -> AllocationRepeatPreview = { AllocationRepeatPreview() },
     /** "Transfer" beside Income and Expense, for someone in a family group: this form closes and the other one opens. */
     onTransfer: (() -> Unit)? = null,
+    /** "Wallet" on a new income or expense. Null: there is none to choose, or this is an edit. */
+    wallets: EntryWalletField? = null,
+    startType: TransactionType? = null,
+    /** The save is running, or why it didn't work. */
+    saving: Boolean = false,
+    error: String? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val focusManager = LocalFocusManager.current
@@ -191,7 +220,7 @@ fun AddTransactionSheet(
     var amount by rememberSaveable { mutableStateOf(editingForeign?.amount ?: editing?.draft?.amount ?: 0L) }
     var date by rememberSaveable { mutableStateOf(editing?.draft?.date) }
     var rule by rememberSaveable { mutableStateOf(editing?.draft?.rule ?: defaultRule) }
-    var type by rememberSaveable { mutableStateOf(editing?.draft?.type) }
+    var type by rememberSaveable { mutableStateOf(editing?.draft?.type ?: startType) }
     var showErrors by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTypeAlert by rememberSaveable { mutableStateOf(false) }
@@ -214,8 +243,27 @@ fun AddTransactionSheet(
     var feeText by rememberSaveable { mutableStateOf(editingForeign?.feeBps?.takeIf { it > 0 }?.let(FxFormat::fee) ?: "") }
     var showManualRate by rememberSaveable { mutableStateOf(false) }
     var defaultsVersion by remember { mutableStateOf(0) }
-    val isForeign = selectedCurrency != currencyCode
-    val fxAvailable = allowForeignAndCards && type == TransactionType.Income && mode != AddMode.Installments && FxCurrency.isAvailable(currencyCode)
+    // The wallet. A card's purchase goes to the card's; what only the main account has hides in another one and comes back with it.
+    var walletId by rememberSaveable { mutableStateOf(wallets?.start) }
+    var removedCard by rememberSaveable { mutableStateOf<Long?>(null) }
+    /** "Create Card" was tapped: the card made there is picked when the form is back. */
+    var awaitingCard by rememberSaveable { mutableStateOf(false) }
+    val account = wallets?.let { w -> cardId?.takeIf { payWithCard && isExpense }?.let(w.owners::get) ?: walletId }
+    val isMain = wallets == null || account == AllWallets.MAIN
+    fun currencyOf(id: String?) = if (id == AllWallets.MAIN) selectedCurrency else wallets?.options?.firstOrNull { it.id == id }?.currency ?: currencyCode
+    val formCurrency = if (wallets == null) selectedCurrency else currencyOf(account)
+    fun entryWallet() = EntryWallet(account, payWithCard, cardId, removedCard)
+    /** The amount keeps its number in the new wallet's currency. */
+    fun show(next: EntryWallet) {
+        if (wallets != null) amount = EntryWallet.sameNumber(amount, formCurrency, currencyOf(next.walletId))
+        walletId = next.walletId
+        payWithCard = next.paysWithCard
+        cardId = next.cardId
+        removedCard = next.removedCard
+    }
+    val isForeign = isMain && selectedCurrency != currencyCode
+    val fxPossible = allowForeignAndCards && type == TransactionType.Income && mode != AddMode.Installments && FxCurrency.isAvailable(currencyCode)
+    val fxAvailable = fxPossible && isMain
     /** A row's own difference and fee when editing it; otherwise the defaults saved for [code]. */
     fun selectCurrency(code: String) {
         selectedCurrency = code
@@ -227,8 +275,8 @@ fun AddTransactionSheet(
         diffCentsValue = diffCents(micros, currencyCode)
         feeText = if (fee > 0) FxFormat.fee(fee) else ""
     }
-    LaunchedEffect(fxAvailable) {
-        if (!fxAvailable && selectedCurrency != currencyCode) selectCurrency(currencyCode)
+    LaunchedEffect(fxPossible) {
+        if (!fxPossible && selectedCurrency != currencyCode) selectCurrency(currencyCode)
     }
     LaunchedEffect(selectedCurrency) {
         if (selectedCurrency != currencyCode) fx.latest(selectedCurrency)
@@ -238,11 +286,17 @@ fun AddTransactionSheet(
     // Split across wallets (2.0): an income's parts, in the income's currency. Port of the iOS split row.
     val walletService = remember { context.appContainer.wallets }
     var hasWallets by remember { mutableStateOf(false) }
-    // A wallet's card says whose it is: the purchase goes there.
-    var cardOwners by remember { mutableStateOf(emptyMap<Long, String>()) }
-    LaunchedEffect(Unit) {
-        hasWallets = walletService.wallets().isNotEmpty()
-        if (hasWallets) cardOwners = walletService.cardOwners()
+    LaunchedEffect(Unit) { hasWallets = walletService.wallets().isNotEmpty() }
+    val cardWallets = com.arthurrios.finova.ui.wallets.rememberCardWallets()
+    // Deleted or archived on another device meanwhile: it has to be chosen again, never Main without a word.
+    LaunchedEffect(wallets?.options) {
+        if (wallets != null && card == null && walletId != null && wallets.options.none { it.id == walletId }) show(EntryWallet(null))
+    }
+    LaunchedEffect(cards, wallets?.owners) {
+        val made = cards.firstOrNull()?.takeIf { awaitingCard } ?: return@LaunchedEffect
+        if (wallets != null && made.id !in wallets.owners) return@LaunchedEffect // Its wallet is still being read.
+        awaitingCard = false
+        show(entryWallet().pickCard(made.id, wallets?.owners.orEmpty()))
     }
     var splitParts by remember { mutableStateOf(editing?.split ?: emptyList()) }
     var splitTouched by remember { mutableStateOf(!editing?.split.isNullOrEmpty()) }
@@ -250,7 +304,7 @@ fun AddTransactionSheet(
     var showSplit by remember { mutableStateOf(false) }
 
     // The repeat. Nothing picked: every month on the date's day (add), or as it is (edit).
-    var pickedRepeat by remember { mutableStateOf<RepeatPattern?>(null) }
+    var pickedRepeat by rememberSaveable(stateSaver = RepeatSaver) { mutableStateOf<RepeatPattern?>(null) }
     var editedRepeat by remember { mutableStateOf(editing?.repeat) }
     var joining by remember { mutableStateOf(emptySet<Long>()) }
     var showRepeat by remember { mutableStateOf(false) }
@@ -258,7 +312,9 @@ fun AddTransactionSheet(
     val repeatDate = date ?: LocalDate.now()
     val shownRepeat = pickedRepeat ?: editedRepeat ?: RepeatPattern(days = listOf(RepeatDay.day(repeatDate.dayOfMonth)))
     // A repeat in a wallet of another currency is a plain monthly one.
-    val repeatAvailable = mode == AddMode.Recurring && allowForeignAndCards
+    val repeatPossible = mode == AddMode.Recurring && allowForeignAndCards
+    // A card's purchase repeats in every way, whosever card it is.
+    val repeatAvailable = repeatPossible && (isMain || card != null)
     /** The date field moved: that day of the repeat follows it. */
     fun moveRepeatDay(old: Int, new: Int) {
         pickedRepeat = pickedRepeat?.movingDay(old, new)
@@ -266,7 +322,7 @@ fun AddTransactionSheet(
     }
     // A new income splits in every mode (Arthur 2026-12-18): a repeating one copies the parts to
     // every month, installments to every installment. An edit still splits all but installments.
-    val splitAvailable = allowForeignAndCards && hasWallets && type == TransactionType.Income &&
+    val splitAvailable = allowForeignAndCards && hasWallets && isMain && type == TransactionType.Income &&
         (editing == null || editing.mode != AddMode.Installments)
     val splitIncome = com.arthurrios.finova.domain.wallet.SplitIncome(
         currency = selectedCurrency,
@@ -290,14 +346,33 @@ fun AddTransactionSheet(
             AddMode.Installments -> if (installmentCount < 2) null else AllocationDrafts.installments(it, amount, installmentCount, repeatDate, LocalDate.now())
         }
     }
-    val allocationAvailable = allocation != null && canAllocate?.invoke(allocation.category, allocation.month) == true
-    LaunchedEffect(allocationAvailable) { if (!allocationAvailable) alsoAllocate = false }
+    val allocationPossible = allocation != null && canAllocate?.invoke(allocation.category, allocation.month) == true
+    val allocationAvailable = allocationPossible && isMain
+    LaunchedEffect(allocationPossible) { if (!allocationPossible) alsoAllocate = false }
     val titleError = showErrors && title.isBlank()
     val categoryError = showErrors && category == null
     val amountError = showErrors && amount <= 0
     val dateError = showErrors && date == null
     val installmentsError = showErrors && mode == AddMode.Installments && installmentCount < 2
+    val walletError = showErrors && wallets != null && account == null
+    // Nothing is paid with "a card" that was never picked. An edit may hold a card deleted since.
+    val cardMissing = isExpense && payWithCard && if (editing == null) card == null else cardId == null
     val coachMarks = LocalCoachMarks.current
+
+    var checking by remember { mutableStateOf(false) }
+    fun submit(request: AddTransactionRequest) {
+        if (wallets == null) return onSave(request)
+        if (saving || checking) return
+        checking = true
+        scope.launch {
+            val open = request.draft.creditCardId != null || request.account?.let { wallets.isOpen(it) } == true
+            checking = false
+            if (open) onSave(request) else {
+                confirmingAllocation = null
+                show(EntryWallet(null))
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -383,12 +458,31 @@ fun AddTransactionSheet(
                 }
             }
 
+            if (wallets != null) EntryWalletPicker(
+                options = wallets.options,
+                selected = account,
+                mainCurrency = currencyCode,
+                isError = walletError,
+                note = when {
+                    card != null -> stringResource(R.string.entry_wallet_card_owns, walletName(wallets.options, account))
+                    removedCard != null -> stringResource(
+                        R.string.entry_wallet_card_removed, cards.firstOrNull { it.id == removedCard }?.name.orEmpty(),
+                        walletName(wallets.options, wallets.owners[removedCard]),
+                    )
+                    else -> null
+                },
+                repeatNote = repeatPossible && !repeatAvailable && account != null && !shownRepeat.isPlainMonthly(repeatDate),
+                onOpen = { closeKeyboard() },
+                onSelect = { show(entryWallet().pickWallet(it, wallets.owners, isExpense)) },
+                modifier = Modifier.coachMarkTarget(CoachMarkTarget.TransactionWallet),
+            )
+
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.S5)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
                     CurrencyTextField(
                         cents = amount,
                         onCentsChange = { amount = it },
-                        currencyCode = selectedCurrency,
+                        currencyCode = formCurrency,
                         trailing = if (fxAvailable) {
                             { CurrencyPickerButton(selectedCurrency, currencyCode) { selectCurrency(it) } }
                         } else null,
@@ -512,23 +606,32 @@ fun AddTransactionSheet(
                 onTransfer = onTransfer?.takeIf { editing == null && com.arthurrios.finova.ui.family.rememberCanMoveMoney() },
             )
 
-            AnimatedVisibility(visible = isExpense && allowForeignAndCards) {
+            // A card's amounts are in the main currency: a wallet in another one has none.
+            AnimatedVisibility(visible = isExpense && allowForeignAndCards && (wallets == null || formCurrency == currencyCode)) {
                 PaymentMethodSection(
                     payWithCard = payWithCard,
-                    cards = cards,
+                    cards = if (wallets == null) cards else EntryWallet.sorted(cards, wallets.owners, account),
                     selected = card,
                     purchaseDate = date ?: LocalDate.now(),
                     defaultRule = defaultRule,
                     onPayWithCard = { withCard ->
+                        if (wallets != null) {
+                            show(entryWallet().payWithCard(withCard, cards, wallets.owners))
+                            return@PaymentMethodSection
+                        }
                         payWithCard = withCard
                         // Like iOS: the default card, else the first one.
                         if (withCard && cards.none { it.id == cardId }) {
                             cardId = (cards.firstOrNull { it.isDefault } ?: cards.firstOrNull())?.id
                         }
                     },
-                    onSelectCard = { cardId = it.id },
-                    onCreateCard = onCreateCard,
-                    owners = cardOwners,
+                    onSelectCard = { if (wallets != null) show(entryWallet().pickCard(it.id, wallets.owners)) else cardId = it.id },
+                    onCreateCard = {
+                        awaitingCard = true
+                        onCreateCard()
+                    },
+                    owners = cardWallets,
+                    isMissing = showErrors && cardMissing,
                 )
             }
 
@@ -540,13 +643,15 @@ fun AddTransactionSheet(
             HorizontalDivider(color = FinovaColors.Gray300)
             Spacer(Modifier.height(Spacing.S3))
 
+            if (error != null) Text(error, style = FinovaType.TextXS, color = FinovaColors.MainRed)
             FinovaButton(
                 text = stringResource(if (editing != null) R.string.edit_transaction_save else R.string.add_transaction_save),
+                loading = saving,
                 onClick = {
                     focusManager.clearFocus()
                     showErrors = true
                     val valid = title.isNotBlank() && category != null && amount > 0 && date != null &&
-                        (mode != AddMode.Installments || installmentCount >= 2)
+                        (mode != AddMode.Installments || installmentCount >= 2) && !(wallets != null && account == null) && !cardMissing
                     if (!valid) return@FinovaButton
                     // Parts larger than the income: the row shows the rest in red and nothing is saved.
                     if (splitInvalid) return@FinovaButton
@@ -560,7 +665,7 @@ fun AddTransactionSheet(
                     }
                     // Foreign-currency income: convert now, so the draft's amount is in the app
                     // currency everywhere after this.
-                    val fxTouched = (isForeign || editingForeign != null) && mode != AddMode.Installments
+                    val fxTouched = isMain && (isForeign || editingForeign != null) && mode != AddMode.Installments
                     val result = if (fxTouched) {
                         // A fee that is not a percent from 0 to 99,99 must never be saved as 0.
                         val fee = FxMath.feeBps(feeText) ?: return@FinovaButton
@@ -602,12 +707,13 @@ fun AddTransactionSheet(
                             repeat = pickedRepeat.takeIf { repeatAvailable },
                             joining = joining.takeIf { repeatAvailable && pickedRepeat != null }.orEmpty(),
                             allocation = allocation.takeIf { alsoAllocate && allocationAvailable },
+                            account = account,
                         )
-                    if (request.allocation == null) onSave(request)
+                    if (request.allocation == null) submit(request)
                     // The new allocation takes the place of later ones: the user sees which before anything is saved.
                     else if (confirmingAllocation == null) scope.launch {
                         val preview = previewAllocation(request.allocation)
-                        if (preview.isEmpty) onSave(request) else confirmingAllocation = request to preview
+                        if (preview.isEmpty) submit(request) else confirmingAllocation = request to preview
                     }
                 },
                 modifier = Modifier.coachMarkTarget(CoachMarkTarget.TransactionSave),
@@ -654,8 +760,8 @@ fun AddTransactionSheet(
     confirmingAllocation?.let { (request, preview) ->
         AllocationOverrideDialog(
             preview,
-            onReplace = { onSave(request) },
-            onKeep = { onSave(request.copy(allocation = request.allocation?.copy(overwrite = false))) },
+            onReplace = { submit(request) },
+            onKeep = { submit(request.copy(allocation = request.allocation?.copy(overwrite = false))) },
             onDismiss = { confirmingAllocation = null },
         )
     }
@@ -816,6 +922,8 @@ internal fun PaymentMethodSection(
     onCreateCard: () -> Unit,
     /** The wallet each card belongs to, for cards that are not the main account's. */
     owners: Map<Long, String> = emptyMap(),
+    /** Saved without a card picked. */
+    isMissing: Boolean = false,
 ) {
     fun label(card: CreditCard) = "${card.name} ****${card.lastFourDigits}" + owners[card.id]?.let { " · $it" }.orEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.S3), modifier = Modifier.padding(top = Spacing.S2)) {
@@ -838,6 +946,7 @@ internal fun PaymentMethodSection(
         }
         AnimatedVisibility(visible = payWithCard) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.S2)) {
+                if (isMissing) Text(stringResource(R.string.entry_wallet_choose_card), style = FinovaType.TextXS, color = FinovaColors.MainRed)
                 if (cards.isEmpty()) {
                     FinovaTextField(
                         value = stringResource(R.string.payment_method_no_cards),
@@ -858,6 +967,7 @@ internal fun PaymentMethodSection(
                             onValueChange = {},
                             placeholder = stringResource(R.string.payment_method_select_card),
                             leadingIcon = R.drawable.ic_lucide_icon_credit_card,
+                            isError = isMissing,
                             onClick = { expanded = true },
                             modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                         )
@@ -890,6 +1000,64 @@ internal fun PaymentMethodSection(
                 }
             }
         }
+    }
+}
+
+/** The name of an account in the field; the main account's own, or "Main". */
+@Composable
+private fun walletName(options: List<EntryWalletOption>, id: String?): String =
+    options.firstOrNull { it.id == id }?.name ?: if (id == AllWallets.MAIN) com.arthurrios.finova.ui.wallets.mainAccountName() else ""
+
+/** "Wallet": where a new income or expense goes. One in another currency says so: "Wise · USD". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EntryWalletPicker(
+    options: List<EntryWalletOption>,
+    selected: String?,
+    mainCurrency: String,
+    isError: Boolean,
+    note: String?,
+    /** The repeat picked for the main account does not go along. */
+    repeatNote: Boolean,
+    onOpen: () -> Unit,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    @Composable
+    fun label(id: String): String {
+        val code = options.firstOrNull { it.id == id }?.currency
+        return walletName(options, id) + if (code == null || code == mainCurrency) "" else " · $code"
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.S1)) {
+        Text(stringResource(R.string.entry_wallet), style = FinovaType.TextSM, color = FinovaColors.Gray600)
+        var expanded by remember { mutableStateOf(false) }
+        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+            FinovaTextField(
+                value = selected?.let { label(it) }.orEmpty(),
+                onValueChange = {},
+                placeholder = stringResource(R.string.entry_wallet_choose),
+                isError = isError,
+                onClick = {
+                    onOpen()
+                    expanded = true
+                },
+                modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+            )
+            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = FinovaColors.SheetSurface) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(label(option.id), style = FinovaType.Input) },
+                        onClick = {
+                            expanded = false
+                            onSelect(option.id)
+                        },
+                    )
+                }
+            }
+        }
+        if (isError) Text(stringResource(R.string.entry_wallet_choose), style = FinovaType.TextXS, color = FinovaColors.MainRed)
+        if (note != null) Text(note, style = FinovaType.TextXS, color = FinovaColors.Gray500)
+        if (repeatNote) Text(stringResource(R.string.entry_wallet_repeats_monthly), style = FinovaType.TextXS, color = FinovaColors.Gray500)
     }
 }
 

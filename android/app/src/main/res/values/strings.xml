@@ -1392,8 +1392,6 @@
     <string name="wallet_entry_expense_note">Paid from the wallet. It counts in the %s budget, not in your main budget.</string>
     <string name="wallet_entry_from_main">From Main</string>
     <string name="wallet_entry_income_note">Stays in the wallet. It counts as income in the %s budget on the day it arrives.</string>
-    <string name="wallet_entry_new_expense">New expense · %s</string>
-    <string name="wallet_entry_new_income">New income · %s</string>
     <string name="wallet_entry_received_detail">%1$s received · rate %2$s</string>
     <string name="wallet_entry_received_in_wallet">received in the wallet</string>
     <string name="wallet_entry_sent_detail">%1$s sent · rate %2$s</string>
@@ -1892,8 +1890,7 @@
     <string name="old_copies_delete">Delete copies</string>
     <string name="old_copies_error">The copies could not be deleted. Please try again.</string>
     <!-- All wallets -->
-    <string name="add_card_account">Account</string>
-    <string name="add_card_account_hint">Purchases on this card count in this account.</string>
+    <string name="add_card_account_hint">Purchases on this card count in this wallet.</string>
     <string name="add_card_account_from">From the statement due %1$s. Earlier ones stay in %2$s.</string>
     <string name="add_card_account_next">From the next statement. Earlier ones stay where they are.</string>
     <string name="wallet_form_delete_cards">Its cards move to %1$s from the next open statement. Older purchases on them leave the totals.</string>
@@ -1929,7 +1926,6 @@
     <string name="all_wallets_choose">Wallets in this view</string>
     <string name="all_wallets_choose_hint">Only for you. Budgets and wallets stay as they are.</string>
     <string name="all_wallets_done">Done</string>
-    <string name="all_wallets_add_to">Add to which account?</string>
     <string name="all_wallets_adjust">Adjust which balance?</string>
     <string name="split_new_title">New allocation · All wallets</string>
     <string name="split_limit_title">%1$s budget · All wallets</string>
@@ -1985,7 +1981,7 @@
     <string name="coach_marks_all_wallets_card">This is All wallets: every wallet that counts, added up in your main currency.</string>
     <string name="coach_marks_all_wallets_transactions">The transactions of these wallets are together here. Each one shows its wallet.</string>
     <string name="coach_marks_all_wallets_budget">The gear sets one total for all these wallets. If you want, split it between them with the sliders.</string>
-    <string name="coach_marks_all_wallets_add">In this view, + asks which wallet first. Then the form opens.</string>
+    <string name="coach_marks_all_wallets_add">In this view, + opens the form with the wallet you used last. You can change it there.</string>
     <string name="coach_marks_all_wallets_count">You choose which wallets count. Later, tap here and open Wallets in this view.</string>
     <string name="coach_marks_all_wallets_views">You can also make your own views with just some wallets. Later, tap here and choose New view.</string>
     <string name="coach_marks_all_wallets_open">All wallets appears once you have a second wallet. Tap here to continue.</string>
@@ -1993,10 +1989,21 @@
     <string name="coach_marks_wallets_rename">Is your main account at a bank? Give it that bank\'s name here.</string>
     <string name="coach_marks_wallets_income">This is what came in this month, wallet by wallet.</string>
     <string name="coach_marks_wallets_linked">People who chose to share their own money with you are here. It never counts in your total.</string>
-    <string name="coach_marks_credit_card_account">Choose the account this card belongs to. Its purchases count there.</string>
+    <string name="coach_marks_credit_card_account">Choose the wallet this card belongs to. Its purchases count there.</string>
     <string name="coach_marks_dashboard_tour_hide">Tap the eye to hide your amounts when someone is near.</string>
     <string name="coach_marks_dashboard_tour_search">Find a transaction in any month, or filter the list.</string>
     <string name="coach_marks_dashboard_tour_switcher">Switch wallets here, or see all of them together.</string>
     <string name="coach_marks_allocations_existing_tags">Tags group your categories, like Home or Kids. Create and edit them here.</string>
     <string name="coach_marks_family_group_member_money">The + form also has Transfer. Use it to send money or ask for it.</string>
+    <string name="entry_wallet">Wallet</string>
+    <string name="entry_wallet_choose">Choose the wallet</string>
+    <string name="entry_wallet_choose_card">Choose a card</string>
+    <string name="entry_wallet_card_owns">This card belongs to %s.</string>
+    <string name="entry_wallet_card_removed">%1$s belongs to %2$s, so this is now cash or debit.</string>
+    <string name="entry_wallet_repeats_monthly">In this wallet it repeats every month.</string>
+    <string name="add_card_account_only">It\'s your only wallet.</string>
+    <string name="add_card_account_only_in">Cards are in %1$s, and this is your only wallet in %2$s.</string>
+    <string name="add_card_wallets_failed">Your wallets could not be read, so the card can\'t be saved yet. Try again.</string>
+    <string name="pay_wallet">Leaves the wallet</string>
+    <string name="coach_marks_first_transaction_wallet">Is this the right wallet? Change it here if not.</string>
 </resources>

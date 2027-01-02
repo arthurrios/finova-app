@@ -294,6 +294,7 @@ class AppContainer(private val context: Context) {
                     canCreateGroup = entitlements.canOwnGroup,
                     canAddInGroup = groups.canAddInGroup(),
                     hasOtherWallets = wallets.hasWallets(),
+                    choosesCardWallet = wallets.cardWallets().isNotEmpty(),
                 )
             },
             currentUid = ::currentUid,

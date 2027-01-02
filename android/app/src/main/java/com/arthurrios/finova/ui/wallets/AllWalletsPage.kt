@@ -390,7 +390,7 @@ internal fun WalletViewForm(
     )
 }
 
-/** One question with the accounts as answers: "Add to which account?". [view]: only the accounts of one of the person's own views. */
+/** One question with the accounts as answers: "Adjust which account?". [view]: only the accounts of one of the person's own views. */
 @Composable
 fun AccountPickerSheet(viewModel: WalletsViewModel, title: String, hidden: Boolean, onDismiss: () -> Unit, view: String? = null, onPick: (ViewAccount) -> Unit) {
     val accounts by produceState<List<ViewAccount>>(emptyList()) { value = viewModel.viewAccounts(view).filter { view == null || it.isShown } }

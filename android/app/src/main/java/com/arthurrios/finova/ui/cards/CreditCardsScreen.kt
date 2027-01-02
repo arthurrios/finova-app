@@ -78,6 +78,7 @@ fun CreditCardsScreen(
     )
 
     val seesPart = onPurchases != null
+    val wallets = com.arthurrios.finova.ui.wallets.rememberCardWallets()
 
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(
@@ -127,6 +128,7 @@ fun CreditCardsScreen(
                             card = card,
                             currencyCode = viewModel.currencyCode,
                             valuesHidden = hidden,
+                            wallet = wallets[card.id],
                             onClick = { if (onPurchases != null) onPurchases(card.id) else ensureCard(card.id, delete = false) { onEdit(card.id) } },
                             onLongClick = { if (seesPart) onPart() else ensureCard(card.id, delete = true) { pendingDelete = card } },
                         )
@@ -175,6 +177,8 @@ fun CreditCardCell(
     valuesHidden: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    /** The wallet its purchases count in, with more than one to tell apart. */
+    wallet: String? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(CornerRadius.ExtraLarge)
@@ -194,6 +198,9 @@ fun CreditCardCell(
     ) {
         CardPreview(card)
         Spacer(Modifier.height(Spacing.S3))
+        if (wallet != null) Text(
+            wallet, style = FinovaType.TextSMBold, color = FinovaColors.Gray700, modifier = Modifier.padding(horizontal = Spacing.S1),
+        )
         Text(
             text = cardInfo(card, currencyCode, valuesHidden),
             style = FinovaType.TextXS,
