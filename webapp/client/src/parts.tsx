@@ -1,5 +1,5 @@
 // The parts the screens share: month card, budget ring, rows, windows.
-import { canHaveCards, firstOpen, ownerOf } from './accounts';
+import { canHaveCards, cardWallet, firstOpen, ownerOf } from './accounts';
 import { useRef, useState } from 'react';
 import { addMonths, budgetMonth, dailyBalance, dateLabel, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Missing, type Card, type Month, type Tx } from './model';
 import { CATEGORIES, INCOME_CATEGORIES, TINTS } from './sample';
@@ -255,7 +255,8 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
       <CategorySelect value={cat} onChange={setCat} income={income} />
       {!edit && s.data.wallets.length > 1 && <Select label="Wallet" value={wallet} onChange={(w) => { setWallet(w); setCard(''); }} options={s.data.wallets.map((w) => [w.id, `${w.name} (${w.currency})`])} />}
       {!income && !fixed && !(away && edit && !edit.card) && cards.length > 0 && <><div className="fld"><span>Payment Method</span><div className="row" style={{ alignItems: 'stretch' }}><Option title="Cash / Debit" sub="Affects balance immediately" on={!card} onClick={() => setCard('')} /><Option title="Credit Card" sub="Goes to card statement" on={!!card} onClick={() => setCard((cards.find((c) => c.main) ?? cards[0]).id)} /></div></div>
-        {card && <div><Select label="Card" value={card} onChange={setCard} options={cards.map((c) => [c.id, `${c.name} ****${c.last4}${mine(c).main ? '' : ` · ${mine(c).name}`}`])} />{chosen && dates && <p className="xs mut" style={{ marginTop: 6 }}>Goes to the statement due {dateLabel(dates.due)}{chosen.accounts ? `, in ${mine(chosen, monthOf(dates.closing)).name}` : ''}</p>}</div>}</>}
+        {card && <div><Select label="Card" value={card} onChange={setCard} options={cards.map((c) => [c.id, `${c.name} ****${c.last4} · ${mine(c).name}`])} />{chosen && dates && <p className="xs mut" style={{ marginTop: 6 }}>Goes to the statement due {dateLabel(dates.due)}, in {mine(chosen, monthOf(dates.closing)).name}</p>}</div>}</>}
+      {!income && !edit && !cards.length && s.data.cards.some((c) => !c.gone) && <p className="xs mut">No card belongs to this wallet, so this is paid in cash or debit. You can choose each card’s wallet in Cards.</p>}
       {!edit && <div className="fld"><span>Transaction mode</span><Seg label="Transaction mode" value={mode} onChange={setMode} options={income ? [['once', 'Normal'], ['monthly', 'Every month']] : [['once', 'Normal'], ['monthly', 'Every month'], ['installments', 'Installments']]} /></div>}
       {!edit && mode === 'installments' && <Select label="Number of Installments" value={parts} onChange={setParts} options={Array.from({ length: 23 }, (_, k) => [String(k + 2), `${k + 2} × ${cash((cents ?? 0) / (k + 2), cur)}`])} />}
     </Modal>
@@ -364,18 +365,19 @@ export function CardWindow() {
   const [due, setDue] = useState('13');
   const [color, setColor] = useState('purple');
   const [main, setMain] = useState(false);
-  const [account, setAccount] = useState(s.main.id), accounts = canHaveCards(s.data);
+  // Asked, never guessed: a card in the wrong wallet sends every purchase there.
+  const accounts = canHaveCards(s.data), one = accounts.length === 1, [account, setAccount] = useState(one ? s.main.id : '');
   const [tried, setTried] = useState(false);
-  const bad = { name: name.trim() ? '' : 'Write a name', last4: /^\d{4}$/.test(last4) ? '' : 'Write the 4 digits' };
-  const save = () => { setTried(true); if (bad.name || bad.last4) return; s.addCard({ id: crypto.randomUUID(), name: name.trim(), last4, brand, color, closes: Number(closes), due: Number(due), limit: parseMoney(limit) ?? 0, main, ...(account === s.main.id ? {} : { accounts: `000000=${account}` }) }); s.close(); };
+  const bad = { name: name.trim() ? '' : 'Write a name', last4: /^\d{4}$/.test(last4) ? '' : 'Write the 4 digits', account: account ? '' : 'Choose the wallet of this card' };
+  const save = () => { setTried(true); if (bad.name || bad.last4 || bad.account) return; s.addCard({ id: crypto.randomUUID(), name: name.trim(), last4, brand, color, closes: Number(closes), due: Number(due), limit: parseMoney(limit) ?? 0, main, ...(account === s.main.id ? {} : { accounts: `000000=${account}` }) }); s.close(); };
   const days: [string, string][] = Array.from({ length: 31 }, (_, k) => [String(k + 1), String(k + 1)]);
   return (
     <Modal title="Add Credit Card" onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
       <CardFace name={name || 'Main card'} last4={last4 || '0000'} brand={brand} color={color} main={main} />
       <div className="row" style={{ alignItems: 'flex-start' }}><Field label="Card Name" error={tried ? bad.name : ''}>{(p) => <input {...p} maxLength={30} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field><Field label="Last 4 Digits" error={tried ? bad.last4 : ''}>{(p) => <input {...p} inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} autoComplete="off" />}</Field></div>
+      <div><Select label="Wallet" value={account} onChange={setAccount} error={tried ? bad.account : ''} options={[...(one ? [] : [['', 'Choose a wallet'] as [string, string]]), ...accounts.map((w) => [w.id, w.name] as [string, string])]} /><p className="xs mut" style={{ marginTop: 6 }}>{one ? `This is your only wallet in ${s.main.currency}. With one wallet for each bank, you can choose which one each card belongs to.` : 'Its purchases and its statements go to this wallet.'}</p></div>
       <div className="row"><Select label="Card Brand" value={brand} onChange={setBrand} options={['Visa', 'Mastercard', 'Amex', 'Elo', 'Other'].map((b) => [b, b])} /><Field label="Credit Limit (optional)" lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} autoComplete="off" />}</Field></div>
       <div className="row"><Select label="Closing Day" value={closes} onChange={setCloses} options={days} /><Select label="Due Day" value={due} onChange={setDue} options={days} /></div>
-      {accounts.length > 1 && <div><Select label="Account" value={account} onChange={setAccount} options={accounts.map((w) => [w.id, w.name])} /><p className="xs mut" style={{ marginTop: 6 }}>Its purchases and its statement go to this wallet.</p></div>}
       <div className="fld"><span>Card Color</span><div className="row g8">{Object.keys(COLORS).map((c) => <button key={c} type="button" aria-label={c} aria-pressed={c === color} onClick={() => setColor(c)} style={{ width: 32, height: 32, borderRadius: '50%', background: `linear-gradient(135deg,${COLORS[c]})`, boxShadow: c === color ? '0 0 0 2px var(--sheet),0 0 0 4px var(--g700)' : undefined }} />)}</div></div>
       <div className="row"><div className="sp"><b>Default Card</b><p className="xs mut">Pre-select this card when adding transactions</p></div><Switch label="Default Card" on={main} onChange={setMain} /></div>
     </Modal>
@@ -387,8 +389,8 @@ export function AccountWindow({ card }: { card: string }) {
   const s = useStore(), c = s.data.cards.find((x) => x.id === card)!, now = s.data.wallets.find((w) => w.id === ownerOf(s.data, c.accounts)) ?? s.main;
   const [to, setTo] = useState(now.id);
   return (
-    <Modal title="Account" sub={`${c.name} ****${c.last4}`} onClose={s.close} onSubmit={() => { if (to !== now.id) s.moveCard(c.id, to); s.close(); }} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
-      <Select label="Account" value={to} onChange={setTo} options={canHaveCards(s.data).map((w) => [w.id, w.name])} />
+    <Modal title="Wallet of this card" sub={`${c.name} ****${c.last4}`} onClose={s.close} onSubmit={() => { if (to !== now.id) s.moveCard(c.id, to); s.close(); }} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
+      <Select label="Wallet" value={to} onChange={setTo} options={canHaveCards(s.data).map((w) => [w.id, w.name])} />
       <p className="mut">{to === now.id ? 'Its purchases and its statements go to this wallet.' : `From the statement due ${dateLabel(firstOpen(s.data, c, s.today).due)}. Earlier ones stay ${c.accounts ? 'where they are' : `in ${now.name}`}.`}</p>
     </Modal>
   );
@@ -402,7 +404,7 @@ export function PayWindow({ id }: { id: string }) {
   const save = () => { if (!date) return; s.pay(id, date, st.charged); s.close(); };
   return (
     <Modal title="Pay statement" sub={s.real ? 'The amount leaves your balance on the due date.' : 'The amount leaves your balance on the date you choose.'} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={!date}>Save</Button></>}>
-      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Card', `${st.card.name} ****${st.card.last4}`], ['Due date', dateLabel(st.due)], ['Total', <Money c={st.charged} />]]} /></div>
+      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Card', `${st.card.name} ****${st.card.last4}`], ['Wallet', cardWallet(s.data, st.card, monthOf(st.closing))], ['Due date', dateLabel(st.due)], ['Total', <Money c={st.charged} />]]} /></div>
       <div className="row" style={{ alignItems: 'stretch' }}><Option title="Pay today" sub="Recorded with today’s date" on={date === s.today} onClick={() => setDate(s.today)} />{st.due > s.today && <Option title="Schedule" sub="Recorded on a future date" on={date > s.today} onClick={() => setDate(st.due)} />}</div>
       <Field label="Payment date">{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
       <p className="xs mut">This only records the payment in Nituva. No money is moved.</p>

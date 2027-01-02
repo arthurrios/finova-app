@@ -81,6 +81,15 @@ export const Button = ({ children, icon, look = '', onClick, submit, disabled }:
 export const Panel = ({ title, n, end, children, style }: { title: string; n?: number; end?: ReactNode; children: ReactNode; style?: CSSProperties }) => (
   <section className="card" style={style}><div className="ch"><h2 className="cap">{title}</h2>{n != null && <span className="count">{n}</span>}<span className="sp" />{end}</div>{children}</section>
 );
+/** Rows a list adds with one press. More at once makes a long list slow to open. */
+const ADDS = 100;
+/** A long list starts with its first rows, and the last line brings the rest. Give it a `key` that changes with what it lists. */
+export function Rows<T>({ list, first, of = '', children }: { list: T[]; first: number; /** What the rows are, when the title does not say it. */ of?: string; children: (x: T) => ReactNode }) {
+  const [most, setMost] = useState(first), left = list.length - most, name = of && ` ${of}`;
+  return <>{list.slice(0, most).map(children)}
+    {left > 0 ? <button type="button" className="li more" onClick={() => setMost(left > ADDS ? most + ADDS : list.length)}>{left > ADDS ? `Show ${ADDS} more of ${list.length.toLocaleString('en-US')}${name}` : `Show all ${list.length.toLocaleString('en-US')}${name}`}<Icon n="chevron-down" s={16} /></button>
+      : most > first && list.length > first && <button type="button" className="li more" onClick={() => setMost(first)}>Show fewer<Icon n="chevron-down" s={16} /></button>}</>;
+}
 export const Bar = ({ part, edge }: { part: number; edge?: boolean }) => <div className={`bar ${edge ? 'e' : ''}`}><i className={part > 1 ? 'rd' : part >= 0.75 ? 'am' : ''} style={{ width: `${Math.min(Math.max(part, 0), 1) * 100}%` }} /></div>;
 export function Seg<T extends string>({ label, options, value, onChange }: { label: string; options: [T, string][]; value: T; onChange: (v: T) => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -110,8 +119,8 @@ export function Field({ label, error, children, lead }: { label: string; error?:
     </div>
   );
 }
-export const Select = ({ label, value, onChange, options, lead }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][]; lead?: ReactNode }) => (
-  <Field label={label} lead={lead}>{(p) => <><select {...p} value={value} onChange={(e) => onChange(e.target.value)}>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select><Icon n="chevron-down" s={18} /></>}</Field>
+export const Select = ({ label, value, onChange, options, lead, error }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][]; lead?: ReactNode; error?: string }) => (
+  <Field label={label} lead={lead} error={error}>{(p) => <><select {...p} value={value} onChange={(e) => onChange(e.target.value)}>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select><Icon n="chevron-down" s={18} /></>}</Field>
 );
 
 /** Focus moves in when a layer opens and goes back to where it was; Esc closes it. */

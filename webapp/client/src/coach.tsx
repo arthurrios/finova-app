@@ -81,8 +81,8 @@ export const GUIDES: Guide[] = [
   { id: 'creditCard', title: 'Credit cards and statements', sub: 'Add a card and follow its statements.', saved: (s) => s.data.cards.length, steps: (s) => [
     ...opens('Add your card with +. Tap + to continue.', 'Credit card', 'card'),
     ...inLayer('card', [
-      { id: 'name', text: 'Name the card, for example: Main card.', at: field(/name/i) }, { id: 'lastFour', text: 'Type its last 4 digits, to tell your cards apart.', at: field(/digits/i) }, { id: 'brand', text: 'Check the card brand.', at: field(/brand/i) },
-      { id: 'closingDay', text: 'Pick the day your statement closes.', at: field(/closing/i) }, { id: 'dueDay', text: 'Pick the day your statement is due.', at: field(/due/i) }, ...(canHaveCards(s.data).length > 1 ? [{ id: 'account', text: 'Choose the account this card belongs to. Its purchases count there.', at: field(/^account/i) }] : []), { id: 'limit', text: 'Type your credit limit. This one is optional.', at: field(/limit/i) }, sure(),
+      { id: 'name', text: 'Name the card, for example: Main card.', at: field(/name/i) }, { id: 'lastFour', text: 'Type its last 4 digits, to tell your cards apart.', at: field(/digits/i) }, ...(canHaveCards(s.data).length > 1 ? [{ id: 'account', text: 'Choose the wallet this card belongs to. Its purchases count there.', at: field(/^wallet/i), done: () => !!field(/^wallet/i)()?.querySelector('select')?.value }] : []), { id: 'brand', text: 'Check the card brand.', at: field(/brand/i) },
+      { id: 'closingDay', text: 'Pick the day your statement closes.', at: field(/closing/i) }, { id: 'dueDay', text: 'Pick the day your statement is due.', at: field(/due/i) }, { id: 'limit', text: 'Type your credit limit. This one is optional.', at: field(/limit/i) }, sure(),
     ]),
     { id: 'webStart.cards', text: 'Your cards and their statements are here. Tap Cards to continue.', at: nav('/cards'), done: (_, path) => path === '/cards' },
     { id: 'noteNeutral', text: 'Your cards appear here, with the statements below them.', at: q('.main .body') },
