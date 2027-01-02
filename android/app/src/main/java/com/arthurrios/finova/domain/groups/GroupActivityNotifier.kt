@@ -186,12 +186,18 @@ object GroupActivityNotifier {
     }
 
     /** The first month was deleted: the next one became the first, and the others point at it. Nobody edited them. */
-    private fun onlyTookOver(before: SyncRowState?, after: SyncRowState?, run: GroupRunChanges): Boolean {
+    private fun onlyTookOver(key: SyncRowKey, before: SyncRowState?, after: SyncRowState?, run: GroupRunChanges): Boolean {
         if (before == null || after == null) return false
-        val first = text(before.values["parent_transaction_uuid"]) ?: return false
-        val key = SyncRowKey("transactions", first)
-        return key in run.changed && kind(run.before[key], run.after[key]) == Kind.DELETED &&
-            (BOOKKEEPING_FIELDS + "is_recurring").containsAll(changedFields(before, after))
+        val changed = changedFields(before, after)
+        if (!(BOOKKEEPING_FIELDS + "is_recurring").containsAll(changed)) return false
+        fun isDeleted(first: SyncRowKey) = first in run.changed && kind(run.before[first], run.after[first]) == Kind.DELETED
+        text(before.values["parent_transaction_uuid"])?.let { return isDeleted(SyncRowKey("transactions", it)) }
+        // The maker's own run ([GroupNoticeOutgoing]) knows that the link changed, not what it was: then it
+        // is the first month with the same name that the same person deleted.
+        return "parent_transaction_uuid" in changed && run.changed.any { first ->
+            first.table == "transactions" && first != key && run.makers[first] == run.makers[key] && isDeleted(first) &&
+                run.after[first]?.let { seriesKey(first.id, it)?.isHead == true && baseTitle(it) == baseTitle(after) } == true
+        }
     }
 
     /** A main-ledger leg of a split part: the person edits the income; its parts follow it. */
@@ -392,7 +398,7 @@ object GroupActivityNotifier {
             }
             val kind = kind(before, after) ?: continue
             val row = after ?: before ?: SyncRowState()
-            if (key.table == "transactions" && kind == Kind.EDITED && onlyTookOver(before, after, run)) continue
+            if (key.table == "transactions" && kind == Kind.EDITED && onlyTookOver(key, before, after, run)) continue
             // The app's own follow-up writes are not news (iOS d7817168): a foreign row moved to a new
             // rate, and a split leg whose amount followed its income. Added or deleted parts still are.
             if (key.table == "transactions" && kind == Kind.EDITED && onlyRateMoved(before, after)) continue
