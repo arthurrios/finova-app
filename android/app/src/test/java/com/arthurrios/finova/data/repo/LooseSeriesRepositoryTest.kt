@@ -209,28 +209,68 @@ class LooseSeriesRepositoryTest {
     @Test fun theLinkAndTheCleanUpReachAnotherPhone() = runBlocking {
         val other = database("bbbbbbbb")
         val folder = Folder()
-        fun sync(on: FinovaDatabase, device: String) {
-            val store = RoomSyncStore(on, "me", ZoneId.of("America/Sao_Paulo"))
-            val clock = HybridLogicalClockGenerator(device)
-            store.currentLocalClock()?.let(clock::observe)
-            assertEquals(SyncRunStatus.Ok, SyncSession(store, DriveSyncCloud(folder, "me", device), clock).run().status)
-        }
         val lost = months(personal, 1..4)
-        sync(db, "aaaaaaaa"); sync(other, "bbbbbbbb")
+        sync(folder, db, "aaaaaaaa"); sync(folder, other, "bbbbbbbb")
         assertEquals(4, links(other).size)
 
         repo(personal).linkLooseSeries(link(personal, lost[0]), repeats = false, today)
-        sync(db, "aaaaaaaa"); sync(other, "bbbbbbbb")
+        sync(folder, db, "aaaaaaaa"); sync(folder, other, "bbbbbbbb")
         assertEquals(links(db), links(other))
         assertEquals(setOf(db.transactions().uuidOf(lost[0])), links(other).values.map { it.first }.toSet())
 
         // The linked rows do not repeat, so next to a new repeat they are old copies.
         val kept = months(personal, 1..3, repeats = true, amount = 6_000)
-        sync(db, "aaaaaaaa"); sync(other, "bbbbbbbb")
+        sync(folder, db, "aaaaaaaa"); sync(folder, other, "bbbbbbbb")
         repo(personal).deleteOldCopies(copies(personal, kept[0]), keepOldAmounts = true, today)
-        sync(db, "aaaaaaaa"); sync(other, "bbbbbbbb")
+        sync(folder, db, "aaaaaaaa"); sync(folder, other, "bbbbbbbb")
         assertEquals(links(db), links(other))
         assertEquals("Three repeats and the one old month with no repeat", 4, links(other).size)
         assertTrue(links(other).values.all { it.third == 5_000L })
+    }
+
+    private fun sync(folder: DriveApi, on: FinovaDatabase, device: String) {
+        val store = RoomSyncStore(on, "me", ZoneId.of("America/Sao_Paulo"))
+        val clock = HybridLogicalClockGenerator(device)
+        store.currentLocalClock()?.let(clock::observe)
+        assertEquals(SyncRunStatus.Ok, SyncSession(store, DriveSyncCloud(folder, "me", device), clock).run().status)
+    }
+
+    /** The emulator test, 2027-01-01: the first month stayed on everyone else's phone. */
+    @Test fun deletingOnlyTheFirstMonthReachesTheOtherPhoneAndTheRepeatGoesOn() = runBlocking {
+        val folder = Folder()
+        val other = database("bbbbbbbb")
+        val ids = months(personal, 1..4, repeats = true)
+        sync(folder, db, "aaaaaaaa"); sync(folder, other, "bbbbbbbb")
+        repo(personal).delete(ids[2], com.arthurrios.finova.domain.series.SeriesDeleteOption.ThisOnly)
+        repo(personal).delete(ids[0], com.arthurrios.finova.domain.series.SeriesDeleteOption.ThisOnly)
+        sync(folder, db, "aaaaaaaa"); sync(folder, other, "bbbbbbbb")
+        fun slots(rows: List<com.arthurrios.finova.data.db.TransactionEntity>) = rows.map { it.budgetMonth }.sorted()
+        val left = listOf(2L, 4L).map { YearMonth.from(today).plusMonths(it) }
+        assertEquals(left, slots(live(personal)))
+        assertEquals(left, slots(live(personal, other)))
+        // It goes on from its new first month on both phones, and no deleted month comes back.
+        repo(personal).materializeRecurring(today); repo(personal, other).materializeRecurring(today)
+        sync(folder, db, "aaaaaaaa"); sync(folder, other, "bbbbbbbb")
+        assertEquals(left, slots(live(personal)).take(2))
+        assertTrue(live(personal).size > 2)
+        assertEquals(slots(live(personal)), slots(live(personal)).distinct())
+        assertEquals(slots(live(personal)), slots(live(personal, other)))
+    }
+
+    @Test fun aFirstMonthAnOlderVersionOnlyHidIsReallyDeletedWhereThisPersonMay() = runBlocking {
+        suspend fun hide(space: DataSpace): Long = months(space, 1..3, repeats = true).first().also {
+            db.recurringExclusions().add(com.arthurrios.finova.data.db.RecurringExclusionEntity(it, YearMonth.from(today).plusMonths(1)))
+        }
+        val mine = hide(personal)
+        val own = hide(group())
+        val theirs = hide(group(uid = "ana"))
+        repo(personal).materializeRecurring(today)
+        repo(group(generates = false)).materializeRecurring(today)
+        assertTrue("not before a group's first download", live(group()).any { it.id == own })
+        repo(group(all = true)).materializeRecurring(today)
+        assertTrue(live(personal).none { it.id == mine })
+        assertTrue(live(group()).none { it.id == own })
+        assertTrue("someone else's row stays", live(group()).any { it.id == theirs })
+        assertTrue(live(personal).any { it.isRecurring })
     }
 }

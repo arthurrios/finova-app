@@ -63,7 +63,11 @@ data class SeriesDeletion(
     val rules: Map<Long, String> = emptyMap(),
     /** New series of rows, when their first row goes. */
     val newParents: Map<Long, Long> = emptyMap(),
-)
+    /** The first month of a plain monthly repeat goes on its own: this row repeats from now on. */
+    val newHead: NewHead? = null,
+) {
+    data class NewHead(val from: Long, val to: Long, val isRecurring: Boolean)
+}
 
 /** What the user typed in the add sheet, before it becomes rows. */
 data class TransactionDraft(
@@ -335,8 +339,9 @@ object SeriesRules {
     /**
      * What deleting [target] with [option] does. Port of `cleanupRecurringInstancesFromDate` and
      * `cleanupInstallmentTransactionsFromDate`, with two changes:
-     * - "This only" on a recurring parent keeps the row (hidden through an exclusion) so the series
-     *   keeps generating; iOS deleted it, which quietly ended the series.
+     * - "This only" on a recurring parent really deletes it, and the next month on the series' own day
+     *   becomes the parent, as iOS does now. It used to be only hidden on this phone, so the person's
+     *   other phones and a group's other people went on showing and counting it.
      * - Removed occurrences are remembered for good; iOS kept them in memory, so they came back.
      */
     fun deletion(target: Transaction, option: SeriesDeleteOption, rows: List<Transaction>): SeriesDeletion =
@@ -351,8 +356,8 @@ object SeriesRules {
         val members = rows.filter { it.id == parentId || it.parentTransactionId == parentId }
         val isParent = target.id == parentId
         return when (option) {
-            SeriesDeleteOption.ThisOnly -> SeriesDeletion(
-                deleteIds = if (isParent) emptySet() else setOf(target.id),
+            SeriesDeleteOption.ThisOnly -> if (isParent) deleteHead(target, members) else SeriesDeletion(
+                deleteIds = setOf(target.id),
                 addExclusions = setOf(SeriesExclusion(parentId, target.slot)),
             )
             SeriesDeleteOption.ThisDayAndLater, SeriesDeleteOption.ThisAndLater -> {
@@ -368,6 +373,18 @@ object SeriesRules {
                 clearExclusionsFor = setOf(parentId),
             )
         }
+    }
+
+    private fun deleteHead(head: Transaction, members: List<Transaction>): SeriesDeletion {
+        val later = members.filter { it.id != head.id }.sortedBy { it.slot }
+        // The first one after a short month would carry a clamped day, the 28th of a series on the 31st.
+        val heir = later.firstOrNull { it.unadjusted.dayOfMonth == head.unadjusted.dayOfMonth } ?: later.firstOrNull()
+            ?: return SeriesDeletion(setOf(head.id), clearExclusionsFor = setOf(head.id))
+        return SeriesDeletion(
+            setOf(head.id), newParents = later.associate { it.id to heir.id },
+            // A stopped series stays stopped.
+            newHead = SeriesDeletion.NewHead(head.id, heir.id, head.isRecurring),
+        )
     }
 
     private fun installmentDeletion(target: Transaction, option: SeriesDeleteOption, rows: List<Transaction>): SeriesDeletion {

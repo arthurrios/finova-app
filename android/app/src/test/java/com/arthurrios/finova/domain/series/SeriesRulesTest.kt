@@ -145,8 +145,19 @@ class SeriesRulesTest {
     fun deletingOnlyTheParentsOccurrenceKeepsTheSeriesAlive() {
         val parent = savedParent()
         val plan = SeriesRules.deletion(parent, SeriesDeleteOption.ThisOnly, listOf(parent) + materialized(parent))
-        assertTrue(plan.deleteIds.isEmpty())
-        assertEquals(setOf(SeriesExclusion(1, parent.slot)), plan.addExclusions)
+        val children = materialized(parent)
+        val heir = children.filter { it.unadjusted.dayOfMonth == parent.unadjusted.dayOfMonth }.minBy { it.slot }
+        assertEquals("really deleted, so every phone hears of it", setOf(parent.id), plan.deleteIds)
+        assertTrue(plan.addExclusions.isEmpty())
+        assertEquals(SeriesDeletion.NewHead(parent.id, heir.id, true), plan.newHead)
+        assertEquals(children.associate { it.id to heir.id }, plan.newParents)
+    }
+
+    @Test
+    fun aSeriesOnThe31stContinuesFromAMonthThatHasThatDay() {
+        fun row(id: Long, date: LocalDate) = savedParent().copy(id = id, date = date, unadjustedDate = date, budgetMonth = YearMonth.from(date), seriesPeriod = YearMonth.from(date), parentTransactionId = 1, isRecurring = id == 1L)
+        val rows = listOf(row(1, LocalDate.of(2026, 1, 31)), row(2, LocalDate.of(2026, 2, 28)), row(3, LocalDate.of(2026, 3, 31)))
+        assertEquals(3L, SeriesRules.deletion(rows[0], SeriesDeleteOption.ThisOnly, rows).newHead?.to)
     }
 
     @Test

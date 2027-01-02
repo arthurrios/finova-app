@@ -332,7 +332,7 @@ class FinanceRepository(
     /** Fills in recurring months missing from the horizon. iOS runs this after every dashboard load. */
     suspend fun materializeRecurring(today: LocalDate = LocalDate.now()): Int = if (space.isGroup && !(space.mayGenerateRows &&
             space.allows(com.arthurrios.finova.domain.groups.GroupAction.Create(com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS)))) 0
-    else materializeRecurringNow(today).also { ids -> if (ids.isNotEmpty()) onMonthsMade(ids) }.size
+    else deleteHiddenHeads().let { materializeRecurringNow(today) }.also { ids -> if (ids.isNotEmpty()) onMonthsMade(ids) }.size
 
     private suspend fun materializeRecurringNow(today: LocalDate): List<Long> = db.withTransaction {
         val stored = db.transactions().getAll(g).map { it.toDomain() }
@@ -464,11 +464,39 @@ class FinanceRepository(
         if (otherSides.isNotEmpty()) money?.deleteRows(otherSides)
     }
 
+    private suspend fun mayEditAll(ids: Collection<Long>): Boolean =
+        ids.all { space.refusalOfRow(db.transactions().ownerOf(it), com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = false) == null }
+
+    /**
+     * First months deleted by an older version, which only hid them here: other phones still show and
+     * count them. Only that delete ever stored a series' own first month as left out, and it never
+     * synced, so each one was deleted by this person. In a group only rows this person made and may
+     * delete today, and only when the rest of the repeat can go on; the others stay as they are.
+     */
+    private suspend fun deleteHiddenHeads() {
+        val excluded = db.recurringExclusions().getAll().map { SeriesExclusion(it.parentId, it.seriesPeriod) }.toSet()
+        if (excluded.isEmpty()) return
+        val rows = db.transactions().getAll(g).map { it.toDomain() }
+        for (row in rows.filter { SeriesExclusion(it.id, it.slot) in excluded && SeriesRules.seriesId(it) == it.id }) {
+            val owner = db.transactions().ownerOf(row.id)
+            if (space.isGroup && (owner?.createdBy != space.uid || !mayEditAll(rows.filter { it.parentTransactionId == row.id }.map { it.id }))) continue
+            if (space.refusalOfRow(owner, com.arthurrios.finova.domain.groups.GroupDataKind.TRANSACTIONS, delete = true) != null) continue
+            runCatching { delete(row.id, SeriesDeleteOption.ThisOnly) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }
+    }
+
     /** Carries out a delete, with everything that must go or change with it. Call inside a transaction. */
     private suspend fun remove(series: SeriesDeletion) {
         val dao = db.transactions()
         dao.requireRows(series.deleteIds.toList(), space, delete = true)
-        series.newParents.forEach { (id, parent) -> dao.setParentRow(id, parent) }
+        // Rows of other people this person may not change stay as they are, as on iOS: that repeat ends.
+        val head = series.newHead?.takeIf { mayEditAll(series.newParents.keys) }
+        if (series.newHead == null || head != null) series.newParents.forEach { (id, parent) -> dao.setParentRow(id, parent) }
+        if (head != null) {
+            dao.moveDeletedMonths(head.from, head.to, g)
+            db.recurringExclusions().move(head.from, head.to, java.time.YearMonth.of(1, 1))
+            dao.setRecurringRows(listOf(head.to), head.isRecurring)
+        }
         series.rules.forEach { (id, rule) -> dao.setRepeatRuleRow(id, rule) }
         series.detach.chunked(500).forEach { dao.detachRows(it) }
         val rows = dao.getAll(g).map { it.toDomain() }

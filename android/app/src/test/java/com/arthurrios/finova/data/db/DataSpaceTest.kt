@@ -51,6 +51,7 @@ class DataSpaceTest {
         override suspend fun deleteRows(ids: List<Long>) = ids.forEach { id -> rows[id]?.let { rows[id] = it.copy(isDeleted = true) } }
         override suspend fun setParentRow(id: Long, parentId: Long) { rows[id] = rows.getValue(id).copy(parentTransactionId = parentId) }
         override suspend fun setRecurringRows(ids: List<Long>, recurring: Boolean) {}
+        override suspend fun moveDeletedMonths(from: Long, to: Long, space: String?) = Unit
         override suspend fun updateForeignRow(
             id: Long, amount: Long, currency: String?, fxAmount: Long?, rateMicros: Long?, rateDate: Long?, lockedAt: Long?,
             entryRateMicros: Long?, entryRateDate: Long?, isReceived: Boolean, rateSource: String?, feeBps: Long?, spreadMicros: Long?,

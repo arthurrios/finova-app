@@ -105,6 +105,10 @@ interface TransactionDao {
     @Query("UPDATE transactions SET parent_transaction_id = :parentId WHERE id = :id")
     suspend fun setParentRow(id: Long, parentId: Long)
 
+    /** The deleted months of a series follow it to its new first row, or that one would make them again. */
+    @Query("UPDATE transactions SET parent_transaction_id = :to WHERE parent_transaction_id = :from AND id <> :from AND is_deleted = 1 AND shared_group_id IS :space")
+    suspend fun moveDeletedMonths(from: Long, to: Long, space: String?)
+
     suspend fun setRecurring(ids: List<Long>, recurring: Boolean, space: DataSpace) {
         requireRows(ids, space, delete = false)
         setRecurringRows(ids, recurring)
