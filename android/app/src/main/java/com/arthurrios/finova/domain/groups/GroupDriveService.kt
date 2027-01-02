@@ -779,15 +779,19 @@ class GroupDriveService(
         val backend = backend()
         val byId = backend.permissions(folder).associateBy { it.id }
         val removed = mutableListOf<GroupMember>()
+        val idsOut = GroupMemberOut.idsOut(group.members)
         for (member in group.members) {
             if (member.uid == group.ownerUid) continue
             val cloudId = member.cloudId ?: continue
             val permission = byId[cloudId] ?: continue
             if (permission.role == "owner") continue
             if (member.isRemoved) {
+                // An active member uses the same Google account.
+                if (cloudId !in idsOut) continue
                 // Was out, and has the folder again: invited again. The run opens the group when they join.
                 if (GroupMemberOut.isOut(cloudId, groupId, local)) continue
-                backend.removePermission(folder, cloudId)
+                // Once per Google account: the second time there is nothing to remove.
+                if (removed.none { it.cloudId == cloudId }) backend.removePermission(folder, cloudId)
                 removed += member
                 continue
             }

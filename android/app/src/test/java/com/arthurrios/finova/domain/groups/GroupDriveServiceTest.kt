@@ -478,6 +478,20 @@ open class GroupDriveServiceTest {
         assertNull("the folder is closed again", role())
     }
 
+    /** An old login of Bruno's, removed, and his new one use the same Google account. */
+    @Test fun aRemovedLoginDoesNotTakeTheSameGoogleAccountOut() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        fun role() = drive.role("g-bruno", DriveSlotPlace.folderId(folderOf(ana, group.id)))
+        val now = ana.local.load(group.id)!!.activeMember(bruno.account)!!
+        ana.local.saveMember(now.copy(uid = "bruno-old", isRemoved = true), group.id, ana.account)
+        repeat(3) { ana.service.applyFolderPermissions(group.id, ana.account) }
+        assertNotNull("still a member", role())
+        assertFalse("nothing left to do", GroupMemberOut.isOwed(group.id, ana.local))
+
+        ana.service.removeMember(group.id, bruno.account, ana.account)
+        assertNull("nobody active uses it now", role())
+    }
+
     /** Removed with no internet, then invited again before the next sync. */
     @Test fun aNewInviteRightAfterAnOfflineRemovalWorks() {
         val (group, _) = casaWithMembers(bruno, carla)

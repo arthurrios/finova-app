@@ -18,9 +18,16 @@ object GroupMemberOut {
 
     fun isOut(cloudId: String, groupId: String, local: GroupLocalSpace): Boolean = local.state(key(cloudId, groupId)) != null
 
+    /**
+     * The Google accounts that may not open the folder: the removed people's, without one that an active member
+     * uses too (two logins with one Google account). Google gives access to the account, not to the login.
+     */
+    fun idsOut(members: List<GroupMember>): Set<String> =
+        members.filter { it.isRemoved }.mapNotNull { it.cloudId }.toSet() - members.filter { !it.isRemoved }.mapNotNull { it.cloudId }.toSet()
+
     /** Every removed person of the group is out of the folder now. */
     fun note(group: FamilyGroup, local: GroupLocalSpace) {
-        for (id in group.members.filter { it.isRemoved }.mapNotNull { it.cloudId }) if (!isOut(id, group.id, local)) local.setState(key(id, group.id), "1")
+        for (id in idsOut(group.members)) if (!isOut(id, group.id, local)) local.setState(key(id, group.id), "1")
     }
 
     /**
@@ -33,7 +40,7 @@ object GroupMemberOut {
 
     /** A removed person who was never seen out: the folder must be looked at. */
     fun isOwed(groupId: String, local: GroupLocalSpace): Boolean =
-        local.loadMembers(groupId).any { member -> member.isRemoved && member.cloudId?.let { !isOut(it, groupId, local) } == true }
+        idsOut(local.loadMembers(groupId)).any { !isOut(it, groupId, local) }
 
     /**
      * The person's phone sends its own member row once more, with nothing changed. The others refuse it (they
