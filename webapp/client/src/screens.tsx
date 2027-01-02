@@ -3,14 +3,15 @@ import { LANG, LOCALE, tr, trx } from './i18n';
 import { canHaveCards, cardWallet, firstOpen, ownerOf } from './accounts';
 import { GuideList } from './coach';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Amount, AllocationRow, useSlice, CardFace, catIcon, look, openRow, TxRow, By, MissingRow, useTagOf, MonthCard, BudgetCard } from './parts';
+import { Amount, AllocationRow, useSlice, CardFace, look, openRow, TxRow, By, MissingRow, useTagOf, MonthCard, BudgetCard } from './parts';
 import { addMonths, dateLabel, dayLabel, ledger, listed, matches, missing, monthLabel, monthName, monthOf, monthShort, NO_FILTER, budgetMonth, parseMoney, search, plan as planOf, sumListed, type Filter, type Month } from './model';
 import { placeId } from './door';
 import { LinkField } from './join';
 import { PeopleCard, WaitingPanel } from './people';
 import { usePick } from './pick';
 import { go } from './router';
-import { CATEGORIES } from './sample';
+import { Tags } from './categories-page';
+import { CATEGORIES, pickable } from './sample';
 import { WalletPlan } from './split-windows';
 import { useStore } from './store';
 import { account, walletsOf } from './views';
@@ -133,7 +134,7 @@ export function Transactions({ text, setText }: { text: string; setText: (t: str
     <label className="in only-s" style={{ height: 40, flex: 'none' }}><Icon n="search" s={18} /><span className="sr">{tr('Search transactions')}</span><input type="search" placeholder={tr('Search all months')} value={text} onChange={(e) => setText(e.target.value)} /></label>
     <div style={{ position: 'relative' }}>
       {chosen.length ? <div className="row g8 wrap" style={{ minHeight: 40 }}><b>{trx('{0} selected', chosen.length)}</b><Money c={sum(chosen)} /><span className="sp" />
-        <label className="chip" style={{ height: 40, borderRadius: 8, fontSize: 14 }}><Icon n="tag" s={18} /><span className="sr">{tr('Change category')}</span><span className="in" style={{ border: 0, padding: 0, background: 'none', fontSize: 14 }}><select value="" onChange={(e) => { s.setCategory(chosen.map((t) => t.id), e.target.value); setPicked(new Set()); }}><option value="" disabled>{tr('Change category')}</option>{Object.keys(CATEGORIES).filter((c) => c !== tr('Credit Card')).map((c) => <option key={c}>{c}</option>)}</select></span><Icon n="chevron-down" s={16} /></label>
+        <label className="chip" style={{ height: 40, borderRadius: 8, fontSize: 14 }}><Icon n="tag" s={18} /><span className="sr">{tr('Change category')}</span><span className="in" style={{ border: 0, padding: 0, background: 'none', fontSize: 14 }}><select value="" onChange={(e) => { s.setCategory(chosen.map((t) => t.id), e.target.value); setPicked(new Set()); }}><option value="" disabled>{tr('Change category')}</option>{pickable(true).map((c) => <option key={c}>{c}</option>)}</select></span><Icon n="chevron-down" s={16} /></label>
         <Button look="sm r" icon="trash-2" onClick={() => { s.deleteTxs(chosen.map((t) => t.id), tr('{0} {1} deleted', chosen.length, chosen.length === 1 ? tr('transaction was') : tr('transactions were'))); setPicked(new Set()); }}>{tr('Delete')}</Button><Button look="sm q" onClick={() => setPicked(new Set())}>{tr('Cancel')}</Button></div>
         : <div className="row g8 wrap"><button type="button" className={`chip ${active ? 'on' : ''}`} style={{ height: 36, borderRadius: 8 }} aria-expanded={asking} onClick={() => setAsking(true)}><Icon n="sliders-horizontal" s={16} /><b>{trx('Filters{0}', active ? ` · ${active}` : '')}</b></button>
           {chip(tr('All'), !active, NO_FILTER)}{chip(tr('Income'), filter.type === 'income', { type: filter.type === 'income' ? 'all' : 'income' })}{chip(tr('Expense'), filter.type === 'expense', { type: filter.type === 'expense' ? 'all' : 'expense' })}{chip(tr('Recurring'), filter.repeats, { repeats: !filter.repeats })}{chip(tr('Installments'), filter.installments, { installments: !filter.installments })}{chip(tr('No allocation'), filter.unplanned, { unplanned: !filter.unplanned })}
@@ -161,7 +162,7 @@ const MOST = 200;
 
 const TABS = [['/budgets', tr('Month plan')], ['/budgets/history', tr('History')], ['/budgets/monthly', tr('Monthly budgets')], ['/budgets/tags', tr('Tags')]];
 export function Budgets({ path }: { path: string }) {
-  const tags = useStore().data.tags.length > 0;
+  const { can, mine, data } = useStore(), tags = data.tags.length > 0 || (can && !mine);
   return <><nav className="tabs scr" aria-label={tr('Budgets')}>{TABS.filter(([to]) => to !== '/budgets/tags' || tags).map(([to, t]) => <a key={to} href={to} aria-current={to === path ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}>{t}</a>)}</nav>
     {path === '/budgets/history' ? <History /> : path === '/budgets/monthly' ? <Monthly /> : path === '/budgets/tags' && tags ? <Tags /> : <Plan />}</>;
 }
@@ -219,17 +220,6 @@ function MonthlyRow({ m, used, budget, now }: { m: Month; used: number; budget: 
   const save = () => { const c = parseMoney(text); if (c && c !== budget) s.setBudget(m, c); else setText(was); };
   return <tr className={now ? 'sel' : ''}><td><span className="row g8 nw">{monthName(m)} {m.slice(0, 4)}{now && <span className="pill a hide-s">{tr('In progress')}</span>}</span></td><td>{!s.can ? <Money c={budget} /> : s.all ? <button type="button" className="lk" aria-label={tr('Budget for {0} {1}', monthName(m), m.slice(0, 4))} onClick={() => s.open({ kind: 'split', month: m, cat: '' })}>{budget ? <Money c={budget} /> : tr('Set a budget')}</button> : <span className="in" style={{ height: 40, width: 132 }}><span className="mut">{sign()}</span><input className="v" inputMode="decimal" aria-label={tr('Budget for {0} {1}', monthName(m), m.slice(0, 4))} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setText(was); }} placeholder={plain(0)} /></span>}</td><td className="mut">{used ? <Money c={used} className="n" /> : tr('Nothing yet')}</td><td className="hide-s"><Bar part={budget ? used / budget : 0} /></td></tr>;
 }
-function Tags() {
-  const s = useStore();
-  const [id, setId] = useState(s.data.tags[0].id);
-  const tag = s.data.tags.find((t) => t.id === id)!;
-  const tagOf = useTagOf();
-  const sum = (cats: string[]) => s.plan.allocations.filter((a) => cats.includes(a.cat)).reduce((x, a) => x + a.planned, 0);
-  const toggle = (c: string) => s.setTag(id, tag.cats.includes(c) ? tag.cats.filter((x) => x !== c) : [...tag.cats, c]);
-  return <div className="cols ml"><div className="card">{s.data.tags.map((t) => <button key={t.id} type="button" className="li" aria-pressed={t.id === id} style={t.id === id ? { background: 'var(--lowmag)' } : undefined} onClick={() => setId(t.id)}><span className="dot" style={{ background: t.color }} /><span className="tx"><b>{t.name}</b><span className="xs mut">{trx('{0} categories', t.cats.length)}</span></span><Money c={sum(t.cats)} /></button>)}</div>
-    <Panel title={tr('What is in {0}', tag.name)}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: 8, padding: 20 }}>{Object.keys(CATEGORIES).filter((c) => c !== tr('Salary') && c !== tr('Credit Card')).map((c) => { const on = tag.cats.includes(c), other = tagOf(c); return <button key={c} type="button" role="checkbox" aria-checked={on} className={`opt ${on ? 'on' : ''}`} style={{ padding: '10px 12px' }} onClick={() => toggle(c)}><span className={`ck ${on ? 'on' : ''}`}>{on && <Icon n="check" s={13} w={3} />}</span><span className="ic"><Icon n={catIcon(c)} s={18} /></span><span>{c}{!on && other.id && <span className="xs mut" style={{ display: 'block' }}>{trx('In {0}', other.name)}</span>}</span></button>; })}</div></Panel></div>;
-}
-
 const LOOK = { Open: 'm', 'Awaiting Payment': 'a', Overdue: 'r', Paid: 'g', Scheduled: 'm' } as const;
 export function Cards() {
   const s = useStore();
@@ -275,7 +265,7 @@ export function WalletScreen({ id }: { id: string }) {
   if (!w) return <div className="card"><Empty>{tr('This wallet does not exist.')}</Empty></div>;
   const every = listed(s.data, id, s.today), rows = every.filter((t) => t.date <= s.today).reverse(), next = every.filter((t) => t.date > s.today);
   return <div className="cols ml"><div className="col g20"><section className="dk" style={{ paddingBottom: 24 }}><div className="mut">{tr('Balance today')}</div><div className="t-lg"><Money roll c={now(id)} cur={w.currency} sign /></div>{w.currency !== s.main.currency && inMain(now(id), w.currency) != null && <div className="mut v n">≈ {cash(inMain(now(id), w.currency)!)}</div>}</section><div className="card"><Facts rows={[[tr('Currency'), `${currencyName(w.currency)} (${w.currency})`], [tr('Opening balance'), <Money c={w.opening} cur={w.currency} sign />]]} /></div>
-      {s.manages && !(w.main && s.real?.place.kind === 'group') && <div className="row wrap"><Button look="sm o" icon="pencil" onClick={() => s.open({ kind: 'wallet', id })}>{w.main ? tr('Rename') : tr('Edit wallet')}</Button>{!w.main && <Button look="sm r" icon="trash-2" onClick={() => setAsking(true)}>{tr('Delete')}</Button>}</div>}
+      {s.manages && <div className="row wrap">{w.main && <Button look="sm" icon="sliders-horizontal" onClick={() => s.open({ kind: 'adjust' })}>{tr('Adjust balance')}</Button>}{!(w.main && s.real?.place.kind === 'group') && <Button look="sm o" icon="pencil" onClick={() => s.open({ kind: 'wallet', id })}>{w.main ? tr('Rename') : tr('Edit wallet')}</Button>}{!w.main && <Button look="sm r" icon="trash-2" onClick={() => setAsking(true)}>{tr('Delete')}</Button>}</div>}
       {asking && <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp"><b>{trx('Delete {0}?', w.name)}</b><span className="mut" style={{ display: 'block' }}>{inside ? tr('{0} {1} with it.', inside, inside === 1 ? tr('transaction goes') : tr('transactions go')) : tr('It has no transactions.')}{moves ? tr(' {0} {1} also removed from your other wallets, so their balances change.', moves, moves === 1 ? tr('transfer is') : tr('transfers are')) : ''}{cards.map((c) => tr(' {0} goes to {1} from the statement due {2}. What it paid for before leaves your totals.', c.name, s.main.name, dateLabel(firstOpen(s.data, c, s.today).due))).join('')}</span><span className="row g8" style={{ marginTop: 10 }}><Button look="sm r" onClick={() => { go('/wallets'); s.deleteWallet(id, w.name); }}>{tr('Delete wallet')}</Button><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button></span></span></div>}</div>
     <div className="col g20">{!w.main && <WalletPlan id={id} />}{next.length > 0 && <Panel title={tr('Coming up')} n={next.length}><Rows key={id} list={next} first={3}>{(t) => <TxRow key={t.id} t={t} full cur={w.currency} />}</Rows></Panel>}<Panel title={tr('Latest transactions')} n={rows.length}><Rows key={id} list={rows} first={40}>{(t) => <TxRow key={t.id} t={t} full cur={w.currency} />}</Rows>{!rows.length && <Empty>{tr('Nothing here yet.')}</Empty>}</Panel></div></div>;
 }
@@ -310,12 +300,13 @@ export function Settings({ logout }: { logout: () => void }) {
       <Facts rows={[[tr('Showing'), s.real.place.name], [tr('Read at'), clock(s.real.readAt)], [s.own ? tr('Last change before that') : tr('Last change sent by a phone'), s.real.sentAt ? clock(new Date(s.real.sentAt)) : tr('Unknown')], [tr('Transactions'), s.real.counts.transactions.toLocaleString(LOCALE)], [tr('Currency'), s.real.currencyKnown ? s.main.currency : tr('{0} (no phone saved it, so this is a guess)', s.main.currency)]]} />
       {s.real.missing > 0 && <p className="mut pad" style={{ paddingTop: 0 }}>{trx('{0} {1} could not be read yet, so some changes may be missing.', s.real.missing, s.real.missing === 1 ? tr('file') : tr('files'))}</p>}
       {s.own && <p className="mut" style={{ padding: '0 20px 12px' }}>{s.real.place.kind === 'group' ? s.mine ? tr('What you save here goes to your part of this group in Google Drive. The others get it when the owner opens Nituva.') : tr('What you save here goes to your own file of this group in Google Drive. People on iCloud get it when the owner’s iPhone syncs.') : tr('To use the same data on a phone, sign in to Nituva there with this same Google account, then connect Google Drive in Settings, Sync.')}</p>}
-      <p className="xs mut" style={{ padding: '0 20px 16px' }}>{tr('Not here yet: allocation tags. To see newer changes from a phone, read again. This browser stays connected to Google Drive for about an hour, then it asks for one click.')}</p>
+      <p className="xs mut" style={{ padding: '0 20px 16px' }}>{tr('To see newer changes from a phone, read again.')}</p>
       {s.own && !s.mine && !(s.real.place.kind === 'personal' && s.real.place.space.web) && <TakeBack />}
       <div className="row wrap" style={{ padding: '0 20px 20px' }}><Button look="sm" icon="refresh-cw" onClick={() => s.leave?.(false)}>{tr('Read again')}</Button><Button look="sm q" icon="cloud-off" onClick={() => s.leave?.(true)}>{tr('Close my data')}</Button></div></Panel>
       : <><div className="bn a"><span className="am"><Icon n="flask-conical" s={22} /></span><div className="sp"><b>{tr('This is a private test with made-up data')}</b><p className="mut">{tr('What you change stays in this tab and goes away when you close it.')}</p></div><Button look="sm q" icon="refresh-cw" onClick={s.reset}>{tr('Start again')}</Button></div>
       {s.leave && <div className="card pad row wrap"><span className="acc"><Icon n="cloud" /></span><div className="sp"><b>{tr('See your own data')}</b><p className="mut">{tr('Open the copy your phone keeps in Google Drive.')}</p></div><Button look="sm" onClick={() => s.leave?.(false)}>{tr('Connect Google Drive')}</Button></div>}</>}
     <Panel title={tr('Preferences')}><div className="li"><span className="mut"><Icon n="sun-moon" /></span><span className="tx"><b>{tr('Theme')}</b></span><Seg label={tr('Theme')} value={s.theme as 'system'} onChange={s.setTheme} options={[['system', tr('Computer')], ['light' as 'system', tr('Light')], ['dark' as 'system', tr('Dark')]]} /></div><div className="li"><span className="mut"><Icon n="languages" /></span><span className="tx"><b>{tr('Language')}</b></span><Seg label={tr('Language')} value={LANG} onChange={(v) => void s.setLang(v)} options={[['en', 'English'], ['pt', 'Português']]} /></div></Panel>
+    {!s.mine && <Panel title={tr('Categories and tags')}>{[['/categories', 'layout-grid', tr('Categories'), tr('Names, icons, colors and order')], ['/budgets/tags', 'tag', tr('Allocation tags'), tr('Group categories to see what a set costs')]].map(([to, n, t, sub]) => <button key={to} type="button" className="li" onClick={() => go(to)}><span className="mut"><Icon n={n} /></span><span className="tx"><b>{t}</b><span className="xs mut">{sub}</span></span><Icon n="chevron-right" s={18} /></button>)}</Panel>}
     <GuideList />
     <div className="hide-s"><Panel title={tr('Keyboard')}>{keys.map(([t, k]) => <div className="li" key={t} style={{ minHeight: 48 }}><span className="tx">{t}</span>{k ? <span className="kbd">{k}</span> : <><span className="kbd"><Icon n="chevron-left" s={12} /></span><span className="kbd"><Icon n="chevron-right" s={12} /></span></>}</div>)}</Panel></div>
     <div><Button look="sm q" icon="log-out" onClick={logout}>{tr('Logout')}</Button></div></div>;

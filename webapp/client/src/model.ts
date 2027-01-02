@@ -73,9 +73,12 @@ export interface Wallet { id: string; name: string; currency: string; opening: n
 export interface Purse { /** Of its money. */ currency: string; /** One wallet's own plan. */ wallet?: string; /** For all wallets together. */ total?: boolean; /** The total of one of the person's own views. */ view?: string; /** The month an amount was set. It holds until the next one. */ budgets: Record<Month, number>; plans: { month: Month; cat: string; cents: number; /** Holds from its month on. */ on: boolean; /** Another repeat, made on a phone. */ every?: string }[] }
 /** A name and the accounts added up in it: "main" or a wallet's id. */
 export interface View { id: string; name: string; accounts: string[]; order: number }
-export interface Tag { id: string; name: string; color: string; cats: string[] }
+export interface Tag { id: string; name: string; color: string; cats: string[]; /** The number of its color (PALETTE). */ tint?: number; /** The phones show the icon of this category. Only kept here. */ icon?: string }
+export interface Category { name: string; icon: string; /** The number of its color, or none for the color of the app. */ tint?: number; /** What the phone calls it in its rows. */ key?: string; order: number; hidden?: boolean; /** A category of the app: its first name. None: the person made it. */ base?: string; /** And its first icon. */ plain?: string }
 export interface Data {
   txs: Tx[]; cards: Card[]; wallets: Wallet[]; tags: Tag[];
+  /** Made-up data: its categories, once one was changed. */
+  cats?: Category[];
   budgets: Record<Month, number>;
   allocations: Record<Month, Record<string, number>>;
   purses?: Purse[];

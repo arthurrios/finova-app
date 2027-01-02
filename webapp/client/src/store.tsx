@@ -2,13 +2,15 @@
 // kept only in memory. Real data that began on the web can be changed: each change also goes to Google Drive.
 import { chooseLang, LANG, type Lang, tr } from './i18n';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx, type View } from './model';
+import type { Like } from './allocate';
+import { moved, readTags, renamed, tagText } from './categories';
+import { type Category, type Tag, addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Missing, type Month, type Tx, type View } from './model';
 import type { Opened, Place } from './door';
 import { DriveError } from './drive';
 import { cancel, collect, entriesOf, fillParts, inviteLimited, limitedLink, memberId, type Pending } from './private';
 import { leftAfter, monthOfPerson, rightsText, switchesOf, type Rights } from './rights';
 import { digits, realData, type Real } from './real';
-import { sample, todayIso } from './sample';
+import { MADE_UP_LIST, showCategories, sample, todayIso } from './sample';
 import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import * as write from './write';
@@ -20,8 +22,8 @@ import { accountsAfter, shownViews, walletsOf } from './views';
 
 export interface Me { id?: string; name: string; email: string; features: string[]; /** The server can keep this person connected to Google Drive for weeks. */ connect?: boolean }
 export type Layer =
-  | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'early'; id: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string; /** A repeating expense without one. */ from?: Missing } | { kind: 'adjust' } | { kind: 'final'; id: string }
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'category'; id?: string } | { kind: 'tag'; id?: string } | { kind: 'early'; id: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string; repeat?: Pattern; weekend?: Weekend }
 
 /** One for each language: the made-up names are written in it. */
@@ -29,6 +31,9 @@ const KEY = `nituva-test-data-1${LANG === 'en' ? '' : `-${LANG}`}`;
 const HORIZON = 6;
 /** Made-up data: the rows of a repeat. */
 const repeated = (t: Tx, pattern: Pattern, weekend: Weekend, from: string, now: Month): Tx[] => turns(pattern, from, from, dayIn(addMonths(monthOf(from) > now ? monthOf(from) : now, HORIZON), 31)).map((x) => ({ ...t, id: crypto.randomUUID(), date: landing(x, weekend), repeats: true, pattern, ...(weekend === 'exact' ? { weekend: undefined } : { weekend }) }));
+
+/** Made-up data: an allocation that follows a repeat, in the months that have none. */
+const planned = (d: Data, cat: string, x: Like): Data => { const allocations = { ...d.allocations }; for (const { m, times } of x.months) if (!(cat in (allocations[m] ?? {}))) allocations[m] = { ...allocations[m], [cat]: x.perTime * times }; return { ...d, allocations }; };
 
 function load(today: string): Data {
   try {
@@ -41,7 +46,7 @@ function load(today: string): Data {
 export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void; /** Opens the page of an invite link. Missing when this person may not join on the web. */ join?: (i: Invite) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
-const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'early', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new'];
+const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'category', 'adjust', 'final', 'early', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
   const opened = source.real, saver = opened?.saver, owner = opened?.owner;
@@ -74,6 +79,11 @@ function useStoreValue(me: Me, source: Source) {
   // Own views too: in a group they stay on this computer.
   const [localViews, chooseViews] = useState<View[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-views`) ?? '[]') as unknown; return Array.isArray(v) ? (v as View[]).filter((x) => typeof x?.id === 'string' && typeof x.name === 'string' && Array.isArray(x.accounts)) : []; } catch { return []; } });
   const keepViews = useCallback((v: View[]) => { localStorage.setItem(`${viewKey}-views`, JSON.stringify(v)); chooseViews(v); }, [viewKey]);
+  const categories = real?.categories ?? data.cats ?? MADE_UP_LIST;
+  showCategories(categories);
+  const [localTags, chooseTags] = useState(() => localStorage.getItem(`${viewKey}-tags`) ?? '');
+  const keepTags = useCallback((v: string) => { localStorage.setItem(`${viewKey}-tags`, v); chooseTags(v); }, [viewKey]);
+  const groupTags = useMemo(() => (shared ? undefined : readTags(localTags || '{}', (k) => categories.find((c) => c.key === k)?.name)), [shared, localTags, categories]);
   const saved = shared ? data.views : localViews;
   const skip = useMemo(() => (shared ? data.out ?? [] : local), [shared, data.out, local]);
   const [hide, setHide] = useState(() => localStorage.getItem('hide') === '1');
@@ -161,7 +171,8 @@ function useStoreValue(me: Me, source: Source) {
 
   const first = monthOf(today);
   const actions = useMemo(() => ({
-    addTx(n: NewTx) {
+    /** `also`: the allocation that follows it. */
+    addTx(n: NewTx, also?: Like) {
       const series = n.mode === 'once' ? undefined : crypto.randomUUID();
       const base = { title: n.title, cat: n.cat, wallet: n.wallet, card: n.card, series };
       const at = (k: number) => dayIn(addMonths(monthOf(n.date), k), dayOf(n.date));
@@ -174,7 +185,15 @@ function useStoreValue(me: Me, source: Source) {
       }
       localStorage.setItem(`${viewKey}-last`, n.wallet);
       const wallets = latest.current.wallets, to = wallets.length > 1 && wallets.find((w) => w.id === n.wallet);
-      change(tr('“{0}” was added{1}', n.title, to ? tr(' to {0}', to.name) : ''), (d) => ({ ...d, txs: [...d.txs, ...rows] }), (g) => write.addTx(g, n));
+      change(tr('“{0}” was added{1}', n.title, to ? tr(' to {0}', to.name) : ''), (d) => { const next = { ...d, txs: [...d.txs, ...rows] }; return also ? planned(next, n.cat, also) : next; }, (g) => [...write.addTx(g, n), ...(also ? write.allocateLike(g, n.cat, also) : [])]);
+    },
+    allocateLike(cat: string, x: Like) { change(tr('Saved'), (d) => planned(d, cat, x), (g) => write.allocateLike(g, cat, x)); },
+    /** The real balance of the main wallet, `by` more than what Nituva had. */
+    adjustBalance(by: number) { change(tr('Your balance was adjusted'), (d) => ({ ...d, wallets: d.wallets.map((w) => (w.main ? { ...w, opening: w.opening + by } : w)) }), (g) => write.adjustBalance(g, by)); },
+    /** `cents` undefined: follow the exchange rate again. */
+    setFinal(t: Tx, cents?: number) {
+      const main = latest.current.wallets.find((w) => w.main)!.currency, fx = t.fx!, apart = (from: string) => digits(from) - digits(main), rate = latest.current.rates[fx.cur];
+      change(tr('Saved'), (d) => ({ ...d, txs: d.txs.map((x) => (x.id !== t.id ? x : cents ? { ...x, cents, fx: { ...fx, typed: true, rate: (cents / fx.cents) * 10 ** apart(fx.cur) } } : { ...x, cents: rate ? Math.round(fx.cents * rate * 10 ** -apart(fx.cur)) : x.cents, fx: { cur: fx.cur, cents: fx.cents, typed: false } })) }), (g) => (cents ? write.finalValue(g, t.id, cents, apart) : write.followRate(g, t.id, rate, apart)));
     },
     /** More than this row of a repeat, and maybe a new repeat from it on. */
     editSeries(id: string, to: write.TxEdit, scope: Scope, repeat?: Pattern) {
@@ -207,7 +226,22 @@ function useStoreValue(me: Me, source: Source) {
       const own = preset != null && shared;
       if (own || sets.some((x) => x.edits.length)) change(tr('Saved'), (d) => sets.reduce((x, { m, cat, edits, later }) => edits.reduce((y, e) => putPlan(y, m, cat, e, !!later), x), own ? { ...d, preset } : d), (g) => [...(own ? write.keepPreset(preset) : []), ...sets.flatMap(({ m, cat, edits, later }) => edits.flatMap(({ key, cents }) => (key === MAIN ? (cat ? write.setAllocation(g, m, cat, cents || null, !!later) : write.setBudget(g, m, cents, !!later)) : cat ? write.setPlanAllocation(g, key, m, cat, cents || null, later) : write.setPlanBudget(g, key, m, cents, !!later))))]);
     },
-    setTag(id: string, cats: string[]) { change(tr('Saved'), (d) => ({ ...d, tags: d.tags.map((t) => ({ ...t, cats: t.id === id ? cats : t.cats.filter((c) => !cats.includes(c)) })) }), () => []); },
+    /** Tags are the person's own: with their data in Personal, and in a family group only in this browser. */
+    setTags(text: string, tags: Tag[]) {
+      const key = (c: string) => categories.find((x) => x.name === c)?.key;
+      if (shared) return change(text, (d) => ({ ...d, tags }), () => write.keepTags(tagText(tags, key)));
+      const before = localTags;
+      keepTags(tagText(tags, key));
+      setToast({ text, undo: () => { keepTags(before); setToast(null); } });
+    },
+    /** Without `old`: a new one, at the end. */
+    saveCategory(to: { name: string; icon: string; tint?: number }, old?: Category) {
+      const order = Math.max(-1, ...categories.filter((c) => c.order < 999).map((c) => c.order)) + 1, name = to.name.trim() || old?.base || '';
+      change(old ? tr('Saved') : tr('{0} was added', name), (d) => { const key = crypto.randomUUID(); return { ...(old ? renamed(d, old.name, name) : d), cats: old ? categories.map((c) => (c.key === old.key ? { ...c, name, icon: to.icon, tint: to.tint } : c)) : [...categories, { ...to, name, key, order }] }; }, (g) => write.saveCategory(g, old, to, order));
+    },
+    hideCategory(c: Category, hidden: boolean) { change(hidden ? tr('{0} is hidden', c.name) : tr('{0} is back', c.name), (d) => ({ ...d, cats: categories.map((x) => (x.key === c.key ? { ...x, hidden } : x)) }), (g) => write.hideCategory(g, c.key!, hidden)); },
+    moveCategory(c: Category, shown: Category[], by: -1 | 1) { const next = moved(categories, shown, c.key!, by); change(tr('Saved'), (d) => ({ ...d, cats: next }), (g) => write.orderCategories(g, categories, next)); },
+    deleteCategory(c: Category) { change(tr('{0} was deleted', c.name), (d) => ({ ...d, cats: categories.filter((x) => x.key !== c.key), tags: d.tags.map((t) => ({ ...t, cats: t.cats.filter((x) => x !== c.name) })) }), (g) => write.deleteCategory(g, c.key!)); },
     addCard(card: Card) { change(tr('{0} was added', card.name), (d) => ({ ...d, cards: [...(card.main ? d.cards.map((c) => ({ ...c, main: false })) : d.cards), card] }), (g) => write.addCard(g, card)); },
     pay(id: string, date: string, cents: number) { change(tr('Saved'), (d) => ({ ...d, paid: { ...d.paid, [id]: date } }), () => write.pay(id, cents, date)); },
     payEarly(ids: string[], date: string, card: string | undefined, name: string) {
@@ -267,7 +301,7 @@ function useStoreValue(me: Me, source: Source) {
       try { const n = await saver.takeBack(); const r = realData(saver.tables, real.currency, saver.member?.group); latest.current = r.data; setFresh(r); setData(r.data); setToast({ text: n ? tr('{0} rows are back as your phone had them', n) : tr('The web changed nothing here') }); } catch { setToast({ text: tr('Google Drive did not answer, so nothing was taken back. Try again.') }); }
     },
     reset() { change(tr('Made-up data is back to the start'), () => sample(today), () => []); },
-  }), [change, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey]);
+  }), [change, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey, categories, localTags, keepTags]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const sent = async () => {
@@ -280,7 +314,7 @@ function useStoreValue(me: Me, source: Source) {
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
   const waiting = owner?.pending ?? [];
-  return { me, real, can, /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

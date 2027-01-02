@@ -1,6 +1,7 @@
 // Made-up data around today, for the first private test. No real person, bank or amount.
 import { tr } from './i18n';
-import { addMonths, dayIn, iso, type Data, type Month, type Tx } from './model';
+import { byItself } from './categories';
+import { addMonths, dayIn, iso, type Category, type Data, type Month, type Tx } from './model';
 
 const MADE_UP: Record<string, string> = {
   [tr('Home Maintenance')]: 'HomeMaintenance', [tr('Market')]: 'Market', [tr('Groceries')]: 'Groceries', [tr('Meals')]: 'Meals', [tr('Utilities')]: 'Utilities', [tr('Transportation')]: 'Transportation',
@@ -8,15 +9,26 @@ const MADE_UP: Record<string, string> = {
   [tr('Fitness')]: 'Fitness', [tr('Pets')]: 'Pets', [tr('Gifts')]: 'Gifts', [tr('Insurance')]: 'Insurance', [tr('Loans')]: 'Loans', [tr('Taxes')]: 'Taxes', [tr('Savings')]: 'Savings', [tr('Investments')]: 'Investments',
   [tr('Donations')]: 'Donations', [tr('Salary')]: 'Salary', [tr('Credit Card')]: 'CreditCard',
 };
+/** Made-up data: the same, as a list that can be changed. */
+export const MADE_UP_LIST: Category[] = Object.entries(MADE_UP).map(([name, icon], order) => ({ name, icon, order, key: icon[0].toLowerCase() + icon.slice(1), ...(icon === 'Pets' ? {} : { base: name, plain: icon }) }));
 /** Name to icon, in the order of the lists. Real data brings its own, with the person's colors. */
 export const CATEGORIES: Record<string, string> = { ...MADE_UP };
 export const TINTS: Record<string, number> = {};
-export function showCategories(list?: { name: string; icon: string; tint?: number }[]) {
+let list = MADE_UP_LIST;
+export function showCategories(now: Category[] = MADE_UP_LIST) {
+  if (now === list) return;
+  list = now;
   for (const o of [CATEGORIES, TINTS]) for (const k of Object.keys(o)) delete o[k];
-  if (!list) Object.assign(CATEGORIES, MADE_UP);
-  for (const c of list ?? []) { CATEGORIES[c.name] = c.icon; if (c.tint != null) TINTS[c.name] = c.tint; }
+  for (const c of now) { CATEGORIES[c.name] = c.icon; if (c.tint != null) TINTS[c.name] = c.tint; }
 }
-export const INCOME_CATEGORIES = [tr('Salary'), tr('Investments'), tr('Gifts')];
+/** The name that one of the app's own categories has now. */
+export const nameOf = (key: string) => list.find((c) => c.key === key)?.name ?? '';
+const INCOME = ['salary', 'investments', 'gifts'];
+/** What a list offers: nothing hidden, and nothing that Nituva writes itself. Salary is for income, and then comes first. `now`: always offered. */
+export function pickable(income = false, now = ''): string[] {
+  const shown = list.filter((c) => c.name === now || (!c.hidden && !byItself(c) && (income || c.key !== 'salary') && c.order < 9999));
+  return (income ? [...INCOME.flatMap((k) => shown.filter((c) => c.key === k)), ...shown.filter((c) => !INCOME.includes(c.key ?? ''))] : shown).map((c) => c.name);
+}
 export const EUR_RATE = 1.081;
 
 const PLAN: [string, number][] = [[tr('Home Maintenance'), 260000], [tr('Taxes'), 120000], [tr('Travel'), 63000], [tr('Investments'), 53000], [tr('Loans'), 51000], [tr('Savings'), 42000], [tr('Market'), 33000], [tr('Meals'), 30000], [tr('Utilities'), 26000], [tr('Transportation'), 20000], [tr('Insurance'), 15000], [tr('Healthcare'), 15000], [tr('Clothing'), 12000], [tr('Subscriptions'), 9000], [tr('Education'), 8000], [tr('Entertainment'), 6100], [tr('Fitness'), 5000]];

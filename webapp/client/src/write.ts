@@ -1,7 +1,9 @@
 // Turns what a person does on the web into the same row changes the phone apps write
 // (docs/sync-wire-format.md). Only plain functions: nothing here talks to Google or to the screen.
 import type { Row, Tables, Value } from './drive';
-import { addMonths, datesOf, dayIn, dayOf, monthOf, statementDates, type Card, type Month, type View } from './model';
+import type { Like } from './allocate';
+import { fold } from './categories';
+import { type Category, addMonths, datesOf, dayIn, dayOf, monthOf, statementDates, type Card, type Month, type View } from './model';
 import { monthFrom, SETTING } from './real';
 import { adjust, isPlain, landing, plusDays, ruleOf, samePattern, secondsOf, textOf, turns, weekendKey, weekendOf, type Pattern, type Rule, type Scope, type Turn, type Weekend } from './repeat';
 import { planOfView, viewText } from './views';
@@ -461,3 +463,56 @@ export const reverse = (tables: Tables, changes: Change[]): Change[] => changes.
   const r = tables[t]?.get(id);
   return r ? change(t, id, Object.fromEntries(Object.keys(v).map((f) => [f, f === '_deleted' ? false : r[f] ?? null]))) : gone(t, id);
 });
+
+/** A row of the app's own categories is only in Drive once a phone sent it. */
+const categoryRow = (g: Ground, key: string, v: Row): Change => {
+  const id = [...(g.tables.categories ?? [])].find(([, r]) => str(r.key) === key)?.[0];
+  return id ? change('categories', id, v) : make('categories', `builtin.${key}`, { key, is_builtin: true, ...v });
+};
+const asset = (icon: string) => `lucide_icon${icon}`;
+/** CategoryRepository.create and update. Its first name, or none, gives one of the app's own categories its name back. */
+export function saveCategory(g: Ground, old: Category | undefined, to: { name: string; icon: string; tint?: number }, order: number): Change[] {
+  const name = to.name.trim(), color_index = to.tint ?? null;
+  if (!old) { const id = crypto.randomUUID().toLowerCase(); return [make('categories', id, { key: `custom_${id}`, is_builtin: false, name, name_language: null, icon_asset: asset(to.icon), color_index, sort_order: order, is_hidden: false, created_at: seconds() })]; }
+  const first = old.base != null && (!name || fold(name) === fold(old.base)), named = !first && name !== old.name;
+  return [categoryRow(g, old.key!, { ...(first ? { name: null, name_language: null } : named ? { name, name_language: null } : {}), icon_asset: to.icon === old.plain ? null : asset(to.icon), color_index })];
+}
+export const hideCategory = (g: Ground, key: string, hidden: boolean): Change[] => [categoryRow(g, key, { is_hidden: hidden })];
+/** Only the rows whose place changed. */
+export const orderCategories = (g: Ground, was: Category[], now: Category[]): Change[] => now.filter((c) => c.key && was.find((x) => x.key === c.key)?.order !== c.order).map((c) => categoryRow(g, c.key!, { sort_order: c.order }));
+/** One that a row still points at stays: that row would lose its name. */
+export function deleteCategory(g: Ground, key: string): Change[] {
+  if (['transactions', 'wallet_entries', 'budget_allocations', 'currency_budget_allocations'].some((t) => [...(g.tables[t]?.values() ?? [])].some((r) => str(r.category_key ?? r.category).replace(/^category\./, '') === key))) return [];
+  return [...(g.tables.categories ?? [])].filter(([, r]) => str(r.key) === key && str(r.key).startsWith('custom_')).map(([id]) => gone('categories', id));
+}
+export const keepTags = (text: string): Change[] => [make('settings', SETTING.tags, { value: text })];
+
+/** An allocation that follows a repeat. Only in months where the category has none: what the person planned stays. */
+export function allocateLike(g: Ground, cat: string, x: Like): Change[] {
+  const key = g.keyOf(cat), taken = new Set([...(g.tables.budget_allocations?.values() ?? [])].filter((r) => str(r.category_key).replace(/^category\./, '') === key).map((r) => monthFrom(r.month_date))), free = x.months.filter(({ m }) => !taken.has(m));
+  if (!free.length) return [];
+  const row = (m: Month, times: number): Row => ({ category_key: key, allocated_amount: x.perTime * times, month_date: monthValue(m) }), group = fresh();
+  if (x.plain) return free.map(({ m, times }, k) => (k ? make('budget_allocations', derived(`allocinstance|${group}|${yyyymm(m)}`), { ...row(m, times), is_recurring: true, parent_allocation_uuid: group }) : make('budget_allocations', group, { ...row(m, times), is_recurring: true })));
+  const repeat_rule = textOf({ ...x.pattern, group, from: x.start, lane: String(x.perTime) });
+  return free.map(({ m, times }) => make('budget_allocations', derived(`allocrepeat|${group}|${yyyymm(m)}`), { ...row(m, times), is_recurring: false, repeat_rule }));
+}
+
+/** The balance is a start and every row after it, so a correction moves the start. Nothing else changes. */
+export const adjustBalance = (g: Ground, by: number): Change[] => (!by ? [] : g.group
+  ? [change('groups', g.group, { balance_offset: num(g.tables.groups?.get(g.group)?.balance_offset) + by })]
+  : [make('settings', SETTING.offset, { value: num(g.tables.settings?.get(SETTING.offset)?.value) + by })]);
+
+const RATE = ['fx_rate_micros', 'fx_rate_date', 'fx_rate_source', 'fx_locked_at'];
+/** FxEditPlanner.received: what the bank really paid. From then on no rate changes it. */
+export function finalValue(g: Ground, id: string, cents: number, digits: (from: string) => number): Change[] {
+  const r = g.tables.transactions?.get(id), paid = num(r?.fx_amount);
+  if (!r || paid <= 0 || cents <= 0) return [];
+  return [change('transactions', id, { amount: cents, fx_rate_micros: Math.round((cents / paid) * 10 ** (6 + digits(str(r.fx_currency).toUpperCase()))), fx_is_received: true, fx_locked_at: r.fx_locked_at ?? seconds() })];
+}
+/** And back: the row follows the rate again. A phone gives it the newest one. `rate`: one unit in the main currency. */
+export function followRate(g: Ground, id: string, rate: number | undefined, digits: (from: string) => number): Change[] {
+  const r = g.tables.transactions?.get(id), micros = rate ? rate * 1e6 : num(r?.fx_entry_rate_micros) || num(r?.fx_rate_micros);
+  if (!r || !micros) return [];
+  const cents = Math.round(num(r.fx_amount) * (Math.max(0, micros - num(r.fx_spread_micros)) / 1e6) * 10 ** -digits(str(r.fx_currency).toUpperCase()) * (1 - num(r.fx_fee_bps) / 1e4));
+  return [change('transactions', id, { amount: cents, fx_is_received: false, ...Object.fromEntries(RATE.map((f) => [f, null])) })];
+}

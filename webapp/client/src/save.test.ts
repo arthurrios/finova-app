@@ -6,6 +6,8 @@ import { listFiles, merge, readSpace, spacesOf, type DriveFile } from './drive';
 import { dailyBalance, ledger, listed, plan, statements } from './model';
 import { realData, SETTING } from './real';
 import { begin, Clock, personalBox, Saver, webChanges } from './save';
+import { like } from './allocate';
+import { moved, nextTint, PALETTE, putTag, tagText, wrongName } from './categories';
 import * as write from './write';
 
 const ME = 'login1', TODAY = '2027-01-10', KEYS: Record<string, string> = { Market: 'market', Salary: 'salary', Meals: 'meals', 'Home Maintenance': 'homeMaintenance' };
@@ -352,5 +354,92 @@ describe('data that a phone made', () => {
       { web: false, text: `${line('A', { title: 'Web', amount: 2 }, { title: c(2, W), amount: c(3, P) })}\n${line('B', { title: 'B', amount: 6 }, { title: c(2, W), amount: c(3, P) })}` },
     ];
     expect(webChanges(texts)).toEqual([{ t: 'transactions', id: 'A', v: { title: 'Old' } }, { t: 'transactions', id: 'B', v: { _deleted: true } }]);
+  });
+});
+
+describe('categories, tags, the balance, a final value and an allocation from a repeat', () => {
+  const list = (s: Saver) => realData(s.tables, 'USD').categories, one = (s: Saver, key: string) => list(s).find((c) => c.key === key)!;
+  it('a category of the app: only what changed, and back to its first name', async () => {
+    const { d, s } = await started();
+    const g = ground(s), first = one(s, 'market');
+    s.apply(write.saveCategory(g, first, { name: 'Feira', icon: 'Fruit', tint: 2 }, 99));
+    expect(live(s, 'categories')[0]).toEqual(['builtin.market', expect.objectContaining({ key: 'market', is_builtin: true, name: 'Feira', name_language: null, icon_asset: 'lucide_iconFruit', color_index: 2 })]);
+    expect(one(s, 'market')).toMatchObject({ name: 'Feira', icon: 'Fruit', tint: 2, base: 'Market' });
+    s.apply(write.saveCategory(g, one(s, 'market'), { name: 'mARKET', icon: 'Market' }, 99));
+    expect(live(s, 'categories')[0][1]).toMatchObject({ name: null, icon_asset: null, color_index: null });
+    s.apply(write.hideCategory(g, 'market', true));
+    expect(one(s, 'market')).toMatchObject({ name: 'Market', hidden: true });
+    await same(d, s);
+  });
+  it('an own category: made, moved, used and deleted', async () => {
+    const { d, s } = await started();
+    const g = ground(s), all = list(s);
+    s.apply(write.saveCategory(g, undefined, { name: ' Coffee ', icon: 'Coffee' }, 27));
+    const [id, row] = live(s, 'categories')[0], key = `custom_${id}`, mine = one(s, key);
+    expect([id, row.key, row.name, row.sort_order, row.is_builtin]).toEqual([id.toLowerCase(), key, 'Coffee', 27, false]);
+    expect(list(s).at(-1)).toEqual(mine);
+    const next = moved(list(s), list(s), key, -1);
+    s.apply(write.orderCategories(g, list(s), next));
+    expect(list(s).map((c) => c.key)).toEqual([...all.slice(0, -1).map((c) => c.key), key, all.at(-1)!.key]);
+    expect(live(s, 'categories')).toHaveLength(2);
+    s.apply(write.setAllocation({ ...g, keyOf: () => key }, '2027-01', 'Coffee', 100, false));
+    expect(write.deleteCategory(g, key)).toEqual([]);
+    s.apply(write.setAllocation({ ...g, keyOf: () => key }, '2027-01', 'Coffee', null, false));
+    const back = s.apply(write.deleteCategory(g, key));
+    expect(one(s, key)).toBeUndefined();
+    await same(d, s);
+    s.apply(back);
+    expect(one(s, key).name).toBe('Coffee');
+  });
+  it('tags are kept as the phones keep them, and a name change does not lose them', async () => {
+    const { d, s } = await started(), key = (n: string) => list(s).find((c) => c.name === n)?.key;
+    expect(SETTING.tags).toBe(derivedBy('setting|allocationTagBook'));
+    const tags = putTag([{ id: 'A', name: 'Home', tint: 5, color: PALETTE[5], cats: ['Market', 'Meals'] }], { id: 'B', name: 'Fun', tint: nextTint([]), color: PALETTE[5], cats: ['Meals'] });
+    s.apply(write.keepTags(tagText(tags, key)));
+    s.apply(write.saveCategory(ground(s), one(s, 'market'), { name: 'Feira', icon: 'Market' }, 0));
+    expect(see(s).tags.map((t) => [t.id, t.name, t.color, t.cats])).toEqual([['A', 'Home', '#818CF8', ['Feira']], ['B', 'Fun', '#818CF8', ['Meals']]]);
+    expect(JSON.parse(String(s.tables.settings!.get(SETTING.tags)!.value)).categoryTagIds).toEqual({ market: 'A', meals: 'B' });
+    await same(d, s);
+  });
+  it('a corrected balance moves every day and no row', async () => {
+    const { d, s } = await started();
+    s.apply(write.addTx(ground(s), tx({ date: '2027-01-05' })));
+    const back = s.apply(write.adjustBalance(ground(s), 2500));
+    expect([balance(s, '2027-01')[0], balance(s, '2027-01')[9]]).toEqual([102500, 97500]);
+    await same(d, s);
+    s.apply(back);
+    expect(balance(s, '2027-01')[9]).toBe(95000);
+  });
+  it('a typed final value, and back to the rate', async () => {
+    const { d, s } = await started();
+    s.apply(write.addTx(ground(s), tx({ title: 'Pay', cat: 'Salary', cents: 500000 })));
+    const id = live(s)[0][0], row = () => s.tables.transactions!.get(id)!, same2 = () => 0;
+    s.apply([{ t: 'transactions', id, v: { fx_currency: 'USD', fx_amount: 100000, fx_entry_rate_micros: 5000000, fx_fee_bps: 20, fx_spread_micros: 100000 } }]);
+    s.apply(write.finalValue(ground(s), id, 512345, same2));
+    expect(row()).toMatchObject({ amount: 512345, fx_rate_micros: 5123450, fx_is_received: true, fx_locked_at: expect.any(Number) });
+    expect(see(s).txs[0]).toMatchObject({ cents: 512345, fx: { typed: true, rate: 5.12345 } });
+    s.apply(write.followRate(ground(s), id, 5.5, same2));
+    expect(row()).toMatchObject({ amount: Math.round(100000 * 5.4 * 0.998), fx_is_received: false, fx_rate_micros: null, fx_locked_at: null });
+    await same(d, s);
+  });
+  it('an allocation follows a repeat, and keeps the months that were planned', async () => {
+    const { d, s } = await started(), g = ground(s), months = () => Object.fromEntries(Object.entries(see(s).allocations).filter(([, x]) => 'Market' in x).map(([m, x]) => [m, x.Market]));
+    s.apply(write.setAllocation(g, '2027-05', 'Market', 777, false));
+    s.apply(write.allocateLike(g, 'Market', like({ unit: 'm', every: 2, days: [5, 20], until: '2027-07-10' }, '2027-01-05', TODAY, 1000)!));
+    expect(months()).toEqual({ '2027-01': 2000, '2027-03': 2000, '2027-05': 777, '2027-07': 2000 });
+    const rule = live(s, 'budget_allocations').map(([id, r]) => [id, String(r.repeat_rule ?? '').split('|'), r.month_date] as const).filter(([, r]) => r.length > 1);
+    expect(rule[0][1].slice(2)).toEqual(['m2', '1', '20270101', '20270731', '2000']);
+    expect(rule[0][0]).toBe(derivedBy(`allocrepeat|${rule[0][1][1]}|202701`));
+    await same(d, s);
+  });
+  it('by weeks the amount is for each time; every month without an end needs no rule', () => {
+    expect(like({ unit: 'w', every: 1, days: [], until: '2027-02-28' }, '2027-01-04', '2027-01-10', 100)).toMatchObject({ start: '2027-01-04', perTime: 100, months: [{ m: '2027-01', times: 4 }, { m: '2027-02', times: 4 }] });
+    const x = like({ unit: 'm', every: 1, days: [31] }, '2026-10-31', TODAY, 100)!;
+    expect([x.plain, x.months.length, x.months[0], x.months.at(-1)!.m]).toEqual([true, 37, { m: '2027-01', times: 1 }, '2030-01']);
+    expect(like({ unit: 'm', every: 1, days: [1], until: '2026-12-31' }, '2026-10-01', TODAY, 100)).toBeUndefined();
+  });
+  it('names: two that differ only in an accent are one, also a hidden one', () => {
+    const all = [{ name: 'Café', icon: 'Coffee', key: 'custom_a', order: 1, hidden: true }, { name: 'Market', icon: 'Market', key: 'market', order: 0, base: 'Market' }];
+    expect([wrongName(all, 'cafe')?.why, wrongName(all, 'market')?.why, wrongName(all, ' ')?.why, wrongName(all, '', all[1]), wrongName(all, 'Cafe', all[0])]).toEqual(['hidden', 'twice', 'empty', undefined, undefined]);
   });
 });

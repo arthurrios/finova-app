@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import './nituva.css';
 import { addMonths, dateLabel, monthLabel, monthName, monthOf, weekday } from './model';
 import { Door, placeId, type Opened, type Place, type Session } from './door';
-import { AllocationDetails, AllocationWindow, CardWindow, EarlyWindow, PayWindow, TransferWindow, TxDetails, TxWindow, ChooseWindow, WalletWindow } from './parts';
+import { AdjustWindow, FinalWindow, AllocationDetails, AllocationWindow, CardWindow, EarlyWindow, PayWindow, TransferWindow, TxDetails, TxWindow, ChooseWindow, WalletWindow } from './parts';
 import { readInvite, type Invite } from './invite';
 import { InviteWindow } from './join';
 import { LimitedHome } from './limited';
@@ -14,9 +14,9 @@ import { RightsWindow } from './rights-window';
 import { askKey, forget } from './key';
 import { PartWindow, SplitWindow } from './split-windows';
 import { go, usePath } from './router';
-import { showCategories } from './sample';
 import { NAV, rememberFirst, Waiting } from './skeleton';
 import { ViewWindow } from './view-window';
+import { Categories, CategoryWindow, TagWindow } from './categories-page';
 import { Budgets, Cards, Home, PlaceButton, Settings, StatementScreen, Transactions, ViewButton, Wallets, WalletScreen } from './screens';
 import { StoreProvider, useStore, type Me } from './store';
 import { Button, Icon, IconButton, Mark, Popover, showIn } from './ui';
@@ -91,6 +91,7 @@ function App() {
   else if (path.startsWith('/cards/')) { title = statement ? tr('{0} Statement', statement.card.name) : tr('Statement'); sub = statement ? tr('Due {0}', dateLabel(statement.due)) : ''; back = '/cards'; months = false; screen = <StatementScreen id={path.slice(7)} />; }
   else if (inside(path, '/wallets')) { months = false; if (s.data.wallets.length > 1 && s.can) end = <Button look="sm o" icon="arrow-right-left" onClick={() => s.open({ kind: 'transfer' })}>{tr('Transfer#do')}</Button>; if (path === '/wallets') { if (s.manages) end = <>{end}<Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'wallet' })}>{tr('New wallet')}</Button></>; sub = s.data.wallets.length === 1 ? tr('1 wallet') : tr('{0} wallets', s.data.wallets.length); screen = <Wallets />; } else { title = (!switches && wallet?.name) || tr('Wallet'); back = '/wallets'; screen = <WalletScreen id={path.slice(9)} />; } }
   else if (path === '/people') { title = tr('People'); sub = s.real?.place.kind === 'group' ? s.real.place.name : ''; screen = <People />; end = s.real?.invite && <Button look="sm" icon="user-plus" onClick={() => s.open({ kind: 'invite' })}>{tr('Invite')}</Button>; }
+  else if (path === '/categories') { title = tr('Categories'); back = '/settings'; months = false; screen = <Categories />; if (s.can) end = <Button look="sm" icon="plus" onClick={() => s.open({ kind: 'category' })}>{tr('New category')}</Button>; }
   else if (path === '/settings') { months = false; screen = <Settings logout={logout} />; }
   else { months = false; screen = <p className="mut">{tr('This page does not exist. ')}<a className="lk" href="/">{tr('Go to Home')}</a></p>; }
 
@@ -109,7 +110,7 @@ function App() {
   });
 
   const l = s.layer, startNew = () => (s.mine ? s.open({ kind: 'tx' }) : setAdding(true));
-  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'rights' ? <RightsWindow key={l.id} id={l.id} /> : l.kind === 'choose' ? <ChooseWindow /> : l.kind === 'view' ? <ViewWindow id={l.id} accounts={l.accounts} /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'split' ? <SplitWindow month={l.month} cat={l.cat ?? ''} /> : l.kind === 'part' ? <PartWindow wallet={l.wallet} cat={l.cat} /> : l.kind === 'allocation' ? (s.all ? <SplitWindow cat={l.cat} /> : <AllocationWindow cat={l.cat} />) : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'early' ? <EarlyWindow id={l.id} /> : l.kind === 'card' ? <CardWindow key={l.id} id={l.id} /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
+  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'adjust' ? <AdjustWindow /> : l.kind === 'final' ? <FinalWindow id={l.id} /> : l.kind === 'category' ? <CategoryWindow key={l.id} id={l.id} /> : l.kind === 'tag' ? <TagWindow key={l.id} id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'rights' ? <RightsWindow key={l.id} id={l.id} /> : l.kind === 'choose' ? <ChooseWindow /> : l.kind === 'view' ? <ViewWindow id={l.id} accounts={l.accounts} /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'split' ? <SplitWindow month={l.month} cat={l.cat ?? ''} /> : l.kind === 'part' ? <PartWindow wallet={l.wallet} cat={l.cat} /> : l.kind === 'allocation' ? (s.all ? <SplitWindow cat={l.cat} /> : <AllocationWindow cat={l.cat} from={l.from} />) : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'early' ? <EarlyWindow id={l.id} /> : l.kind === 'card' ? <CardWindow key={l.id} id={l.id} /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
   const link = (to: string, t: string, i: string) => <a key={to} href={to} title={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(to); }}><Icon n={i} /><span className="lb">{t}</span></a>;
   const mine: [string, string, () => void][] = [['arrow-left-right', tr('Transaction'), () => s.open({ kind: 'tx' })], ['chart-pie', tr('Allocation'), () => s.open({ kind: 'allocation' })], ...(!s.can || s.data.wallets.length < 2 ? [] : [['arrow-right-left', tr('Transfer'), () => s.open({ kind: 'transfer' })] as [string, string, () => void]]), ['credit-card', tr('Credit card'), () => s.open({ kind: 'card' })], ...(!s.manages ? [] : [['wallet', tr('Wallet'), () => s.open({ kind: 'wallet' })] as [string, string, () => void]])];
 
@@ -150,7 +151,6 @@ function Root({ me }: { me: Me }) {
   const to = (v: typeof view) => {
     const real = typeof v === 'object' ? v : null;
     if (v === 'sample') sessionStorage.setItem('source', 'sample'); else sessionStorage.removeItem('source');
-    showCategories(real?.categories);
     showIn(real?.currency ?? 'USD');
     setView(v);
   };

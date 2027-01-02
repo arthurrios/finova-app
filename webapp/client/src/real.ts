@@ -6,13 +6,14 @@ import { ownerOf } from './accounts';
 import { ruleOf, weekendOf, type Pattern } from './repeat';
 import { goneOf, type Row, type Tables } from './drive';
 import { asksFrom, familyFrom, isWaiting, linkFrom, repeatText, type Ask, type Person } from './family';
-import { dayOf, iso, ledger, monthOf, type Card, type Data, type Month, type Purse, type Tx, type Wallet } from './model';
+import { readTags } from './categories';
+import { type Category, dayOf, iso, ledger, monthOf, type Card, type Data, type Month, type Purse, type Tx, type Wallet } from './model';
 
-export interface Real { data: Data; currency: string; /** False: no device saved it, so it is a guess. */ currencyKnown: boolean; categories: { name: string; icon: string; tint?: number; /** What the phone calls it in its rows. */ key?: string }[]; counts: { transactions: number; cards: number; wallets: number }; /** A family group: its people, the owner first. */ people: Person[]; /** Who asks for money and waits for an answer. */ asks: Ask[] }
+export interface Real { data: Data; currency: string; /** False: no device saved it, so it is a guess. */ currencyKnown: boolean; categories: Category[]; counts: { transactions: number; cards: number; wallets: number }; /** A family group: its people, the owner first. */ people: Person[]; /** Who asks for money and waits for an answer. */ asks: Ask[] }
 
 /** DeterministicIdentity.v5("setting|<name>"): the same on every phone. */
 const patternFrom = (rule: string, date: string): Pattern => { const r = ruleOf(rule); return r ? { unit: r.unit, every: r.every, days: r.days, ...(r.until ? { until: r.until } : {}) } : { unit: 'm', every: 1, days: [dayOf(date)] }; };
-export const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC', mainName: '1BAB99CE-90BD-599A-A6CE-E496BD3E5ADF', walletsOut: '38579733-0FA1-5D5D-A1B4-E8DCB6676482', walletSplit: '98CB51AB-4861-51C0-97C1-8E9E8E4CD191' };
+export const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC', mainName: '1BAB99CE-90BD-599A-A6CE-E496BD3E5ADF', walletsOut: '38579733-0FA1-5D5D-A1B4-E8DCB6676482', walletSplit: '98CB51AB-4861-51C0-97C1-8E9E8E4CD191', tags: '7370CDDF-F519-5ED1-AE05-A4CA980C03B3' };
 const BRAND: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', elo: 'Elo', hipercard: 'Hipercard', other: '' };
 const MAIN = 'main';
 
@@ -39,7 +40,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   const rows = (t: string) => [...(tables[t] ?? new Map<string, Row>())];
 
   // Categories. Names are unique on the phone, so the web can use the name itself.
-  const names = new Map<string, string>(), looks = new Map<string, { name: string; icon: string; tint?: number; order: number; key?: string }>();
+  const names = new Map<string, string>(), looks = new Map<string, Category>();
   const saved = new Map(rows('categories').map(([, r]) => [str(r.key), r]));
   const keys = [...new Set([...BUILT_IN, ...saved.keys()])].filter(Boolean);
   for (const key of keys) {
@@ -47,7 +48,8 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
     const name = str(r?.name) || (own ? NAMES[key] : tr('Unknown category'));
     const asset = str(r?.icon_asset).replace(/^lucide_icon/, '');
     names.set(key, name);
-    if (!looks.has(name)) looks.set(name, { name, key, icon: asset || (own ? key[0].toUpperCase() + key.slice(1) : 'Dollar'), tint: typeof r?.color_index === 'number' ? Math.abs(r.color_index) % 8 : undefined, order: typeof r?.sort_order === 'number' ? r.sort_order : own ? BUILT_IN.indexOf(key) : 999 });
+    const first = key[0].toUpperCase() + key.slice(1);
+    if (!looks.has(name)) looks.set(name, { name, key, ...(own ? { base: NAMES[key], plain: first } : {}), ...(r?.is_hidden === true || r?.is_hidden === 1 ? { hidden: true } : {}), icon: asset || (own ? first : 'Dollar'), tint: typeof r?.color_index === 'number' ? Math.abs(r.color_index) % 8 : undefined, order: typeof r?.sort_order === 'number' ? r.sort_order : own ? BUILT_IN.indexOf(key) : 999 });
   }
   const cat = (v: unknown) => {
     const raw = str(v).replace(/^category\./, '') || 'miscellaneous';
@@ -183,7 +185,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   const out = group ? '' : str(tables.settings?.get(SETTING.walletsOut)?.value);
   const preset = group ? '' : str(tables.settings?.get(SETTING.walletSplit)?.value);
   const views = group ? [] : rows('settings').flatMap(([id, r]) => readView(id, r.value) ?? []);
-  const data: Data = { ...(views.length ? { views } : {}), ...(archived.length ? { archived } : {}), ...(preset ? { preset } : {}), ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: [], budgets, allocations, paid: {}, statements: list, rates, early, about };
+  const data: Data = { ...(views.length ? { views } : {}), ...(archived.length ? { archived } : {}), ...(preset ? { preset } : {}), ...(out ? { out: out.split(',').filter(Boolean) } : {}), ...(purses.size ? { purses: [...purses.values()] } : {}), ...(closed.length ? { closed } : {}), txs, cards, wallets, tags: group ? [] : readTags(tables.settings?.get(SETTING.tags)?.value, (k) => names.get(k)), budgets, allocations, paid: {}, statements: list, rates, early, about };
   // The balance starts from the adjusted amount and, on older accounts, only counts from a fixed month (BalanceHistoryStart).
   const start = group ? 0 : tables.settings?.get(SETTING.start)?.value;
   const from = typeof start === 'number' && start > 0 ? monthFrom(start) : '';

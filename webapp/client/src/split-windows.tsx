@@ -5,7 +5,7 @@ import { partsOf } from './all';
 import { addMonths, monthName, monthOf, parseMoney, type Data, type Month, type View } from './model';
 import { CategorySelect, look } from './parts';
 import { go } from './router';
-import { CATEGORIES } from './sample';
+import { pickable } from './sample';
 import { MAIN, makeRoom, mostOf, open, setTotal, slide, slotsOf, stepOf, sumOf, typePart, type PlanEdit, type PlanSet, type Slot, type Split } from './split';
 import { accounts, fill, follows, NONE, percentOf, percents, read, setPercent, text as asText, type Preset } from './presets';
 import { useStore } from './store';
@@ -16,7 +16,7 @@ import { AHEAD, planKey, type Later } from './write';
 const money = (c: number, cur?: string) => (c ? plain(c, cur) : '');
 const Dot = ({ color }: { color: string }) => <span className="dot" style={{ background: color }} />;
 function useSlots(m: Month, cat: string) { const { data, view } = useStore(); return useMemo(() => slotsOf(data, m, cat, sign, view), [data, m, cat, view]); }
-const useFree = (taken: string[]) => Object.keys(CATEGORIES).filter((c) => !taken.includes(c) && c !== tr('Salary') && c !== tr('Credit Card'));
+const useFree = (taken: string[]) => pickable().filter((c) => !taken.includes(c));
 /** `own`: a repeat that was made on a phone and that this page can only keep. */
 const Repeat = ({ m, on, set, own }: { m: Month; on: Later; set: (v: Later) => void; own?: string }) => <Select label={tr('Repeat')} value={on === 'keep' ? 'keep' : on ? 'on' : 'once'} onChange={(v) => set(v === 'keep' || v === 'on' ? v === 'keep' ? 'keep' : true : false)} options={[...(own ? [['keep', own] as [string, string]] : []), ['on', tr('Every month')], ['once', tr('Only {0}', monthName(m))]]} />;
 const ownRepeat = (d: Data, m: Month, cat: string, key?: string, view?: View | null) => d.purses?.filter((p) => (key ? planKey(p) === key : !p.view || p.view === view?.id)).flatMap((p) => p.plans).find((x) => x.month === m && x.cat === cat && x.every && x.every !== tr('Every month'))?.every ?? [!key || key === MAIN ? d.about?.[m]?.[cat]?.every : undefined].find((x) => x && x !== tr('Every month'));
@@ -26,7 +26,7 @@ const goesOn = (data: Data, m: Month, cat: string, key?: string, view?: View | n
 /** The total for all wallets, and its parts. `cat` "" is the limit of the month, and none is a new allocation. */
 export function SplitWindow({ cat: given, month }: { cat?: string; month?: Month }) {
   const s = useStore(), free = useFree(Object.keys(s.seen.allocations[month ?? s.month] ?? {})), [cat, setCat] = useState(given ?? free[0] ?? '');
-  return <SplitForm key={cat} cat={cat} m={month ?? s.month} pick={given == null ? <CategorySelect value={cat} onChange={setCat} skip={Object.keys(CATEGORIES).filter((c) => !free.includes(c))} /> : null} />;
+  return <SplitForm key={cat} cat={cat} m={month ?? s.month} pick={given == null ? <CategorySelect value={cat} onChange={setCat} skip={pickable().filter((c) => !free.includes(c))} /> : null} />;
 }
 const WAYS: [Preset['kind'], string][] = [['none', tr('Don’t split')], ['one', tr('All in one wallet')], ['equal', tr('Equal parts')], ['percent', tr('By percentage')]];
 const wayName = (p: Preset) => WAYS.find(([k]) => k === p.kind)![1];
@@ -160,7 +160,7 @@ export function PartWindow({ wallet, cat: given }: { wallet: string; cat?: strin
   const [who, setWho] = useState<'all' | 'one'>(given != null && slot.cents ? 'all' : 'one'), [value, setValue] = useState(given != null ? money(slot.cents, cur) : ''), [tried, setTried] = useState(false), cents = parseMoney(value, decimalsOf(cur)), had = given != null && slot.cents > 0, mine = had ? ownRepeat(s.data, m, cat, slot.key) : undefined, [later, setLater] = useState<Later>(() => (mine ? 'keep' : !had || goesOn(s.data, m, cat, slot.key)));
   const write = (c: number) => { s.setPlans([{ m, cat, edits: [{ key: many && who === 'one' ? `wallet:${wallet}` : slot.key, cents: c }], later }]); s.close(); };
   return <Modal title={`${given == null ? tr('New allocation') : cat || tr('{0} limit', monthName(m))} · ${w.name}`} width={440} onClose={s.close} onSubmit={() => { setTried(true); if (cents) write(cents); }} foot={<>{had && (!many || who === 'all') && <><Button look="sm r" icon="trash-2" onClick={() => write(0)}>{tr('Delete')}</Button><span className="sp" /></>}<Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
-    {given == null && <CategorySelect value={cat} onChange={setCat} skip={Object.keys(CATEGORIES).filter((c) => !free.includes(c))} />}
+    {given == null && <CategorySelect value={cat} onChange={setCat} skip={pickable().filter((c) => !free.includes(c))} />}
     {many && <><Seg label={tr('Who it is for')} value={who} onChange={setWho} options={[['one', tr('Only {0}', w.name)], ['all', slot.name]]} />{who === 'one' && <p className="xs mut">{trx('{0} then has its own budget, and leaves the one of {1}.', w.name, slot.name)}</p>}</>}
     <Field label={tr('Amount')} error={tried && !cents ? tr('Write an amount above zero') : ''} lead={<span className="mut">{sign(cur)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0, cur)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
     <Repeat m={m} on={later} set={setLater} own={mine} />
