@@ -27,6 +27,16 @@ class UserSettingsStore(context: Context) {
         get() = prefs.getBoolean("month_card_shows_daily_chart", false)
         set(value) = prefs.edit { putBoolean("month_card_shows_daily_chart", value) }
 
+    private val comingUp = kotlinx.coroutines.flow.MutableStateFlow(prefs.getBoolean("list_coming_up_first", true))
+
+    /** Home's lists start with what is coming up, not in date order. */
+    val comingUpFirst: kotlinx.coroutines.flow.StateFlow<Boolean> = comingUp
+
+    fun setComingUpFirst(first: Boolean) {
+        prefs.edit { putBoolean("list_coming_up_first", first) }
+        comingUp.value = first
+    }
+
     /**
      * The currency amounts are shown in. iOS stores "auto" (follow the phone's region) or an ISO
      * code; so does Android.

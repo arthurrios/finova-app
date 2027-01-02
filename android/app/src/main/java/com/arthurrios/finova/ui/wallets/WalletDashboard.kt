@@ -53,6 +53,10 @@ import com.arthurrios.finova.ui.dashboard.AdjustBalanceSheet
 import com.arthurrios.finova.ui.dashboard.DeleteTransactionDialog
 import com.arthurrios.finova.ui.dashboard.MonthCard
 import com.arthurrios.finova.ui.dashboard.MonthPageFrame
+import com.arthurrios.finova.ui.dashboard.hasListOrders
+import com.arthurrios.finova.ui.dashboard.monthRows
+import com.arthurrios.finova.ui.dashboard.rememberListOrder
+import com.arthurrios.finova.ui.dashboard.rememberToday
 import com.arthurrios.finova.ui.dashboard.TransactionEmptyState
 import com.arthurrios.finova.ui.dashboard.TransactionListBox
 import com.arthurrios.finova.ui.dashboard.TransactionListHeader
@@ -252,8 +256,10 @@ fun WalletMonthPage(
     }
     val everyTitled = remember(every, d.others, mainName, context) { every?.let { titled(it.rows, it.entries) } }
     val found = rememberSearchResult(search, everyTitled, filters)
-    val parts = remember(found, search.isOn, page, mainName, context, filters) {
-        if (search.isOn) found?.parts.orEmpty() else listOf(RowPart(null, titled(page.transactions, d.entries).filtered(filters)))
+    val order = rememberListOrder()
+    val today = rememberToday()
+    val parts = remember(found, search.isOn, page, mainName, context, filters, order, today) {
+        if (search.isOn) found?.parts.orEmpty() else listOf(RowPart(null, monthRows(titled(page.transactions, d.entries).filtered(filters), order, today)))
     }
     val entries = if (search.isOn) every?.entries.orEmpty() else d.entries
     val filterActive = !filters.isEmpty(month.lengthOfMonth())
@@ -281,13 +287,14 @@ fun WalletMonthPage(
         TransactionSearchBar(query = search.text, onQueryChange = { search.text = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
         Spacer(Modifier.height(Spacing.S3))
     }) {
-        TransactionListHeader(count = parts.sumOf { it.rows.size })
-        TransactionListBody(parts, search, isReady = !search.isOn || found != null) { row ->
+        TransactionListHeader(count = parts.sumOf { it.rows.size }, order = order.takeIf { !search.isOn && hasListOrders(parts.flatMap { it.rows }, today) })
+        TransactionListBody(parts, search, isReady = !search.isOn || found != null, order = order) { row ->
             TransactionRow(
                 row = row,
                 currencyCode = currency,
                 valuesHidden = hidden,
                 showsFullDate = search.isOn,
+                today = today.takeIf { !search.isOn },
                 showsStatementDue = search.isOn,
                 onClick = { entries[row.id]?.let { onOpenEntry(it.uuid) } },
                 onDelete = { if (entries[row.id]?.card != null) onDeleteCardRow(row) else entries[row.id]?.let { pendingDelete = row to it } },

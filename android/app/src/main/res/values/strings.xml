@@ -87,6 +87,15 @@
     <string name="transactions_search_placeholder">Search transactions...</string>
     <string name="transactions_filter">Filter</string>
     <string name="transactions_empty_state_description">You have not yet recorded expenses or income this month</string>
+    <string name="row_day_today">Today</string>
+    <string name="row_day_tomorrow">Tomorrow</string>
+    <string name="row_day_yesterday">Yesterday</string>
+    <string name="row_day_in_days">In %1$d days</string>
+    <string name="list_order_next">Coming up</string>
+    <string name="list_order_date">By date</string>
+    <string name="list_order_spoken">List order: %1$s</string>
+    <string name="list_order_show_date">show the newest day first</string>
+    <string name="list_order_show_next">show what comes next first</string>
     <string name="search_part_next">Coming up</string>
     <string name="search_part_done">Until today</string>
     <string name="search_total">Total until today</string>

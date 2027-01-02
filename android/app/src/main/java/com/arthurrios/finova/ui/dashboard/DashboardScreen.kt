@@ -554,7 +554,9 @@ private fun MonthPage(
         return
     }
     val found = rememberSearchResult(search, state.everyRow, filters)
-    val parts = remember(found, page.transactions, filters) { found?.parts ?: listOf(RowPart(null, page.transactions.filtered(filters))) }
+    val order = rememberListOrder()
+    val today = rememberToday()
+    val parts = remember(found, page.transactions, filters, order, today) { found?.parts ?: listOf(RowPart(null, monthRows(page.transactions.filtered(filters), order, today))) }
     val filterActive = !filters.isEmpty(page.month.lengthOfMonth())
     // iOS swaps the card's balance for the shown rows' total whenever a search or filter is on. A
     // search adds up only what is done: the next one of a repeat is not spent yet.
@@ -591,15 +593,16 @@ private fun MonthPage(
         )
         Spacer(Modifier.height(Spacing.S3))
     }) {
-        TransactionListHeader(count = parts.sumOf { it.rows.size })
+        TransactionListHeader(count = parts.sumOf { it.rows.size }, order = order.takeIf { !search.isOn && hasListOrders(parts.flatMap { it.rows }, today) })
         TransactionListBody(
-            parts, search, isReady = true, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), adAfterRow = adAfterRow,
+            parts, search, isReady = true, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), adAfterRow = adAfterRow, order = order,
         ) { row ->
             TransactionRow(
                 row = row,
                 currencyCode = state.currencyCode,
                 valuesHidden = state.valuesHidden,
                 showsFullDate = search.isOn,
+                today = today.takeIf { !search.isOn },
                 showsStatementDue = search.isOn,
                 onClick = {
                     val statementId = row.statementId

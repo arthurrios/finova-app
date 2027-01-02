@@ -22,6 +22,10 @@ object LocaleDates {
     fun numericDayMonth(locale: Locale = Locale.getDefault()): DateTimeFormatter =
         DateTimeFormatter.ofPattern(pattern(locale, withYear = false), locale)
 
+    /** Day and short month name: en_US "Jan 25", pt_BR "25 de jan". */
+    fun shortDay(date: java.time.LocalDate, locale: Locale = Locale.getDefault()): String =
+        date.format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMd"), locale)).replace(".", "")
+
     internal fun pattern(locale: Locale, withYear: Boolean): String {
         val short = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
             FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale,

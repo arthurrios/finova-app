@@ -69,6 +69,8 @@ fun FamilySeeAsScreen(store: GroupFamilyStore, personId: String, onBack: () -> U
     var hidden by rememberSaveable { mutableStateOf(false) }
     val month = YearMonth.now().plusMonths(offset.toLong())
     val page = remember(store, person, month) { store.page(person, month) }
+    val order = com.arthurrios.finova.ui.dashboard.rememberListOrder()
+    val today = com.arthurrios.finova.ui.dashboard.rememberToday()
     Column(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
         ScreenHeader(title = stringResource(R.string.family_see_as_title, person.firstName), subtitle = store.groupName, onBack = onBack)
         Column(
@@ -100,7 +102,7 @@ fun FamilySeeAsScreen(store: GroupFamilyStore, personId: String, onBack: () -> U
                     page, store.currency, hidden, balanceForDay = family::balance, onToggleValues = { hidden = !hidden }, onAdjustBalance = {},
                     onBudgetView = { if (!family.isEmpty) showsAllocations = true }, onSettings = {}, onDefineBudget = {}, canAdjustBalance = false,
                 )
-                if (page.transactions.isNotEmpty()) FamilyCardOf(page.transactions.map { row -> @Composable { TransactionRow(row, store.currency, hidden, onClick = {}, onDelete = {}, showsFullDate = false) } })
+                if (page.transactions.isNotEmpty()) FamilyCardOf(com.arthurrios.finova.ui.dashboard.monthRows(page.transactions, order, today).map { row -> @Composable { TransactionRow(row, store.currency, hidden, onClick = {}, onDelete = {}, showsFullDate = false, today = today) } })
             }
         }
     }

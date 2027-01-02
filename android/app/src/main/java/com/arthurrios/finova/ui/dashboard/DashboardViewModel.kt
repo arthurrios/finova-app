@@ -85,7 +85,7 @@ class DashboardViewModel(
         // The whole group may still be on this phone: nothing of it shows until this person's part is here.
         if (part?.hasArrived == false) {
             return@combine DashboardUiState(
-                userName = settings.currentUserName()?.takeIf { it.isNotBlank() } ?: "User", currencyCode = settings.currencyCode,
+                userName = shownName(), currencyCode = settings.currencyCode,
                 valuesHidden = hidden, selectedMonth = selected, isLoading = false, family = part,
             )
         }
@@ -106,7 +106,7 @@ class DashboardViewModel(
         val commitments = Allocations.balanceCommitments(allocations, stored, statements, Allocations.statementsDue(rows), thisMonth, months.last())
         DashboardUiState(
             // iOS falls back to "User" when it has no name.
-            userName = settings.currentUserName()?.takeIf { it.isNotBlank() } ?: "User",
+            userName = shownName(),
             currencyCode = settings.currencyCode,
             defaultBusinessDayRule = settings.defaultBusinessDayRule,
             valuesHidden = hidden,
@@ -140,7 +140,10 @@ class DashboardViewModel(
             tagBook = tagBook,
             family = part,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState(selectedMonth = SeriesMonths.todayIndex()))
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState(userName = shownName(), selectedMonth = SeriesMonths.todayIndex()))
+
+    /** iOS falls back to "User" when it has no name. Known before any data, so the greeting never waits. */
+    private fun shownName(): String = settings.currentUserName()?.takeIf { it.isNotBlank() } ?: "User"
 
     init {
         // iOS fills in recurring months after every dashboard load; once per open is enough here,

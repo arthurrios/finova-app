@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.layout.layoutId
 import com.arthurrios.finova.ui.filter.HomeSearch
 import com.arthurrios.finova.ui.filter.RowPart
 import androidx.compose.runtime.rememberUpdatedState
@@ -114,14 +115,20 @@ fun TransactionSearchBar(
 
 /** "TRANSACTIONS" with the count pill: the rounded top of the list card. */
 @Composable
-fun TransactionListHeader(count: Int) = CardHeader(stringResource(R.string.transactions_header_title), count)
+fun TransactionListHeader(count: Int, order: ListOrder? = null) =
+    CardHeader(stringResource(R.string.transactions_header_title), count, trailingEnd = Spacing.S1) { order?.let { ListOrderButton(it) } }
 
 /**
  * Port of CardHeader.swift: the rounded top of a card, an uppercase title and an optional count
  * pill. The card body below it has the rounded bottom.
  */
 @Composable
-fun CardHeader(title: String, count: Int? = null, trailing: (@Composable () -> Unit)? = null) {
+fun CardHeader(
+    title: String, count: Int? = null,
+    /** Room after [trailing]: less for a button that has its own. */
+    trailingEnd: androidx.compose.ui.unit.Dp = Spacing.S4,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -129,7 +136,7 @@ fun CardHeader(title: String, count: Int? = null, trailing: (@Composable () -> U
             .clip(TopCorners)
             .background(FinovaColors.Gray100)
             .border(1.dp, FinovaColors.Gray300, TopCorners)
-            .padding(start = Spacing.S5, end = Spacing.S4),
+            .padding(start = Spacing.S5, end = if (trailing != null) trailingEnd else Spacing.S4),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -143,7 +150,10 @@ fun CardHeader(title: String, count: Int? = null, trailing: (@Composable () -> U
             if (count != null && trailing != null) CountPill(count)
         }
         if (trailing != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.S3)) { trailing() }
+            Row(
+                Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.S3, Alignment.End),
+            ) { trailing() }
         } else if (count != null) {
             CountPill(count)
         }
@@ -232,6 +242,8 @@ fun androidx.compose.foundation.layout.ColumnScope.TransactionListBody(
     modifier: Modifier = Modifier,
     /** The place in the first part after which an ad goes. */
     adAfterRow: Int? = null,
+    /** A month's order: another one starts at the top. */
+    order: ListOrder? = null,
     row: @Composable (TransactionRowUi) -> Unit,
 ) {
     if (parts.all { it.rows.isEmpty() }) {
@@ -241,7 +253,7 @@ fun androidx.compose.foundation.layout.ColumnScope.TransactionListBody(
         return
     }
     // A search and the month have each their own place.
-    androidx.compose.runtime.key(search.isOn) {
+    androidx.compose.runtime.key(search.isOn, order) {
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         // Each letter makes a new list, and it starts at its top. Coming back to the same search does not.
         var textAtTop by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(search.text) }
@@ -303,6 +315,8 @@ fun TransactionRow(
     showsFullDate: Boolean = true,
     /** A search lists every month: a statement says the day it is due before its count. */
     showsStatementDue: Boolean = false,
+    /** A month's list: the row says when it is, counted from this day ("Tomorrow"). */
+    today: java.time.LocalDate? = null,
 ) {
     // Half the row, not Material's 56dp default, and the row never stays dismissed: a swipe only
     // asks the dashboard to confirm, then springs back, as the iOS delete action does.
@@ -323,7 +337,7 @@ fun TransactionRow(
             enableDismissFromEndToStart = canDelete,
             backgroundContent = { DeleteBackground() },
         ) {
-            RowContent(row, currencyCode, valuesHidden, canDelete, showsFullDate, showsStatementDue, onClick, onDelete)
+            RowContent(row, currencyCode, valuesHidden, canDelete, showsFullDate, showsStatementDue, today, onClick, onDelete)
         }
     }
 }
@@ -336,6 +350,7 @@ private fun RowContent(
     canDelete: Boolean,
     showsFullDate: Boolean,
     showsStatementDue: Boolean,
+    today: java.time.LocalDate?,
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -373,29 +388,41 @@ private fun RowContent(
             // Family groups: the photo of who added it, before the date. No name (Arthur, 2026-12-31):
             // TalkBack says it. A statement is many people's purchases, so it has no one.
             val face = LocalGroupFaces.current.listFace(row.addedByUid).takeUnless { isStatement }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            SecondLine {
                 if (face != null) {
                     MemberPhoto(face)
                     Spacer(Modifier.width(Spacing.S1))
                 }
-                val subtitle = row.statementTransactionCount?.let { count ->
-                    (if (showsStatementDue) stringResource(R.string.search_statement_due, row.date.format(DateFormatter)) + " · " else "") + stringResource(
-                        if (count == 1) R.string.credit_card_statement_subtitle_singular else R.string.credit_card_statement_subtitle,
-                        count,
-                    )
-                } ?: row.date.format(if (showsFullDate) DateFormatter else DayFormatter)
                 row.account?.let { account ->
                     Text(
                         "$account · ", style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         // A statement's own words are long: there they give way, not the account's name.
-                        modifier = if (isStatement) Modifier.widthIn(max = 120.dp) else Modifier.weight(1f, fill = false),
+                        modifier = if (isStatement) Modifier.widthIn(max = 120.dp) else Modifier.layoutId(LinePart(gives = true)),
                     )
                 }
-                Text(
-                    subtitle, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = if (isStatement) Modifier.weight(1f, fill = false) else Modifier,
+                val count = row.statementTransactionCount?.let {
+                    stringResource(if (it == 1) R.string.credit_card_statement_subtitle_singular else R.string.credit_card_statement_subtitle, it)
+                }
+                val words = today?.let { dayWords(row.date, it, isStatement) }
+                val days = words?.texts ?: listOf(
+                    when {
+                        !isStatement -> row.date.format(if (showsFullDate) DateFormatter else DayFormatter)
+                        showsStatementDue -> stringResource(R.string.search_statement_due, row.date.format(DateFormatter))
+                        else -> null
+                    },
                 )
+                // A statement drops its "Tap to view" before the words for its day.
+                val texts = if (words == null || count == null) days.map { listOfNotNull(it, count).joinToString(" · ") }
+                else days.flatMap { listOf("$it · $count", "$it · ${count.substringBeforeLast(" · ")}") }
+                texts.forEach { text ->
+                    Text(
+                        text,
+                        style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.layoutId(LinePart(gives = isStatement, isDay = true))
+                            .then(if (words != null) Modifier.semantics { contentDescription = listOfNotNull(words.spoken, count).joinToString(", ") } else Modifier),
+                    )
+                }
                 row.foreign?.let { fx ->
                     // `· US$ 5,000.00`: the first thing to cut on a narrow row. Hidden values hide
                     // it too; the badge is a percent, so it stays.
@@ -406,7 +433,7 @@ private fun RowContent(
                         color = FinovaColors.Gray500,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).then(if (face != null) WholeOrNothing else Modifier),
+                        modifier = Modifier.layoutId(LinePart(gives = true)).then(if (face != null) WholeOrNothing else Modifier),
                     )
                 }
                 if (row.isSplit) {
@@ -523,8 +550,47 @@ private fun MemberPhoto(face: GroupFace) {
     }
 }
 
+/** A part of a row's second line: one that [gives] is cut when there is no room, and one text of its day shows. */
+private data class LinePart(val gives: Boolean = false, val isDay: Boolean = false)
+
+private val LeastPart = 32.dp
+
+/**
+ * The second line of a row. Of the texts for its day it shows the first one with which everything
+ * fits, else the last one; the parts that give way then share what is left.
+ */
+@Composable
+private fun SecondLine(content: @Composable () -> Unit) = androidx.compose.ui.layout.Layout(content) { all, constraints ->
+    val (days, others) = all.partition { (it.layoutId as? LinePart)?.isDay == true }
+    val room = constraints.maxWidth
+    val height = constraints.maxHeight
+    val rest = others.sumOf { it.maxIntrinsicWidth(height) }
+    val day = days.firstOrNull { rest + it.maxIntrinsicWidth(height) <= room } ?: days.lastOrNull()
+    val line = all.filter { it === day || it !in days }
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    var left = room
+    val placed = arrayOfNulls<androidx.compose.ui.layout.Placeable>(line.size)
+    val giving = line.indices.filter { (line[it].layoutId as? LinePart)?.gives == true }
+    line.indices.filter { it !in giving }.forEach { i ->
+        placed[i] = line[i].measure(loose.copy(maxWidth = left)).also { left -= it.width }
+    }
+    // The shortest first, so that a long one gets all the room the others don't need.
+    giving.sortedBy { line[it].maxIntrinsicWidth(height) }.forEachIndexed { n, i ->
+        val share = left / (giving.size - n)
+        // Cut to a letter or only dots, a part says nothing: it is left out.
+        if (line[i].maxIntrinsicWidth(height) <= share || share >= LeastPart.roundToPx() || line[i] === day) {
+            placed[i] = line[i].measure(loose.copy(maxWidth = share)).also { left -= it.width }
+        }
+    }
+    val tallest = placed.maxOfOrNull { it?.height ?: 0 } ?: 0
+    layout((room - left).coerceAtLeast(constraints.minWidth), tallest.coerceAtLeast(constraints.minHeight)) {
+        var x = 0
+        placed.forEach { p -> p?.placeRelative(x, (tallest - p.height) / 2); x += p?.width ?: 0 }
+    }
+}
+
 /** A foreign amount cut to "·…" says nothing: without room for all of it, the row leaves it out. */
-private val WholeOrNothing = Modifier.layout { measurable, constraints ->
+internal val WholeOrNothing = Modifier.layout { measurable, constraints ->
     if (measurable.maxIntrinsicWidth(constraints.maxHeight) > constraints.maxWidth) {
         layout(0, 0) {}
     } else {

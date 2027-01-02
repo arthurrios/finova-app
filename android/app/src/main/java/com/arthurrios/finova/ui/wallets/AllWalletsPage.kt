@@ -48,6 +48,10 @@ import com.arthurrios.finova.ui.dashboard.BudgetFace
 import com.arthurrios.finova.ui.dashboard.DeleteTransactionDialog
 import com.arthurrios.finova.ui.dashboard.MonthCard
 import com.arthurrios.finova.ui.dashboard.MonthPageFrame
+import com.arthurrios.finova.ui.dashboard.hasListOrders
+import com.arthurrios.finova.ui.dashboard.monthRows
+import com.arthurrios.finova.ui.dashboard.rememberListOrder
+import com.arthurrios.finova.ui.dashboard.rememberToday
 import com.arthurrios.finova.ui.dashboard.TransactionEmptyState
 import com.arthurrios.finova.ui.dashboard.TransactionListBox
 import com.arthurrios.finova.ui.dashboard.TransactionListHeader
@@ -168,8 +172,10 @@ internal fun AllWalletsMonth(
     }
     val everyTitled = remember(every, mainName, context) { every?.let { titled(it.rows, it.byId) } }
     val found = rememberSearchResult(search, everyTitled, filters)
-    val parts = remember(found, search.isOn, page, mainName, context, filters) {
-        if (search.isOn) found?.parts.orEmpty() else listOf(RowPart(null, titled(page.transactions, d.rows).filtered(filters)))
+    val order = rememberListOrder()
+    val today = rememberToday()
+    val parts = remember(found, search.isOn, page, mainName, context, filters, order, today) {
+        if (search.isOn) found?.parts.orEmpty() else listOf(RowPart(null, monthRows(titled(page.transactions, d.rows).filtered(filters), order, today)))
     }
     val byId = if (search.isOn) every?.byId.orEmpty() else d.rows
     val filterActive = !filters.isEmpty(month.lengthOfMonth())
@@ -205,12 +211,12 @@ internal fun AllWalletsMonth(
         TransactionSearchBar(query = search.text, onQueryChange = { search.text = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
         Spacer(Modifier.height(Spacing.S3))
     }) {
-        TransactionListHeader(count = parts.sumOf { it.rows.size })
+        TransactionListHeader(count = parts.sumOf { it.rows.size }, order = order.takeIf { !search.isOn && hasListOrders(parts.flatMap { it.rows }, today) })
         TransactionListBody(
-            parts, search, isReady = !search.isOn || found != null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions),
+            parts, search, isReady = !search.isOn || found != null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), order = order,
         ) { row ->
             TransactionRow(
-                row = row, currencyCode = main, valuesHidden = hidden, showsFullDate = search.isOn, showsStatementDue = search.isOn,
+                row = row, currencyCode = main, valuesHidden = hidden, showsFullDate = search.isOn, today = today.takeIf { !search.isOn }, showsStatementDue = search.isOn,
                 onClick = {
                     when (val it = byId[row.id]) {
                         is AllWallets.Row.Entry -> actions.onOpenEntry(it.entry.uuid)
