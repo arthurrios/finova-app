@@ -23,6 +23,14 @@ object GroupMemberOut {
         for (id in group.members.filter { it.isRemoved }.mapNotNull { it.cloudId }) if (!isOut(id, group.id, local)) local.setState(key(id, group.id), "1")
     }
 
+    /**
+     * The website, or another phone of the owner, can let someone back in: this phone's note is old then. Kept,
+     * the next removal here would take them for a person invited again, and leave the folder open to them.
+     */
+    fun forgetReturned(group: FamilyGroup, local: GroupLocalSpace) {
+        for (id in group.members.filter { !it.isRemoved }.mapNotNull { it.cloudId }) if (isOut(id, group.id, local)) local.setState(key(id, group.id), null)
+    }
+
     /** A removed person who was never seen out: the folder must be looked at. */
     fun isOwed(groupId: String, local: GroupLocalSpace): Boolean =
         local.loadMembers(groupId).any { member -> member.isRemoved && member.cloudId?.let { !isOut(it, groupId, local) } == true }

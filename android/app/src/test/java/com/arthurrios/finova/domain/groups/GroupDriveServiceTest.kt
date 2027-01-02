@@ -460,6 +460,24 @@ open class GroupDriveServiceTest {
         assertEquals(true, carla.local.load(group.id)!!.members.first { it.uid == bruno.account }.isRemoved)
     }
 
+    /** Let back in by the website or the owner's other phone, then removed here: out of the folder again. */
+    @Test fun someoneLetBackInElsewhereCanBeRemovedHere() {
+        val (group, _) = casaWithMembers(bruno, carla)
+        fun role() = drive.role("g-bruno", DriveSlotPlace.folderId(folderOf(ana, group.id)))
+        ana.service.removeMember(group.id, bruno.account, ana.account)
+        assertNull(role())
+        val out = ana.local.load(group.id)!!.members.first { it.uid == bruno.account }
+        assertTrue(GroupMemberOut.isOut(out.cloudId!!, group.id, ana.local))
+
+        // What this phone finds after the other place let Bruno in: the folder open, the row not removed.
+        ana.service.invite(group.id, "bruno@gmail.com", ana.account)
+        ana.local.saveMember(out.copy(isRemoved = false), group.id, ana.account)
+        assertNotNull(role())
+
+        ana.service.removeMember(group.id, bruno.account, ana.account)
+        assertNull("the folder is closed again", role())
+    }
+
     /** Removed with no internet, then invited again before the next sync. */
     @Test fun aNewInviteRightAfterAnOfflineRemovalWorks() {
         val (group, _) = casaWithMembers(bruno, carla)

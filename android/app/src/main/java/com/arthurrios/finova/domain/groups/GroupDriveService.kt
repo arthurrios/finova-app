@@ -775,6 +775,7 @@ class GroupDriveService(
         if (!group.isOwner(account) || !target.ownedHere || folder == null) {
             throw GroupServiceException.NotAllowed(GroupDenial.ONLY_OWNER)
         }
+        GroupMemberOut.forgetReturned(group, local)
         val backend = backend()
         val byId = backend.permissions(folder).associateBy { it.id }
         val removed = mutableListOf<GroupMember>()
@@ -839,6 +840,7 @@ class GroupDriveService(
         val group = group(groupId)
         decide(GroupAction.RemoveMember(memberUid), account, group)
         val member = group.members.firstOrNull { it.uid == memberUid } ?: throw GroupServiceException.UnknownGroup()
+        GroupMemberOut.forgetReturned(group, local)
         if (!local.saveMember(member.copy(isRemoved = true), groupId, account)) throw GroupServiceException.WriteFailed("member $memberUid")
         if (group.isOwner(account)) applyFolderPermissions(groupId, account)
         runCatching { runGroup(target(groupId, account), account) }.onFailure { log("Removal not sent yet: $it") }
