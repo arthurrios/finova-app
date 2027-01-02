@@ -50,6 +50,8 @@ function useStoreValue(me: Me, source: Source) {
   const viewKey = `view-${!real ? 'sample' : real.place.kind === 'group' ? real.place.record.group : real.place.space.id}`;
   const [chosen, chooseView] = useState(() => localStorage.getItem(viewKey) ?? 'main');
   const setView = useCallback((v: string) => { localStorage.setItem(viewKey, v); chooseView(v); hold(null); }, [viewKey]);
+  /** Where the last new transaction went. Only on this computer, for this space. */
+  const lastWallet = useCallback(() => localStorage.getItem(`${viewKey}-last`), [viewKey]);
   // While a guide runs: what it is about. Never saved, and the person's own choice is back at the end.
   const [held, hold] = useState<'main' | 'all' | null>(null), view = held ?? chosen;
   // The choice for Personal is saved with the data. In a group it stays on this computer: a group's data is for everyone in it.
@@ -118,7 +120,9 @@ function useStoreValue(me: Me, source: Source) {
         const last = n.mode === 'monthly' ? addMonths(first, HORIZON) : monthOf(n.date);
         for (let k = 0; addMonths(monthOf(n.date), k) <= last || k === 0; k++) rows.push({ ...base, id: crypto.randomUUID(), date: at(k), cents: n.cents, ...(n.mode === 'monthly' ? { repeats: true } : {}) });
       }
-      change(`“${n.title}” was added`, (d) => ({ ...d, txs: [...d.txs, ...rows] }), (g) => write.addTx(g, n));
+      localStorage.setItem(`${viewKey}-last`, n.wallet);
+      const wallets = latest.current.wallets, to = wallets.length > 1 && wallets.find((w) => w.id === n.wallet);
+      change(`“${n.title}” was added${to ? ` to ${to.name}` : ''}`, (d) => ({ ...d, txs: [...d.txs, ...rows] }), (g) => write.addTx(g, n));
     },
     editTx(id: string, to: Partial<Tx>) { change('Saved', (d) => ({ ...d, txs: d.txs.map((t) => (t.id === id ? { ...t, ...to } : t)) }), (g) => write.editTx(g, id, to)); },
     /** `stop`: this and all later months of a repeat. */
@@ -185,7 +189,7 @@ function useStoreValue(me: Me, source: Source) {
       try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency, saver.member?.group).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
     },
     reset() { change('Made-up data is back to the start', () => sample(today), () => []); },
-  }), [change, first, today, saver, real, shared, keepSkip, keepPreset, keepViews, localViews, setView]);
+  }), [change, first, today, saver, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const leave = source.leave && (async (close: boolean) => {
@@ -195,7 +199,7 @@ function useStoreValue(me: Me, source: Source) {
   });
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
-  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

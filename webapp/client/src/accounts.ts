@@ -21,6 +21,15 @@ export const cardWallet = (data: Data, card: Card, closing?: Month) => data.wall
 /** Wallets that can have a card: card amounts are in the main currency. */
 export const canHaveCards = (data: Data) => { const main = data.wallets.find((w) => w.main)!; return data.wallets.filter((w) => w.main || w.currency === main.currency); };
 
+/** The wallet that a new transaction starts with: the one that is open, or with several open, the last one used if it is among them. */
+export function startWallet(data: Pick<Data, 'wallets'>, at: { /** One wallet is open. */ open?: string; /** With several open: those the view does not have. */ outside?: ReadonlySet<string>; last: string | null }): string {
+  const has = (id?: string | null) => data.wallets.find((w) => w.id === id), main = data.wallets.find((w) => w.main)!;
+  if (at.open) return (has(at.open) ?? main).id;
+  const inside = data.wallets.filter((w) => !at.outside?.has(w.id)), last = has(at.last);
+  if (last && (!at.outside || inside.includes(last))) return last.id;
+  return (at.outside ? inside.find((w) => w.main) ?? inside[0] ?? main : main).id;
+}
+
 /** From the statement that closes in `first`, the card is of `to` ("main" or a wallet). */
 export const moveTo = (accounts: string | undefined, to: string, first: Month) => write([...parse(accounts).filter((x) => x.from < key(first)), { from: key(first), to }]);
 /** A wallet is deleted: its past counts nowhere, and from the first open statement the card is the main one's. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Row, Tables } from './drive';
 import { allWallets, planned } from './all';
-import { firstOpen, moveTo, without } from './accounts';
+import { firstOpen, moveTo, startWallet, without } from './accounts';
 import { ledger, listed, plan, statements } from './model';
 import { digits, realData } from './real';
 import { addCard, addTx, addWallet, AHEAD, deleteTxs, deleteWallet, editWallet, leaveOut, nameMain, planKey, pay, reverse, setAccounts, setBudget, setPlanAllocation, setPlanBudget, transfer, transferBetween, type Change, type Ground } from './write';
@@ -171,5 +171,23 @@ describe('a card that belongs to a wallet', () => {
     const { t, n, card } = withCard();
     buy(t, card, n); put(t, [{ t: 'wallets', id: n, v: { is_archived: true } } as Change]);
     expect([now(t, 'main', feb), ...used(t, 'main'), read(t).closed?.length]).toEqual([0, 0, 1]);
+  });
+});
+
+describe('the wallet a new transaction starts with', () => {
+  const wallet = (id: string, main = false) => ({ id, name: id, currency: 'BRL', opening: 0, ...(main ? { main } : {}) }), data = { wallets: [wallet('main', true), wallet('a'), wallet('b')] };
+  it('is the one that is open', () => {
+    expect(startWallet(data, { open: 'a', last: 'b' })).toBe('a');
+    expect(startWallet(data, { open: 'gone', last: 'b' })).toBe('main');
+  });
+  it('with all of them open is the last one used, else the main one', () => {
+    expect(startWallet(data, { last: 'b' })).toBe('b');
+    expect(startWallet(data, { last: 'gone' })).toBe('main');
+    expect(startWallet(data, { last: null })).toBe('main');
+  });
+  it('in a view is the last one used if it is there, else the first one of the view', () => {
+    expect(startWallet(data, { outside: new Set(['main']), last: 'b' })).toBe('b');
+    expect(startWallet(data, { outside: new Set(['main', 'b']), last: 'b' })).toBe('a');
+    expect(startWallet(data, { outside: new Set(['a']), last: 'a' })).toBe('main');
   });
 });
