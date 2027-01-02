@@ -81,10 +81,6 @@
     <string name="transactions_search_placeholder">Buscar lançamentos...</string>
     <string name="transactions_filter">Filtrar</string>
     <string name="transactions_empty_state_description">Você ainda não registrou despesas ou receitas neste mês</string>
-    <string name="row_day_today">Hoje</string>
-    <string name="row_day_tomorrow">Amanhã</string>
-    <string name="row_day_yesterday">Ontem</string>
-    <string name="row_day_in_days">Em %1$d dias</string>
     <string name="list_order_next">A seguir</string>
     <string name="list_order_date">Por data</string>
     <string name="list_order_spoken">Ordem da lista: %1$s</string>

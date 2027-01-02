@@ -315,8 +315,6 @@ fun TransactionRow(
     showsFullDate: Boolean = true,
     /** A search lists every month: a statement says the day it is due before its count. */
     showsStatementDue: Boolean = false,
-    /** A month's list: the row says when it is, counted from this day ("Tomorrow"). */
-    today: java.time.LocalDate? = null,
 ) {
     // Half the row, not Material's 56dp default, and the row never stays dismissed: a swipe only
     // asks the dashboard to confirm, then springs back, as the iOS delete action does.
@@ -337,7 +335,7 @@ fun TransactionRow(
             enableDismissFromEndToStart = canDelete,
             backgroundContent = { DeleteBackground() },
         ) {
-            RowContent(row, currencyCode, valuesHidden, canDelete, showsFullDate, showsStatementDue, today, onClick, onDelete)
+            RowContent(row, currencyCode, valuesHidden, canDelete, showsFullDate, showsStatementDue, onClick, onDelete)
         }
     }
 }
@@ -350,7 +348,6 @@ private fun RowContent(
     canDelete: Boolean,
     showsFullDate: Boolean,
     showsStatementDue: Boolean,
-    today: java.time.LocalDate?,
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -393,35 +390,38 @@ private fun RowContent(
                     MemberPhoto(face)
                     Spacer(Modifier.width(Spacing.S1))
                 }
+                val count = row.statementTransactionCount?.let {
+                    stringResource(if (it == 1) R.string.credit_card_statement_subtitle_singular else R.string.credit_card_statement_subtitle, it)
+                }
+                val day = when {
+                    isStatement && showsStatementDue -> stringResource(R.string.search_statement_due, row.date.format(DateFormatter))
+                    showsFullDate -> row.date.format(DateFormatter).takeUnless { isStatement }
+                    else -> row.date.format(DayFormatter)
+                }
+                // A number alone says little to who only hears it.
+                val spokenDay = if (showsFullDate) day else com.arthurrios.finova.ui.format.LocaleDates.shortDay(row.date)
+                if (day != null) Text(
+                    day, style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1,
+                    modifier = Modifier.semantics { contentDescription = spokenDay.orEmpty() },
+                )
+                val dot = if (day != null) " · " else ""
                 row.account?.let { account ->
                     Text(
-                        "$account · ", style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1,
+                        "$dot$account", style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         // A statement's own words are long: there they give way, not the account's name.
                         modifier = if (isStatement) Modifier.widthIn(max = 120.dp) else Modifier.layoutId(LinePart(gives = true)),
                     )
                 }
-                val count = row.statementTransactionCount?.let {
-                    stringResource(if (it == 1) R.string.credit_card_statement_subtitle_singular else R.string.credit_card_statement_subtitle, it)
-                }
-                val words = today?.let { dayWords(row.date, it, isStatement) }
-                val days = words?.texts ?: listOf(
-                    when {
-                        !isStatement -> row.date.format(if (showsFullDate) DateFormatter else DayFormatter)
-                        showsStatementDue -> stringResource(R.string.search_statement_due, row.date.format(DateFormatter))
-                        else -> null
-                    },
-                )
-                // A statement drops its "Tap to view" before the words for its day.
-                val texts = if (words == null || count == null) days.map { listOfNotNull(it, count).joinToString(" · ") }
-                else days.flatMap { listOf("$it · $count", "$it · ${count.substringBeforeLast(" · ")}") }
-                texts.forEach { text ->
-                    Text(
-                        text,
-                        style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.layoutId(LinePart(gives = isStatement, isDay = true))
-                            .then(if (words != null) Modifier.semantics { contentDescription = listOfNotNull(words.spoken, count).joinToString(", ") } else Modifier),
-                    )
+                if (count != null) {
+                    val before = if (row.account != null) " · " else dot
+                    // "Tap to view" is the first to go.
+                    listOf(count, count.substringBeforeLast(" · ")).forEach {
+                        Text(
+                            "$before$it", style = FinovaType.TextXS, color = FinovaColors.Gray500, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.layoutId(LinePart(gives = true, isOneOf = true)),
+                        )
+                    }
                 }
                 row.foreign?.let { fx ->
                     // `· US$ 5,000.00`: the first thing to cut on a narrow row. Hidden values hide
@@ -550,23 +550,23 @@ private fun MemberPhoto(face: GroupFace) {
     }
 }
 
-/** A part of a row's second line: one that [gives] is cut when there is no room, and one text of its day shows. */
-private data class LinePart(val gives: Boolean = false, val isDay: Boolean = false)
+/** A part of a row's second line: one that [gives] is cut when there is no room, and one of several texts for the same thing: only one shows. */
+private data class LinePart(val gives: Boolean = false, val isOneOf: Boolean = false)
 
 private val LeastPart = 32.dp
 
 /**
- * The second line of a row. Of the texts for its day it shows the first one with which everything
- * fits, else the last one; the parts that give way then share what is left.
+ * The second line of a row. Of a statement's texts it shows the first one with which everything fits,
+ * else the last one; the parts that give way then share what is left.
  */
 @Composable
 private fun SecondLine(content: @Composable () -> Unit) = androidx.compose.ui.layout.Layout(content) { all, constraints ->
-    val (days, others) = all.partition { (it.layoutId as? LinePart)?.isDay == true }
+    val (texts, others) = all.partition { (it.layoutId as? LinePart)?.isOneOf == true }
     val room = constraints.maxWidth
     val height = constraints.maxHeight
     val rest = others.sumOf { it.maxIntrinsicWidth(height) }
-    val day = days.firstOrNull { rest + it.maxIntrinsicWidth(height) <= room } ?: days.lastOrNull()
-    val line = all.filter { it === day || it !in days }
+    val text = texts.firstOrNull { rest + it.maxIntrinsicWidth(height) <= room } ?: texts.lastOrNull()
+    val line = all.filter { it === text || it !in texts }
     val loose = constraints.copy(minWidth = 0, minHeight = 0)
     var left = room
     val placed = arrayOfNulls<androidx.compose.ui.layout.Placeable>(line.size)
@@ -578,7 +578,7 @@ private fun SecondLine(content: @Composable () -> Unit) = androidx.compose.ui.la
     giving.sortedBy { line[it].maxIntrinsicWidth(height) }.forEachIndexed { n, i ->
         val share = left / (giving.size - n)
         // Cut to a letter or only dots, a part says nothing: it is left out.
-        if (line[i].maxIntrinsicWidth(height) <= share || share >= LeastPart.roundToPx() || line[i] === day) {
+        if (line[i].maxIntrinsicWidth(height) <= share || share >= LeastPart.roundToPx() || line[i] === text) {
             placed[i] = line[i].measure(loose.copy(maxWidth = share)).also { left -= it.width }
         }
     }

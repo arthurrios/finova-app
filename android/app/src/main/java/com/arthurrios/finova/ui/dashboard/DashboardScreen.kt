@@ -602,7 +602,6 @@ private fun MonthPage(
                 currencyCode = state.currencyCode,
                 valuesHidden = state.valuesHidden,
                 showsFullDate = search.isOn,
-                today = today.takeIf { !search.isOn },
                 showsStatementDue = search.isOn,
                 onClick = {
                     val statementId = row.statementId

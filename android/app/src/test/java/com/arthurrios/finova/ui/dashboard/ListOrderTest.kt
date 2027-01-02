@@ -39,17 +39,4 @@ class ListOrderTest {
         assertFalse(hasListOrders(listOf(january(2, 20), january(1, 15)), today))
         assertFalse(hasListOrders(emptyList(), today))
     }
-
-    @Test fun eachRowSaysWhen() {
-        fun day(offset: Long) = RowDay.of(today.plusDays(offset), today)
-        assertEquals(RowDay.Date, day(-2))
-        assertEquals(RowDay.Yesterday, day(-1))
-        assertEquals(RowDay.Today, day(0))
-        assertEquals(RowDay.Tomorrow, day(1))
-        assertEquals(RowDay.InDays(2), day(2))
-        assertEquals(RowDay.InDays(6), day(6))
-        assertEquals(RowDay.Date, day(7))
-        // Over the end of the year too.
-        assertEquals(RowDay.Yesterday, RowDay.of(LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 1)))
-    }
 }

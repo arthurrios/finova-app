@@ -219,7 +219,7 @@ internal fun AllWalletsMonth(
             parts, search, isReady = !search.isOn || found != null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), order = order,
         ) { row ->
             TransactionRow(
-                row = row, currencyCode = main, valuesHidden = hidden, showsFullDate = search.isOn, today = today.takeIf { !search.isOn }, showsStatementDue = search.isOn,
+                row = row, currencyCode = main, valuesHidden = hidden, showsFullDate = search.isOn, showsStatementDue = search.isOn,
                 onClick = {
                     when (val it = byId[row.id]) {
                         is AllWallets.Row.Entry -> actions.onOpenEntry(it.entry.uuid)

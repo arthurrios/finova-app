@@ -33,14 +33,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.arthurrios.finova.R
 import com.arthurrios.finova.appContainer
-import com.arthurrios.finova.ui.format.LocaleDates
 import com.arthurrios.finova.ui.theme.FinovaColors
 import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.temporal.ChronoUnit
 
 /** How a month's transactions are listed. One choice for every list, kept on this phone. */
 enum class ListOrder { ComingUp, ByDate }
@@ -57,45 +55,6 @@ fun monthRows(rows: List<TransactionRowUi>, order: ListOrder, today: LocalDate):
 
 /** With fewer than two rows to come, both orders are the same: no button. */
 fun hasListOrders(rows: List<TransactionRowUi>, today: LocalDate): Boolean = rows.count { it.date > today } >= 2
-
-/** When a row is, seen from today. Calendar days, not hours. */
-sealed interface RowDay {
-    data object Today : RowDay
-    data object Tomorrow : RowDay
-    data object Yesterday : RowDay
-    data class InDays(val days: Int) : RowDay
-    data object Date : RowDay
-
-    companion object {
-        private const val LAST_COUNTED_DAY = 6
-
-        fun of(date: LocalDate, today: LocalDate): RowDay = when (val days = ChronoUnit.DAYS.between(today, date)) {
-            0L -> Today
-            1L -> Tomorrow
-            -1L -> Yesterday
-            in 2L..LAST_COUNTED_DAY -> InDays(days.toInt())
-            else -> Date
-        }
-    }
-}
-
-/** What a row can say about its day, the longest text first, and what the screen reader says. */
-internal class DayWords(val texts: List<String>, val spoken: String)
-
-@Composable
-internal fun dayWords(date: LocalDate, today: LocalDate, isStatement: Boolean): DayWords {
-    val plain = LocaleDates.shortDay(date)
-    val word = when (val day = RowDay.of(date, today)) {
-        RowDay.Today -> stringResource(R.string.row_day_today)
-        RowDay.Tomorrow -> stringResource(R.string.row_day_tomorrow)
-        RowDay.Yesterday -> stringResource(R.string.row_day_yesterday)
-        is RowDay.InDays -> stringResource(R.string.row_day_in_days, day.days)
-        RowDay.Date -> return DayWords(listOf(plain), plain)
-    }
-    // A statement has its count after the day, so it leaves the day's number out.
-    val withNumber = "$word · ${date.dayOfMonth}".takeIf { RowDay.of(date, today) is RowDay.InDays && !isStatement }
-    return DayWords(listOfNotNull(withNumber, word, plain), "$word, $plain")
-}
 
 @Composable
 internal fun rememberListOrder(): ListOrder {

@@ -295,7 +295,6 @@ fun WalletMonthPage(
                 currencyCode = currency,
                 valuesHidden = hidden,
                 showsFullDate = search.isOn,
-                today = today.takeIf { !search.isOn },
                 showsStatementDue = search.isOn,
                 onClick = { entries[row.id]?.let { onOpenEntry(it.uuid) } },
                 onDelete = { if (entries[row.id]?.card != null) onDeleteCardRow(row) else entries[row.id]?.let { pendingDelete = row to it } },
