@@ -403,7 +403,8 @@ final class StatementDetailsView: UIView {
         headerTitleLabel.text = String(format: "statementDetails.header.title".localized, viewModel.card.name)
         headerTitleLabel.applyStyle()
 
-        cardLabel.valueLabel.text = "\(viewModel.card.name) ****\(viewModel.card.lastFourDigits)"
+        cardLabel.valueLabel.text = WalletService.shared.label(
+            of: viewModel.card, closing: viewModel.statement.closingDate)
         periodLabel.valueLabel.text = viewModel.periodText
         closingDateLabel.valueLabel.text = viewModel.closingDateText
         dueDateLabel.valueLabel.text = viewModel.dueDateText

@@ -30,17 +30,19 @@ final class AddCreditCardViewController: UIViewController {
         setupAccounts()
     }
 
-    /// The account this card's purchases go to. Opened from a wallet's form: that wallet.
-    var openingAccount: String?
-
+    /// The wallet this card's purchases go to. A new card never gets one without a word: with two or more
+    /// it starts empty, also when the form was opened from a wallet (all-wallets/rules.md, section 4).
     private func setupAccounts() {
         let accounts = viewModel.accounts
         guard !accounts.isEmpty else { return }
-        let id = openingAccount ?? viewModel.savedAccount
-        contentView.showAccounts(
-            accounts.map(\.name), selected: accounts.firstIndex { $0.id == id } ?? 0
-        ) { [weak self] index in
-            accounts.indices.contains(index) ? self?.viewModel.moveNote(to: accounts[index].id) : nil
+        let selected: Int?
+        if accounts.count == 1 {
+            selected = 0
+        } else {
+            selected = viewModel.isEditMode ? accounts.firstIndex { $0.id == viewModel.savedAccount } ?? 0 : nil
+        }
+        contentView.showAccounts(accounts.map(\.name), selected: selected) { [weak self] index in
+            self?.viewModel.accountNote(index.flatMap { accounts.indices.contains($0) ? accounts[$0].id : nil })
         }
     }
 

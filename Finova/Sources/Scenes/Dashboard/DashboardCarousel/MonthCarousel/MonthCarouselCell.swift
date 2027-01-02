@@ -1339,21 +1339,8 @@ class MonthCarouselCell: UICollectionViewCell {
         setNeedsLayout()
         layoutIfNeeded()
 
-        let contentHeight = transactionsContentHeight(getDisplayedTransactions().count)
-
-        let availableHeight = isWideLayout
-            ? calculateAvailableHeightForTable()
-            : roomAboveTabBar(for: transactionTableView) ?? calculateAvailableHeightForTable()
-        let maxTableHeight = max(0, availableHeight)
-
-        // Update height constraint
-        let finalHeight = min(contentHeight, maxTableHeight)
-        if let constraint = tableHeightConstraint {
-            constraint.constant = finalHeight
-        }
-
-        // Recalculate scroll enabled state
-        transactionTableView.isScrollEnabled = (contentHeight > maxTableHeight)
+        // Also gives the end of the list its room above the tab bar, or its last row stays under it.
+        updateTableHeight(txsCount: getDisplayedTransactions().count)
         transactionTableView.isUserInteractionEnabled = true
     }
     

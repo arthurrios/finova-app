@@ -275,7 +275,7 @@ final class CoachMarkGuideTests: XCTestCase {
     func testStepsAboutWalletsPassWhenThereIsOnlyTheMainAccount() {
         let some: [(CoachMarkGuideID, [String])] = [
             (.dashboardTour, ["hide", "search", "switcher"]), (.budgetHistory, ["switcher"]),
-            (.creditCard, ["account"]), (.wallets, ["rename", "total", "income", "transfer", "linked"]),
+            (.creditCard, ["account"]), (.firstTransaction, ["wallet"]), (.wallets, ["rename", "total", "income", "transfer", "linked"]),
         ]
         for (guide, names) in some {
             let steps = CoachMarkGuides.steps(for: guide, facts: CoachMarkFacts(), mode: .replay)

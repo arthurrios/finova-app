@@ -100,32 +100,44 @@ final class AddCreditCardView: UIView {
     let dueDayInput = Input(type: .picker(values: (1...28).map { String($0) }), placeholder: "22")
     let creditLimitInput = Input(type: .currency, placeholder: .zeroAmountPlaceholder())
 
-    // MARK: - Account
-    private let accountInput = Input(type: .picker(values: []), placeholder: "")
+    // MARK: - Wallet
+    private let accountInput: Input = {
+        let input = Input(type: .picker(values: []), placeholder: "addTransactionModal.wallet.choose".localized)
+        input.showsValuesAsTyped = true
+        input.textField.accessibilityLabel = "addTransactionModal.wallet".localized
+        return input
+    }()
     private let accountHint = UILabel()
     private lazy var accountField: UIStackView = {
-        let field = createLabeledField(label: "addCreditCard.input.account".localized, field: accountInput)
+        let field = createLabeledField(label: "addTransactionModal.wallet".localized, field: accountInput)
         accountHint.font = Fonts.textXS.font
         accountHint.textColor = Colors.gray500
         accountHint.numberOfLines = 0
         field.addArrangedSubview(accountHint)
         return field
     }()
-    /// The account picked. Nil when the form does not ask.
+    /// The wallet picked. Nil while it was not chosen, or when the form does not ask.
     private(set) var accountIndex: Int?
 
-    /// `note`: what a change to that account means, under the field.
-    func showAccounts(_ names: [String], selected: Int, note: @escaping (Int) -> String?) {
-        let about = "addCreditCard.input.account.hint".localized
+    /// `selected` nil: it starts empty and must be chosen. With one wallet it only says which.
+    /// `note`: the line under the field for a choice.
+    func showAccounts(_ names: [String], selected: Int?, note: @escaping (Int?) -> String?) {
         accountInput.updatePickerValues(names)
-        accountInput.selectPickerValue(at: selected)
+        if let selected { accountInput.selectPickerValue(at: selected) }
         accountIndex = selected
-        accountHint.text = note(selected) ?? about
+        accountHint.text = note(selected)
         accountInput.onPickerSelectionChanged = { [weak self] index in
             self?.accountIndex = index
-            self?.accountHint.text = note(index) ?? about
+            self?.accountHint.text = note(index)
         }
-        accountInput.accessibilityIdentifier = CoachMarkTarget.addCardAccount.rawValue
+        // Done with no turn of the wheel picks the first.
+        accountInput.textField.addAction(UIAction { [weak self] _ in
+            guard let self, self.accountInput.textField.text?.isEmpty == false else { return }
+            self.accountIndex = self.accountInput.selectedPickerIndex
+            self.accountHint.text = note(self.accountIndex)
+        }, for: .editingChanged)
+        accountInput.setReadOnly(names.count == 1)
+        accountInput.reportCoachMarkFill(as: .addCardAccount)
         if accountField.superview == nil { formStackView.insertArrangedSubview(accountField, at: 1) }
     }
 
@@ -446,7 +458,7 @@ final class AddCreditCardView: UIView {
     /// Sets error state on invalid inputs and scrolls to the first one.
     func validateInputs() -> Bool {
         // Clear previous errors
-        let requiredInputs: [Input] = [nameInput, lastFourInput, closingDayInput, dueDayInput]
+        let requiredInputs: [Input] = [nameInput, accountInput, lastFourInput, closingDayInput, dueDayInput]
         requiredInputs.forEach { $0.setError(false) }
 
         var firstInvalidInput: Input?
@@ -456,6 +468,12 @@ final class AddCreditCardView: UIView {
         if name.trimmingCharacters(in: .whitespaces).isEmpty {
             nameInput.setError(true)
             if firstInvalidInput == nil { firstInvalidInput = nameInput }
+        }
+
+        // Wallet: chosen, never guessed
+        if accountField.superview != nil, accountIndex == nil {
+            accountInput.setError(true)
+            if firstInvalidInput == nil { firstInvalidInput = accountInput }
         }
 
         // Last four digits: exactly 4 digits

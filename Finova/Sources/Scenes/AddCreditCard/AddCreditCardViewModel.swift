@@ -16,19 +16,25 @@ final class AddCreditCardViewModel {
 
     private let wallets = WalletService.shared
 
-    /// The main account first, then the wallets a card can belong to. Empty when there is no choice.
-    lazy var accounts: [(id: String, name: String)] = {
-        let open = wallets.cardWallets
-        guard !open.isEmpty else { return [] }
-        return [(WalletService.mainAccountId, wallets.mainAccountName)] + open.map { ($0.uuid, $0.name) }
-    }()
+    /// The wallets a card can belong to, the main account first. Empty for someone who sees only a part of
+    /// a group: their form has no wallet.
+    lazy var accounts: [AccountOption] = FamilySpace.isLimited() ? [] : wallets.cardAccountOptions
 
     var savedAccount: String {
         cardToEdit?.id.map(wallets.account(ofCard:)) ?? WalletService.mainAccountId
     }
 
+    /// The line under the field: what moving the card means, why there is no choice, or what it is for.
+    func accountNote(_ account: String?) -> String {
+        if let account, let note = moveNote(to: account) { return note }
+        guard accounts.count == 1 else { return "addCreditCard.wallet.hint".localized }
+        let code = wallets.mainCurrency
+        return wallets.wallets().isEmpty
+            ? "addCreditCard.wallet.only".localized : "addCreditCard.wallet.onlyInCurrency".localized(code, code)
+    }
+
     /// "From the statement due Feb 10. Earlier ones stay in Main.", when `account` is another one.
-    func moveNote(to account: String) -> String? {
+    private func moveNote(to account: String) -> String? {
         guard let id = cardToEdit?.id, account != savedAccount else { return nil }
         guard let due = wallets.firstOpenStatement(ofCard: id).due else { return "addCreditCard.account.next".localized }
         let old = accounts.first { $0.id == savedAccount }?.name ?? wallets.mainAccountName
@@ -46,6 +52,8 @@ final class AddCreditCardViewModel {
         cardColor: CardColor, isDefault: Bool, account: String? = nil
     ) -> Bool {
         guard let uid = AuthenticationManager.shared.currentUser?.uid else { return false }
+        // Two or more wallets and none chosen: never the main account without a word.
+        guard isEditMode || accounts.count < 2 || account != nil else { return false }
         guard !name.isEmpty, lastFour.count == 4, closingDay >= 1, closingDay <= 28, dueDay >= 1, dueDay <= 28 else { return false }
 
         let brand = CardBrand.allCases[brandIndex]

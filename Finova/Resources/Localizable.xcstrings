@@ -24080,24 +24080,6 @@
         }
       }
     },
-    "wallet.add.title": {
-      "comment": "Add form title on a wallet account. %@ = US$.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New entry · %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Novo lançamento · %@"
-          }
-        }
-      }
-    },
     "wallet.back": {
       "comment": "Back button.",
       "extractionState": "manual",
@@ -26510,24 +26492,6 @@
         }
       }
     },
-    "wallet.receivedInto.caption": {
-      "comment": "Card caption.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Goes to the wallet"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vai para a carteira"
-          }
-        }
-      }
-    },
     "wallet.receivedInto.feeNote": {
       "comment": "%1$@ = US$ 1.000,00, %2$@ = US$ 5,00.",
       "extractionState": "manual",
@@ -26542,96 +26506,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ recebidos, menos a taxa da carteira de %2$@."
-          }
-        }
-      }
-    },
-    "wallet.receivedInto.main": {
-      "comment": "Segment. %@ = R$.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Main (%@)"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Principal (%@)"
-          }
-        }
-      }
-    },
-    "wallet.receivedInto.note": {
-      "comment": "%1$@ = USD, %2$@ = day, %3$@ = R$.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No conversion: the money stays in %1$@.\nCounts as income in the %1$@ budget on %2$@.\nYour %3$@ balance does not change."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sem conversão: o dinheiro fica em %1$@.\nConta como renda no orçamento em %1$@ no dia %2$@.\nSeu saldo em %3$@ não muda."
-          }
-        }
-      }
-    },
-    "wallet.receivedInto.title": {
-      "comment": "Label above the choice.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Received into"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recebido em"
-          }
-        }
-      }
-    },
-    "wallet.receivedInto.wallet": {
-      "comment": "Label above the wallet name.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wallet"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Carteira"
-          }
-        }
-      }
-    },
-    "wallet.receivedInto.walletSegment": {
-      "comment": "Segment. %@ = USD.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ wallet"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Carteira %@"
           }
         }
       }
@@ -28340,13 +28214,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In this view, + asks which wallet first. Then the form opens."
+            "value": "In this view, + opens the form with the wallet you used last. You can change it there."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nesta visão, o + pergunta primeiro qual é a carteira. Depois o formulário abre."
+            "value": "Nesta visão, o + abre o formulário com a última carteira usada. Você pode trocar ali."
           }
         }
       }
@@ -28476,13 +28350,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose the account this card belongs to. Its purchases count there."
+            "value": "Choose the wallet this card belongs to. Its purchases count there."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha a conta deste cartão. As compras dele contam nela."
+            "value": "Escolha a carteira deste cartão. As compras dele contam nela."
           }
         }
       }
@@ -41361,23 +41235,6 @@
         }
       }
     },
-    "allWallets.choose.add": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add to which account?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicionar em qual conta?"
-          }
-        }
-      }
-    },
     "allWallets.choose.budget": {
       "extractionState": "manual",
       "localizations": {
@@ -42177,40 +42034,6 @@
         }
       }
     },
-    "addCreditCard.input.account": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conta"
-          }
-        }
-      }
-    },
-    "addCreditCard.input.account.hint": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Purchases on this card count in this account."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "As compras neste cartão contam nesta conta."
-          }
-        }
-      }
-    },
     "addCreditCard.account.from": {
       "extractionState": "manual",
       "localizations": {
@@ -42598,6 +42421,159 @@
           "stringUnit": {
             "state": "translated",
             "value": "Previsto no mês, %@"
+          }
+        }
+      }
+    },
+    "addTransactionModal.wallet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carteira"
+          }
+        }
+      }
+    },
+    "addTransactionModal.wallet.choose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the wallet"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha a carteira"
+          }
+        }
+      }
+    },
+    "addTransactionModal.wallet.everyMonth": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In this wallet it repeats every month."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nesta carteira, repete todo mês."
+          }
+        }
+      }
+    },
+    "addTransactionModal.wallet.ofCard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This card belongs to %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este cartão é da carteira %@."
+          }
+        }
+      }
+    },
+    "addTransactionModal.wallet.cardDropped": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ belongs to %2$@, so this is now cash or debit."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ é da carteira %2$@, então agora é dinheiro ou débito."
+          }
+        }
+      }
+    },
+    "addCreditCard.wallet.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purchases on this card count in this wallet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As compras neste cartão contam nesta carteira."
+          }
+        }
+      }
+    },
+    "addCreditCard.wallet.only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It's your only wallet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É a sua única carteira."
+          }
+        }
+      }
+    },
+    "addCreditCard.wallet.onlyInCurrency": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cards are in %1$@, and this is your only wallet in %2$@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os cartões são em %1$@, e esta é a sua única carteira em %2$@."
+          }
+        }
+      }
+    },
+    "coachMarks.firstTransaction.wallet": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is this the right wallet? Change it here if not."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é a carteira certa? Se não for, troque aqui."
           }
         }
       }

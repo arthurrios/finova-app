@@ -53,13 +53,32 @@ final class GroupHistoryView: UIStackView {
 
   @objc private func facesChanged() { show() }
 
-  /// Most changes listed; older ones are summed up in one line.
+  /// Most changes listed at first; the line about the older ones opens them all.
   private static let maxHistoryRows = 8
   /// The changes are folded until the user opens them (the list can get long). Per screen.
   private var expanded = false
+  private var showsAll = false
+
+  @objc private func showOlder() {
+    showsAll = true
+    show()
+    onToggle?()
+  }
+
+  private func olderRow(count: Int) -> UIView {
+    let button = UIButton(type: .system)
+    button.setTitle("groups.history.more".localized(count), for: .normal)
+    button.titleLabel?.font = Fonts.textSM.font
+    button.setTitleColor(Colors.accentText, for: .normal)
+    button.contentHorizontalAlignment = .leading
+    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+    button.addTarget(self, action: #selector(showOlder), for: .touchUpInside)
+    return button
+  }
 
   @objc private func toggle() {
     expanded.toggle()
+    showsAll = false
     show()
     onToggle?()
   }
@@ -127,8 +146,9 @@ final class GroupHistoryView: UIStackView {
     let addedLines = addedAmount.map { [Self.historyValueLine(label: nil, old: nil,
                                                               new: Self.historyValue("amount", $0, currency: currency))] } ?? []
 
-    let shown = expanded ? Array(history.changes.prefix(Self.maxHistoryRows).reversed()) : []
-    let hiddenOlder = expanded ? max(0, history.changes.count - Self.maxHistoryRows) : 0
+    let most = showsAll ? history.changes.count : Self.maxHistoryRows
+    let shown = expanded ? Array(history.changes.prefix(most).reversed()) : []
+    let hiddenOlder = expanded ? max(0, history.changes.count - most) : 0
 
     let timeline = UIStackView(axis: .vertical, spacing: 0)
     timeline.isLayoutMarginsRelativeArrangement = true
@@ -137,8 +157,7 @@ final class GroupHistoryView: UIStackView {
                                                   subtitle: when(history.addedAt), lines: addedLines,
                                                   continues: !shown.isEmpty || hiddenOlder > 0))
     if hiddenOlder > 0 {
-      timeline.addArrangedSubview(Self.timelineItem(avatar: nil, title: "groups.history.more".localized(hiddenOlder),
-                                                    subtitle: nil, lines: [], continues: true, muted: true))
+      timeline.addArrangedSubview(olderRow(count: hiddenOlder))
     }
     for (i, change) in shown.enumerated() {
       let title: String
@@ -177,17 +196,11 @@ final class GroupHistoryView: UIStackView {
   }
 
   /// One step of the timeline: a 32 pt dot (avatar) with a line down to the next step, and the text.
-  private static func timelineItem(avatar: UIView?, title: String, subtitle: String?, lines: [UIView],
-                                   continues: Bool, muted: Bool = false) -> UIView {
+  private static func timelineItem(avatar dot: UIView, title: String, subtitle: String?, lines: [UIView],
+                                   continues: Bool) -> UIView {
     let rail = UIView()
     rail.translatesAutoresizingMaskIntoConstraints = false
-    let dot: UIView = avatar ?? {
-      let small = UIView()
-      small.backgroundColor = Colors.gray300
-      small.layer.cornerRadius = 5
-      return small
-    }()
-    let dotSize: CGFloat = avatar == nil ? 10 : 32
+    let dotSize: CGFloat = 32
     dot.translatesAutoresizingMaskIntoConstraints = false
     let line = UIView()
     line.backgroundColor = Colors.gray300
@@ -197,7 +210,7 @@ final class GroupHistoryView: UIStackView {
     rail.addSubview(dot)
     NSLayoutConstraint.activate([
       rail.widthAnchor.constraint(equalToConstant: 32),
-      dot.topAnchor.constraint(equalTo: rail.topAnchor, constant: avatar == nil ? 4 : 0),
+      dot.topAnchor.constraint(equalTo: rail.topAnchor, constant: 0),
       dot.centerXAnchor.constraint(equalTo: rail.centerXAnchor),
       dot.widthAnchor.constraint(equalToConstant: dotSize),
       dot.heightAnchor.constraint(equalToConstant: dotSize),
@@ -209,8 +222,8 @@ final class GroupHistoryView: UIStackView {
 
     let titleLabel = UILabel()
     titleLabel.text = title
-    titleLabel.font = muted ? Fonts.textSM.font : Fonts.titleMD.font
-    titleLabel.textColor = muted ? Colors.gray500 : Colors.gray700
+    titleLabel.font = Fonts.titleMD.font
+    titleLabel.textColor = Colors.gray700
     titleLabel.numberOfLines = 0
     let content = UIStackView(axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [titleLabel])
     if let subtitle {
@@ -226,7 +239,7 @@ final class GroupHistoryView: UIStackView {
       content.setCustomSpacing(Metrics.spacing2, after: content.arrangedSubviews[content.arrangedSubviews.count - 2])
     }
     content.isLayoutMarginsRelativeArrangement = true
-    content.layoutMargins = UIEdgeInsets(top: avatar == nil ? 0 : Metrics.spacing1, left: 0, bottom: Metrics.spacing5, right: 0)
+    content.layoutMargins = UIEdgeInsets(top: Metrics.spacing1, left: 0, bottom: Metrics.spacing5, right: 0)
 
     let row = UIStackView(axis: .horizontal, spacing: Metrics.spacing3, arrangedSubviews: [rail, content])
     row.alignment = .fill

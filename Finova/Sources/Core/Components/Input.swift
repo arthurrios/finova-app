@@ -684,6 +684,17 @@ class Input: UIView {
     TransactionCategory.lookup(value)
   }
 
+  /// For values that are names a person typed ("PicPay", "iPhone bank"): shown letter by letter.
+  var showsValuesAsTyped = false
+
+  private func shownText(of value: String) -> String {
+    if showsValuesAsTyped { return value }
+    if let category = Self.pickerCategory(value) { return category.description }
+    return value
+      .replacingOccurrences(of: "(?<=[a-z])([A-Z])", with: " $1", options: .regularExpression)
+      .capitalized
+  }
+
   /// Updates the picker values for picker-type inputs
   func updatePickerValues(_ values: [String]) {
     self.pickerValues = values
@@ -694,6 +705,13 @@ class Input: UIView {
     }
   }
 
+  /// Back to the placeholder: nothing is picked.
+  func clearPickerSelection() {
+    selectedPickerIndex = 0
+    text = nil
+    (textField.inputView as? UIPickerView)?.selectRow(0, inComponent: 0, animated: false)
+  }
+
   /// Programmatically selects a picker value at the given index
   func selectPickerValue(at index: Int) {
     guard let rawValues = pickerValues, index >= 0, index < rawValues.count else { return }
@@ -701,19 +719,7 @@ class Input: UIView {
     selectedPickerIndex = index
 
     // Update the text field with the selected value
-    let key = rawValues[index]
-    if let categoryEnum = Self.pickerCategory(key) {
-      textField.text = categoryEnum.description
-    } else {
-      let human = key
-        .replacingOccurrences(
-          of: "(?<=[a-z])([A-Z])",
-          with: " $1",
-          options: .regularExpression
-        )
-        .capitalized
-      textField.text = human
-    }
+    textField.text = shownText(of: rawValues[index])
 
     // Update the picker view to show the selected row
     if let picker = textField.inputView as? UIPickerView {
@@ -723,21 +729,7 @@ class Input: UIView {
 
   @objc private func pickerDoneTapped() {
     if let rawValues = pickerValues {
-      let raw = rawValues[selectedPickerIndex]
-
-      if let cat = Self.pickerCategory(raw) {
-        textField.text = cat.description
-      } else {
-        let human =
-          raw
-          .replacingOccurrences(
-            of: "(?<=[a-z])([A-Z])",
-            with: " $1",
-            options: .regularExpression
-          )
-          .capitalized
-        textField.text = human
-      }
+      textField.text = shownText(of: rawValues[selectedPickerIndex])
     }
     setError(false)
     textField.sendActions(for: .editingChanged)
@@ -847,6 +839,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
   {
     if let rawValues = pickerValues {
       let key = rawValues[row]
+      if showsValuesAsTyped { return key }
       if let cat = Self.pickerCategory(key) {
         return cat.description
       }
@@ -866,21 +859,7 @@ extension Input: UIPickerViewDataSource, UIPickerViewDelegate {
   func pickerView(_ pickerView: UIPickerView, didSelectRow row: Int, inComponent component: Int) {
     if let rawValues = pickerValues {
       selectedPickerIndex = row
-      let key = rawValues[row]
-
-      if let categoryEnum = Self.pickerCategory(key) {
-        textField.text = categoryEnum.description
-      } else {
-        let human =
-          key
-          .replacingOccurrences(
-            of: "(?<=[a-z])([A-Z])",
-            with: " $1",
-            options: .regularExpression
-          )
-          .capitalized
-        textField.text = human
-      }
+      textField.text = shownText(of: rawValues[row])
       onPickerSelectionChanged?(row)
       return
     }

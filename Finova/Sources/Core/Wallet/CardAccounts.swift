@@ -356,7 +356,7 @@ extension WalletService {
     entries(walletUuid: walletUuid) + cards.listed.filter { $0.walletUuid == walletUuid }.map(\.entry)
   }
 
-  /// The cards a wallet's expense can be paid with.
+  /// The cards that belong to a wallet.
   func cards(ofWallet uuid: String) -> [CreditCard] {
     guard let user else { return [] }
     let mine = Set(cards.accounts.cards.filter { $0.history.current == uuid }.map(\.id))
@@ -371,6 +371,14 @@ extension WalletService {
   func account(ofCard id: Int) -> String {
     let account = history(ofCard: id).current
     return cardWallets.contains { $0.uuid == account } ? account : Self.mainAccountId
+  }
+
+  /// The account of the statement that closes on `closing`. `CardAccountHistory.none` for the past of a
+  /// deleted wallet.
+  func account(ofCard id: Int, closing: Date) -> String {
+    let account = history(ofCard: id).account(closing: CardAccountHistory.month(closing: closing))
+    if account == CardAccountHistory.none { return account }
+    return wallets(includeArchived: true).contains { $0.uuid == account && $0.currency == mainCurrency } ? account : Self.mainAccountId
   }
 
   private func history(ofCard id: Int) -> CardAccountHistory {

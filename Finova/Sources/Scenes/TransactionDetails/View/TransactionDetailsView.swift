@@ -1227,7 +1227,7 @@ final class TransactionDetailsView: UIView {
 
     // Configure payment method
     if let card = viewModel.getCreditCard() {
-      paymentMethodValueLabel?.text = "\(card.name) ****\(card.lastFourDigits)"
+      paymentMethodValueLabel?.text = WalletService.shared.label(of: card)
     }
 
     // Configure installment-specific details

@@ -457,7 +457,7 @@ final class EarlyPaymentView: UIView {
         standaloneOption.isHidden = !showsDestination
 
         if let card = viewModel.card {
-            let cardLabel = "\(card.name) ****\(card.lastFourDigits)"
+            let cardLabel = WalletService.shared.label(of: card)
             // Naming the invoice removes the ambiguity around a closing date — "open statement" alone
             // does not tell the user whether this lands on the one closing today or the next.
             openStatementOption.setSubtitle(

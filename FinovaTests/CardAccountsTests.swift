@@ -207,6 +207,46 @@ final class CardAccountsTests: XCTestCase {
           used: [240_000, 70_000, 20_000], all: 330_000)
   }
 
+  // MARK: - The wallet field of a new entry (rules.md, sections 8 and 4)
+
+  func testTheFormStartsWithWhatIsOpenOrWasUsedLast() throws {
+    let main = WalletService.mainAccountId
+    XCTAssertEqual(wallets.entryAccounts.map(\.id), [main, nubank.uuid, bradesco.uuid, wise.uuid])
+    XCTAssertEqual(wallets.startingAccount(shown: nil), main)
+    XCTAssertEqual(wallets.startingAccount(shown: bradesco.uuid), bradesco.uuid)
+    XCTAssertEqual(wallets.startingAccount(shown: AllWallets.accountId), main, "nothing used yet")
+    let view = try XCTUnwrap(wallets.createView(name: "Banks", accounts: [nubank.uuid, wise.uuid]))
+    XCTAssertEqual(wallets.startingAccount(shown: view.id), nubank.uuid, "the view's first: Main is not in it")
+
+    wallets.rememberEntryAccount(wise.uuid)
+    XCTAssertEqual(wallets.startingAccount(shown: AllWallets.accountId), wise.uuid)
+    XCTAssertEqual(wallets.startingAccount(shown: view.id), wise.uuid)
+    XCTAssertEqual(wallets.startingAccount(shown: nil), main, "one account open: that one")
+    wallets.rememberEntryAccount(bradesco.uuid)
+    XCTAssertEqual(wallets.startingAccount(shown: view.id), nubank.uuid, "used last, but not in the view")
+    try wallets.setArchived(uuid: bradesco.uuid, true)
+    XCTAssertEqual(wallets.startingAccount(shown: AllWallets.accountId), main, "the last one was archived")
+  }
+
+  func testACardSaysItsWalletOnlyWhenThereIsAChoice() throws {
+    try wallets.setAccount(nubank.uuid, ofCard: cardId)
+    let card = try XCTUnwrap(CreditCardRepository(db: db).fetchCard(byId: cardId))
+    XCTAssertEqual(wallets.cardAccountOptions.map(\.id), [WalletService.mainAccountId, nubank.uuid, bradesco.uuid])
+    XCTAssertEqual(wallets.label(of: card), "Nubank Visa ****1234 · Nubank")
+    // It moved: a statement from before is still Main's.
+    XCTAssertEqual(wallets.accountName(ofCard: cardId, closing: day(3, 1)), wallets.mainAccountName)
+    XCTAssertEqual(wallets.accountName(ofCard: cardId, closing: day(3, 3)), "Nubank")
+    try wallets.setArchived(uuid: nubank.uuid, true)
+    try wallets.setArchived(uuid: bradesco.uuid, true)
+    XCTAssertEqual(wallets.label(of: card), "Nubank Visa ****1234")
+  }
+
+  func testAnotherCurrencyKeepsTheNumber() {
+    XCTAssertEqual(CurrencyUtils.sameNumber(5_000, from: "BRL", to: "USD"), 5_000)
+    XCTAssertEqual(CurrencyUtils.sameNumber(5_025, from: "BRL", to: "JPY"), 50)
+    XCTAssertEqual(CurrencyUtils.sameNumber(50, from: "JPY", to: "BRL"), 5_000)
+  }
+
   func testAPaymentLeavesTheWalletAndIsNoSpending() throws {
     try market()
     try pay(10_000, day(14), closing: day(3, 2))

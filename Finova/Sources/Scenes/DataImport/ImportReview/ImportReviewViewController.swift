@@ -140,7 +140,7 @@ final class ImportReviewViewController: UIViewController {
             guard let id = card.id else { continue }
             let picked = id == viewModel.activeCardId
             stack.addArrangedSubview(chip(
-                title: "\(card.name) •••• \(card.lastFourDigits)", symbol: picked ? "checkmark" : "creditcard",
+                title: "\(card.name) •••• \(card.lastFourDigits)" + Self.wallet(ofCard: id), symbol: picked ? "checkmark" : "creditcard",
                 picked: picked) { [weak self] in self?.viewModel.setActiveCard(id) })
         }
         stack.addArrangedSubview(chip(
@@ -384,13 +384,18 @@ extension ImportReviewViewController: UITableViewDataSource, UITableViewDelegate
         return cell
     }
 
+    /// " · Nubank": the purchases go to the card's wallet.
+    private static func wallet(ofCard id: Int) -> String {
+        WalletService.shared.accountName(ofCard: id).map { " · " + $0 } ?? ""
+    }
+
     private func presentCardPicker() {
         let sheet = UIAlertController(
             title: "import.review.card.pickerTitle".localized, message: nil, preferredStyle: .actionSheet)
         for card in viewModel.cards {
             guard let id = card.id else { continue }
             sheet.addAction(UIAlertAction(
-                title: String(format: "import.review.card.value".localized, card.name, card.lastFourDigits),
+                title: String(format: "import.review.card.value".localized, card.name, card.lastFourDigits) + Self.wallet(ofCard: id),
                 style: .default) { [weak self] _ in self?.viewModel.chooseCard(.card(id: id)) })
         }
         sheet.addAction(UIAlertAction(title: "import.review.card.create".localized, style: .default) { [weak self] _ in

@@ -452,20 +452,12 @@ extension AppFlowController: DashboardFlowDelegate, SettingsFlowDelegate, Profil
         nav.setViewControllers(base + [target], animated: false)
     }
 
-    func openAddWalletTransaction(walletUuid: String) {
-        let viewController = viewControllersFactory.makeAddTransactionModalViewController(
-            flowDelegate: self)
-        viewController.contentView.lockToWallet(walletUuid: walletUuid)
-        viewController.modalPresentationStyle = .overCurrentContext
-        viewController.modalTransitionStyle = .crossDissolve
-        navigationController?.present(viewController, animated: false) {
-            viewController.animateShow()
-        }
-    }
-
+    /// The form starts with the wallet the dashboard has open, also from another tab.
     func openAddTransactionModal() {
         let viewController = viewControllersFactory.makeAddTransactionModalViewController(
             flowDelegate: self)
+        let dashboard = navigationController?.viewControllers.lazy.compactMap { $0 as? DashboardViewController }.first
+        viewController.contentView.startNew(in: WalletService.shared.startingAccount(shown: dashboard?.activeAccount))
         viewController.modalPresentationStyle = .overCurrentContext
         viewController.modalTransitionStyle = .crossDissolve
         navigationController?.present(viewController, animated: false) {

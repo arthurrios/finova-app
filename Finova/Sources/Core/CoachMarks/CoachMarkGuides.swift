@@ -109,17 +109,25 @@ enum CoachMarkGuides {
     }
 
     private static func transactionForm(
-        _ guide: CoachMarkGuideID, repeats: Bool = false
+        _ guide: CoachMarkGuideID, repeats: Bool = false, wallet: Bool = false
     ) -> [CoachMarkStep] {
         formSteps(
             guide,
             fields: [
                 ("title", .transactionTitle), ("category", .transactionCategory),
+            ] + (wallet ? [("wallet", .transactionWallet)] : []) + [
                 ("amount", .transactionAmount), ("date", .transactionDate),
                 ("dateRule", .transactionDateRule),
             ] + (repeats ? [("repeat", .transactionRepeat)] : []) + [("type", .transactionType)],
-            waitsForNext: [.transactionRepeat],
-            save: .transactionSave, until: .transactionSaved, area: .transactionSheet)
+            // Both open with something already chosen.
+            waitsForNext: [.transactionRepeat, .transactionWallet],
+            save: .transactionSave, until: .transactionSaved, area: .transactionSheet
+        ).map { step in
+            // There only with a wallet besides the main account.
+            var step = step
+            step.skipsWhenAbsent = step.target == .transactionWallet
+            return step
+        }
     }
 
     /// The `+` button adds a transaction only on the card's month face, so any guide that needs that
@@ -221,7 +229,7 @@ enum CoachMarkGuides {
             return [
                 monthFace(guide),
                 tap(guide, "add", .dashboardAdd, until: .targetVisible(.transactionSheet)),
-            ] + transactionForm(guide) + [
+            ] + transactionForm(guide, wallet: true) + [
                 info(guide, "note", .dashboardTransactions, optional: true),
             ]
         }
@@ -251,11 +259,9 @@ enum CoachMarkGuides {
                     ("closingDay", .addCardClosingDay), ("dueDay", .addCardDueDay),
                     ("limit", .addCardLimit),
                 ],
-                // It opens with an account already chosen.
-                waitsForNext: [.addCardAccount],
                 save: .addCardSave, until: .creditCardSaved, area: .addCardForm
             ).map { step in
-                // Asked only with a wallet in the main currency.
+                // Someone who sees only a part of a group has no wallet to choose.
                 var step = step
                 step.skipsWhenAbsent = step.target == .addCardAccount
                 return step

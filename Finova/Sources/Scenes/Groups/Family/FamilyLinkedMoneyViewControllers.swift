@@ -184,7 +184,7 @@ final class FamilyLinkedAccountViewController: WalletScreenViewController {
                 WalletViews.label("family.linked.old".localized(GroupText.displayName(item.person)), Fonts.textSM, Colors.gray500, lines: 0)]))
         }
 
-        let moved = service.moved(with: uid, groupId: groupId).prefix(12)
+        let moved = service.moved(with: uid, groupId: groupId)
         if !moved.isEmpty {
             stack.addArrangedSubview(WalletViews.listCard(title: "family.linked.with".localized(group.name), count: moved.count, rows: moved.map { transfer in
                 let sent = transfer.link.to == nil

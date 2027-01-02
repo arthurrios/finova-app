@@ -225,23 +225,122 @@ final class AllWalletsScreensTests: XCTestCase {
         try picture("card-account")
     }
 
-    func testAWalletsExpenseCanBePaidWithItsCard() throws {
-        let flow = AppFlowController()
-        let form = ViewControllersFactory().makeAddTransactionModalViewController(flowDelegate: flow)
-        form.contentView.lockToWallet(walletUuid: nubank.uuid)
+    /// A new card with several wallets starts with none, and can't be saved like that.
+    func testANewCardMustChooseItsWallet() throws {
+        let form = ViewControllersFactory().makeAddCreditCardViewController(flowDelegate: AppFlowController(), cardToEdit: nil)
+        show(form, height: 1_000)
+        XCTAssertNil(form.contentView.accountIndex)
+        form.contentView.nameInput.text = "New card"
+        form.contentView.lastFourInput.text = "1111"
+        form.contentView.closingDayInput.text = "10"
+        form.contentView.dueDayInput.text = "20"
+        XCTAssertFalse(form.contentView.validateInputs())
+        try picture("card-account-empty")
+        let wallet = try input(placeholder: "addTransactionModal.wallet.choose".localized)
+        pick(2, in: wallet)
+        XCTAssertEqual(form.contentView.accountIndex, 2)
+        XCTAssertTrue(form.contentView.validateInputs())
+    }
+
+    private func input(placeholder: String) throws -> Input {
+        try XCTUnwrap(all(Input.self).first { $0.placeholder == placeholder })
+    }
+
+    private func field(_ target: CoachMarkTarget) throws -> Input {
+        try XCTUnwrap(all(Input.self).first { $0.accessibilityIdentifier == target.rawValue })
+    }
+
+    /// What the wheel and its Done do.
+    private func pick(_ row: Int, in input: Input) {
+        input.selectPickerValue(at: row)
+        input.textField.sendActions(for: .editingChanged)
+        input.textField.sendActions(for: .editingDidEnd)
+        settle()
+    }
+
+    private func newEntry(in account: String) -> AddTransactionModalViewController {
+        let form = ViewControllersFactory().makeAddTransactionModalViewController(flowDelegate: AppFlowController())
+        form.contentView.startNew(in: account)
         show(form, inNavigation: false)
+        return form
+    }
+
+    private func payByCard(_ form: AddTransactionModalViewController) throws {
+        form.contentView.expenseSelectorButton.variant = .selected
+        form.contentView.showPaymentMethodSection(true)
+        let title = "addTransactionModal.paymentMethod.creditCard".localized
+        try XCTUnwrap(all(PaymentMethodOptionView.self).first { view in
+            view.accessibilityLabel == title || allLabels(in: view).contains(title)
+        }).onTap?()
+        settle()
+    }
+
+    private func allLabels(in view: UIView) -> [String] {
+        [(view as? UILabel)?.text].compactMap { $0 } + view.subviews.flatMap(allLabels)
+    }
+
+    func testTheCardOfAWalletIsPickedInItsForm() throws {
+        let form = newEntry(in: nubank.uuid)
+        try payByCard(form)
+        XCTAssertEqual(form.contentView.getSelectedCreditCardId(), card)
+        XCTAssertEqual(form.contentView.chosenAccount, nubank.uuid)
+        XCTAssertTrue(texts().contains("addTransactionModal.wallet.ofCard".localized("Nubank")))
+        try picture("wallet-expense")
+    }
+
+    func testTheCardAndTheWalletFollowEachOther() throws {
+        // Bradesco has no card: none is picked alone.
+        let form = newEntry(in: bradesco.uuid)
+        try payByCard(form)
+        XCTAssertNil(form.contentView.getSelectedCreditCardId())
+        XCTAssertEqual(form.contentView.chosenAccount, bradesco.uuid)
+        // Nubank's card moves the purchase to Nubank.
+        pick(0, in: try input(placeholder: "addTransactionModal.paymentMethod.selectCard".localized))
+        XCTAssertEqual(form.contentView.getSelectedCreditCardId(), card)
+        XCTAssertEqual(form.contentView.chosenAccount, nubank.uuid)
+        // Another wallet by hand takes the card away, and says so.
+        pick(2, in: try input(placeholder: "addTransactionModal.wallet.choose".localized))
+        XCTAssertEqual(form.contentView.chosenAccount, bradesco.uuid)
+        XCTAssertNil(form.contentView.getSelectedCreditCardId())
+        XCTAssertTrue(texts().contains("addTransactionModal.wallet.cardDropped".localized("Nubank Visa", "Nubank")))
+        try picture("wallet-card-dropped")
+    }
+
+    func testAnotherWalletKeepsWhatWasTyped() throws {
+        let yen = try service.createWallet(name: "Wise", currency: "JPY", openingBalanceMinor: 0)
+        let form = newEntry(in: WalletService.mainAccountId)
+        let title = try field(.transactionTitle), amount = try field(.transactionAmount)
+        title.text = "Dinner"
+        amount.setCentsValue(5_000)
+        let wallet = try input(placeholder: "addTransactionModal.wallet.choose".localized)
+        pick(3, in: wallet)
+        XCTAssertEqual(form.contentView.lockedWalletUuid, yen.uuid)
+        XCTAssertEqual(amount.currencyCode, "JPY")
+        XCTAssertEqual(amount.centsValue, 50, "the number, not a conversion")
+        XCTAssertEqual(title.text, "Dinner")
         form.contentView.expenseSelectorButton.variant = .selected
         form.contentView.showPaymentMethodSection(true)
         settle()
-        XCTAssertTrue(texts().contains("addTransactionModal.paymentMethod.creditCard".localized))
-        try picture("wallet-expense")
-        // A wallet with no card does not ask.
-        let other = ViewControllersFactory().makeAddTransactionModalViewController(flowDelegate: flow)
-        other.contentView.lockToWallet(walletUuid: bradesco.uuid)
-        show(other, inNavigation: false)
-        other.contentView.showPaymentMethodSection(true)
-        settle()
-        XCTAssertFalse(texts().contains("addTransactionModal.paymentMethod.creditCard".localized))
+        try picture("wallet-other-currency")
+        pick(0, in: wallet)
+        XCTAssertNil(form.contentView.lockedWalletUuid)
+        XCTAssertEqual(amount.currencyCode, service.mainCurrency)
+        XCTAssertEqual(amount.centsValue, 5_000)
+    }
+
+    /// Archived on another phone while the form is open: it asks again instead of using Main.
+    func testAWalletThatIsGoneIsAskedAgain() throws {
+        let form = newEntry(in: bradesco.uuid)
+        try service.setArchived(uuid: bradesco.uuid, true)
+        form.contentView.saveButton.sendActions(for: .touchUpInside)
+        XCTAssertNil(form.contentView.chosenAccount)
+    }
+
+    func testWithOnlyTheMainAccountThereIsNoField() throws {
+        try service.setArchived(uuid: nubank.uuid, true)
+        try service.setArchived(uuid: bradesco.uuid, true)
+        _ = newEntry(in: WalletService.mainAccountId)
+        XCTAssertNil(all(Input.self).first { $0.placeholder == "addTransactionModal.wallet.choose".localized })
     }
 
     func testTheDashboardOfEveryWallet() throws {

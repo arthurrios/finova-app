@@ -402,9 +402,9 @@ final class AddTransactionModalView: UIView {
     axis: .horizontal, spacing: Metrics.spacing3, distribution: .fillEqually,
     arrangedSubviews: [incomeSelectorButton, expenseSelectorButton])
 
-  /// "Transfer" beside Income and Expense. Not in a wallet's form, and not when editing.
+  /// "Transfer" beside Income and Expense. Not when editing.
   func addTransferChoice(delegate: TransactionTypeSelectorDelegate) {
-    guard !isEditMode, lockedWalletCurrency == nil, transactionButtonsStackView.arrangedSubviews.count == 2 else { return }
+    guard !isEditMode, transactionButtonsStackView.arrangedSubviews.count == 2 else { return }
     let selector = TransactionTypeSelector.transfer()
     selector.delegate = delegate
     transactionButtonsStackView.spacing = Metrics.spacing2
@@ -732,7 +732,7 @@ final class AddTransactionModalView: UIView {
   /// The amount + date row, then the FX card under it at full width.
   private lazy var moneyAndFxStack = UIStackView(
     axis: .vertical, spacing: Metrics.spacing3,
-    arrangedSubviews: [horizontalInputsStackView, receivedIntoStack, fxCard, walletDestinationCard, splitRowContainer])
+    arrangedSubviews: [horizontalInputsStackView, fxCard, splitRowContainer])
 
   // MARK: Split across wallets
 
@@ -782,7 +782,7 @@ final class AddTransactionModalView: UIView {
   }
 
   private var splitAvailable: Bool {
-    guard lockedWalletCurrency == nil, receiveWalletUuid == nil,
+    guard lockedWalletCurrency == nil,
           incomeSelectorButton.variant == .selected, !WalletService.shared.wallets().isEmpty else { return false }
     // A new income splits in every mode: one-off, repeating (every month gets the parts) and
     // installments (every installment gets them). Editing splits a single or a repeating income;
@@ -831,111 +831,6 @@ final class AddTransactionModalView: UIView {
   private func loadSplitParts(incomeId: Int) {
     splitParts = WalletService.shared.splitParts(incomeId: incomeId)
     splitTouched = !splitParts.isEmpty
-  }
-
-  // MARK: Received into a wallet (docs/usd-wallet-plan.md Q1-A, mockup e)
-
-  /// The wallet a new foreign income goes to, when the user picks "Carteira". Nil = main balance.
-  private var receiveWalletUuid: String?
-
-  private lazy var receivedIntoControl: UISegmentedControl = {
-    let control = UISegmentedControl(items: ["", ""])
-    control.selectedSegmentIndex = 0
-    control.backgroundColor = Colors.gray200
-    control.selectedSegmentTintColor = Colors.accentFill
-    control.layer.borderWidth = 1
-    control.dynamicBorderColor = Colors.gray300
-    control.setTitleTextAttributes([.foregroundColor: Colors.gray700, .font: Fonts.input.font], for: .normal)
-    control.setTitleTextAttributes([.foregroundColor: Colors.textOnColor, .font: Fonts.input.font], for: .selected)
-    control.heightAnchor.constraint(equalToConstant: Metrics.inputHeight).isActive = true
-    control.addTarget(self, action: #selector(receivedIntoChanged), for: .valueChanged)
-    return control
-  }()
-
-  private lazy var receivedIntoStack: UIStackView = {
-    let label = UILabel()
-    label.font = Fonts.textSMBold.font
-    label.textColor = Colors.gray600
-    label.text = "wallet.receivedInto.title".localized
-    let stack = UIStackView(axis: .vertical, spacing: Metrics.spacing2, arrangedSubviews: [label, receivedIntoControl])
-    stack.isHidden = true
-    return stack
-  }()
-
-  private let walletDestinationAmount = WalletViews.big("")
-  private let walletDestinationNote = WalletViews.label(nil, Fonts.textSM, Colors.gray500, lines: 0)
-  private lazy var walletDestinationPicker: UIButton = {
-    let b = UIButton(type: .system)
-    b.contentHorizontalAlignment = .leading
-    b.titleLabel?.font = Fonts(size: 15, weight: .bold).font
-    b.setTitleColor(Colors.gray700, for: .normal)
-    b.showsMenuAsPrimaryAction = true
-    return b
-  }()
-
-  private lazy var walletDestinationCard: UIView = {
-    let card = WalletViews.card([
-      WalletViews.caption("wallet.receivedInto.caption".localized),
-      walletDestinationAmount, walletDestinationNote, WalletViews.divider(),
-      WalletViews.label("wallet.receivedInto.wallet".localized, Fonts.textSM, Colors.gray500),
-      walletDestinationPicker,
-    ], spacing: Metrics.spacing2)
-    card.isHidden = true
-    return card
-  }()
-
-  /// Wallets that can receive this income: same currency as the one picked, new normal incomes only.
-  private var receivingWallets: [Wallet] {
-    let isIncome = incomeSelectorButton.variant == .selected
-    let mode = isEditMode ? (editingTransaction?.mode ?? .normal) : transactionModelControl.getSelectedMode()
-    guard isIncome, !isEditMode, mode == .normal, selectedCurrency != AppConfig.currencyCode else { return [] }
-    return WalletService.shared.wallets().filter { $0.currency == selectedCurrency }
-  }
-
-  @objc private func receivedIntoChanged() {
-    receiveWalletUuid = receivedIntoControl.selectedSegmentIndex == 1 ? receivingWallets.first?.uuid : nil
-    updateFxHint()
-  }
-
-  /// Shows "Recebido em" when a wallet of this currency exists, and swaps the FX card for the
-  /// wallet card when "Carteira" is picked.
-  private func updateReceivedInto() {
-    let wallets = receivingWallets
-    receivedIntoStack.isHidden = wallets.isEmpty
-    if wallets.isEmpty {
-      receiveWalletUuid = nil
-      receivedIntoControl.selectedSegmentIndex = 0
-    } else if let uuid = receiveWalletUuid, !wallets.contains(where: { $0.uuid == uuid }) {
-      receiveWalletUuid = wallets.first?.uuid
-    }
-    receivedIntoControl.setTitle(
-      "wallet.receivedInto.main".localized(ForeignCurrencyService.symbol(for: AppConfig.currencyCode)), forSegmentAt: 0)
-    receivedIntoControl.setTitle("wallet.receivedInto.walletSegment".localized(selectedCurrency), forSegmentAt: 1)
-    guard let uuid = receiveWalletUuid, let wallet = wallets.first(where: { $0.uuid == uuid }) else {
-      walletDestinationCard.isHidden = true
-      return
-    }
-    fxCard.isHidden = true
-    walletDestinationCard.isHidden = false
-    let fee = WalletService.receiveFee(wallet)
-    let net = max(0, moneyTextField.centsValue - fee)
-    walletDestinationAmount.text = WalletText.money(net, wallet.currency) + " → " + wallet.name
-    let day = (DateFormatter.fullDateFormatter.date(from: dateTextField.textField.text ?? "") ?? Date())
-    var note = "wallet.receivedInto.note".localized(
-      wallet.currency, ForeignCurrencyService.shortDate(epoch: Int(day.timeIntervalSince1970)),
-      ForeignCurrencyService.symbol(for: AppConfig.currencyCode))
-    if fee > 0 {
-      note = "wallet.receivedInto.feeNote".localized(
-        WalletText.money(moneyTextField.centsValue, wallet.currency), WalletText.money(fee, wallet.currency)) + "\n" + note
-    }
-    walletDestinationNote.text = note
-    walletDestinationPicker.setTitle("\(wallet.name) (\(wallet.currency))  ▾", for: .normal)
-    walletDestinationPicker.menu = UIMenu(children: wallets.map { w in
-      UIAction(title: w.name, state: w.uuid == uuid ? .on : .off) { [weak self] _ in
-        self?.receiveWalletUuid = w.uuid
-        self?.updateFxHint()
-      }
-    })
   }
 
   /// False when the fee box holds text that is not a percent from 0 to 99,99 ("100", "1,2,3").
@@ -1019,6 +914,7 @@ final class AddTransactionModalView: UIView {
     totalValueTextField.addDoneButtonToolbar()
     installmentsInputWithSuffix.addDoneButtonToolbar()
     installmentsInputWithSuffix.textField.addTarget(self, action: #selector(fxInputsChanged), for: .editingChanged)
+    cardPickerInput.textField.addTarget(self, action: #selector(cardPicked), for: .editingChanged)
 
     setupTransactionModeControl()
     setupInstallmentsConstraints()
@@ -1075,6 +971,7 @@ final class AddTransactionModalView: UIView {
       (moneyTextField, .transactionAmount), (dateTextField, .transactionDate),
     ]
     fields.forEach { field, target in field.reportCoachMarkFill(as: target) }
+    accountInput.accessibilityIdentifier = CoachMarkTarget.transactionWallet.rawValue
     businessDayRuleButton.accessibilityIdentifier = CoachMarkTarget.transactionDateRule.rawValue
     transactionButtonsStackView.accessibilityIdentifier = CoachMarkTarget.transactionType.rawValue
     saveButton.accessibilityIdentifier = CoachMarkTarget.transactionSave.rawValue
@@ -1119,8 +1016,7 @@ final class AddTransactionModalView: UIView {
     pendingMode = nil
 
     let targetHeight: CGFloat = shouldShowInstallments ? Metrics.inputHeight : 0
-    // A repeat in a wallet of another currency is a plain monthly one.
-    let shouldShowRepeat = mode == .recurring && lockedWalletCurrency == nil
+    let shouldShowRepeat = mode == .recurring && hasRepeatOptions
 
     // The constraint and the stack spacing change outside the animation block, and only the
     // top-most view is laid out inside it. The other order hung the app. The scroll view
@@ -1160,6 +1056,18 @@ final class AddTransactionModalView: UIView {
         }
       }
     )
+  }
+
+  /// A wallet's own entry repeats every month; the main account's rows and card purchases in every way.
+  private var hasRepeatOptions: Bool { lockedWalletCurrency == nil || getSelectedCreditCardId() != nil }
+
+  /// The wallet or the card changed: the repeat options come or go with it.
+  private func updateRepeatOptions() {
+    guard !isEditMode else { return }
+    let show = transactionModelControl.getSelectedMode() == .recurring && hasRepeatOptions
+    repeatHeightConstraint?.constant = show ? Metrics.inputHeight : 0
+    transactionModeStackView.setCustomSpacing(show ? Metrics.spacing3 : 0, after: installmentsInputContainer)
+    repeatButton.alpha = show ? 1 : 0
   }
 
   @objc private func didTapClose() {
@@ -1358,6 +1266,9 @@ final class AddTransactionModalView: UIView {
 
   @objc
   private func didTapSaveTransaction() {
+    // A wallet still on the wheel counts as picked.
+    accountInput.textField.resignFirstResponder()
+    guard checkAccount() else { return }
     let basicInputs = [
       transactionTitleTextField, categoryPickerView, moneyTextField, dateTextField,
     ]
@@ -1395,7 +1306,12 @@ final class AddTransactionModalView: UIView {
 
     invalids.forEach { $0.setError(true) }
 
-    guard invalids.isEmpty else { return }
+    // "Credit card" with no card picked would be saved as cash.
+    let needsCard = !isEditMode && expenseSelectorButton.variant == .selected
+      && selectedPaymentMethod != .cashDebit && getSelectedCreditCardId() == nil
+    if needsCard { cardPickerInput.setError(true) }
+
+    guard invalids.isEmpty, !needsCard else { return }
 
     if isTransactionTypeError {
       delegate?.handleError(
@@ -1510,35 +1426,7 @@ final class AddTransactionModalView: UIView {
             businessDayRule: selectedBusinessDayRule == .exact ? nil : selectedBusinessDayRule,
             unadjustedDate: selectedBusinessDayRule == .exact ? nil : when)
         }
-        delegate?.closeModal()
-      } catch {
-        delegate?.handleError(title: "wallet.form.failed".localized, message: "")
-      }
-      return
-    }
-
-    // Received straight into a wallet (Q1-A): a wallet income entry in its own currency. The main
-    // balance and the main budget never see it; it counts in that currency's budget on arrival.
-    if let walletUuid = receiveWalletUuid, receivingWallets.contains(where: { $0.uuid == walletUuid }) {
-      guard amount > 0 else { return }
-      let picked = DateFormatter.fullDateFormatter.date(from: date) ?? Date()
-      let when = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: picked) ?? picked
-      // The wallet's fixed receiving fee (in its own currency) comes off what arrives.
-      let wallet = WalletService.shared.wallet(uuid: walletUuid)
-      let fee = wallet.map(WalletService.receiveFee) ?? 0
-      let net = max(0, amount - fee)
-      guard net > 0 else { return }
-      let rate = currentRateMicros()?.micros
-      let counter = rate.map {
-        FxConversion.convert(fxAmount: net, currency: selectedCurrency, rateMicros: $0, appCurrency: AppConfig.currencyCode)
-      }
-      do {
-        try WalletService.shared.addEntry(
-          walletUuid: walletUuid, kind: .income, amountMinor: net, date: when,
-          title: title.isEmpty ? nil : title,
-          category: categoryKey.isEmpty ? TransactionCategory.salary.key : categoryKey,
-          rateMicros: rate, counterAmountMinor: counter,
-          costs: fee > 0 ? WalletCosts(fixedFeeMinor: fee, fixedFeeCurrency: wallet?.currency) : nil)
+        rememberAccount()
         delegate?.closeModal()
       } catch {
         delegate?.handleError(title: "wallet.form.failed".localized, message: "")
@@ -1759,39 +1647,180 @@ final class AddTransactionModalView: UIView {
       ])
   }
 
-  // MARK: Wallet account mode (the tab bar's + while a wallet currency is shown)
+  // MARK: Wallet of the entry (all-wallets/rules.md, section 8)
 
-  /// Set when the form adds to a wallet: the amount is in that currency (locked), the title shows
-  /// it, and saving writes a wallet income or expense (never a main-balance row).
+  /// Set while the form is a wallet's: the amount is in that currency, and saving writes a wallet
+  /// income or expense. Paid with a card, it is a card purchase, stored like every other.
   private(set) var lockedWalletCurrency: String?
-  /// The wallet the form adds to (the account shown when + was tapped).
   private(set) var lockedWalletUuid: String?
 
   /// The wallet entry being changed, when the sheet edits a wallet income or expense (opened from
   /// the main Transaction Details screen in wallet mode). Saving then changes that entry.
   private(set) var editingWalletEntryUuid: String?
 
-  func lockToWallet(walletUuid: String, editingEntryUuid: String? = nil) {
+  /// The wallets on offer, the main account first. Empty when there is nothing to choose.
+  private var accountOptions: [AccountOption] = []
+  /// The wallet in the field: a wallet's uuid or `WalletService.mainAccountId`. Nil: it must be chosen.
+  private(set) var chosenAccount: String? = WalletService.mainAccountId
+  /// What only the main account has, kept while a wallet is chosen: it comes back with it.
+  private var mainForm: (currency: String, allocation: Bool)?
+  /// "Nubank Visa belongs to Nubank, so this is now cash or debit." Until the next choice.
+  private var droppedCardNote: String?
+
+  private let accountInput: Input = {
+    let input = Input(
+      type: .picker(values: []), placeholder: "addTransactionModal.wallet.choose".localized,
+      icon: UIImage(named: "lucide_iconWallet"), iconPosition: .left)
+    input.showsValuesAsTyped = true
+    input.textField.accessibilityLabel = "addTransactionModal.wallet".localized
+    let caption = UILabel()
+    caption.text = "addTransactionModal.wallet".localized
+    caption.font = Fonts.textSM.font
+    caption.textColor = Colors.gray500
+    caption.isAccessibilityElement = false
+    caption.sizeToFit()
+    input.textField.rightView = caption
+    input.textField.rightViewMode = .always
+    return input
+  }()
+
+  private let accountNoteLabel: UILabel = {
+    let label = UILabel()
+    label.font = Fonts.textXS.font
+    label.textColor = Colors.gray500
+    label.numberOfLines = 0
+    label.isHidden = true
+    return label
+  }()
+
+  private lazy var accountField = UIStackView(
+    axis: .vertical, spacing: Metrics.spacing1, arrangedSubviews: [accountInput, accountNoteLabel])
+
+  /// A new entry, in `account`. The field is there only when there is a wallet besides the main account.
+  func startNew(in account: String) {
+    accountOptions = WalletService.shared.entryAccounts
+    guard accountOptions.count > 1 else {
+      accountOptions = []
+      return
+    }
+    if accountField.superview == nil {
+      let index = inputStackView.arrangedSubviews.firstIndex(of: moneyInputsContainer) ?? 0
+      inputStackView.insertArrangedSubview(accountField, at: index)
+      // Picked when the wheel closes: the wallets it passes on the way change nothing.
+      accountInput.textField.addTarget(self, action: #selector(accountPicked), for: .editingDidEnd)
+    }
+    chooseAccount(accountOptions.contains { $0.id == account } ? account : WalletService.mainAccountId, byCard: false)
+  }
+
+  @objc private func accountPicked() {
+    guard accountInput.textField.text?.isEmpty == false,
+      accountOptions.indices.contains(accountInput.selectedPickerIndex) else { return }
+    let id = accountOptions[accountInput.selectedPickerIndex].id
+    if id != chosenAccount { chooseAccount(id, byCard: false) }
+    CoachMarkCenter.shared.post(.fieldFilled(.transactionWallet))
+  }
+
+  /// `byCard`: the card was picked and the wallet follows it. By hand, a card of another wallet goes.
+  private func chooseAccount(_ id: String, byCard: Bool) {
+    guard let option = accountOptions.first(where: { $0.id == id }) else { return }
+    let isMain = id == WalletService.mainAccountId
+    if lockedWalletCurrency == nil, !isMain { mainForm = (selectedCurrency, allocationSwitch.isOn) }
+    droppedCardNote = nil
+    chosenAccount = id
+    lockedWalletUuid = isMain ? nil : id
+    lockedWalletCurrency = isMain ? nil : option.currency
+    accountInput.updatePickerValues(accountOptions.map(Self.optionTitle))
+    accountInput.selectPickerValue(at: accountOptions.firstIndex(of: option) ?? 0)
+    accountInput.setError(false)
+
+    let old = selectedCurrency
+    selectedCurrency = isMain ? (mainForm?.currency ?? AppConfig.currencyCode) : option.currency
+    if selectedCurrency != old {
+      let minor = moneyTextField.centsValue, isEmpty = (moneyTextField.textField.text ?? "").isEmpty
+      moneyTextField.setCurrency(selectedCurrency)
+      if !isEmpty { moneyTextField.setCentsValue(CurrencyUtils.sameNumber(minor, from: old, to: selectedCurrency)) }
+    }
+
+    if !byCard {
+      if let card = selectedCard, let cardId = card.id, WalletService.shared.account(ofCard: cardId) != id {
+        droppedCardNote = WalletService.shared.accountName(ofCard: cardId).map {
+          "addTransactionModal.wallet.cardDropped".localized(card.name, $0)
+        }
+        selectPaymentMethod(.cashDebit)
+      }
+      loadAvailableCards(availableCards)
+      showPaymentMethodSection(expenseSelectorButton.variant == .selected)
+    }
+    updateCurrencyAvailability()
+    if isMain, mainForm?.allocation == true, !allocationRow.isHidden { allocationSwitch.isOn = true }
+    updateRepeatOptions()
+    updateBusinessDayUI()
+    updateAccountNote()
+  }
+
+  /// "Wise · USD": the currency is said when it is another one.
+  private static func optionTitle(_ option: AccountOption) -> String {
+    option.currency == AppConfig.currencyCode ? option.name : "\(option.name) · \(option.currency)"
+  }
+
+  /// One line under the field: why a card went, whose card it is, or what this wallet does otherwise.
+  private func updateAccountNote() {
+    guard accountField.superview != nil else { return }
+    var note = droppedCardNote
+    if note == nil, let id = getSelectedCreditCardId() {
+      note = WalletService.shared.accountName(ofCard: id).map { "addTransactionModal.wallet.ofCard".localized($0) }
+    }
+    if note == nil, let uuid = lockedWalletUuid, getSelectedCreditCardId() == nil {
+      let isIncome = incomeSelectorButton.variant == .selected
+      if transactionModelControl.getSelectedMode() == .recurring, pickedRepeat != nil {
+        note = "addTransactionModal.wallet.everyMonth".localized
+      } else if isIncome, let wallet = WalletService.shared.wallet(uuid: uuid), moneyTextField.centsValue > 0 {
+        let fee = WalletService.receiveFee(wallet)
+        if fee > 0 {
+          note = "wallet.receivedInto.feeNote".localized(
+            WalletText.money(moneyTextField.centsValue, wallet.currency), WalletText.money(fee, wallet.currency))
+        }
+      }
+    }
+    accountNoteLabel.text = note
+    accountNoteLabel.isHidden = note == nil
+  }
+
+  /// False when no wallet is chosen, or the chosen one was deleted or archived meanwhile: then it is
+  /// asked again, never replaced by the main account without a word.
+  private func checkAccount() -> Bool {
+    guard accountField.superview != nil else { return true }
+    let now = WalletService.shared.entryAccounts
+    if let chosenAccount, now.contains(where: { $0.id == chosenAccount }) { return true }
+    chosenAccount = nil
+    accountOptions = now
+    accountInput.updatePickerValues(now.map(Self.optionTitle))
+    accountInput.clearPickerSelection()
+    accountInput.setError(true, nudge: true)
+    return false
+  }
+
+  /// The entry was saved: the next one from "All wallets" starts here.
+  func rememberAccount() {
+    guard !isEditMode, accountField.superview != nil, let chosenAccount else { return }
+    WalletService.shared.rememberEntryAccount(chosenAccount)
+  }
+
+  /// The sheet changes an entry of a wallet. It stays in that wallet.
+  func lockToWallet(walletUuid: String, editingEntryUuid: String) {
     guard let wallet = WalletService.shared.wallet(uuid: walletUuid) else { return }
     lockedWalletUuid = walletUuid
     editingWalletEntryUuid = editingEntryUuid
     let currency = wallet.currency
     lockedWalletCurrency = currency
-    if editingEntryUuid == nil {
-      headerTitleLabel.text = "wallet.add.title".localized(wallet.name)
-      headerTitleLabel.applyStyle()
-    } else {
-      // A wallet entry was not paid with a card (those are card purchases): no payment method.
-      paymentMethodSection.isHidden = true
-      paymentMethodSection.removeFromSuperview()
-    }
-    // Repeat and installments work in a wallet too (docs/wallet-series-plan.md). Editing shows the
-    // edit layout, which has no mode control, as on the main account.
-    if editingEntryUuid != nil { transactionModelControl.isHidden = true }
+    // A wallet entry was not paid with a card (those are card purchases): no payment method.
+    paymentMethodSection.isHidden = true
+    paymentMethodSection.removeFromSuperview()
+    // Editing shows the edit layout, which has no mode control, as on the main account.
+    transactionModelControl.isHidden = true
     // The edit sheet read the installment total and start from the main table, which has no wallet
     // rows: fill them from the series instead.
-    if let uuid = editingEntryUuid, let info = WalletService.shared.entry(uuid: uuid)?.series,
-       info.kind == .installments {
+    if let info = WalletService.shared.entry(uuid: editingEntryUuid)?.series, info.kind == .installments {
       let rows = WalletService.shared.seriesEntries(seriesUuid: info.uuid)
       setTotalAmountForInstallment(info.originalAmountMinor ?? rows.reduce(0) { $0 + $1.amountMinor })
       if let first = rows.first(where: { $0.series?.installmentNumber == 1 }) ?? rows.first {
@@ -1837,14 +1866,12 @@ final class AddTransactionModalView: UIView {
   func updateFxHint() {
     defer { updateSplitRow() }
     if lockedWalletCurrency != nil {
-      // No conversion and no "Recebido em": the money is already in the wallet's currency.
+      // No conversion: the money is already in the wallet's currency.
       fxCard.isHidden = true
-      receivedIntoStack.isHidden = true
-      walletDestinationCard.isHidden = true
+      updateAccountNote()
       return
     }
     let app = AppConfig.currencyCode
-    defer { updateReceivedInto() }
     guard selectedCurrency != app else {
       fxCard.isHidden = true
       return
@@ -1972,9 +1999,35 @@ final class AddTransactionModalView: UIView {
     cardSelectorContainer.isHidden = false
     cardSelectorContainer.alpha = 1
     cardPickerInput.selectPickerValue(at: index)
+    pickCard(card, id: cardId)
+  }
+
+  private func pickCard(_ card: CreditCard, id: Int) {
     selectedCard = card
-    selectedPaymentMethod = .creditCard(cardId: cardId)
+    selectedPaymentMethod = .creditCard(cardId: id)
+    cardPickerInput.setError(false)
     updateStatementInfoBanner()
+    followCard()
+  }
+
+  /// The card decides the wallet of a new purchase.
+  private func followCard() {
+    guard accountField.superview != nil else { return }
+    if let id = getSelectedCreditCardId() {
+      let account = WalletService.shared.account(ofCard: id)
+      if account != chosenAccount { return chooseAccount(account, byCard: true) }
+      droppedCardNote = nil
+    }
+    updateRepeatOptions()
+    updateAccountNote()
+  }
+
+  /// The card on the wheel, also when it closes with no turn of it.
+  @objc private func cardPicked() {
+    guard cardPickerInput.textField.text?.isEmpty == false,
+      availableCards.indices.contains(cardPickerInput.selectedPickerIndex) else { return }
+    let card = availableCards[cardPickerInput.selectedPickerIndex]
+    if let id = card.id { pickCard(card, id: id) }
   }
 
   // MARK: - Payment Method Logic
@@ -1987,21 +2040,20 @@ final class AddTransactionModalView: UIView {
 
     // Update state before animating so layoutIfNeeded reflects all changes
     if case .creditCard = method {
-      if let defaultCard = availableCards.first(where: { $0.isDefault }) {
-        selectedPaymentMethod = .creditCard(cardId: defaultCard.id ?? 0)
-        selectedCard = defaultCard
-        if let index = availableCards.firstIndex(where: { $0.id == defaultCard.id }) {
-          cardPickerInput.selectPickerValue(at: index)
-        }
-      } else if let firstCard = availableCards.first, let cardId = firstCard.id {
-        // No default card — auto-select the first available card so the picker
-        // doesn't stay at cardId 0 when the user taps Done without scrolling
+      // The wallet's default card, or its first. A wallet with none picks nothing: a card of another
+      // wallet would move the purchase there without a word.
+      let service = WalletService.shared
+      let mine = availableCards.filter { card in
+        accountField.superview == nil || card.id.map(service.account(ofCard:)) == chosenAccount
+      }
+      if let card = mine.first(where: \.isDefault) ?? mine.first, let cardId = card.id {
         selectedPaymentMethod = .creditCard(cardId: cardId)
-        selectedCard = firstCard
-        cardPickerInput.selectPickerValue(at: 0)
+        selectedCard = card
+        if let index = availableCards.firstIndex(where: { $0.id == cardId }) { cardPickerInput.selectPickerValue(at: index) }
       } else {
         selectedPaymentMethod = .creditCard(cardId: 0)
         selectedCard = nil
+        if !availableCards.isEmpty { cardPickerInput.clearPickerSelection() }
       }
     } else {
       selectedPaymentMethod = .cashDebit
@@ -2012,29 +2064,26 @@ final class AddTransactionModalView: UIView {
       self.cardSelectorContainer.isHidden = !showCardSelector
       self.cardSelectorContainer.alpha = showCardSelector ? 1 : 0
       self.updateStatementInfoBanner()
+      self.followCard()
       self.layoutIfNeeded()
       if let vc = self.findViewController() { vc.view.layoutIfNeeded() }
     }
   }
 
-  /// The cards of the wallet the form adds to.
-  private var walletCards: [CreditCard] {
-    lockedWalletUuid.map { WalletService.shared.cards(ofWallet: $0) } ?? []
-  }
-
+  /// Every card, those of the chosen wallet first. Each says whose it is: the purchase goes there.
   func loadAvailableCards(_ all: [CreditCard]) {
-    let cards = lockedWalletUuid == nil ? all : walletCards
-    availableCards = cards
     let service = WalletService.shared
-    // In the main form a wallet's card says whose it is: the purchase goes there.
-    let names = cards.map { card -> String in
-      let name = "\(card.name) ****\(card.lastFourDigits)"
-      guard lockedWalletUuid == nil, let id = card.id,
-            let wallet = service.wallet(uuid: service.account(ofCard: id)) else { return name }
-      return name + " · " + wallet.name
+    var cards = all
+    if let chosenAccount, accountField.superview != nil {
+      let isMine = { (card: CreditCard) in card.id.map(service.account(ofCard:)) == chosenAccount }
+      cards = all.filter(isMine) + all.filter { !isMine($0) }
     }
-
-    cardPickerInput.updatePickerValues(names)
+    availableCards = cards
+    cardPickerInput.showsValuesAsTyped = true
+    cardPickerInput.updatePickerValues(cards.map { service.label(of: $0) })
+    if let index = cards.firstIndex(where: { $0.id != nil && $0.id == selectedCard?.id }) {
+      cardPickerInput.selectPickerValue(at: index)
+    }
 
     if cards.isEmpty {
       cardPickerInput.textField.text = "addTransactionModal.paymentMethod.noCards".localized
@@ -2045,13 +2094,7 @@ final class AddTransactionModalView: UIView {
       createCardButton.isHidden = true
     }
 
-    cardPickerInput.onPickerSelectionChanged = { [weak self] index in
-      guard let self, index < self.availableCards.count else { return }
-      let card = self.availableCards[index]
-      self.selectedPaymentMethod = .creditCard(cardId: card.id ?? 0)
-      self.selectedCard = card
-      self.updateStatementInfoBanner()
-    }
+    cardPickerInput.onPickerSelectionChanged = { [weak self] _ in self?.cardPicked() }
 
     // Pre-select payment method for edit mode
     if isEditMode, let editTx = editingTransaction, editTx.type == .expense {
@@ -2114,8 +2157,8 @@ final class AddTransactionModalView: UIView {
   }
 
   func showPaymentMethodSection(_ show: Bool) {
-    // In a wallet only when a card belongs to it, and never on an entry that exists.
-    let show = show && (lockedWalletUuid == nil || (editingWalletEntryUuid == nil && !walletCards.isEmpty))
+    // Card amounts are in the main currency. An entry that exists in a wallet was not paid with a card.
+    let show = show && editingWalletEntryUuid == nil && (lockedWalletCurrency ?? AppConfig.currencyCode) == AppConfig.currencyCode
     if show && isEditMode && paymentMethodSection.superview == nil {
       // Insert after editModeInputStackView in the edit mode stack
       if let inputIndex = editModeContentStackView.arrangedSubviews.firstIndex(of: editModeInputStackView) {

@@ -40,7 +40,8 @@ final class StatementPaymentViewModel {
 
     // MARK: - Derived state
 
-    var cardLabel: String { "\(card.name) ****\(card.lastFourDigits)" }
+    /// It names the wallet the payment leaves: the one this statement belongs to.
+    var cardLabel: String { WalletService.shared.label(of: card, closing: statement.closingDate) }
 
     var dueDateText: String {
         DateFormatter.displayDate.string(from: statement.dueDate)

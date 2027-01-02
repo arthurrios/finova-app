@@ -64,6 +64,7 @@ final class CreditCardCell: UIView {
         let label = UILabel()
         label.font = Fonts.textXS.font
         label.textColor = Colors.gray500
+        label.numberOfLines = 0
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }()
@@ -164,6 +165,7 @@ final class CreditCardCell: UIView {
                 format: "creditCards.cell.limit".localized, limit.maskedCurrencyString())
             info += " · \(limitText)"
         }
+        if let id = card.id, let wallet = WalletService.shared.accountName(ofCard: id) { info = wallet + " · " + info }
         infoLabel.text = info
     }
 

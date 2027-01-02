@@ -1675,15 +1675,7 @@ extension DashboardViewController: DashboardViewDelegate {
 
     func didTapAddTransaction() {
         if let walletView = walletAccountView, walletView.isAll {
-            // "All wallets" and a person's own view hold nothing of their own: pick where it goes first.
-            if walletView.isShowingBudget { walletView.splitPlan(nil) }
-            else {
-                guard GroupLockedAction.ensure(.create(.transactions), from: self) else { return }
-                AccountChoice.showAccounts("allWallets.choose.add".localized, in: walletView.ownView, from: self) { [weak self] id in
-                    if let id { self?.flowDelegate?.openAddWalletTransaction(walletUuid: id) }
-                    else { self?.flowDelegate?.openAddTransactionModal() }
-                }
-            }
+            if walletView.isShowingBudget { walletView.splitPlan(nil) } else { addTransaction() }
             return
         }
         if let activeAccount {
@@ -1694,7 +1686,7 @@ extension DashboardViewController: DashboardViewDelegate {
                     self?.flowDelegate?.openAddWalletAllocationModal(forMonth: month, currency: plan)
                 }
             } else {
-                flowDelegate?.openAddWalletTransaction(walletUuid: activeAccount)
+                addTransaction()
             }
             return
         }
@@ -1706,10 +1698,15 @@ extension DashboardViewController: DashboardViewDelegate {
             isGlobalBudgetViewActive = true
             self.flowDelegate?.openAddAllocationModal(forMonth: monthAnchor, preselectedCategory: nil)
         } else {
-            // Family groups (layer 1): a member without "add transactions" gets the reason.
-            guard GroupLockedAction.ensure(.create(.transactions), from: self) else { return }
-            self.flowDelegate?.openAddTransactionModal()
+            addTransaction()
         }
+    }
+
+    /// The form has the wallet on screen already filled in (`WalletService.startingAccount`).
+    private func addTransaction() {
+        // Family groups (layer 1): a member without "add transactions" gets the reason.
+        guard GroupLockedAction.ensure(.create(.transactions), from: self) else { return }
+        flowDelegate?.openAddTransactionModal()
     }
     
     func didTapNotifications() {

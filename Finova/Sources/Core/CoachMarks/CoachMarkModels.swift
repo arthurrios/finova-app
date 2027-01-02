@@ -103,6 +103,7 @@ enum CoachMarkTarget: String {
 
     case transactionTitle = "coachMark.transaction.title"
     case transactionCategory = "coachMark.transaction.category"
+    case transactionWallet = "coachMark.transaction.wallet"
     case transactionAmount = "coachMark.transaction.amount"
     case transactionDate = "coachMark.transaction.date"
     case transactionDateRule = "coachMark.transaction.dateRule"
