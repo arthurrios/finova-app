@@ -490,6 +490,9 @@ class CoachMarkCenter(
 
     /** Steps aside without ending the session. The next tick brings it back. */
     private fun suspend() {
+        // It was up, so the wait for its target starts here. Counted from the step's start, a card read
+        // for longer than the time limit would end the guide while the screen it opens is still coming.
+        if (isShowingStep) stepStartedAt = now()
         isShowingStep = false
         settlingRect = null
         settlingSince = null

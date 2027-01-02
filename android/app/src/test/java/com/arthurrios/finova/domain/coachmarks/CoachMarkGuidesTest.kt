@@ -137,8 +137,10 @@ class CoachMarkGuidesTest {
     @Test fun tourCoversTheDashboard() {
         assertEquals(
             listOf("monthFace", "months", "card", "hide", "budgetToggle", "monthFace", "transactions", "search", "add", "switcher", "space", "notifications", "budgets", "wallets", "avatar"),
-            ids(CoachMarkGuideId.DashboardTour),
+            ids(CoachMarkGuideId.DashboardTour, CoachMarkFacts(hasOtherWallets = true)),
         )
+        // With the main account alone there is no switcher, so the counter never promises it.
+        assertFalse("switcher" in ids(CoachMarkGuideId.DashboardTour))
     }
 
     @Test fun repeatStepWaitsForNextSoItsOptionsStayInView() {
@@ -193,7 +195,7 @@ class CoachMarkGuidesTest {
             CoachMarkGuideId.FirstTransaction to listOf("wallet"),
             CoachMarkGuideId.Wallets to listOf("rename", "total", "income", "transfer", "linked"),
         ).forEach { (guide, names) ->
-            names.forEach { name -> assertTrue("$guide.$name", steps(guide).first { it.id == name }.skipsWhenAbsent) }
+            names.forEach { name -> assertTrue("$guide.$name", steps(guide, CoachMarkFacts(hasOtherWallets = guide == CoachMarkGuideId.DashboardTour)).first { it.id == name }.skipsWhenAbsent) }
         }
         assertEquals("existingTags", ids(CoachMarkGuideId.Allocations, everything).last())
     }
@@ -257,7 +259,8 @@ class CoachMarkGuidesTest {
         val total = steps(CoachMarkGuideId.DashboardTour).size
         val skipped = session(CoachMarkGuideId.DashboardTour).skipped()!!
         assertEquals(1, skipped.shownPosition)
-        assertEquals(total - 1, skipped.shownTotal)
+        // The second "turn the card back" counts only when it is really needed.
+        assertEquals(total - 2, skipped.shownTotal)
         assertEquals(2, skipped.advanced()!!.shownPosition)
     }
 

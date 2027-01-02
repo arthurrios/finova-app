@@ -193,10 +193,12 @@ fun DashboardScreen(
     val reminder = coachMarks?.reminder?.collectAsStateWithLifecycle()
 
     // A guide's facts describe this month, so it runs on this month.
+    val guideMonth = remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(coachSession?.value?.guide, state.months.isNotEmpty()) {
         if (state.months.isNotEmpty() && coachMarks?.takeMonthResetRequest() == true) {
             val today = com.arthurrios.finova.domain.time.SeriesMonths.todayIndex()
             // The view model first, or the effect below sends the pager back to its old month.
+            if (pagerState.settledPage != today) guideMonth.value = today
             actions.onSelectMonth(today)
             pagerState.scrollToPage(today)
         }
@@ -213,8 +215,11 @@ fun DashboardScreen(
     LaunchedEffect(pagerState) {
         var previous: Int? = null
         snapshotFlow { pagerState.settledPage }.collect { index ->
+            // A guide that starts on this month went there itself: the person did not try the months.
+            val isGuideMove = index == guideMonth.value
+            guideMonth.value = null
             actions.onSelectMonth(index)
-            if (previous != null && previous != index) coachMarks?.post(CoachMarkEvent.DashboardMonthChanged)
+            if (previous != null && previous != index && !isGuideMove) coachMarks?.post(CoachMarkEvent.DashboardMonthChanged)
             // A search is of every month. The next month's page starts without one.
             if (previous != null && previous != index) search.text = ""
             previous = index

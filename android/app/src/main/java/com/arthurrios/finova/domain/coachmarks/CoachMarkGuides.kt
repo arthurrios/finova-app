@@ -30,7 +30,7 @@ object CoachMarkGuides {
         Guide.FirstTransaction -> firstTransaction(facts)
         Guide.CreditCard -> creditCard(facts)
         Guide.BudgetHistory -> budgetHistory()
-        Guide.DashboardTour -> dashboardTour()
+        Guide.DashboardTour -> dashboardTour(facts)
         Guide.Wallets -> wallets()
         Guide.AllWallets -> allWallets(facts)
         Guide.FamilyGroup -> familyGroup(facts)
@@ -109,7 +109,7 @@ object CoachMarkGuides {
         guide, "monthFace", Target.DashboardFlipBack,
         until = TargetVisible(Target.DashboardBudgetToggle),
         skipIfVisible = Target.DashboardBudgetToggle,
-    )
+    ).copy(isOnlyIfNeeded = true)
 
     private fun firstBudget(facts: CoachMarkFacts): List<CoachMarkStep> {
         val guide = Guide.FirstBudget
@@ -251,9 +251,9 @@ object CoachMarkGuides {
         )
     }
 
-    private fun dashboardTour(): List<CoachMarkStep> {
+    private fun dashboardTour(facts: CoachMarkFacts): List<CoachMarkStep> {
         val guide = Guide.DashboardTour
-        return listOf(
+        return listOfNotNull(
             monthFace(guide),
             info(guide, "months", Target.DashboardMonthSelector, tried = Event(CoachMarkEvent.DashboardMonthChanged)),
             info(guide, "card", Target.DashboardMonthCard, tried = Event(CoachMarkEvent.DashboardDayChanged)),
@@ -264,7 +264,7 @@ object CoachMarkGuides {
             info(guide, "search", Target.DashboardSearch, skipsWhenAbsent = true).copy(isLookOnly = true),
             info(guide, "add", Target.DashboardAdd),
             // Its menu is a window of its own, which the guide does not follow.
-            info(guide, "switcher", Target.DashboardAccounts, skipsWhenAbsent = true).copy(isLookOnly = true),
+            info(guide, "switcher", Target.DashboardAccounts, skipsWhenAbsent = true).copy(isLookOnly = true).takeIf { facts.hasOtherWallets },
             info(guide, "space", Target.DashboardSpace),
             info(guide, "notifications", Target.DashboardNotifications),
             info(guide, "budgets", Target.DashboardBudgetsTab),

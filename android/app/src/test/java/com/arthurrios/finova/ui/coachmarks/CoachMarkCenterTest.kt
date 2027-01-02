@@ -1,6 +1,8 @@
 package com.arthurrios.finova.ui.coachmarks
 
+import com.arthurrios.finova.domain.coachmarks.CoachMarkAdvance
 import com.arthurrios.finova.domain.coachmarks.CoachMarkEvent
+import com.arthurrios.finova.domain.coachmarks.CoachMarkStepKind
 import com.arthurrios.finova.domain.coachmarks.CoachMarkFacts
 import com.arthurrios.finova.domain.coachmarks.CoachMarkGroupFact
 import com.arthurrios.finova.domain.coachmarks.CoachMarkGuideId
@@ -380,6 +382,54 @@ class CoachMarkCenterTest {
         rig.step(0)
         assertEquals("add", rig.stepId)
         assertEquals(1, rig.center.session.value?.shownPosition)
+    }
+
+    /** The card was read for long, then the tab opens a screen whose list takes a moment. */
+    @Test fun aTapAfterALongReadWaitsForTheNextScreen() {
+        for (guide in listOf(CoachMarkGuideId.Wallets, CoachMarkGuideId.AllWallets, CoachMarkGuideId.CreditCard, CoachMarkGuideId.YourData)) {
+            val rig = Rig()
+            rig.replay(guide)
+            val first = rig.center.session.value!!.step
+            rig.stage.visible[first.target!!] = rect
+            rig.land()
+            assertNotNull("$guide", rig.center.presentation.value)
+            rig.step(20_000)
+
+            // The tap: the control goes, and what it opens is not drawn yet.
+            rig.stage.visible.clear()
+            rig.stage.top = Any()
+            rig.stage.route = "next"
+            repeat(30) { rig.step(100) }
+            assertEquals("$guide", first.id, rig.stepId)
+
+            val opened = ((first.kind as CoachMarkStepKind.Action).until as CoachMarkAdvance.TargetVisible).target
+            rig.stage.visible[opened] = rect
+            rig.step(100)
+            assertEquals("$guide", rig.center.session.value!!.steps[1].id, rig.stepId)
+        }
+    }
+
+    @Test fun aGuideStillEndsWhenItsNextScreenNeverComes() {
+        val rig = Rig()
+        rig.replay(CoachMarkGuideId.Wallets)
+        rig.stage.visible[CoachMarkTarget.DashboardWallets] = rect
+        rig.land()
+        rig.stage.visible.clear()
+        repeat(100) { rig.step(100) }
+        assertNull(rig.center.session.value)
+    }
+
+    @Test fun theTourKeepsItsTotalWhenTheCardWasNeverTurned() {
+        val rig = Rig()
+        rig.replay(CoachMarkGuideId.DashboardTour)
+        CoachMarkTarget.entries.filter { it != CoachMarkTarget.DashboardFlipBack }.forEach { rig.stage.visible[it] = rect }
+        val seen = mutableListOf<String>()
+        while (rig.center.session.value != null) {
+            rig.land()
+            rig.center.session.value!!.let { seen += "${it.shownPosition}/${it.shownTotal}" }
+            rig.center.nextTapped()
+        }
+        assertEquals((1..seen.size).map { "$it/${seen.size}" }, seen)
     }
 
     @Test fun aMarkLandsOnlyOnceTheTargetHoldsStill() {

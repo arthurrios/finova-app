@@ -132,6 +132,8 @@ data class CoachMarkStep(
     val kind: CoachMarkStepKind,
     /** The state this step would produce already holds, so it is passed without being shown. */
     val skipIfVisible: CoachMarkTarget? = null,
+    /** Puts the screen right when it isn't: the counter leaves it out until it is really shown. */
+    val isOnlyIfNeeded: Boolean = false,
     /** Where to go back to if the target goes away unfinished, such as a sheet closed unsaved. */
     val returnTo: String? = null,
     /** The step is a form, so its keyboard belongs to it and must not hide the mark. */
@@ -218,7 +220,7 @@ data class CoachMarkSession(
     /** The intro card asks first. It is not one of the steps the counter talks about. */
     private val introCount: Int get() = steps.takeWhile { it.isIntro }.size
     val shownPosition: Int get() = index + 1 - skippedStepCount - introCount
-    val shownTotal: Int get() = steps.size - skippedStepCount - introCount
+    val shownTotal: Int get() = steps.size - skippedStepCount - introCount - steps.drop(index + 1).count { it.isOnlyIfNeeded }
 
     fun recorded(event: CoachMarkEvent): CoachMarkSession =
         if (event in firedEvents) this else copy(firedEvents = firedEvents + event)
