@@ -91,7 +91,7 @@ object GroupHistoryText {
     }
 }
 
-/** Most changes listed; older ones are summed up in one line. */
+/** Most changes listed at first; a tap on the line that counts the older ones lists them all. */
 private const val MAX_ROWS = 8
 
 /**
@@ -121,6 +121,7 @@ fun GroupHistoryCard(table: String, uuid: String, amount: Long?, version: Any?, 
 @Composable
 fun GroupHistoryContent(history: GroupRowHistory, amount: Long?, cards: Map<String, String>, money: (Long) -> String) {
     var open by rememberSaveable { mutableStateOf(false) }
+    var showsAll by rememberSaveable { mutableStateOf(false) }
     val shape = RoundedCornerShape(CornerRadius.ExtraLarge)
     val you = stringResource(R.string.groups_history_you)
     val someone = stringResource(R.string.groups_history_someone)
@@ -133,7 +134,7 @@ fun GroupHistoryContent(history: GroupRowHistory, amount: Long?, cards: Map<Stri
             Text(stringResource(R.string.groups_history_header).uppercase(), style = FinovaType.Title2XS, color = FinovaColors.Gray500)
         }
         HorizontalDivider(color = FinovaColors.Gray300)
-        val shown = if (open) history.changes.take(MAX_ROWS).asReversed() else emptyList()
+        val shown = if (open) history.changes.take(if (showsAll) Int.MAX_VALUE else MAX_ROWS).asReversed() else emptyList()
         val older = if (open) history.changes.size - shown.size else 0
         Column(Modifier.padding(start = Spacing.S5, end = Spacing.S5, top = Spacing.S4)) {
             val maker = history.addedBy
@@ -148,7 +149,10 @@ fun GroupHistoryContent(history: GroupRowHistory, amount: Long?, cards: Map<Stri
                 },
                 atMillis = history.addedAtMillis, continues = shown.isNotEmpty(),
             ) { first?.let { ValueLine(null, null, money(it)) } }
-            if (older > 0) Step(null, null, stringResource(R.string.groups_history_more, older), null, continues = true) {}
+            if (older > 0) TextButton(onClick = { showsAll = true }) {
+                Text(stringResource(R.string.groups_history_more, older), style = FinovaType.TextSM, color = FinovaColors.AccentText)
+                Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = FinovaColors.AccentText)
+            }
             shown.forEachIndexed { i, change ->
                 val deleted = change.fields == listOf(SYNC_DELETED_FIELD) && change.values.firstOrNull()?.new == "1"
                 val words = GroupHistoryText.fieldWords(change.fields).map { stringResource(it) }.joinToString(", ")
@@ -169,7 +173,7 @@ fun GroupHistoryContent(history: GroupRowHistory, amount: Long?, cards: Map<Stri
         }
         if (history.changes.isNotEmpty()) {
             HorizontalDivider(color = FinovaColors.Gray300)
-            TextButton(onClick = { open = !open }, modifier = Modifier.padding(horizontal = Spacing.S2)) {
+            TextButton(onClick = { open = !open; showsAll = false }, modifier = Modifier.padding(horizontal = Spacing.S2)) {
                 Text(
                     if (open) stringResource(R.string.groups_history_hideChanges) else stringResource(R.string.groups_history_showChanges, history.changes.size),
                     style = FinovaType.TextSM, color = FinovaColors.AccentText,

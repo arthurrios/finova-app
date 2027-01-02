@@ -102,7 +102,7 @@ private fun rememberLinked(groupId: String?, onGone: () -> Unit = {}): Linked? {
             val finance = container.financeRepository(DataSpace(groupId, account))
             Linked(
                 group, people, container.groups.faces(groupId), money.mayTake(groupId),
-                people.associate { (person, _) -> person.uid to money.moved(person.uid, groupId).take(12).map { it to money.isWaiting(it.link) } },
+                people.associate { (person, _) -> person.uid to money.moved(person.uid, groupId).map { it to money.isWaiting(it.link) } },
                 LedgerCalculator.balanceOn(finance.ledgerRows.first(), finance.balanceOffset.first(), LocalDate.now()),
             )
         }
