@@ -14,6 +14,7 @@ import { digits, realData, type Real } from './real';
 import { MADE_UP_LIST, showCategories, sample, todayIso } from './sample';
 import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
+import { imported, takeOut, type Done, type Imported } from './bank-write';
 import * as write from './write';
 import { choicesFor, openBeside, put as putRows, putBeside, type Beside } from './beside';
 import { closeOut, deleteGroup, fromICloud, leaveGroup, makeGroup, outRow, ownLink } from './group-life';
@@ -117,6 +118,8 @@ function useStoreValue(me: Me, source: Source) {
   }, [group, ownPlace, beside]);
   const categories = real?.categories ?? data.cats ?? MADE_UP_LIST;
   showCategories(categories);
+  const [imports, chooseImports] = useState<Imported[]>(() => { try { const v = JSON.parse(localStorage.getItem(`${viewKey}-files`) ?? '[]') as unknown; return Array.isArray(v) ? (v as Imported[]).filter((x) => typeof x?.name === 'string' && Array.isArray(x.rows)) : []; } catch { return []; } });
+  const keepImports = useCallback((v: Imported[]) => { try { localStorage.setItem(`${viewKey}-files`, JSON.stringify(v)); } catch { /* no room: only the list of files is lost */ } chooseImports(v); }, [viewKey]);
   const [localTags, chooseTags] = useState(() => localStorage.getItem(`${viewKey}-tags`) ?? '');
   const keepTags = useCallback((v: string) => { localStorage.setItem(`${viewKey}-tags`, v); chooseTags(v); }, [viewKey]);
   const groupTags = useMemo(() => (shared ? undefined : readTags(localTags || '{}', (k) => categories.find((c) => c.key === k)?.name)), [shared, localTags, categories]);
@@ -389,12 +392,24 @@ function useStoreValue(me: Me, source: Source) {
     saveBackup(before = false) { download(backupName(today, before), backupText(saver!.tables, saver!.space, latest.current.wallets[0]?.currency ?? '')); if (!before) setToast({ text: tr('The backup is in your downloads') }); },
     /** The rows are as in the backup again. What is there now is saved in a file first. */
     restore(changes: write.Change[]) { this.saveBackup(true); change(tr('The backup is back'), (d) => d, () => changes); },
+    /** The rows of a bank's file, all in one step. This browser remembers them, so the file can be taken out later. */
+    importFile(name: string, mark: string, count: number, make: (g: write.Ground) => Done) {
+      let done: Done | undefined;
+      change(!count ? tr('The bill is marked paid') : count === 1 ? tr('1 transaction was added') : tr('{0} transactions were added', count), (d) => d, (g) => (done = make(g)).changes);
+      if (done && count) keepImports([imported(name, mark, count, done.changes), ...imports].slice(0, 20));
+    },
+    /** How many rows stay because someone changed them. */
+    undoImport(x: Imported) {
+      const { changes, kept } = takeOut(saver!.tables, x);
+      if (changes.length) change(kept ? tr('The file was taken out. What you changed after stays.') : tr('The file was taken out'), (d) => d, () => changes);
+      keepImports(imports.filter((y) => y !== x));
+    },
     async takeBack() {
       if (!saver || !real) return;
       try { const n = await saver.takeBack(); const r = realData(saver.tables, real.currency, saver.member?.group); latest.current = r.data; setFresh(r); setData(r.data); setToast({ text: n ? tr('{0} rows are back as your phone had them', n) : tr('The web changed nothing here') }); } catch { setToast({ text: tr('Google Drive did not answer, so nothing was taken back. Try again.') }); }
     },
     reset() { change(tr('Made-up data is back to the start'), () => sample(today), () => []); },
-  }), [change, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey, categories, localTags, keepTags, group, personal, keepChoice, saved, me, opened, source, reread, beside, ownPlace]);
+  }), [change, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey, categories, localTags, keepTags, imports, keepImports, group, personal, keepChoice, saved, me, opened, source, reread, beside, ownPlace]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const sent = async () => {
@@ -428,7 +443,7 @@ function useStoreValue(me: Me, source: Source) {
   const photo = ownPhoto === undefined ? self?.photo : ownPhoto && `data:image/jpeg;base64,${ownPhoto}`;
   const mayRemove = (uid: string) => { const p = real?.people.find((x) => x.id === uid); if (!group || !saver?.member || !p || p.gone || p.owner || uid === me.id) return false; if (self?.owner) return true; try { return !mine && (JSON.parse(String([...(saver.tables.group_members?.values() ?? [])].find((r) => r.uid === me.id)?.permissions ?? '')) as Record<string, boolean>)['members.remove'] === true; } catch { return false; } };
   const places = useMemo(() => (source.places ?? []).map((p) => (p.kind === 'group' && p.record.group === group && real ? { ...p, name: real.place.name } : p)), [source.places, group, real]);
-  return { me, real, can, /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places, /** This person may have groups of their own here. */ makes: !!me.id && !!source.join && !!source.leave, group, self, /** This person's own, as an address for a picture. */ photo, setPhoto, money, mayAdd, mayTake, mayRemove, /** Money can go between Personal and a group. */ moves: !!saver && !mine && !!ownPlace && (group ? mayAdd : places.some((p) => p.kind === 'group')), /** Only an iPhone can delete this group. */ inICloud: !!group && !!saver && fromICloud(saver.tables, group), personal: personal?.tables, ownPlace, beside, goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : choices?.split ?? localPreset, ...derived, plan: monthPlan, ...actions };
+  return { me, real, can, /** Files of a bank added from this browser, while something of them is still here. */ imports: imports.filter((x) => x.rows.some(([t, id]) => saver?.tables[t]?.has(id))), /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places, /** This person may have groups of their own here. */ makes: !!me.id && !!source.join && !!source.leave, group, self, /** This person's own, as an address for a picture. */ photo, setPhoto, money, mayAdd, mayTake, mayRemove, /** Money can go between Personal and a group. */ moves: !!saver && !mine && !!ownPlace && (group ? mayAdd : places.some((p) => p.kind === 'group')), /** Only an iPhone can delete this group. */ inICloud: !!group && !!saver && fromICloud(saver.tables, group), personal: personal?.tables, ownPlace, beside, goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : choices?.split ?? localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

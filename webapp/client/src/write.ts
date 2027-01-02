@@ -70,7 +70,7 @@ export const startRows = (currency: string, cents: number): Change[] => [
 ];
 
 /** The statement of a card that closes in a month: the one that exists, or a new row in `out`. */
-function statement(g: Ground, card: string, closingMonth: Month, out: Change[]) {
+export function statement(g: Ground, card: string, closingMonth: Month, out: Change[]) {
   for (const [id, r] of [...(g.tables.credit_card_statements ?? []), ...out.filter((c) => c.t === 'credit_card_statements').map((c) => [c.id, c.v] as const)]) {
     if (str(r.credit_card_uuid) === card && monthOf(dayFrom(r.closing_date)) === closingMonth) return { id, due: dayFrom(r.due_date), closingMonth };
   }
@@ -81,7 +81,9 @@ function statement(g: Ground, card: string, closingMonth: Month, out: Change[]) 
 }
 const cardOf = (g: Ground, id: string) => { const r = g.tables.credit_cards?.get(id); return { closes: num(r?.closing_day) || 1, due: num(r?.due_day) || 1 } as Card; };
 const statementOn = (g: Ground, card: string, date: string, out: Change[]) => statement(g, card, monthOf(statementDates(cardOf(g, card), date).closing), out);
-const onCard = (card: string, st: string): Row => ({ credit_card_uuid: card, statement_uuid: st, is_credit_card_statement: false });
+/** The day that the bill with a purchase on this day closes. */
+export const statementFor = (g: Ground, card: string, date: string) => statementDates(cardOf(g, card), date).closing;
+export const onCard = (card: string, st: string): Row => ({ credit_card_uuid: card, statement_uuid: st, is_credit_card_statement: false });
 
 /** A repeat or installments in a wallet that is not the main one (WalletSeries.swift). The first row's id names the series. */
 function walletSeries(g: Ground, n: NewTx, wallet: string): Change[] {

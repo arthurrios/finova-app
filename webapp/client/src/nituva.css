@@ -232,3 +232,7 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 @container (max-width:700px){.mf{flex-wrap:wrap}}
 /* A switch fills the line it is on. Beside a title it takes all that is left, and goes under it when that is too little. */
 .row>.seg{flex:1 1 220px;width:auto}.li:has(>.seg),.li:has(>.rtc>.seg){flex-wrap:wrap}.li>.seg,.li>.rtc:has(>.seg){flex:3 1 260px;width:auto}.li:has(>.seg)>.tx,.li:has(>.rtc>.seg)>.tx{flex:1 1 180px}
+.drop{align-items:flex-start;border:1.5px dashed var(--g300);transition:border-color .2s,background .2s}.drop.on{border-color:var(--accent);background:var(--lowmag)}
+.imp .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.impfoot{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;gap:12px;padding:14px 20px;background:var(--surface);border:1px solid var(--g300);border-radius:12px;box-shadow:0 -4px 20px rgba(0,0,0,.08)}
+@media (max-width:700px){.impfoot{bottom:calc(100px + env(safe-area-inset-bottom,0px))}}

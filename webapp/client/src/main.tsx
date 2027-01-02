@@ -9,6 +9,7 @@ import { AdjustWindow, FinalWindow, AllocationDetails, AllocationWindow, CardWin
 import { readInvite, type Invite } from './invite';
 import { InviteWindow } from './join';
 import { AnswerWindow, GroupWindow, MoneyWindow, OutWindow } from './group-windows';
+import { ImportPage } from './import-page';
 import { LimitedHome } from './limited';
 import { People } from './people';
 import { RightsWindow } from './rights-window';
@@ -93,6 +94,7 @@ function App() {
   else if (inside(path, '/wallets')) { months = false; if (s.data.wallets.length > 1 && s.can) end = <Button look="sm o" icon="arrow-right-left" onClick={() => s.open({ kind: 'transfer' })}>{tr('Transfer#do')}</Button>; if (path === '/wallets') { if (s.manages) end = <>{end}<Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'wallet' })}>{tr('New wallet')}</Button></>; sub = s.data.wallets.length === 1 ? tr('1 wallet') : tr('{0} wallets', s.data.wallets.length); screen = <Wallets />; } else { title = (!switches && wallet?.name) || tr('Wallet'); back = '/wallets'; screen = <WalletScreen id={path.slice(9)} />; } }
   else if (path === '/people') { title = tr('People'); sub = s.real?.place.kind === 'group' ? s.real.place.name : ''; screen = <People />; end = s.real?.invite && <><Button look="sm hide-s" icon="user-plus" onClick={() => s.open({ kind: 'invite' })}>{tr('Invite')}</Button><span className="only-s"><IconButton n="user-plus" label={tr('Invite')} on onClick={() => s.open({ kind: 'invite' })} /></span></>; }
   else if (path === '/categories') { title = tr('Categories'); back = '/settings'; months = false; screen = <Categories />; if (s.can) end = <Button look="sm" icon="plus" onClick={() => s.open({ kind: 'category' })}>{tr('New category')}</Button>; }
+  else if (path === '/import') { title = tr('Import from your bank'); back = '/settings'; months = false; screen = s.own && s.can ? <ImportPage /> : <p className="mut">{tr('Connect Google Drive first. Then you can bring in the file of a bank.')}</p>; }
   else if (path === '/settings') { months = false; screen = <Settings logout={logout} />; }
   else { months = false; screen = <p className="mut">{tr('This page does not exist. ')}<a className="lk" href="/">{tr('Go to Home')}</a></p>; }
 

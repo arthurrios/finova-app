@@ -12,7 +12,7 @@ for (const file of execFileSync('find', [catalog, '-name', '*.svg']).toString().
 }
 // Every category icon a person can choose on the phone.
 const APP = [...new Set([...Object.keys(byName).filter((n) => /^[A-Z]/.test(n) && byName[n].includes('lucide_icon')).sort(), 'Dollar', 'Euro', 'Tag'])];
-const WEB = ['layout-grid', 'minus', 'cloud-off', 'shield-check', 'log-in', 'arrow-down-up', 'arrow-left-right', 'arrow-right-left', 'calendar', 'chart-column', 'chart-line', 'chart-pie', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'cloud', 'command', 'copy', 'credit-card', 'eye', 'eye-off', 'flask-conical', 'house', 'info', 'languages', 'log-out', 'pencil', 'plus', 'refresh-cw', 'repeat', 'search', 'settings', 'sliders-horizontal', 'sun-moon', 'tag', 'trash-2', 'user', 'users', 'wallet', 'x', 'history', 'circle-user', 'layers', 'user-plus'];
+const WEB = ['layout-grid', 'minus', 'cloud-off', 'shield-check', 'log-in', 'arrow-down-up', 'arrow-left-right', 'arrow-right-left', 'calendar', 'chart-column', 'chart-line', 'chart-pie', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up', 'cloud', 'command', 'copy', 'credit-card', 'eye', 'eye-off', 'flask-conical', 'house', 'info', 'languages', 'log-out', 'pencil', 'plus', 'refresh-cw', 'repeat', 'search', 'settings', 'sliders-horizontal', 'sun-moon', 'tag', 'trash-2', 'user', 'users', 'wallet', 'x', 'history', 'circle-user', 'layers', 'user-plus', 'file-up', 'file-text', 'upload'];
 const inner = (file) => fs.readFileSync(file, 'utf8')
   .replace(/<!--[\s\S]*?-->/g, '').replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').replace(/\s*\n\s*/g, ' ').trim();
 // Filled shapes of the app with their own size: [asset, view box].
