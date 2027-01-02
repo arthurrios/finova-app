@@ -1,4 +1,5 @@
 // What one person of the group may see, do and spend: the choices of the phone's screen "What each person sees".
+import { tr, trx } from './i18n';
 import { useState, type ReactNode } from 'react';
 import { ALERTS, PRESET, type Person } from './family';
 import { monthOf, parseMoney } from './model';
@@ -7,9 +8,9 @@ import { alertsOf, BASES, changePreset, choicesOf, isLimited, rightsOf, rightsTe
 import { useStore } from './store';
 import { Box, Button, Empty, Field, Icon, Modal, Seg, Switch, cash, plain, sign } from './ui';
 
-const KIND: Record<Choice['kind'], string> = { ownLimit: 'Own limit', progress: 'Progress', addOnly: 'Can add', full: 'Full', hidden: 'Hidden' };
-const KIND_SAYS: Record<Choice['kind'], string> = { ownLimit: 'Sees this limit and their own expenses in it', progress: 'Sees about how much is used, no amounts', addOnly: 'Can add to it, sees no amounts', full: 'Sees all of it', hidden: '' };
-const ALERT_SAYS: Record<string, string> = { limit: 'When 80% is used, and when it runs out.', changes: 'When you give, change or remove one.', allocation: 'When one is almost used up. No amounts.', activity: 'Only what they are allowed to see.', balance: 'When the month may end below zero.' };
+const KIND: Record<Choice['kind'], string> = { ownLimit: tr('Own limit'), progress: tr('Progress'), addOnly: tr('Can add'), full: tr('Full'), hidden: tr('Hidden') };
+const KIND_SAYS: Record<Choice['kind'], string> = { ownLimit: tr('Sees this limit and their own expenses in it'), progress: tr('Sees about how much is used, no amounts'), addOnly: tr('Can add to it, sees no amounts'), full: tr('Sees all of it'), hidden: '' };
+const ALERT_SAYS: Record<string, string> = { limit: tr('When 80% is used, and when it runs out.'), changes: tr('When you give, change or remove one.'), allocation: tr('When one is almost used up. No amounts.'), activity: tr('Only what they are allowed to see.'), balance: tr('When the month may end below zero.') };
 
 export interface Draft { r: Rights; set: (r: Rights) => void; /** What is typed, by category key. "" is the one limit for everything. */ typed: Record<string, string>; type: (key: string, text: string) => void; /** What is missing. Empty: it can be saved. */ wrong: string[] }
 export function useDraft(from: Rights): Draft {
@@ -29,33 +30,33 @@ export function RightsForm({ d, name, tried, inviting }: { d: Draft; name: strin
   const pick = (key: string, kind: Choice['kind']) => { if (kind !== 'ownLimit') return set(withShare(r, key, { kind })); const cents = plans[named.get(key) ?? ''] ?? 0; d.type(key, d.typed[key] || inputMoney(cents)); };
   const turn = (k: 'balance' | 'income' | 'others' | 'add' | 'invite', on: boolean) => set({ ...r, [k]: on, ...(k !== 'add' && k !== 'invite' && !on ? { invite: false } : {}) });
   return <>
-    <section className="rts"><h3 className="cap">Quick choice</h3>
-      <div className="row g8 wrap" role="group" aria-label="Quick choice">{BASES.map((b) => <button key={b} type="button" className={`chip ${r.preset === b ? 'on' : ''}`} style={{ height: 36 }} aria-pressed={r.preset === b} onClick={() => { if (b !== r.preset) set(changePreset(r, b)); }}>{PRESET[b][0]}</button>)}</div>
-      <p className="mut" style={{ marginTop: 10 }}>{inviting && whole ? 'Sees the whole group: the balance, and everyone’s income and expenses. At first they can change only what they add.' : PRESET[r.preset][1]}</p></section>
+    <section className="rts"><h3 className="cap">{tr('Quick choice')}</h3>
+      <div className="row g8 wrap" role="group" aria-label={tr('Quick choice')}>{BASES.map((b) => <button key={b} type="button" className={`chip ${r.preset === b ? 'on' : ''}`} style={{ height: 36 }} aria-pressed={r.preset === b} onClick={() => { if (b !== r.preset) set(changePreset(r, b)); }}>{PRESET[b][0]}</button>)}</div>
+      <p className="mut" style={{ marginTop: 10 }}>{inviting && whole ? tr('Sees the whole group: the balance, and everyone’s income and expenses. At first they can change only what they add.') : PRESET[r.preset][1]}</p></section>
     {!whole && <>
-      <Part title="Allocations">
-        {r.preset === 'child' ? <div style={{ padding: '14px 20px' }}><Field label="Monthly limit" error={tried && d.wrong.includes('') ? 'Write a limit above zero' : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0)} value={d.typed[''] ?? ''} onChange={(e) => d.type('', e.target.value)} autoComplete="off" />}</Field></div>
-          : keys.length ? keys.map((key) => { const c = shareOf(r, key), cat = named.get(key) ?? key, bad = tried && d.wrong.includes(key); return <Line key={key} icon={<Box {...look(cat)} />} title={cat} sub={bad ? undefined : KIND_SAYS[c.kind] || (plans[cat] ? `${cash(plans[cat])} this month` : undefined)}>
-            <span className="rtc">{c.kind === 'ownLimit' && <label className={`in ${bad ? 'bad' : ''}`}><span className="mut">{sign()}</span><span className="sr">Limit in {cat}</span><input inputMode="decimal" aria-invalid={bad} placeholder={plain(0)} value={d.typed[key] ?? ''} onChange={(e) => d.type(key, e.target.value)} autoComplete="off" /></label>}
-              <label className="in sel"><span className="sr">{cat}: what {name} sees</span><select value={c.kind} onChange={(e) => pick(key, e.target.value as Choice['kind'])}>{kinds.map((k) => <option key={k} value={k}>{KIND[k]}</option>)}</select><Icon n="chevron-down" s={16} /></label></span></Line>; })
-            : <Empty>This group has no allocations this month. Create one in Budgets and it shows here.</Empty>}
+      <Part title={tr('Allocations')}>
+        {r.preset === 'child' ? <div style={{ padding: '14px 20px' }}><Field label={tr('Monthly limit')} error={tried && d.wrong.includes('') ? tr('Write a limit above zero') : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0)} value={d.typed[''] ?? ''} onChange={(e) => d.type('', e.target.value)} autoComplete="off" />}</Field></div>
+          : keys.length ? keys.map((key) => { const c = shareOf(r, key), cat = named.get(key) ?? key, bad = tried && d.wrong.includes(key); return <Line key={key} icon={<Box {...look(cat)} />} title={cat} sub={bad ? undefined : KIND_SAYS[c.kind] || (plans[cat] ? tr('{0} this month', cash(plans[cat])) : undefined)}>
+            <span className="rtc">{c.kind === 'ownLimit' && <label className={`in ${bad ? 'bad' : ''}`}><span className="mut">{sign()}</span><span className="sr">{trx('Limit in {0}', cat)}</span><input inputMode="decimal" aria-invalid={bad} placeholder={plain(0)} value={d.typed[key] ?? ''} onChange={(e) => d.type(key, e.target.value)} autoComplete="off" /></label>}
+              <label className="in sel"><span className="sr">{trx('{0}: what {1} sees', cat, name)}</span><select value={c.kind} onChange={(e) => pick(key, e.target.value as Choice['kind'])}>{kinds.map((k) => <option key={k} value={k}>{KIND[k]}</option>)}</select><Icon n="chevron-down" s={16} /></label></span></Line>; })
+            : <Empty>{tr('This group has no allocations this month. Create one in Budgets and it shows here.')}</Empty>}
       </Part>
-      {tried && d.wrong.some(Boolean) && <p className="err" role="alert">Write a limit above zero, or choose Hidden.</p>}
-      {cards.length > 0 && <Part title="Shared cards">{cards.map((c) => <Line key={c.id} icon={<Box n="credit-card" />} title={c.name} sub="Sees their own purchases, not the bill"><Switch label={c.name} on={!!r.cards?.includes(c.id)} onChange={(on) => { const next = [...(r.cards ?? []).filter((x) => x !== c.id), ...(on ? [c.id] : [])]; set({ ...r, cards: next.length ? next : undefined }); }} /></Line>)}</Part>}
+      {tried && d.wrong.some(Boolean) && <p className="err" role="alert">{tr('Write a limit above zero, or choose Hidden.')}</p>}
+      {cards.length > 0 && <Part title={tr('Shared cards')}>{cards.map((c) => <Line key={c.id} icon={<Box n="credit-card" />} title={c.name} sub={tr('Sees their own purchases, not the bill')}><Switch label={c.name} on={!!r.cards?.includes(c.id)} onChange={(on) => { const next = [...(r.cards ?? []).filter((x) => x !== c.id), ...(on ? [c.id] : [])]; set({ ...r, cards: next.length ? next : undefined }); }} /></Line>)}</Part>}
     </>}
     {!(inviting && whole && r.preset === 'partner') && <>
-      <Part title="Can see">
-        <Line title="Balance and forecast"><Switch label="Balance and forecast" on={r.balance} onChange={(on) => turn('balance', on)} /></Line>
-        <Line title="Income"><Switch label="Income" on={r.income} onChange={(on) => turn('income', on)} /></Line>
-        <Line title="Other people’s expenses" sub={whole ? undefined : 'Only in the allocations shared with them.'}><Switch label="Other people’s expenses" on={r.others} onChange={(on) => turn('others', on)} /></Line>
+      <Part title={tr('Can see')}>
+        <Line title={tr('Balance and forecast')}><Switch label={tr('Balance and forecast')} on={r.balance} onChange={(on) => turn('balance', on)} /></Line>
+        <Line title={tr('Income')}><Switch label={tr('Income')} on={r.income} onChange={(on) => turn('income', on)} /></Line>
+        <Line title={tr('Other people’s expenses')} sub={whole ? undefined : tr('Only in the allocations shared with them.')}><Switch label={tr('Other people’s expenses')} on={r.others} onChange={(on) => turn('others', on)} /></Line>
       </Part>
-      {!r.balance && r.income && r.others && <div className="bn lines a"><span className="am"><Icon n="info" /></span><span className="sp">With income and everyone’s expenses, {name} can work out most of the balance.</span></div>}
-      <Part title="Can do">
-        <Line title="Add expenses"><Switch label="Add expenses" on={r.add} onChange={(on) => turn('add', on)} /></Line>
-        <Line title="Edit and delete"><Seg label="Edit and delete" value={r.edits} onChange={(edits: Edits) => set({ ...r, edits })} options={[['none', 'None'], ['own', 'Their own'], ['all', 'All']]} /></Line>
-        {whole && <Line title="Invite people"><Switch label="Invite people" on={r.invite} onChange={(on) => turn('invite', on)} /></Line>}
+      {!r.balance && r.income && r.others && <div className="bn lines a"><span className="am"><Icon n="info" /></span><span className="sp">{trx('With income and everyone’s expenses, {0} can work out most of the balance.', name)}</span></div>}
+      <Part title={tr('Can do')}>
+        <Line title={tr('Add expenses')}><Switch label={tr('Add expenses')} on={r.add} onChange={(on) => turn('add', on)} /></Line>
+        <Line title={tr('Edit and delete')}><Seg label={tr('Edit and delete')} value={r.edits} onChange={(edits: Edits) => set({ ...r, edits })} options={[['none', tr('None')], ['own', tr('Their own')], ['all', tr('All')]]} /></Line>
+        {whole && <Line title={tr('Invite people')}><Switch label={tr('Invite people')} on={r.invite} onChange={(on) => turn('invite', on)} /></Line>}
       </Part></>}
-    {!whole && <Part title="Alerts on their phone">{alerts.fits.length ? alerts.fits.map((a) => <Line key={a} title={ALERTS[a]} sub={ALERT_SAYS[a]}><Switch label={ALERTS[a]} on={alerts.on.includes(a)} onChange={(on) => set({ ...r, alerts: [...alerts.on.filter((x) => x !== a), ...(on ? [a] : [])] })} /></Line>) : <Empty>Nothing to alert {name} about with these choices.</Empty>}</Part>}
+    {!whole && <Part title={tr('Alerts on their phone')}>{alerts.fits.length ? alerts.fits.map((a) => <Line key={a} title={ALERTS[a]} sub={ALERT_SAYS[a]}><Switch label={ALERTS[a]} on={alerts.on.includes(a)} onChange={(on) => set({ ...r, alerts: [...alerts.on.filter((x) => x !== a), ...(on ? [a] : [])] })} /></Line>) : <Empty>{trx('Nothing to alert {0} about with these choices.', name)}</Empty>}</Part>}
   </>;
 }
 
@@ -78,8 +79,8 @@ function Edit({ p }: { p: Person }) {
     if (first) setStep('sure'); else save();
   };
   const close = () => { if (step) return setStep(''); if (touched) setStep('leave'); else s.close(); };
-  if (step === 'leave') return <Modal key="leave" title="Leave without saving?" onClose={() => setStep('')} onSubmit={next} foot={<><Button look="sm q" onClick={() => setStep('')}>Keep editing</Button><Button look="sm r" submit>Leave</Button></>}><p>What you changed for {p.first} is not saved.</p></Modal>;
-  if (step === 'sure') return <Modal key="sure" title={`Change what ${p.first} sees?`} onClose={() => setStep('')} onSubmit={next} foot={<><Button look="sm q" onClick={() => setStep('')}>Keep editing</Button><Button look="sm" submit>Save</Button></>}>
-    <p>{p.icloud ? `${p.first} is in this group through iCloud, so your iPhone finishes this at its next sync. ` : ''}Until {p.first} opens the newest Nituva, they still see the whole group. After that they see only their part. What they already saw can not be taken back.</p></Modal>;
-  return <Modal key="edit" title={`What ${p.first} sees`} sub={p.access || p.limited ? undefined : `${p.first} sees everything in the group today.`} width={620} onClose={close} onSubmit={next} foot={<><Button look="sm q" onClick={close}>Cancel</Button><Button look="sm" submit>Save</Button></>}><RightsForm d={d} name={p.first} tried={tried} /></Modal>;
+  if (step === 'leave') return <Modal key="leave" title={tr('Leave without saving?')} onClose={() => setStep('')} onSubmit={next} foot={<><Button look="sm q" onClick={() => setStep('')}>{tr('Keep editing')}</Button><Button look="sm r" submit>{tr('Leave')}</Button></>}><p>{trx('What you changed for {0} is not saved.', p.first)}</p></Modal>;
+  if (step === 'sure') return <Modal key="sure" title={tr('Change what {0} sees?', p.first)} onClose={() => setStep('')} onSubmit={next} foot={<><Button look="sm q" onClick={() => setStep('')}>{tr('Keep editing')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
+    <p>{trx('{0}Until {1} opens the newest Nituva, they still see the whole group. After that they see only their part. What they already saw can not be taken back.', p.icloud ? tr('{0} is in this group through iCloud, so your iPhone finishes this at its next sync. ', p.first) : '', p.first)}</p></Modal>;
+  return <Modal key="edit" title={tr('What {0} sees', p.first)} sub={p.access || p.limited ? undefined : tr('{0} sees everything in the group today.', p.first)} width={620} onClose={close} onSubmit={next} foot={<><Button look="sm q" onClick={close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}><RightsForm d={d} name={p.first} tried={tried} /></Modal>;
 }

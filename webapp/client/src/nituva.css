@@ -120,9 +120,9 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @container (max-width:700px){.app .toast{bottom:96px;max-width:calc(100% - 32px)}.stage>.art{display:none}}
 .tsel.in{background:#187C32;color:#F9FBF9}button.chip.on,.chip.on select{color:var(--accent)}.row>.fld{flex:1 1 0}
-.app .pop[aria-label=New]{left:12px;top:116px;width:216px}
-@container (max-width:1180px){.app .pop[aria-label=New]{left:80px;top:72px}}
-@container (max-width:700px){.app .pop[aria-label=New]{left:50%;right:auto;top:auto;bottom:96px;transform:translateX(-50%)}.only-s.v.n{display:block!important}}
+.app .pop.new{left:12px;top:116px;width:216px}
+@container (max-width:1180px){.app .pop.new{left:80px;top:72px}}
+@container (max-width:700px){.app .pop.new{left:50%;right:auto;top:auto;bottom:96px;transform:translateX(-50%)}.only-s.v.n{display:block!important}}
 .in input[type=search]::-webkit-search-cancel-button{display:none}.in input::placeholder{color:var(--g500)}.nv[data-theme=dark] input{color-scheme:dark}
 .tabbar button{width:48px;height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center}
 /* Hidden labels for screen readers are placed absolutely: keep them inside the part that scrolls. */

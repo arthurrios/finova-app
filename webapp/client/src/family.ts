@@ -1,5 +1,6 @@
 // The people of a family group: who they are, what each one sees, and who added or changed a row. Pure rules, from
 // GroupRowHistory.swift, FamilyAccess.swift, FamilyMoney.swift and RepeatText.swift. Only reading.
+import { tr } from './i18n';
 import { clocksOf, type Row, type Tables, type Value } from './drive';
 import { standOf, type Stand } from './private';
 import { isLimited, readRights, type Rights } from './rights';
@@ -17,10 +18,10 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const read = <T>(v: unknown): T | undefined => { try { const x = JSON.parse(str(v)) as T; return x && typeof x === 'object' ? x : undefined; } catch { return undefined; } };
 const PRESETS: Preset[] = ['partner', 'independent', 'teen', 'child', 'helper'];
 export const PRESET: Record<Preset, [string, string]> = {
-  partner: ['Partner', 'Sees and does everything, like the owner.'], independent: ['Independent', 'Has their own money in Personal. In the group, sees only what the owner chooses.'],
-  teen: ['Teen', 'Has a limit in each allocation, and sees only their own expenses.'], child: ['Child', 'Has one simple limit for everything.'], helper: ['Helper', 'Adds expenses where allowed. Sees no amounts left.'],
+  partner: [tr('Partner'), tr('Sees and does everything, like the owner.')], independent: [tr('Independent'), tr('Has their own money in Personal. In the group, sees only what the owner chooses.')],
+  teen: [tr('Teen'), tr('Has a limit in each allocation, and sees only their own expenses.')], child: [tr('Child'), tr('Has one simple limit for everything.')], helper: [tr('Helper'), tr('Adds expenses where allowed. Sees no amounts left.')],
 };
-export const ALERTS: Record<string, string> = { limit: 'Their limit', changes: 'Changes to their limits', allocation: 'Shared allocations', activity: 'What other people add', balance: 'Low balance' };
+export const ALERTS: Record<string, string> = { limit: tr('Their limit'), changes: tr('Changes to their limits'), allocation: tr('Shared allocations'), activity: tr('What other people add'), balance: tr('Low balance') };
 
 type Stored = { preset?: string; hasOwnMoney?: boolean; seesBalance?: boolean; seesIncome?: boolean; seesOthersExpenses?: boolean; canAdd?: boolean; edits?: string; canInvite?: boolean; canChangeAccess?: boolean; shares?: Record<string, Record<string, { _0?: number }>>; simpleLimit?: number; alertNames?: string[]; cards?: string[] };
 /** FamilyAccess. A text this page can not read counts as no choice made. */
@@ -52,7 +53,7 @@ function roleFrom(text: Value | undefined): { role: string; full: boolean; can: 
   const flags = [...KINDS.flatMap((k) => ACTIONS.map((a) => `${k}.${a}`)), 'members.invite', 'members.remove'], set = flags.filter(is);
   const normal = KINDS.slice(0, 2).flatMap((k) => ['create', 'editOwn', 'deleteOwn'].map((a) => `${k}.${a}`));
   const full = set.length === flags.length;
-  return { full, role: !set.length ? 'View only' : full ? 'Full access' : set.join() === normal.join() ? 'Member' : 'Custom', can: { add: is('transactions.create'), edits: is('transactions.editAll') ? 'all' : is('transactions.editOwn') ? 'own' : 'none', invite: is('members.invite') } };
+  return { full, role: !set.length ? tr('View only') : full ? tr('Full access') : set.join() === normal.join() ? tr('Member') : tr('Custom'), can: { add: is('transactions.create'), edits: is('transactions.editAll') ? 'all' : is('transactions.editOwn') ? 'own' : 'none', invite: is('members.invite') } };
 }
 
 export interface Family { people: Person[]; log: (row: Row) => Log | undefined; notes: Map<string, Notes> }
@@ -63,14 +64,14 @@ export function familyFrom(tables: Tables, group: string, cat: (key: string) => 
   for (const r of tables.group_members?.values() ?? []) {
     const id = str(r.uid);
     if (!id) continue;
-    const gone = r.is_removed === true || r.is_removed === 1, given = str(r.name), named = !!given && given !== 'groups.member.former', name = named ? given : 'Former member';
+    const gone = r.is_removed === true || r.is_removed === 1, given = str(r.name), named = !!given && given !== 'groups.member.former', name = named ? given : tr('Former member');
     const words = name.split(/\s+/).filter(Boolean), isOwner = id === owner, { role, full, can } = roleFrom(r.permissions), access = isOwner ? undefined : accessFrom(r.access, cat, card);
     for (const d of read<unknown[]>(r.device_ids) ?? []) if (typeof d === 'string') phones.set(d, id);
     notes.set(id, read<Notes>(r.family_notes) ?? {});
     // The same limits as GroupMemberPhotos: a small JPEG as base64, nothing else gets into the page.
     const photo = str(r.photo);
     const p: Person = { id, name, first: words[0], initials: (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase(), ...(/^\/9j\/[A-Za-z0-9+/=]+$/.test(photo) && photo.length <= 98304 ? { photo: `data:image/jpeg;base64,${photo}` } : {}), owner: isOwner, gone,
-      role: isOwner ? 'Owner' : gone ? (named ? 'Former member' : 'Account deleted') : access ? (access.custom ? 'Custom' : PRESET[access.preset][0]) : role, access, can: isOwner ? { add: true, edits: 'all', invite: true } : access ? { add: access.add, edits: access.edits, invite: access.invite } : can, decides: false, ...(str(r.cloud_id).startsWith('_') ? { icloud: true } : {}), ...(isOwner ? {} : { rights: readRights(r.access), ...(isLimited(r.access) ? { limited: true, stand: standOf(r) } : {}) }) };
+      role: isOwner ? tr('Owner') : gone ? (named ? tr('Former member') : tr('Account deleted')) : access ? (access.custom ? tr('Custom') : PRESET[access.preset][0]) : role, access, can: isOwner ? { add: true, edits: 'all', invite: true } : access ? { add: access.add, edits: access.edits, invite: access.invite } : can, decides: false, ...(str(r.cloud_id).startsWith('_') ? { icloud: true } : {}), ...(isOwner ? {} : { rights: readRights(r.access), ...(isLimited(r.access) ? { limited: true, stand: standOf(r) } : {}) }) };
     p.decides = !gone && (isOwner || (access || p.limited ? seesAll(p) : full));
     people.push(p);
   }
@@ -81,7 +82,7 @@ export function familyFrom(tables: Tables, group: string, cat: (key: string) => 
 /** Fields the phone keeps by itself: never a change by a person. */
 const OWN = new Set(['created_by_uid', 'budget_month_date', 'unadjusted_date', 'statement_uuid', 'parent_transaction_uuid', 'settled_by_transaction_uuid', 'cancelled_by_transaction_uuid', 'statement_payment_uuid', 'series_period', 'repeat_rule', 'import_batch_uuid', 'created_at', 'parent_allocation_uuid', 'month_date']);
 const ORDER = ['title', 'name', 'amount', 'allocated_amount', 'credit_limit', 'closing_day', 'due_day', 'date', 'category', 'category_key', 'type', 'credit_card_uuid', 'is_recurring', 'has_installments', 'total_installments'];
-const WORD: Record<string, string> = { title: 'the name', name: 'the name', amount: 'the amount', amount_minor: 'the amount', allocated_amount: 'the amount', fx_amount: 'the amount', original_amount: 'the amount', credit_limit: 'the limit', closing_day: 'the closing or due day', due_day: 'the closing or due day', date: 'the date', category: 'the category', category_key: 'the category', type: 'the type', kind: 'the type', credit_card_uuid: 'the card', is_recurring: 'the repeat', has_installments: 'the installments', total_installments: 'the installments' };
+const WORD: Record<string, string> = { title: tr('the name'), name: tr('the name'), amount: tr('the amount'), amount_minor: tr('the amount'), allocated_amount: tr('the amount'), fx_amount: tr('the amount'), original_amount: tr('the amount'), credit_limit: tr('the limit'), closing_day: tr('the closing or due day'), due_day: tr('the closing or due day'), date: tr('the date'), category: tr('the category'), category_key: tr('the category'), type: tr('the type'), kind: tr('the type'), credit_card_uuid: tr('the card'), is_recurring: tr('the repeat'), has_installments: tr('the installments'), total_installments: tr('the installments') };
 /** One edit gives all its fields one clock, and the clock names the phone. So this knows the last change of each field. */
 function logOf(row: Row, phones: Map<string, string>): Log | undefined {
   const clocks = Object.entries(clocksOf(row)).filter(([f]) => !(f === 'is_recurring' && !row.is_recurring) && !(/installments$/.test(f) && !row.has_installments));
@@ -92,7 +93,7 @@ function logOf(row: Row, phones: Map<string, string>): Log | undefined {
   const time = Number(made.slice(0, 16));
   return {
     ...(str(row.created_by_uid) ? { by: str(row.created_by_uid) } : {}), ...(time ? { at: time } : {}),
-    changes: [...by].sort(([a], [b]) => (a < b ? 1 : -1)).map(([c, fields]) => ({ by: phones.get(c.slice(-8)), at: Number(c.slice(0, 16)), text: [...new Set(fields.filter((f) => f !== '_deleted').sort((a, b) => rank(a) - rank(b)).map((f) => WORD[f] ?? 'other details'))].join(', ') })),
+    changes: [...by].sort(([a], [b]) => (a < b ? 1 : -1)).map(([c, fields]) => ({ by: phones.get(c.slice(-8)), at: Number(c.slice(0, 16)), text: [...new Set(fields.filter((f) => f !== '_deleted').sort((a, b) => rank(a) - rank(b)).map((f) => WORD[f] ?? tr('other details')))].join(', ') })),
   };
 }
 
@@ -137,17 +138,17 @@ export function limitsOf(data: Data, person: Person, month: Month): { cat?: stri
 
 // MARK: Repeats in words
 
-const join = (w: string[]) => (w.length > 1 ? `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}` : w[0] ?? '');
+const join = (w: string[]) => (w.length > 1 ? tr('{0} and {1}', w.slice(0, -1).join(', '), w[w.length - 1]) : w[0] ?? '');
 /** "Every 2 months · day 15 and last workday · until Dec 31, 2027". `date` gives a repeat by weeks its weekday. */
 export function repeatText(rule: string, date: string, days = true): string {
   const p = rule.split('|'), every = Number(p[2]?.slice(1));
-  const plain = `Every month${days ? ` · day ${Number(date.slice(8))}` : ''}`;
+  const plain = tr('Every month{0}', days ? tr(' · day {0}', Number(date.slice(8))) : '');
   if (!rule) return plain;
   // A rule from a newer phone: it repeats, but this page can not say how.
-  if (p.length !== 7 || p[0] !== '1' || !/^[wm]\d+$/.test(p[2]) || every < 1) return 'Repeats';
-  const number = p[3].split(',').filter((d) => /^\d+$/.test(d)), out = [p[2][0] === 'w' ? (every === 1 ? 'Every week' : `Every ${every} weeks`) : every === 1 ? 'Every month' : `Every ${every} months`];
+  if (p.length !== 7 || p[0] !== '1' || !/^[wm]\d+$/.test(p[2]) || every < 1) return tr('Repeats');
+  const number = p[3].split(',').filter((d) => /^\d+$/.test(d)), out = [p[2][0] === 'w' ? (every === 1 ? tr('Every week') : tr('Every {0} weeks', every)) : every === 1 ? tr('Every month') : tr('Every {0} months', every)];
   if (p[2][0] === 'w') out.push(weekday(date));
-  else if (days) out.push(join([...(number.length ? [`${number.length > 1 ? 'days' : 'day'} ${join(number)}`] : []), ...(p[3].split(',').includes('W') ? ['last workday'] : [])]));
-  if (/^\d{8}$/.test(p[5])) out.push(`until ${dateLabel(`${p[5].slice(0, 4)}-${p[5].slice(4, 6)}-${p[5].slice(6)}`)}`);
+  else if (days) out.push(join([...(number.length ? [number.length > 1 ? tr('days {0}', join(number)) : tr('day {0}', number[0])] : []), ...(p[3].split(',').includes('W') ? [tr('last workday')] : [])]));
+  if (/^\d{8}$/.test(p[5])) out.push(tr('until {0}', dateLabel(`${p[5].slice(0, 4)}-${p[5].slice(4, 6)}-${p[5].slice(6)}`)));
   return out.filter(Boolean).join(' · ');
 }

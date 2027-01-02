@@ -1,6 +1,7 @@
 // The rules of the app with no screen in them: months, card statements, balances, allocations.
 // Money is always whole cents, like in the app's database. Dates are text, YYYY-MM-DD.
 
+import { LANG, tr } from './i18n';
 import type { Link, Log } from './family';
 
 import { ownerOf } from './accounts';
@@ -105,13 +106,15 @@ export const addMonths = (m: Month, n: number): Month => {
 export const startDay = (m: Month, today: string) => (monthOf(today) === m ? dayOf(today) : daysIn(m));
 export const dayIn = (m: Month, day: number) => `${m}-${two(Math.min(day, daysIn(m)))}`;
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = [tr('January'), tr('February'), tr('March'), tr('April'), tr('May'), tr('June'), tr('July'), tr('August'), tr('September'), tr('October'), tr('November'), tr('December')];
 export const monthName = (m: Month) => MONTHS[Number(m.slice(5)) - 1];
 export const monthShort = (m: Month) => monthName(m).slice(0, 3);
 export const monthLabel = (m: Month) => `${monthShort(m)} ${m.slice(0, 4)}`;
-export const dateLabel = (date: string) => `${monthShort(monthOf(date))} ${dayOf(date)}, ${date.slice(0, 4)}`;
-export const weekday = (date: string) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(`${date}T00:00:00Z`).getUTCDay()];
-export const ordinal = (n: number) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+/** The day and month of a date, in the order of the language. */
+export const dayLabel = (date: string) => (LANG === 'pt' ? `${dayOf(date)} ${monthShort(monthOf(date)).toLowerCase()}` : `${monthShort(monthOf(date))} ${dayOf(date)}`);
+export const dateLabel = (date: string) => `${dayLabel(date)}${LANG === 'pt' ? '' : ','} ${date.slice(0, 4)}`;
+export const weekday = (date: string) => [tr('Sunday'), tr('Monday'), tr('Tuesday'), tr('Wednesday'), tr('Thursday'), tr('Friday'), tr('Saturday')][new Date(`${date}T00:00:00Z`).getUTCDay()];
+export const ordinal = (n: number) => (LANG === 'pt' ? String(n) : n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'));
 
 export interface Statement { id: string; card: Card; closing: string; due: string; txs: Tx[]; total: number; /** What leaves the balance: the total less credit left from earlier statements. */ charged: number; status: 'Open' | 'Awaiting Payment' | 'Overdue' | 'Paid' | 'Scheduled'; paidOn?: string; payday: string }
 
@@ -174,7 +177,7 @@ export function ledger(data: Data, wallet: string, today: string): (Tx & { after
   const rows = data.txs.filter((t) => t.wallet === wallet && !t.card);
   // A statement leaves the wallet that its card belonged to.
   for (const s of statements(data, today)) {
-    if (s.charged && ownerOf(data, s.card.accounts, monthOf(s.closing)) === wallet) rows.push({ id: `st:${s.id}`, statement: s.id, date: s.payday, title: `${s.card.name} Statement`, cat: 'Credit Card', cents: -s.charged, wallet });
+    if (s.charged && ownerOf(data, s.card.accounts, monthOf(s.closing)) === wallet) rows.push({ id: `st:${s.id}`, statement: s.id, date: s.payday, title: tr('{0} Statement', s.card.name), cat: tr('Credit Card'), cents: -s.charged, wallet });
   }
   rows.sort((a, b) => a.date.localeCompare(b.date));
   let after = w.opening;
@@ -253,9 +256,9 @@ export function missing(data: Data, month: Month, today: string, wallet: string)
   if (month < monthOf(today)) return [];
   const planned = data.allocations[month] ?? {}, found = new Map<string, Missing & { date: string }>();
   for (const t of data.txs) {
-    if (t.cents >= 0 || t.transfer || t.wallet !== wallet || budgetMonth(t) !== month || t.cat in planned || t.cat === 'Credit Card' || !(t.repeats || t.installment)) continue;
+    if (t.cents >= 0 || t.transfer || t.wallet !== wallet || budgetMonth(t) !== month || t.cat in planned || t.cat === tr('Credit Card') || !(t.repeats || t.installment)) continue;
     const key = `${t.series ?? t.id}|${t.cat}`, old = found.get(key), first = !old || t.date < old.date ? t : undefined;
-    found.set(key, { key, cat: t.cat, cents: (old?.cents ?? 0) - t.cents, ...(first ? { id: t.id, title: t.title, date: t.date, every: t.installment ? 'Installments' : t.every ?? 'Every month' } : { id: old!.id, title: old!.title, date: old!.date, every: old!.every }) });
+    found.set(key, { key, cat: t.cat, cents: (old?.cents ?? 0) - t.cents, ...(first ? { id: t.id, title: t.title, date: t.date, every: t.installment ? tr('Installments') : t.every ?? tr('Every month') } : { id: old!.id, title: old!.title, date: old!.date, every: old!.every }) });
   }
   return [...found.values()].sort((a, b) => b.cents - a.cents || a.title.localeCompare(b.title));
 }

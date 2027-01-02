@@ -1,9 +1,10 @@
 // Grey shapes in the place of what is still loading, in the same layout as the real screens.
+import { tr } from './i18n';
 import type { CSSProperties, ReactNode } from 'react';
 import { hasKey } from './key';
 import { Icon, Mark } from './ui';
 
-export const NAV: [string, string, string][] = [['/', 'Home', 'house'], ['/transactions', 'Transactions', 'arrow-left-right'], ['/budgets', 'Budgets', 'chart-column'], ['/cards', 'Cards', 'credit-card'], ['/wallets', 'Wallets', 'wallet']];
+export const NAV: [string, string, string][] = [['/', tr('Home'), 'house'], ['/transactions', tr('Transactions'), 'arrow-left-right'], ['/budgets', tr('Budgets'), 'chart-column'], ['/cards', tr('Cards'), 'credit-card'], ['/wallets', tr('Wallets'), 'wallet']];
 
 const Sk = ({ w, h = 12, r, style }: { w: number | string; h?: number; r?: number | string; style?: CSSProperties }) => <span className="sk" style={{ width: w, height: h, borderRadius: r, ...style }} />;
 const Rows = ({ n }: { n: number }) => <>{Array.from({ length: n }, (_, k) => <div key={k} className="li"><Sk w={40} h={40} r={8} /><div className="sp col g8"><Sk w={`${[52, 38, 60, 45][k % 4]}%`} h={14} /><Sk w={`${[30, 24, 34, 20][k % 4]}%`} h={10} /></div><Sk w={76} h={14} /></div>)}</>;
@@ -15,7 +16,7 @@ export function HomeSkeleton({ note }: { note?: ReactNode }) {
     <div className="shell" aria-busy="true">
       <aside className="side"><span className="brand"><Mark /><span>Nituva</span></span><nav className="nav" aria-hidden>{NAV.map(([to, t, i], k) => <a key={to} aria-current={k ? undefined : 'page'}><Icon n={i} /><span className="lb">{t}</span></a>)}</nav></aside>
       <main className="main">
-        <header className="top"><div><h1>Home</h1><Sk w={120} h={10} style={{ marginTop: 4 }} /></div><span className="sp" /><Sk w={168} h={40} r={8} /><Sk w={40} h={40} r={8} /></header>
+        <header className="top"><div><h1>{tr('Home')}</h1><Sk w={120} h={10} style={{ marginTop: 4 }} /></div><span className="sp" /><Sk w={168} h={40} r={8} /><Sk w={40} h={40} r={8} /></header>
         <div className="body">
           {note && <div className="card pad" role="status">{note}</div>}
           <div className="cols hm" aria-hidden>

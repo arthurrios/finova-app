@@ -1,7 +1,8 @@
 // The parts the screens share: month card, budget ring, rows, windows.
+import { LOCALE, tr, trx } from './i18n';
 import { canHaveCards, cardWallet, firstOpen, ownerOf, startWallet } from './accounts';
 import { useRef, useState } from 'react';
-import { addMonths, budgetMonth, dailyBalance, dateLabel, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Missing, type Card, type Month, type Tx } from './model';
+import { addMonths, budgetMonth, dailyBalance, dateLabel, dayIn, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Missing, type Card, type Month, type Tx } from './model';
 import { CATEGORIES, INCOME_CATEGORIES, TINTS } from './sample';
 import { divided, seesAll, type Link, type Log, type Person } from './family';
 import { useTween } from './motion';
@@ -16,7 +17,7 @@ export const catIcon = (cat: string) => CATEGORIES[cat] ?? 'Tag';
 /** How a category looks in a row: its icon, in the color the person chose. */
 export const look = (cat: string, transfer?: boolean) => (transfer ? { n: 'arrow-right-left' } : { n: catIcon(cat), tint: TINTS[cat] });
 const GREY = '#7E807E';
-export const useTagOf = () => { const { data } = useStore(); return (cat: string) => data.tags.find((t) => t.cats.includes(cat)) ?? { id: '', name: 'Untagged', color: GREY, cats: [] }; };
+export const useTagOf = () => { const { data } = useStore(); return (cat: string) => data.tags.find((t) => t.cats.includes(cat)) ?? { id: '', name: tr('Untagged'), color: GREY, cats: [] }; };
 const DarkTitle = ({ month }: { month: string }) => <h2 className="b" style={{ textTransform: 'uppercase' }}>{monthShort(month)} <span className="mut xs">/ {month.slice(0, 4)}</span></h2>;
 
 export function MonthCard() {
@@ -35,12 +36,12 @@ export function MonthCard() {
   const at = `${((day - 1) / (total - 1)) * 100}%`;
   const marks = [1, 8, 15, 22, total].filter((d) => !now || now === total || Math.abs(d - now) > 2);
   return (
-    <section className="dk" aria-label={`${monthName(month)} balance`}>
-      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={toBudget} /></div><hr />
-      <div className="row wrap"><div><div className="mut">Balance on the {ordinal(day)}</div><div className="t-lg">{about && '≈ '}<Money roll c={days[day - 1]} sign /></div></div><span className="sp" />
-        <div className="hide-s row g16">{now > 0 && now < total && <div style={{ textAlign: 'right' }}><div className="mut xs">Today, {monthShort(month)} {now}</div><Money roll c={days[now - 1]} sign /></div>}<div style={{ textAlign: 'right' }}><div className="mut xs">End of month</div><Money roll c={days[total - 1]} sign /></div></div></div>
+    <section className="dk" aria-label={tr('{0} balance', monthName(month))}>
+      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label={tr('Edit budget')} n="gear" small s={22} onClick={toBudget} /></div><hr />
+      <div className="row wrap"><div><div className="mut">{trx('Balance on the {0}', ordinal(day))}</div><div className="t-lg">{about && tr('≈ ')}<Money roll c={days[day - 1]} sign /></div></div><span className="sp" />
+        <div className="hide-s row g16">{now > 0 && now < total && <div style={{ textAlign: 'right' }}><div className="mut xs">{trx('Today, {0} {1}', monthShort(month), now)}</div><Money roll c={days[now - 1]} sign /></div>}<div style={{ textAlign: 'right' }}><div className="mut xs">{tr('End of month')}</div><Money roll c={days[total - 1]} sign /></div></div></div>
       <div style={{ position: 'relative', height: 130, margin: '18px 12px 6px', flex: '1 0 130px' }}>
-        <svg className="reveal" width="100%" height="100%" viewBox="0 0 1000 120" preserveAspectRatio="none" role="img" aria-label={`Balance for each day of ${monthName(month)}`} style={{ overflow: 'visible' }}>
+        <svg className="reveal" width="100%" height="100%" viewBox="0 0 1000 120" preserveAspectRatio="none" role="img" aria-label={tr('Balance for each day of {0}', monthName(month))} style={{ overflow: 'visible' }}>
           <path d={`${line(1, total)}V120H0Z`} fill="rgba(218,75,221,.10)" />
           {now > 1 && <path d={line(1, now)} fill="none" stroke="var(--dmag)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />}
           {now < total && <path d={line(Math.max(now, 1), total)} fill="none" stroke="var(--dmag)" strokeWidth="2" strokeDasharray="4 5" vectorEffect="non-scaling-stroke" opacity=".8" />}
@@ -48,12 +49,12 @@ export function MonthCard() {
         <div style={{ position: 'absolute', top: 0, bottom: 0, width: 1, background: '#676767', left: at }} className="follow" />
         <div style={{ position: 'absolute', width: 12, height: 12, borderRadius: '50%', background: '#F9FBF9', border: '3px solid var(--dmag)', transform: 'translate(-50%,-50%)', left: at, top: `${(y(drawn[day - 1]) / 120) * 100}%` }} className="follow" />
       </div>
-      <input className="rng" type="range" min={1} max={total} value={day} onChange={(e) => setPicked({ month, day: Number(e.target.value) })} aria-label="Day of the month" aria-valuetext={`${monthName(month)} ${day}`} style={{ '--p': at } as React.CSSProperties} />
+      <input className="rng" type="range" min={1} max={total} value={day} onChange={(e) => setPicked({ month, day: Number(e.target.value) })} aria-label={tr('Day of the month')} aria-valuetext={dateLabel(dayIn(month, day))} style={{ '--p': at } as React.CSSProperties} />
       <div className="xs mut" aria-hidden style={{ position: 'relative', height: 16, margin: '2px 12px 14px' }}>
         {marks.map((d) => <span key={d} style={{ position: 'absolute', transform: 'translateX(-50%)', left: `${((d - 1) / (total - 1)) * 100}%` }}>{d}</span>)}
-        {now > 0 && now < total && <span style={{ position: 'absolute', transform: 'translateX(-50%)', left: `${((now - 1) / (total - 1)) * 100}%`, color: '#F9FBF9', fontWeight: 700 }}>Today</span>}
+        {now > 0 && now < total && <span style={{ position: 'absolute', transform: 'translateX(-50%)', left: `${((now - 1) / (total - 1)) * 100}%`, color: '#F9FBF9', fontWeight: 700 }}>{tr('Today')}</span>}
       </div>
-      <div className="row"><div><div className="mut xs">Used</div><Money roll c={plan.used} className="n" /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">Limit</div><Money roll c={plan.budget} className="n" /></div></div>
+      <div className="row"><div><div className="mut xs">{tr('Used')}</div><Money roll c={plan.used} className="n" /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">{tr('Limit')}</div><Money roll c={plan.budget} className="n" /></div></div>
       <Bar edge part={plan.budget ? plan.used / plan.budget : 0} />
     </section>
   );
@@ -81,19 +82,19 @@ export function BudgetCard() {
   const swept = useTween([...plan.allocations.map((x) => (x.planned / whole) * turn)], 0, 600);
   let a = 0;
   const slices: Slice[] = [], tagSlices: Slice[] = [];
-  const outer = plan.allocations.map((x, i) => { const w = swept[i], k = 0.35 + 0.65 * Math.sqrt(x.planned / most), from = a; a += w; slices.push({ key: x.cat, from, to: a }); return { key: x.cat, d: arc(from, a, 66, 85), color: `rgb(${[218, 75, 221].map((c) => Math.round(c * k)).join()})`, label: `${x.cat}: ${cash(x.used)} used of ${cash(x.planned)}` }; });
+  const outer = plan.allocations.map((x, i) => { const w = swept[i], k = 0.35 + 0.65 * Math.sqrt(x.planned / most), from = a; a += w; slices.push({ key: x.cat, from, to: a }); return { key: x.cat, d: arc(from, a, 66, 85), color: `rgb(${[218, 75, 221].map((c) => Math.round(c * k)).join()})`, label: tr('{0}: {1} used of {2}', x.cat, cash(x.used), cash(x.planned)) }; });
   const free = turn - a > 0.02 ? arc(a, turn, 66, 85) : null;
   if (free) slices.push({ key: FREE, from: a, to: turn });
   a = 0;
   const tagged = (cat: string) => data.tags.find((t) => t.cats.includes(cat));
-  const groups = !data.tags.length ? [] : [...data.tags.map((t) => ({ name: t.name, color: t.color, sum: plan.allocations.filter((x) => tagged(x.cat)?.id === t.id).reduce((s, x) => s + x.planned, 0) })), { name: 'Untagged', color: GREY, sum: plan.allocations.filter((x) => !tagged(x.cat)).reduce((s, x) => s + x.planned, 0) }].filter((g) => g.sum);
+  const groups = !data.tags.length ? [] : [...data.tags.map((t) => ({ name: t.name, color: t.color, sum: plan.allocations.filter((x) => tagged(x.cat)?.id === t.id).reduce((s, x) => s + x.planned, 0) })), { name: tr('Untagged'), color: GREY, sum: plan.allocations.filter((x) => !tagged(x.cat)).reduce((s, x) => s + x.planned, 0) }].filter((g) => g.sum);
   const inswept = useTween(groups.map((g) => (g.sum / whole) * turn), 0, 600);
   const inner = groups.map((g, i) => { const from = a; a += inswept[i]; tagSlices.push({ key: tagKey(g.name), from, to: a }); return { ...g, d: arc(from, a, 55, 62, 1) }; });
   // What the middle says: the lit slice, or the whole budget.
   const one = plan.allocations.find((x) => x.cat === pick.lit), group = groups.find((g) => tagKey(g.name) === pick.lit);
-  const middle = one ? { name: one.cat, value: one.planned, note: `${short(one.used)} used` } : group ? { name: group.name, value: group.sum, note: 'In this tag' } : pick.lit === FREE && free ? { name: 'Unallocated', value: Math.max(0, plan.unallocated), note: 'Free to plan' } : null;
+  const middle = one ? { name: one.cat, value: one.planned, note: tr('{0} used', short(one.used)) } : group ? { name: group.name, value: group.sum, note: tr('In this tag') } : pick.lit === FREE && free ? { name: tr('Unallocated'), value: Math.max(0, plan.unallocated), note: tr('Free to plan') } : null;
   const lit = middle ? pick.lit : null;
-  const shade = (key: string, cat?: string) => (!lit || lit === key || (cat && group && (tagged(cat)?.name ?? 'Untagged') === group.name) ? (lit ? 'sl on' : 'sl') : 'sl off');
+  const shade = (key: string, cat?: string) => (!lit || lit === key || (cat && group && (tagged(cat)?.name ?? tr('Untagged')) === group.name) ? (lit ? 'sl on' : 'sl') : 'sl off');
   const at = (e: React.PointerEvent | React.MouseEvent, touch: boolean) => {
     const b = ring.current!.getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2;
     const r = (Math.hypot(x, y) / b.width) * 170, angle = (Math.atan2(x, -y) + turn) % turn;
@@ -112,20 +113,20 @@ export function BudgetCard() {
   };
   const press = (key: string, label: string) => ({ role: 'button', tabIndex: key === stop ? 0 : -1, 'aria-label': label, 'aria-pressed': pick.pinned === key, onFocus: (e: React.FocusEvent) => { if (e.target.matches(':focus-visible')) hover(key); }, onBlur: () => hover(null) });
   return (
-    <section className="dk" aria-label="Budget">
-      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label="Edit budget" n="gear" small s={22} onClick={toBudget} /></div><hr />
-      <div className="row" style={{ alignItems: 'flex-start', marginBottom: 12 }}><div><div className="mut xs">By {monthShort(month)} {ordinal(days.length)}</div><div className="b v">{end < 0 ? '−' : ''}<Roll text={short(end)} /></div></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">If fully used</div><div className={`b v ${end - left >= 0 ? 'gr' : ''}`} style={end - left < 0 ? { color: 'var(--dred)' } : undefined}>{end - left < 0 ? '−' : ''}<Roll text={short(end - left)} /></div></div></div>
+    <section className="dk" aria-label={tr('Budget')}>
+      <div className="row"><DarkTitle month={month} /><span className="sp" /><IconButton label={tr('Edit budget')} n="gear" small s={22} onClick={toBudget} /></div><hr />
+      <div className="row" style={{ alignItems: 'flex-start', marginBottom: 12 }}><div><div className="mut xs">{trx('By {0} {1}', monthShort(month), ordinal(days.length))}</div><div className="b v">{end < 0 ? '−' : ''}<Roll text={short(end)} /></div></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">{tr('If fully used')}</div><div className={`b v ${end - left >= 0 ? 'gr' : ''}`} style={end - left < 0 ? { color: 'var(--dred)' } : undefined}>{end - left < 0 ? '−' : ''}<Roll text={short(end - left)} /></div></div></div>
       <div style={{ position: 'relative', width: 190, height: 190, margin: '0 auto' }}>
-        <svg ref={ring} className="ring" data-pick width="190" height="190" viewBox="0 0 170 170" role="group" aria-label={`Budget split by allocation, ${cash(plan.budget)} in total`} onKeyDown={onKey} onClick={(e) => choose(at(e, (e.nativeEvent as PointerEvent).pointerType === 'touch'))} onPointerMove={(e) => { if (e.pointerType !== 'touch') hover(at(e, false)); }} onPointerLeave={(e) => { if (e.pointerType !== 'touch') hover(null); }}>
+        <svg ref={ring} className="ring" data-pick width="190" height="190" viewBox="0 0 170 170" role="group" aria-label={tr('Budget split by allocation, {0} in total', cash(plan.budget))} onKeyDown={onKey} onClick={(e) => choose(at(e, (e.nativeEvent as PointerEvent).pointerType === 'touch'))} onPointerMove={(e) => { if (e.pointerType !== 'touch') hover(at(e, false)); }} onPointerLeave={(e) => { if (e.pointerType !== 'touch') hover(null); }}>
           {outer.map((o) => <path key={o.key} d={o.d} fill={lit === o.key ? 'var(--dmag)' : o.color} stroke={lit === o.key ? 'var(--dmag)' : o.color} strokeWidth="3" strokeLinejoin="round" className={shade(o.key, o.key)} {...press(o.key, o.label)} />)}
-          {free && <path d={free} fill="#494A49" stroke="#494A49" strokeWidth="3" strokeLinejoin="round" className={shade(FREE)} {...press(FREE, `Unallocated: ${cash(Math.max(0, plan.unallocated))}`)} />}
+          {free && <path d={free} fill="#494A49" stroke="#494A49" strokeWidth="3" strokeLinejoin="round" className={shade(FREE)} {...press(FREE, tr('Unallocated: {0}', cash(Math.max(0, plan.unallocated))))} />}
           {inner.map((o) => <path key={o.name} d={o.d} fill={o.color} stroke={o.color} strokeWidth="2" strokeLinejoin="round" className={one && (tagged(one.cat)?.name ?? 'Untagged') === o.name ? 'sl' : shade(tagKey(o.name))} />)}
         </svg>
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>{middle ? <div className="mid" key={lit}><b className="xs">{middle.name}</b><span className="t-md v">{round(middle.value)}</span><span className="xs mut v n">{middle.note}</span>{one && pick.pinned === one.cat && <button type="button" data-pick className="lk xs" onClick={() => open({ kind: 'allocationDetails', cat: one.cat })}>See details</button>}</div> : <><span className="t-md v"><Roll text={round(plan.budget)} /></span><span className="xs mut">Total Budget</span></>}</div>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>{middle ? <div className="mid" key={lit}><b className="xs">{middle.name}</b><span className="t-md v">{round(middle.value)}</span><span className="xs mut v n">{middle.note}</span>{one && pick.pinned === one.cat && <button type="button" data-pick className="lk xs" onClick={() => open({ kind: 'allocationDetails', cat: one.cat })}>{tr('See details')}</button>}</div> : <><span className="t-md v"><Roll text={round(plan.budget)} /></span><span className="xs mut">{tr('Total Budget')}</span></>}</div>
       </div>
-      <div className="row" style={{ marginTop: 'auto', paddingTop: 16 }}><div><div className="mut xs">{plan.unallocated < 0 ? 'Over the budget' : 'Unallocated'}</div><Money roll c={plan.unallocated} /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">Used</div><Money roll c={plan.used} /></div></div>
+      <div className="row" style={{ marginTop: 'auto', paddingTop: 16 }}><div><div className="mut xs">{plan.unallocated < 0 ? tr('Over the budget') : tr('Unallocated')}</div><Money roll c={plan.unallocated} /></div><span className="sp" /><div style={{ textAlign: 'right' }}><div className="mut xs">{tr('Used')}</div><Money roll c={plan.used} /></div></div>
       <Bar edge part={plan.budget ? plan.used / plan.budget : 0} />
-      {can && !plan.budget && <div style={{ marginTop: 16 }} data-coach="set-budget"><Button look="w sm" onClick={toBudget}>Set a budget for {monthName(month)}</Button></div>}
+      {can && !plan.budget && <div style={{ marginTop: 16 }} data-coach="set-budget"><Button look="w sm" onClick={toBudget}>{trx('Set a budget for {0}', monthName(month))}</Button></div>}
     </section>
   );
 }
@@ -146,32 +147,32 @@ export function useSlice(cat: string) {
 export const openRow = (t: Tx, open: ReturnType<typeof useStore>['open']) => (t.statement ? go(`/cards/${t.statement}`) : open({ kind: 'details', id: t.id }));
 /** A member's photo, or the first letters of their name. */
 export const Face = ({ p, s = 32 }: { p?: Person; s?: number }) => (p?.photo ? <img className={`av ${p.gone ? 'off' : ''}`} src={p.photo} width={s} height={s} alt="" /> : <span className={`ini ${!p || p.gone ? 'off' : ''}`} aria-hidden style={{ width: s, height: s, fontSize: Math.max(8, Math.round(s * 0.38)) }}>{p?.initials ?? '?'}</span>);
-export const usePeople = () => { const { real, me } = useStore(), people = real?.people ?? [], self = people.find((p) => p.id === me.id); return { people, /** Whether this login may see how the group is set up. */ all: !self || seesAll(self), find: (id?: string) => people.find((p) => p.id === id), /** How a sentence starts with this person. */ who: (id?: string) => (id && id === me.id ? 'You' : people.find((p) => p.id === id)?.name ?? (id ? 'Former member' : 'Someone')) }; };
+export const usePeople = () => { const { real, me } = useStore(), people = real?.people ?? [], self = people.find((p) => p.id === me.id); return { people, /** Whether this login may see how the group is set up. */ all: !self || seesAll(self), find: (id?: string) => people.find((p) => p.id === id), /** How a sentence starts with this person. */ who: (id?: string) => (id && id === me.id ? tr('You') : people.find((p) => p.id === id)?.name ?? (id ? tr('Former member') : tr('Someone'))) }; };
 /** Who added a row of a family group: only the face, the name is in the details. */
 export function By({ t, s = 18 }: { t: Tx; s?: number }) {
   const { people, find, who } = usePeople();
-  return people.length && t.log?.by ? <span style={{ flex: 'none', display: 'inline-flex' }} title={`Added by ${who(t.log.by)}`}><Face p={find(t.log.by)} s={s} /><span className="sr">Added by {who(t.log.by)}, </span></span> : null;
+  return people.length && t.log?.by ? <span style={{ flex: 'none', display: 'inline-flex' }} title={tr('Added by {0}', who(t.log.by))}><Face p={find(t.log.by)} s={s} /><span className="sr">{trx('Added by {0}, ', who(t.log.by))}</span></span> : null;
 }
-const moment = (t: number) => new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const moment = (t: number) => new Date(t).toLocaleString(LOCALE, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 /** Who added a row of a family group, and who changed what. */
 function InGroup({ log }: { log?: Log }) {
   const { people, find, who } = usePeople();
   const [all, setAll] = useState(false);
   if (!log || !people.length) return null;
   const line = (key: string, id: string | undefined, text: string, at?: number) => <li key={key}><Face p={find(id)} /><div className="sp"><b>{text}</b>{at && <div className="xs mut">{moment(at)}</div>}</div></li>;
-  return <section className="card" style={{ background: 'var(--surface)', flex: 'none' }}><div className="ch"><h2 className="cap">In the group</h2><span className="sp" />{log.changes.length > 0 && <button type="button" className="lk" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Hide changes' : `Show changes (${log.changes.length})`}</button>}</div>
-    <ul className="steps">{line('made', log.by, log.by ? `Added by ${who(log.by) === 'You' ? 'you' : who(log.by)}` : 'Added before the group kept who adds', log.at)}{all && [...log.changes].reverse().map((c, k) => line(String(k), c.by, c.text ? `${who(c.by)} changed ${c.text}` : `${who(c.by)} brought it back`, c.at))}</ul>
-    {all && <p className="xs mut" style={{ padding: '0 20px 16px' }}>Shows the last change of each detail.</p>}</section>;
+  return <section className="card" style={{ background: 'var(--surface)', flex: 'none' }}><div className="ch"><h2 className="cap">{tr('In the group')}</h2><span className="sp" />{log.changes.length > 0 && <button type="button" className="lk" aria-expanded={all} onClick={() => setAll(!all)}>{all ? tr('Hide changes') : tr('Show changes ({0})', log.changes.length)}</button>}</div>
+    <ul className="steps">{line('made', log.by, log.by ? tr('Added by {0}', who(log.by) === tr('You') ? tr('you') : who(log.by)) : tr('Added before the group kept who adds'), log.at)}{all && [...log.changes].reverse().map((c, k) => line(String(k), c.by, c.text ? tr('{0} changed {1}', who(c.by), c.text) : tr('{0} brought it back', who(c.by)), c.at))}</ul>
+    {all && <p className="xs mut" style={{ padding: '0 20px 16px' }}>{tr('Shows the last change of each detail.')}</p>}</section>;
 }
 /** A person's limit, with what is used and left. */
 export function Limit({ icon, name, limit, used, go }: { icon: string; name: string; limit: number; used: number; go?: () => void }) {
-  const inside = <><Box n={icon} /><span className="tx"><b>{name}</b><span className="xs mut v n">{cash(used)} / {cash(limit)}</span><Bar part={limit ? used / limit : used ? 2 : 0} /></span><span className="col" style={{ alignItems: 'flex-end' }}><Money c={Math.abs(limit - used)} /><span className="xs mut">{used > limit ? 'over' : 'left'}</span></span></>;
+  const inside = <><Box n={icon} /><span className="tx"><b>{name}</b><span className="xs mut v n">{cash(used)} / {cash(limit)}</span><Bar part={limit ? used / limit : used ? 2 : 0} /></span><span className="col" style={{ alignItems: 'flex-end' }}><Money c={Math.abs(limit - used)} /><span className="xs mut">{used > limit ? tr('over') : tr('left')}</span></span></>;
   return go ? <button type="button" className="li" onClick={go}>{inside}</button> : <div className="li">{inside}</div>;
 }
 /** A repeating expense whose category has no allocation in the month. */
 export function MissingRow({ m }: { m: Missing }) {
   const s = useStore();
-  return <button type="button" className="li" onClick={() => s.open(!s.can ? { kind: 'details', id: m.id } : { kind: 'allocation', cat: m.cat })}><Box {...look(m.cat)} off /><span className="tx"><b>{m.title}</b><span className="xs mut">No allocation · {m.every}</span></span><Money c={m.cents} /></button>;
+  return <button type="button" className="li" onClick={() => s.open(!s.can ? { kind: 'details', id: m.id } : { kind: 'allocation', cat: m.cat })}><Box {...look(m.cat)} off /><span className="tx"><b>{m.title}</b><span className="xs mut">{trx('No allocation · {0}', m.every)}</span></span><Money c={m.cents} /></button>;
 }
 
 export function TxRow({ t, full, cur }: { t: Tx; full?: boolean; cur?: string }) {
@@ -181,9 +182,9 @@ export function TxRow({ t, full, cur }: { t: Tx; full?: boolean; cur?: string })
   return (
     <button type="button" className="li" onClick={() => openRow(t, open)}>
       <Box {...look(t.cat, t.transfer)} off={off} />
-      <span className="tx"><b>{t.title}</b><span className="xs mut by"><By t={t} /><span>{full ? dateLabel(t.date) : dayOf(t.date)}{t.at ? ` · ${t.at}` : ''}{count ? ` · ${count} transactions` : ''}</span></span></span>
-      {t.fx && <span className="xs mut v n hide-s" title={`Received in ${t.fx.cur}`}>{cash(t.fx.cents, t.fx.cur)}</span>}
-      {t.repeats && <span className="mut" title={t.every ?? 'Repeats'}><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{t.whole}x</span>}{t.early && <span className="xs mut">Paid early</span>}
+      <span className="tx"><b>{t.title}</b><span className="xs mut by"><By t={t} /><span>{full ? dateLabel(t.date) : dayOf(t.date)}{t.at ? ` · ${t.at}` : ''}{count ? tr(' · {0} transactions', count) : ''}</span></span></span>
+      {t.fx && <span className="xs mut v n hide-s" title={tr('Received in {0}', t.fx.cur)}>{cash(t.fx.cents, t.fx.cur)}</span>}
+      {t.repeats && <span className="mut" title={t.every ?? tr('Repeats')}><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{trx('{0}x', t.whole)}</span>}{t.early && <span className="xs mut">{tr('Paid early')}</span>}
       <Amount t={t} cur={cur} />
     </button>
   );
@@ -203,13 +204,13 @@ export function AllocationRow({ a }: { a: Allocation }) {
 
 export const COLORS: Record<string, string> = { black: '#000,#555', orange: '#F97316,#EA580C', purple: '#8B5CF6,#6D28D9', gold: '#F59E0B,#D97706', blue: '#3B82F6,#1D4ED8', green: '#10B981,#059669', platinum: '#64748B,#475569', red: '#EF4444,#B91C1C' };
 export const CardFace = ({ name, last4, brand, color, main }: { name: string; last4: string; brand: string; color: string; main?: boolean }) => (
-  <div className="cc" style={{ background: `linear-gradient(135deg,${COLORS[color] ?? COLORS.black})` }}><div className="row"><span className="b">{name}</span><span className="sp" />{main && <span className="pill" style={{ background: 'rgba(0,0,0,.28)', color: '#fff', fontSize: 10 }}>DEFAULT</span>}</div><div className="row"><span style={{ opacity: 0.8 }}>**** **** **** {last4}</span><span className="sp" /><b>{brand}</b></div></div>
+  <div className="cc" style={{ background: `linear-gradient(135deg,${COLORS[color] ?? COLORS.black})` }}><div className="row"><span className="b">{name}</span><span className="sp" />{main && <span className="pill" style={{ background: 'rgba(0,0,0,.28)', color: '#fff', fontSize: 10 }}>{tr('DEFAULT')}</span>}</div><div className="row"><span style={{ opacity: 0.8 }}>**** **** **** {last4}</span><span className="sp" /><b>{brand}</b></div></div>
 );
 
-const catOptions = (income: boolean): [string, string][] => (income ? INCOME_CATEGORIES : Object.keys(CATEGORIES).filter((c) => c !== 'Salary' && c !== 'Credit Card')).map((c) => [c, c]);
-export const CategorySelect = ({ value, onChange, income, skip = [] }: { value: string; onChange: (v: string) => void; income?: boolean; skip?: string[] }) => <Select label="Category" value={value} onChange={onChange} options={catOptions(!!income).filter(([c]) => !skip.includes(c))} lead={<span className="ic"><Icon n={catIcon(value)} /></span>} />;
+const catOptions = (income: boolean): [string, string][] => (income ? INCOME_CATEGORIES : Object.keys(CATEGORIES).filter((c) => c !== tr('Salary') && c !== tr('Credit Card'))).map((c) => [c, c]);
+export const CategorySelect = ({ value, onChange, income, skip = [] }: { value: string; onChange: (v: string) => void; income?: boolean; skip?: string[] }) => <Select label={tr('Category')} value={value} onChange={onChange} options={catOptions(!!income).filter(([c]) => !skip.includes(c))} lead={<span className="ic"><Icon n={catIcon(value)} /></span>} />;
 /** What the form starts with. The made-up data and the phone do not have the same list. */
-const usual = (income: boolean) => (income ? 'Salary' : 'Groceries' in CATEGORIES ? 'Groceries' : Object.keys(CATEGORIES)[0] ?? '');
+const usual = (income: boolean) => (income ? tr('Salary') : tr('Groceries') in CATEGORIES ? tr('Groceries') : Object.keys(CATEGORIES)[0] ?? '');
 export const inputMoney = (cents?: number, cur?: string) => (cents ? plain(cents, cur) : '');
 const Option = ({ title, sub, on, onClick, disabled }: { title: string; sub: string; on: boolean; onClick: () => void; disabled?: boolean }) => <button type="button" className={`opt ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick} disabled={disabled}><span className="rad" /><span><b style={{ display: 'block' }}>{title}</b><span className="xs mut">{sub}</span></span></button>;
 
@@ -233,7 +234,7 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
   // Deleted while the form is open: never another one without a word.
   const here = s.data.wallets.find((w) => w.id === wallet), several = !edit && s.data.wallets.length > 1;
   const cents = parseMoney(value, decimalsOf((here ?? s.main).currency));
-  const errors = { title: title.trim() ? '' : 'Write a title', value: cents ? '' : 'Write an amount above zero', date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? '' : 'Choose a date', wallet: here || edit ? '' : 'Choose the wallet', card: !income && byCard && !card ? 'Choose a card' : '' };
+  const errors = { title: title.trim() ? '' : tr('Write a title'), value: cents ? '' : tr('Write an amount above zero'), date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? '' : tr('Choose a date'), wallet: here || edit ? '' : tr('Choose the wallet'), card: !income && byCard && !card ? tr('Choose a card') : '' };
   const mine = (c: Card, closing?: Month) => s.data.wallets.find((w) => w.id === ownerOf(s.data, c.accounts, closing)) ?? s.main;
   const named = canHaveCards(s.data).length > 1, foreign = !!here && !canHaveCards(s.data).includes(here);
   // Every card can pay: the card decides the wallet. Those of the chosen wallet come first. Another currency has no cards.
@@ -260,24 +261,24 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
   const moveTo = (id: string) => {
     const to = s.data.wallets.find((w) => w.id === id), from = decimalsOf(cur), less = to ? from - decimalsOf(to.currency) : 0;
     if (to && less > 0 && cents) setValue(inputMoney(Math.trunc(cents / 10 ** less), to.currency));
-    setNote(chosen && !income ? `${chosen.name} belongs to ${mine(chosen).name}, so this is now cash or debit.` : '');
+    setNote(chosen && !income ? tr('{0} belongs to {1}, so this is now cash or debit.', chosen.name, mine(chosen).name) : '');
     if (chosen || (to && !canHaveCards(s.data).includes(to))) { setCard(''); setByCard(false); }
     setWallet(id);
   };
   return (
-    <Modal title={edit ? 'Edit transaction' : 'New transaction'} sub={fixed ? 'This changes only this one. Its day and card follow the statement.' : edit?.series ? 'This changes only this one.' : undefined} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
-      <Field label="Transaction title" error={tried ? errors.title : ''}>{(p) => <input {...p} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} autoComplete="off" />}</Field>
-      <div className="row" role="group" aria-label="Type"><button type="button" className={`tsel sp gr ${income ? 'in' : ''}`} aria-pressed={income} onClick={() => pick(true)}><Icon n="up" s={16} />Income</button><button type="button" className={`tsel sp rd ${income ? '' : 'on'}`} aria-pressed={!income} onClick={() => pick(false)}><Icon n="down" s={16} />Expense</button></div>
-      {several && <div><Select label="Wallet" value={here ? wallet : ''} onChange={moveTo} error={tried ? errors.wallet : ''} options={[...(here ? [] : [['', 'Choose the wallet'] as [string, string]]), ...s.data.wallets.map((w) => [w.id, w.currency === s.main.currency ? w.name : `${w.name} · ${w.currency}`] as [string, string])]} />{!income && (note || (named && chosen)) && <p className="xs mut" role="status" style={{ marginTop: 6 }}>{note || `This card belongs to ${mine(chosen!).name}.`}</p>}</div>}
+    <Modal title={edit ? tr('Edit transaction') : tr('New transaction')} sub={fixed ? tr('This changes only this one. Its day and card follow the statement.') : edit?.series ? tr('This changes only this one.') : undefined} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
+      <Field label={tr('Transaction title')} error={tried ? errors.title : ''}>{(p) => <input {...p} value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} autoComplete="off" />}</Field>
+      <div className="row" role="group" aria-label={tr('Type')}><button type="button" className={`tsel sp gr ${income ? 'in' : ''}`} aria-pressed={income} onClick={() => pick(true)}><Icon n="up" s={16} />{tr('Income')}</button><button type="button" className={`tsel sp rd ${income ? '' : 'on'}`} aria-pressed={!income} onClick={() => pick(false)}><Icon n="down" s={16} />{tr('Expense')}</button></div>
+      {several && <div><Select label={tr('Wallet')} value={here ? wallet : ''} onChange={moveTo} error={tried ? errors.wallet : ''} options={[...(here ? [] : [['', tr('Choose the wallet')] as [string, string]]), ...s.data.wallets.map((w) => [w.id, w.currency === s.main.currency ? w.name : `${w.name} · ${w.currency}`] as [string, string])]} />{!income && (note || (named && chosen)) && <p className="xs mut" role="status" style={{ marginTop: 6 }}>{note || tr('This card belongs to {0}.', mine(chosen!).name)}</p>}</div>}
       <div className="row" style={{ alignItems: 'flex-start' }}>
-        <Field label={mode === 'installments' ? 'Total value' : 'Value'} error={tried ? errors.value : ''} lead={<span className="mut">{sign(cur)}</span>}>{(p) => <input {...p} disabled={rated} title={rated ? 'Its value follows an exchange rate. Change it on your phone.' : undefined} inputMode="decimal" placeholder={plain(0, cur)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
-        {!fixed && <Field label={mode === 'once' ? 'Date' : 'Initial date'} error={tried ? errors.date : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>}</div>
+        <Field label={mode === 'installments' ? tr('Total value') : tr('Value')} error={tried ? errors.value : ''} lead={<span className="mut">{sign(cur)}</span>}>{(p) => <input {...p} disabled={rated} title={rated ? tr('Its value follows an exchange rate. Change it on your phone.') : undefined} inputMode="decimal" placeholder={plain(0, cur)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
+        {!fixed && <Field label={mode === 'once' ? tr('Date') : tr('Initial date')} error={tried ? errors.date : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>}</div>
       <CategorySelect value={cat} onChange={setCat} income={income} />
-      {left != null && <div className={`bn lines ${left < 0 ? 'a' : 'm'}`} role="status" style={{ flex: 'none' }}><span className={left < 0 ? 'am' : 'acc'}><Icon n={left < 0 ? 'info' : 'wallet'} /></span><span className="sp">{left < 0 ? <>This goes <b className="v n">{cash(-left)}</b> over your limit in {monthName(month)}. You can still save it.</> : <>After this you can still spend <b className="v n">{cash(left)}</b> in {monthName(month)}.</>}</span></div>}
-      {!income && !fixed && !(away && edit && !edit.card) && cards.length > 0 && <><div className="fld"><span>Payment Method</span><div className="row" style={{ alignItems: 'stretch' }}><Option title="Cash / Debit" sub="Affects balance immediately" on={!byCard} onClick={() => payBy(false)} /><Option title="Credit Card" sub="Goes to card statement" on={byCard} onClick={() => payBy(true)} /></div></div>
-        {byCard && <div><Select label="Card" value={card} onChange={payCard} error={tried ? errors.card : ''} options={[...(card ? [] : [['', 'Choose a card'] as [string, string]]), ...cards.map((c) => [c.id, `${c.name} ****${c.last4}${named ? ` · ${mine(c).name}` : ''}`] as [string, string])]} />{chosen && dates && <p className="xs mut" style={{ marginTop: 6 }}>Goes to the statement due {dateLabel(dates.due)}{named && `, in ${mine(chosen, monthOf(dates.closing)).name}`}</p>}</div>}</>}
-      {!edit && <div className="fld"><span>Transaction mode</span><Seg label="Transaction mode" value={mode} onChange={setMode} options={income ? [['once', 'Normal'], ['monthly', 'Every month']] : [['once', 'Normal'], ['monthly', 'Every month'], ['installments', 'Installments']]} /></div>}
-      {!edit && mode === 'installments' && <Select label="Number of Installments" value={parts} onChange={setParts} options={Array.from({ length: 23 }, (_, k) => [String(k + 2), `${k + 2} × ${cash((cents ?? 0) / (k + 2), cur)}`])} />}
+      {left != null && <div className={`bn lines ${left < 0 ? 'a' : 'm'}`} role="status" style={{ flex: 'none' }}><span className={left < 0 ? 'am' : 'acc'}><Icon n={left < 0 ? 'info' : 'wallet'} /></span><span className="sp">{left < 0 ? <>{trx('This goes {0} over your limit in {1}. You can still save it.', <b className="v n">{cash(-left)}</b>, monthName(month))}</> : <>{trx('After this you can still spend {0} in {1}.', <b className="v n">{cash(left)}</b>, monthName(month))}</>}</span></div>}
+      {!income && !fixed && !(away && edit && !edit.card) && cards.length > 0 && <><div className="fld"><span>{tr('Payment Method')}</span><div className="row" style={{ alignItems: 'stretch' }}><Option title={tr('Cash / Debit')} sub={tr('Affects balance immediately')} on={!byCard} onClick={() => payBy(false)} /><Option title={tr('Credit Card')} sub={tr('Goes to card statement')} on={byCard} onClick={() => payBy(true)} /></div></div>
+        {byCard && <div><Select label={tr('Card')} value={card} onChange={payCard} error={tried ? errors.card : ''} options={[...(card ? [] : [['', tr('Choose a card')] as [string, string]]), ...cards.map((c) => [c.id, `${c.name} ****${c.last4}${named ? ` · ${mine(c).name}` : ''}`] as [string, string])]} />{chosen && dates && <p className="xs mut" style={{ marginTop: 6 }}>{trx('Goes to the statement due {0}{1}', dateLabel(dates.due), named && tr(', in {0}', mine(chosen, monthOf(dates.closing)).name))}</p>}</div>}</>}
+      {!edit && <div className="fld"><span>{tr('Transaction mode')}</span><Seg label={tr('Transaction mode')} value={mode} onChange={setMode} options={income ? [['once', tr('Normal')], ['monthly', tr('Every month')]] : [['once', tr('Normal')], ['monthly', tr('Every month')], ['installments', tr('Installments')]]} /></div>}
+      {!edit && mode === 'installments' && <Select label={tr('Number of Installments')} value={parts} onChange={setParts} options={Array.from({ length: 23 }, (_, k) => [String(k + 2), `${k + 2} × ${cash((cents ?? 0) / (k + 2), cur)}`])} />}
     </Modal>
   );
 }
@@ -285,8 +286,8 @@ export function TxWindow({ edit, cat: given }: { edit?: Tx; cat?: string }) {
 /** Money between Personal and a family group: the two sides are one transfer. */
 function LinkNote({ link }: { link: Link }) {
   const { real, places } = useStore(), { find } = usePeople();
-  const group = real?.place.kind === 'group' ? real.place.name : places.find((p) => p.kind === 'group' && p.record.group === link.groupId)?.name ?? 'a family group';
-  return <div className="bn m lines" style={{ flex: 'none' }}><span className="acc"><Icon n="arrow-right-left" /></span><span>{link.note && <b style={{ display: 'block' }}>{link.note}</b>}{link.waiting && <span style={{ display: 'block' }}>{find(link.to)?.name ?? 'This person'} has not added it to Personal yet.</span>}Linked between Personal and {group}. On the phone, a change on one side changes the other.</span></div>;
+  const group = real?.place.kind === 'group' ? real.place.name : places.find((p) => p.kind === 'group' && p.record.group === link.groupId)?.name ?? tr('a family group');
+  return <div className="bn m lines" style={{ flex: 'none' }}><span className="acc"><Icon n="arrow-right-left" /></span><span>{link.note && <b style={{ display: 'block' }}>{link.note}</b>}{link.waiting && <span style={{ display: 'block' }}>{trx('{0} has not added it to Personal yet.', find(link.to)?.name ?? tr('This person'))}</span>}{trx('Linked between Personal and {0}. On the phone, a change on one side changes the other.', group)}</span></div>;
 }
 
 export function TxDetails({ id }: { id: string }) {
@@ -309,14 +310,14 @@ export function TxDetails({ id }: { id: string }) {
   const may = !s.mine || s.mine.rights.edits === 'all' || (s.mine.rights.edits === 'own' && t.log?.by === s.me.id);
   const remove = (ids: string[], text: string, stop = false) => { s.deleteTxs(ids, text, stop); s.close(); };
   return (
-    <Drawer title="Transaction Details" onClose={s.close} step={[jump(-1), jump(1)]}
-      foot={!s.can || !may || (s.own && locked) ? undefined : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button><span className="sp" /><Button look="sm r" onClick={() => remove([t.id], `“${t.title}” was deleted`)}>Only this one</Button><Button look="sm r" onClick={() => remove(later.map((x) => x.id), `${later.length} transactions were deleted`, true)} disabled={!fits}>This and later</Button></>
-        : <><Button look="sm r" icon="trash-2" onClick={() => (t.whole ? remove(later.map((x) => x.id), `“${t.title}” was deleted`) : later.length > 1 ? setAsking(true) : remove([t.id], `“${t.title}” was deleted`))}>Delete</Button><span className="sp" />{!t.transfer && !t.whole && <Button look="sm" icon="pencil" onClick={() => s.open({ kind: 'tx', edit: t })}>Edit</Button>}</>}>
-      <div className="row"><Box big {...look(t.cat, t.transfer)} /><div className="sp"><b className="t-md">{t.title}</b><p className="mut">{t.transfer ? 'Transfer' : t.cat}</p></div><span className="pill">{t.installment || t.whole ? 'Installments' : t.repeats ? 'Recurring' : 'Normal'}</span></div>
+    <Drawer title={tr('Transaction Details')} onClose={s.close} step={[jump(-1), jump(1)]}
+      foot={!s.can || !may || (s.own && locked) ? undefined : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button><span className="sp" /><Button look="sm r" onClick={() => remove([t.id], tr('“{0}” was deleted', t.title))}>{tr('Only this one')}</Button><Button look="sm r" onClick={() => remove(later.map((x) => x.id), tr('{0} transactions were deleted', later.length), true)} disabled={!fits}>{tr('This and later')}</Button></>
+        : <><Button look="sm r" icon="trash-2" onClick={() => (t.whole ? remove(later.map((x) => x.id), tr('“{0}” was deleted', t.title)) : later.length > 1 ? setAsking(true) : remove([t.id], tr('“{0}” was deleted', t.title)))}>{tr('Delete')}</Button><span className="sp" />{!t.transfer && !t.whole && <Button look="sm" icon="pencil" onClick={() => s.open({ kind: 'tx', edit: t })}>{tr('Edit')}</Button>}</>}>
+      <div className="row"><Box big {...look(t.cat, t.transfer)} /><div className="sp"><b className="t-md">{t.title}</b><p className="mut">{t.transfer ? tr('Transfer') : t.cat}</p></div><span className="pill">{t.installment || t.whole ? tr('Installments') : t.repeats ? tr('Recurring') : tr('Normal')}</span></div>
       <div className="t-lg row g8"><Money roll c={t.cents} cur={wallet.currency} /><Arrow up={t.cents > 0} s={20} /></div>
-      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Date', dateLabel(t.date)], ['Type', t.transfer ? 'Transfer' : t.cents > 0 ? 'Income' : 'Expense'], ['Payment method', card ? card.name : 'Cash / Debit'], ...(t.every ? [['Repeats', t.every] as [string, string]] : []), ...(t.fx ? [['Received in', `${cash(t.fx.cents, t.fx.cur)} ${t.fx.cur}`], [t.fx.typed ? 'Rate received' : 'Rate', t.fx.rate ? rateText(t.fx.cur, t.fx.rate) : 'Follows the market until payday'], ...(t.fx.typed ? [['Final value', 'Typed by hand, rates do not change it']] : [])] as [string, string][] : []), ...(t.installment ? [['Installment', `${t.installment[0]} of ${t.installment[1]}`] as [string, string]] : []), ...(t.whole ? [['Installments', `${t.whole}x`] as [string, string]] : []), ...(t.early ? [['Status', 'Paid early, not counted again'] as [string, string]] : []), ...(t.sent ? [['Sent to other wallets', cash(t.sent)], ['Stayed here', cash(Math.max(0, t.cents - t.sent))]] as [string, string][] : []), ...(due ? [['Statement due', dateLabel(due)] as [string, string]] : []), ...(s.mine ? [] : [['Wallet', held ? `${wallet.name} · ${wallet.currency}` : 'A wallet you no longer have'] as [string, string]])]} /></div>
-      {a && t.cents < 0 && <button type="button" className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface)' }} onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><span className="row"><b className="sp">{a.cat} allocation</b><span className="v">{cash(a.planned - a.used)} {a.used > a.planned ? 'over' : 'left'}</span></span><Bar part={a.planned ? a.used / a.planned : 2} /><span className="xs mut v n">{cash(a.used)} of {cash(a.planned)} used in {monthName(s.month)}</span></button>}
-      {t.link && <LinkNote link={t.link} />}{s.own && locked && <p className="mut">{locked} Change it on your phone.</p>}{asking && !fits && <p className="mut">A later one is linked to other money, so only the phone can delete them all.</p>}
+      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[[tr('Date'), dateLabel(t.date)], [tr('Type'), t.transfer ? tr('Transfer') : t.cents > 0 ? tr('Income') : tr('Expense')], [tr('Payment method'), card ? card.name : tr('Cash / Debit')], ...(t.every ? [[tr('Repeats'), t.every] as [string, string]] : []), ...(t.fx ? [[tr('Received in'), `${cash(t.fx.cents, t.fx.cur)} ${t.fx.cur}`], [t.fx.typed ? tr('Rate received') : tr('Rate'), t.fx.rate ? rateText(t.fx.cur, t.fx.rate) : tr('Follows the market until payday')], ...(t.fx.typed ? [[tr('Final value'), tr('Typed by hand, rates do not change it')]] : [])] as [string, string][] : []), ...(t.installment ? [[tr('Installment'), tr('{0} of {1}', t.installment[0], t.installment[1])] as [string, string]] : []), ...(t.whole ? [[tr('Installments'), `${t.whole}x`] as [string, string]] : []), ...(t.early ? [[tr('Status'), tr('Paid early, not counted again')] as [string, string]] : []), ...(t.sent ? [[tr('Sent to other wallets'), cash(t.sent)], [tr('Stayed here'), cash(Math.max(0, t.cents - t.sent))]] as [string, string][] : []), ...(due ? [[tr('Statement due'), dateLabel(due)] as [string, string]] : []), ...(s.mine ? [] : [[tr('Wallet'), held ? `${wallet.name} · ${wallet.currency}` : tr('A wallet you no longer have')] as [string, string]])]} /></div>
+      {a && t.cents < 0 && <button type="button" className="card" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface)' }} onClick={() => s.open({ kind: 'allocationDetails', cat: a.cat })}><span className="row"><b className="sp">{trx('{0} allocation', a.cat)}</b><span className="v">{cash(a.planned - a.used)} {a.used > a.planned ? tr('over') : tr('left')}</span></span><Bar part={a.planned ? a.used / a.planned : 2} /><span className="xs mut v n">{trx('{0} of {1} used in {2}', cash(a.used), cash(a.planned), monthName(s.month))}</span></button>}
+      {t.link && <LinkNote link={t.link} />}{s.own && locked && <p className="mut">{trx('{0} Change it on your phone.', locked)}</p>}{asking && !fits && <p className="mut">{tr('A later one is linked to other money, so only the phone can delete them all.')}</p>}
       <InGroup log={t.log} />
     </Drawer>
   );
@@ -326,7 +327,7 @@ export function AllocationWindow({ cat: given }: { cat?: string }) {
   const s = useStore();
   const now = s.data.allocations[s.month] ?? {};
   const editing = !!given && given in now;
-  const free = Object.keys(CATEGORIES).filter((c) => !(c in now) && c !== 'Salary' && c !== 'Credit Card');
+  const free = Object.keys(CATEGORIES).filter((c) => !(c in now) && c !== tr('Salary') && c !== tr('Credit Card'));
   const [cat, setCat] = useState(given ?? free[0] ?? '');
   const [value, setValue] = useState(inputMoney(editing ? now[given!] : s.plan.outside.find((o) => o.cat === given)?.used));
   const [later, setLater] = useState(true);
@@ -336,11 +337,11 @@ export function AllocationWindow({ cat: given }: { cat?: string }) {
   const left = s.plan.unallocated + (editing ? now[given!] : 0) - (cents ?? 0);
   const save = () => { setTried(true); if (!cents || !cat) return; s.setAllocation(s.month, cat, cents, later); s.close(); };
   return (
-    <Modal title={editing ? `Edit ${given}` : 'New Allocation'} sub={`${cash(s.plan.unallocated)} ${s.plan.unallocated < 0 ? 'over the budget' : 'still unallocated'} in ${monthName(s.month)}`} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>{editing ? 'Save' : 'Create Allocation'}</Button></>}>
+    <Modal title={editing ? tr('Edit {0}', given) : tr('New Allocation')} sub={tr('{0} {1} in {2}', cash(s.plan.unallocated), s.plan.unallocated < 0 ? tr('over the budget') : tr('still unallocated'), monthName(s.month))} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{editing ? tr('Save') : tr('Create Allocation')}</Button></>}>
       {!editing && <CategorySelect value={cat} onChange={setCat} skip={Object.keys(now)} />}
-      <Field label="Amount" error={tried && !cents ? 'Write an amount above zero' : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
-      <div className="row"><div className="sp"><b>{editing ? 'Change the next months too' : 'Repeat every month'}</b><p className="xs mut">The amount is for the whole month.</p></div><Switch label="Repeat every month" on={later} onChange={setLater} /></div>
-      <div className="bn m lines"><span className="acc"><Icon n="info" /></span><span>You already spent <b>{cash(used)}</b> on {cat} this month. {left >= 0 ? <>This leaves <b>{cash(left)}</b> unallocated.</> : <>This goes <b>{cash(left)}</b> over the budget.</>}</span></div>
+      <Field label={tr('Amount')} error={tried && !cents ? tr('Write an amount above zero') : ''} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>
+      <div className="row"><div className="sp"><b>{editing ? tr('Change the next months too') : tr('Repeat every month')}</b><p className="xs mut">{tr('The amount is for the whole month.')}</p></div><Switch label={tr('Repeat every month')} on={later} onChange={setLater} /></div>
+      <div className="bn m lines"><span className="acc"><Icon n="info" /></span><span>{trx('You already spent {0} on {1} this month. ', <b>{cash(used)}</b>, cat)}{left >= 0 ? <>{trx('This leaves {0} unallocated.', <b>{cash(left)}</b>)}</> : <>{trx('This goes {0} over the budget.', <b>{cash(left)}</b>)}</>}</span></div>
     </Modal>
   );
 }
@@ -363,14 +364,14 @@ export function AllocationDetails({ cat }: { cat: string }) {
   const part = a.planned ? a.used / a.planned : 2;
   const about = s.seen.about?.[s.month]?.[cat], { people, all } = usePeople(), parts = all ? divided(s.data, people, s.month, cat) : [];
   return (
-    <Drawer title={`${cat} Budget`} onClose={s.close} step={[jump(-1), jump(1)]} foot={!s.can ? undefined : s.all ? <><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'split', cat })}>Change total or split</Button></> : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>Cancel</Button><span className="sp" /><Button look="sm r" onClick={() => remove(false)}>Only this month</Button><Button look="sm r" onClick={() => remove(true)}>This and later</Button></> : <><Button look="sm r" icon="trash-2" onClick={() => (goesOn ? setAsking(true) : remove(false))}>Delete</Button><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'allocation', cat })}>Edit Allocation</Button></>}>
-      <div className="row"><Box big {...look(cat)} /><div className="sp"><b className="t-md">{cat}</b>{s.data.tags.length > 0 && <div className="row mut" style={{ gap: 6 }}><span className="dot" style={{ background: tag.color }} />{tag.name}</div>}{about?.every && <div className="row mut" style={{ gap: 6 }}><Icon n="reload" s={14} />{about.every}</div>}</div>{part >= 0.75 && <span className={`pill ${part > 1 ? 'r' : 'a'}`}>{part > 1 ? 'Over' : 'Near'}</span>}</div>
-      <div><div className="mut xs">{a.used > a.planned ? 'Over by' : 'Remaining'}</div><div className="t-lg"><Money c={a.planned - a.used} /></div></div>
-      <div><Bar part={part} /><div className="row xs mut" style={{ marginTop: 6 }}><span className="v n">Used {cash(a.used)}</span><span className="sp" /><span className="v n">Allocated {cash(a.planned)}</span></div></div>
+    <Drawer title={tr('{0} Budget', cat)} onClose={s.close} step={[jump(-1), jump(1)]} foot={!s.can ? undefined : s.all ? <><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'split', cat })}>{tr('Change total or split')}</Button></> : asking ? <><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button><span className="sp" /><Button look="sm r" onClick={() => remove(false)}>{tr('Only this month')}</Button><Button look="sm r" onClick={() => remove(true)}>{tr('This and later')}</Button></> : <><Button look="sm r" icon="trash-2" onClick={() => (goesOn ? setAsking(true) : remove(false))}>{tr('Delete')}</Button><span className="sp" /><Button look="sm" onClick={() => s.open({ kind: 'allocation', cat })}>{tr('Edit Allocation')}</Button></>}>
+      <div className="row"><Box big {...look(cat)} /><div className="sp"><b className="t-md">{cat}</b>{s.data.tags.length > 0 && <div className="row mut" style={{ gap: 6 }}><span className="dot" style={{ background: tag.color }} />{tag.name}</div>}{about?.every && <div className="row mut" style={{ gap: 6 }}><Icon n="reload" s={14} />{about.every}</div>}</div>{part >= 0.75 && <span className={`pill ${part > 1 ? 'r' : 'a'}`}>{part > 1 ? tr('Over') : tr('Near')}</span>}</div>
+      <div><div className="mut xs">{a.used > a.planned ? tr('Over by') : tr('Remaining')}</div><div className="t-lg"><Money c={a.planned - a.used} /></div></div>
+      <div><Bar part={part} /><div className="row xs mut" style={{ marginTop: 6 }}><span className="v n">{trx('Used {0}', cash(a.used))}</span><span className="sp" /><span className="v n">{trx('Allocated {0}', cash(a.planned))}</span></div></div>
       {s.all && <Shares cat={cat} />}
-      {parts.length > 0 && <div style={{ flex: 'none' }}><Panel title="Divided between people">{parts.map((x) => <div className="li" key={x.person?.id ?? 'rest'}>{x.person ? <Face p={x.person} s={40} /> : <Box n="users" off />}<span className="tx"><b>{x.person?.first ?? 'Everyone else'}</b><span className="xs mut v n">{cash(x.used)} / {cash(x.limit)}</span></span><Money c={x.limit - x.used} /><Arrow up={x.limit >= x.used} /></div>)}</Panel></div>}
-      <div style={{ flex: 'none' }}><Panel title="Transactions" n={mine.length}>{mine.length ? mine.map((t) => <TxRow key={t.id} t={t} />) : <p className="mut pad">Nothing spent yet.</p>}</Panel></div>
-      <div style={{ flex: 'none' }}><Panel title="Last months"><div className="pad" style={{ display: 'flex', gap: 12 }}>{history.map((h) => <div key={h.m} style={{ flex: 1, textAlign: 'center' }} title={`${cash(h.used)}`}><div style={{ height: 72, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max((h.used / top) * 100, 2)}%`, borderRadius: '4px 4px 0 0', background: h.used > h.planned ? 'var(--red)' : 'var(--mag)' }} /></div><span className="xs mut">{monthShort(h.m)}</span></div>)}</div></Panel></div>
+      {parts.length > 0 && <div style={{ flex: 'none' }}><Panel title={tr('Divided between people')}>{parts.map((x) => <div className="li" key={x.person?.id ?? 'rest'}>{x.person ? <Face p={x.person} s={40} /> : <Box n="users" off />}<span className="tx"><b>{x.person?.first ?? tr('Everyone else')}</b><span className="xs mut v n">{cash(x.used)} / {cash(x.limit)}</span></span><Money c={x.limit - x.used} /><Arrow up={x.limit >= x.used} /></div>)}</Panel></div>}
+      <div style={{ flex: 'none' }}><Panel title={tr('Transactions')} n={mine.length}>{mine.length ? mine.map((t) => <TxRow key={t.id} t={t} />) : <p className="mut pad">{tr('Nothing spent yet.')}</p>}</Panel></div>
+      <div style={{ flex: 'none' }}><Panel title={tr('Last months')}><div className="pad" style={{ display: 'flex', gap: 12 }}>{history.map((h) => <div key={h.m} style={{ flex: 1, textAlign: 'center' }} title={`${cash(h.used)}`}><div style={{ height: 72, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max((h.used / top) * 100, 2)}%`, borderRadius: '4px 4px 0 0', background: h.used > h.planned ? 'var(--red)' : 'var(--mag)' }} /></div><span className="xs mut">{monthShort(h.m)}</span></div>)}</div></Panel></div>
       <InGroup log={about?.log} />
     </Drawer>
   );
@@ -389,18 +390,18 @@ export function CardWindow() {
   // Asked, never guessed: a card in the wrong wallet sends every purchase there.
   const accounts = canHaveCards(s.data), one = accounts.length === 1, [account, setAccount] = useState(one ? s.main.id : '');
   const [tried, setTried] = useState(false);
-  const bad = { name: name.trim() ? '' : 'Write a name', last4: /^\d{4}$/.test(last4) ? '' : 'Write the 4 digits', account: account ? '' : 'Choose the wallet' };
+  const bad = { name: name.trim() ? '' : tr('Write a name'), last4: /^\d{4}$/.test(last4) ? '' : tr('Write the 4 digits'), account: account ? '' : tr('Choose the wallet') };
   const save = () => { setTried(true); if (bad.name || bad.last4 || bad.account) return; s.addCard({ id: crypto.randomUUID(), name: name.trim(), last4, brand, color, closes: Number(closes), due: Number(due), limit: parseMoney(limit) ?? 0, main, ...(account === s.main.id ? {} : { accounts: `000000=${account}` }) }); s.close(); };
   const days: [string, string][] = Array.from({ length: 31 }, (_, k) => [String(k + 1), String(k + 1)]);
   return (
-    <Modal title="Add Credit Card" onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
-      <CardFace name={name || 'Main card'} last4={last4 || '0000'} brand={brand} color={color} main={main} />
-      <div className="row" style={{ alignItems: 'flex-start' }}><Field label="Card Name" error={tried ? bad.name : ''}>{(p) => <input {...p} maxLength={30} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field><Field label="Last 4 Digits" error={tried ? bad.last4 : ''}>{(p) => <input {...p} inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} autoComplete="off" />}</Field></div>
-      <div><Select label="Wallet" value={account} onChange={setAccount} error={tried ? bad.account : ''} options={[...(one ? [] : [['', 'Choose the wallet'] as [string, string]]), ...accounts.map((w) => [w.id, w.name] as [string, string])]} /><p className="xs mut" style={{ marginTop: 6 }}>{one ? s.data.wallets.length > 1 ? `Cards are in ${s.main.currency}, and this is your only wallet in ${s.main.currency}.` : 'It’s your only wallet.' : 'Its purchases and its statements go to this wallet.'}</p></div>
-      <div className="row"><Select label="Card Brand" value={brand} onChange={setBrand} options={['Visa', 'Mastercard', 'Amex', 'Elo', 'Other'].map((b) => [b, b])} /><Field label="Credit Limit (optional)" lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} autoComplete="off" />}</Field></div>
-      <div className="row"><Select label="Closing Day" value={closes} onChange={setCloses} options={days} /><Select label="Due Day" value={due} onChange={setDue} options={days} /></div>
-      <div className="fld"><span>Card Color</span><div className="row g8">{Object.keys(COLORS).map((c) => <button key={c} type="button" aria-label={c} aria-pressed={c === color} onClick={() => setColor(c)} style={{ width: 32, height: 32, borderRadius: '50%', background: `linear-gradient(135deg,${COLORS[c]})`, boxShadow: c === color ? '0 0 0 2px var(--sheet),0 0 0 4px var(--g700)' : undefined }} />)}</div></div>
-      <div className="row"><div className="sp"><b>Default Card</b><p className="xs mut">Pre-select this card when adding transactions</p></div><Switch label="Default Card" on={main} onChange={setMain} /></div>
+    <Modal title={tr('Add Credit Card')} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
+      <CardFace name={name || tr('Main card')} last4={last4 || '0000'} brand={brand} color={color} main={main} />
+      <div className="row" style={{ alignItems: 'flex-start' }}><Field label={tr('Card Name')} error={tried ? bad.name : ''}>{(p) => <input {...p} maxLength={30} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field><Field label={tr('Last 4 Digits')} error={tried ? bad.last4 : ''}>{(p) => <input {...p} inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} autoComplete="off" />}</Field></div>
+      <div><Select label={tr('Wallet')} value={account} onChange={setAccount} error={tried ? bad.account : ''} options={[...(one ? [] : [['', tr('Choose the wallet')] as [string, string]]), ...accounts.map((w) => [w.id, w.name] as [string, string])]} /><p className="xs mut" style={{ marginTop: 6 }}>{one ? s.data.wallets.length > 1 ? tr('Cards are in {0}, and this is your only wallet in {1}.', s.main.currency, s.main.currency) : tr('It’s your only wallet.') : tr('Its purchases and its statements go to this wallet.')}</p></div>
+      <div className="row"><Select label={tr('Card Brand')} value={brand} onChange={setBrand} options={['Visa', 'Mastercard', 'Amex', 'Elo', tr('Other')].map((b) => [b, b])} /><Field label={tr('Credit Limit (optional)')} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} autoComplete="off" />}</Field></div>
+      <div className="row"><Select label={tr('Closing Day')} value={closes} onChange={setCloses} options={days} /><Select label={tr('Due Day')} value={due} onChange={setDue} options={days} /></div>
+      <div className="fld"><span>{tr('Card Color')}</span><div className="row g8">{Object.keys(COLORS).map((c) => <button key={c} type="button" aria-label={c} aria-pressed={c === color} onClick={() => setColor(c)} style={{ width: 32, height: 32, borderRadius: '50%', background: `linear-gradient(135deg,${COLORS[c]})`, boxShadow: c === color ? '0 0 0 2px var(--sheet),0 0 0 4px var(--g700)' : undefined }} />)}</div></div>
+      <div className="row"><div className="sp"><b>{tr('Default Card')}</b><p className="xs mut">{tr('Pre-select this card when adding transactions')}</p></div><Switch label={tr('Default Card')} on={main} onChange={setMain} /></div>
     </Modal>
   );
 }
@@ -410,9 +411,9 @@ export function AccountWindow({ card }: { card: string }) {
   const s = useStore(), c = s.data.cards.find((x) => x.id === card)!, now = s.data.wallets.find((w) => w.id === ownerOf(s.data, c.accounts)) ?? s.main;
   const [to, setTo] = useState(now.id);
   return (
-    <Modal title="Wallet of this card" sub={`${c.name} ****${c.last4}`} onClose={s.close} onSubmit={() => { if (to !== now.id) s.moveCard(c.id, to); s.close(); }} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
-      <Select label="Wallet" value={to} onChange={setTo} options={canHaveCards(s.data).map((w) => [w.id, w.name])} />
-      <p className="mut">{to === now.id ? 'Its purchases and its statements go to this wallet.' : `From the statement due ${dateLabel(firstOpen(s.data, c, s.today).due)}. Earlier ones stay ${c.accounts ? 'where they are' : `in ${now.name}`}.`}</p>
+    <Modal title={tr('Wallet of this card')} sub={`${c.name} ****${c.last4}`} onClose={s.close} onSubmit={() => { if (to !== now.id) s.moveCard(c.id, to); s.close(); }} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
+      <Select label={tr('Wallet')} value={to} onChange={setTo} options={canHaveCards(s.data).map((w) => [w.id, w.name])} />
+      <p className="mut">{to === now.id ? tr('Its purchases and its statements go to this wallet.') : tr('From the statement due {0}. Earlier ones stay {1}.', dateLabel(firstOpen(s.data, c, s.today).due), c.accounts ? tr('where they are') : tr('in {0}', now.name))}</p>
     </Modal>
   );
 }
@@ -424,11 +425,11 @@ export function PayWindow({ id }: { id: string }) {
   if (!st) return null;
   const save = () => { if (!date) return; s.pay(id, date, st.charged); s.close(); };
   return (
-    <Modal title="Pay statement" sub={s.real ? 'The amount leaves your balance on the due date.' : 'The amount leaves your balance on the date you choose.'} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={!date}>Save</Button></>}>
-      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Card', `${st.card.name} ****${st.card.last4}`], ...(canHaveCards(s.data).length > 1 ? [['Paid from', cardWallet(s.data, st.card, monthOf(st.closing))] as [string, string]] : []), ['Due date', dateLabel(st.due)], ['Total', <Money c={st.charged} />]]} /></div>
-      <div className="row" style={{ alignItems: 'stretch' }}><Option title="Pay today" sub="Recorded with today’s date" on={date === s.today} onClick={() => setDate(s.today)} />{st.due > s.today && <Option title="Schedule" sub="Recorded on a future date" on={date > s.today} onClick={() => setDate(st.due)} />}</div>
-      <Field label="Payment date">{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
-      <p className="xs mut">This only records the payment in Nituva. No money is moved.</p>
+    <Modal title={tr('Pay statement')} sub={s.real ? tr('The amount leaves your balance on the due date.') : tr('The amount leaves your balance on the date you choose.')} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit disabled={!date}>{tr('Save')}</Button></>}>
+      <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[[tr('Card'), `${st.card.name} ****${st.card.last4}`], ...(canHaveCards(s.data).length > 1 ? [[tr('Paid from'), cardWallet(s.data, st.card, monthOf(st.closing))] as [string, string]] : []), [tr('Due date'), dateLabel(st.due)], [tr('Total'), <Money c={st.charged} />]]} /></div>
+      <div className="row" style={{ alignItems: 'stretch' }}><Option title={tr('Pay today')} sub={tr('Recorded with today’s date')} on={date === s.today} onClick={() => setDate(s.today)} />{st.due > s.today && <Option title={tr('Schedule')} sub={tr('Recorded on a future date')} on={date > s.today} onClick={() => setDate(st.due)} />}</div>
+      <Field label={tr('Payment date')}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+      <p className="xs mut">{tr('This only records the payment in Nituva. No money is moved.')}</p>
     </Modal>
   );
 }
@@ -449,12 +450,12 @@ export function TransferWindow() {
   // The rate reads best as the main currency for one of the other.
   const back = to.currency === s.main.currency, [one, many] = back ? [from, to] : [to, from], rate = a && b ? (back ? b : a) / 10 ** decimalsOf(many.currency) / ((back ? a : b) / 10 ** decimalsOf(one.currency)) : 0;
   const save = () => { setTried(true); if (!a || !b || !date) return; s.transfer(from.id, to.id, a, b, date); s.close(); };
-  const side = (label: string, w: typeof from, l: string, v: string, set: (t: string) => void, bad: boolean, hide = false) => <div className="card" style={{ flex: '1 1 200px', padding: 16, background: 'var(--surface)', display: 'flex', flexDirection: 'column', gap: 12 }}><Select label={label} value={w.id} onChange={(id) => pick(label === 'From' ? 0 : 1, id)} options={all.map((x) => [x.id, `${x.name} (${x.currency})`])} />{!hide && <Field label={l} error={bad ? 'Write an amount' : ''} lead={<span className="mut">{sign(w.currency)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0, w.currency)} value={v} onChange={(e) => set(e.target.value)} autoComplete="off" />}</Field>}</div>;
+  const side = (label: string, w: typeof from, l: string, v: string, set: (t: string) => void, bad: boolean, hide = false) => <div className="card" style={{ flex: '1 1 200px', padding: 16, background: 'var(--surface)', display: 'flex', flexDirection: 'column', gap: 12 }}><Select label={label} value={w.id} onChange={(id) => pick(label === tr('From') ? 0 : 1, id)} options={all.map((x) => [x.id, `${x.name} (${x.currency})`])} />{!hide && <Field label={l} error={bad ? tr('Write an amount') : ''} lead={<span className="mut">{sign(w.currency)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0, w.currency)} value={v} onChange={(e) => set(e.target.value)} autoComplete="off" />}</Field>}</div>;
   return (
-    <Modal title="New transfer" sub="Between two of your wallets" width={640} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Transfer</Button></>}>
-      <div className="row wrap" style={{ alignItems: 'stretch' }}>{side('From', from, 'You send', sent, setSent, tried && !a)}<div style={{ alignSelf: 'center' }}><IconButton label="Swap wallets" n="arrow-right-left" on onClick={() => setSides([b1, a1])} /></div>{side('To', to, 'You receive', got, setGot, tried && !b, from.currency === to.currency)}</div>
-      <Field label="Date">{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
-      {from.currency !== to.currency && <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[['Rate used', rate ? rateText(one.currency, rate, many.currency) : 'Type both amounts']]} /></div>}
+    <Modal title={tr('New transfer')} sub={tr('Between two of your wallets')} width={640} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Transfer#do')}</Button></>}>
+      <div className="row wrap" style={{ alignItems: 'stretch' }}>{side(tr('From'), from, tr('You send'), sent, setSent, tried && !a)}<div style={{ alignSelf: 'center' }}><IconButton label={tr('Swap wallets')} n="arrow-right-left" on onClick={() => setSides([b1, a1])} /></div>{side(tr('To'), to, tr('You receive'), got, setGot, tried && !b, from.currency === to.currency)}</div>
+      <Field label={tr('Date')}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>
+      {from.currency !== to.currency && <div className="card" style={{ background: 'var(--surface)' }}><Facts rows={[[tr('Rate used'), rate ? rateText(one.currency, rate, many.currency) : tr('Type both amounts')]]} /></div>}
     </Modal>
   );
 }
@@ -462,7 +463,7 @@ export function TransferWindow() {
 /** A new wallet, or the name and opening amount of one. The main balance only has a name. */
 export function WalletWindow({ id }: { id?: string }) {
   const s = useStore(), old = s.data.wallets.find((w) => w.id === id), top = !!old?.main;
-  const [name, setName] = useState(old && !(top && old.name === 'Main') ? old.name : '');
+  const [name, setName] = useState(old && !(top && old.name === tr('Main')) ? old.name : '');
   const [currency, setCurrency] = useState(old?.currency ?? s.main.currency);
   const [value, setValue] = useState(old?.opening ? plain(old.opening, old.currency) : '');
   const [side, setSide] = useState<'have' | 'owe'>(old && old.opening < 0 ? 'owe' : 'have');
@@ -470,7 +471,7 @@ export function WalletWindow({ id }: { id?: string }) {
   const [tried, setTried] = useState(false);
   const empty = !value.trim() || /^[0.,\s]+$/.test(value), cents = empty ? 0 : parseMoney(value, decimalsOf(currency)), opening = cents == null ? null : side === 'owe' ? -cents : cents;
   const same = s.data.wallets.some((w) => w.id !== id && w.name.toLowerCase() === name.trim().toLowerCase());
-  const bad = { name: !name.trim() && !top ? 'Write a name' : same ? 'Another wallet has this name' : '', value: opening == null ? 'Write an amount, or leave it empty for zero' : '' };
+  const bad = { name: !name.trim() && !top ? tr('Write a name') : same ? tr('Another wallet has this name') : '', value: opening == null ? tr('Write an amount, or leave it empty for zero') : '' };
   const save = () => {
     setTried(true);
     if (bad.name || (!top && (bad.value || !date))) return;
@@ -478,13 +479,13 @@ export function WalletWindow({ id }: { id?: string }) {
     s.close();
   };
   return (
-    <Modal title={old ? 'Edit wallet' : 'New wallet'} sub={old ? undefined : 'One for each bank works well. “All wallets” adds them up.'} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit>Save</Button></>}>
-      <Field label="Wallet name" error={tried ? bad.name : ''}>{(p) => <input {...p} maxLength={40} placeholder="Nubank" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field>
-      {top ? <p className="mut">This is your main wallet. Give it the name of a bank, or leave it empty to call it Main.</p> : <>
-        {!old && <Select label="Currency" value={currency} onChange={setCurrency} options={[s.main.currency, ...CURRENCIES.filter((c) => c !== s.main.currency)].map((c) => [c, `${currencyName(c)} (${c})`])} />}
-        <div className="row" style={{ alignItems: 'flex-start' }}><Field label="Opening balance" error={tried ? bad.value : ''} lead={<span className="mut">{sign(currency)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0, currency)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>{!old && <Field label="On this day" error={tried && !date ? 'Choose a date' : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>}</div>
-        <Seg label="Above or below zero" value={side} onChange={setSide} options={[['have', 'I have this'], ['owe', 'I am below zero']]} />
-        <p className="xs mut">What was in it before the first transaction you add here. Do not add money that {s.main.name} already counts.</p></>}
+    <Modal title={old ? tr('Edit wallet') : tr('New wallet')} sub={old ? undefined : tr('One for each bank works well. “All wallets” adds them up.')} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
+      <Field label={tr('Wallet name')} error={tried ? bad.name : ''}>{(p) => <input {...p} maxLength={40} placeholder="Nubank" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field>
+      {top ? <p className="mut">{tr('This is your main wallet. Give it the name of a bank, or leave it empty to call it Main.')}</p> : <>
+        {!old && <Select label={tr('Currency')} value={currency} onChange={setCurrency} options={[s.main.currency, ...CURRENCIES.filter((c) => c !== s.main.currency)].map((c) => [c, `${currencyName(c)} (${c})`])} />}
+        <div className="row" style={{ alignItems: 'flex-start' }}><Field label={tr('Opening balance')} error={tried ? bad.value : ''} lead={<span className="mut">{sign(currency)}</span>}>{(p) => <input {...p} inputMode="decimal" placeholder={plain(0, currency)} value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />}</Field>{!old && <Field label={tr('On this day')} error={tried && !date ? tr('Choose a date') : ''}>{(p) => <input {...p} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}</Field>}</div>
+        <Seg label={tr('Above or below zero')} value={side} onChange={setSide} options={[['have', tr('I have this')], ['owe', tr('I am below zero')]]} />
+        <p className="xs mut">{trx('What was in it before the first transaction you add here. Do not add money that {0} already counts.', s.main.name)}</p></>}
     </Modal>
   );
 }
@@ -494,9 +495,9 @@ export function ChooseWindow() {
   const s = useStore(), [out, setOut] = useState<ReadonlySet<string>>(s.skipped), left = s.data.wallets.length - out.size;
   const turn = (id: string) => setOut((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
   const save = () => { if (!left) return; s.setView('all'); if ([...out].join() !== [...s.skipped].join()) s.setSkip([...out]); s.close(); };
-  return <Modal title="Wallets in this view" sub="Only for you. Budgets and wallets stay as they are." onClose={s.close} onSubmit={save} width={440} foot={<><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm o" disabled={!left} onClick={() => s.open({ kind: 'view', accounts: s.data.wallets.filter((w) => !out.has(w.id)).map(account) })}>Save as a new view</Button><Button look="sm" submit disabled={!left}>Show {left === s.data.wallets.length ? 'all' : left || 'none'}</Button></>}>
+  return <Modal title={tr('Wallets in this view')} sub={tr('Only for you. Budgets and wallets stay as they are.')} onClose={s.close} onSubmit={save} width={440} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm o" disabled={!left} onClick={() => s.open({ kind: 'view', accounts: s.data.wallets.filter((w) => !out.has(w.id)).map(account) })}>{tr('Save as a new view')}</Button><Button look="sm" submit disabled={!left}>{trx('Show {0}', left === s.data.wallets.length ? tr('all') : left || tr('none'))}</Button></>}>
     <div>{s.data.wallets.map((w) => <label key={w.id} className="li" style={{ cursor: 'pointer', paddingLeft: 0, paddingRight: 0 }}><Box n={currencyIcon(w.currency)} /><span className="tx"><b>{w.name}</b><span className="xs mut">{currencyName(w.currency)}</span></span><Switch label={w.name} on={!out.has(w.id)} onChange={() => turn(w.id)} /></label>)}</div>
-    {!left && <p className="err" role="alert">Leave at least one wallet on.</p>}
-    <p className="xs mut">A new wallet counts from the start. {s.skipShared ? 'Your phones will follow this choice too, after their next update.' : 'In a family group this choice stays on this computer.'}</p>
+    {!left && <p className="err" role="alert">{tr('Leave at least one wallet on.')}</p>}
+    <p className="xs mut">{trx('A new wallet counts from the start. {0}', s.skipShared ? tr('Your phones will follow this choice too, after their next update.') : tr('In a family group this choice stays on this computer.'))}</p>
   </Modal>;
 }

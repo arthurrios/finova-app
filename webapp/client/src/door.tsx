@@ -1,4 +1,5 @@
 // The first page for people who may try their real data: connect Google Drive, or use the made-up data.
+import { LOCALE, tr, trx } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { DriveError, listFiles, readSpace, spacesOf, type Space } from './drive';
 import { begin, isEmpty, personalBox, Saver } from './save';
@@ -19,22 +20,22 @@ import { Join, LinkField } from './join';
 import { Button, Icon, Mark } from './ui';
 
 const SAY: Record<string, string> = {
-  popup: 'The browser blocked the Google window. Allow pop-ups for this page, then try again.',
-  closed: 'The Google window was closed before it finished.',
-  sign_in: 'Google did not open your Drive. Please try again.',
-  ended: 'The connection to your Google Drive ended. Connect it again.',
-  permission: 'Nituva needs the Google Drive box ticked in the Google window. Try again and leave it on.',
-  off: 'Google Drive is switched off for Nituva in Google Cloud.',
-  other: 'Something went wrong while opening your data. Please try again.',
-  network: 'Google Drive did not answer. Check your connection, then try again.',
-  file: 'One of the files in your Drive could not be read. Nothing was changed.',
-  exists: 'This Google Drive already has Nituva data, so nothing new was started. Connect again to open it.',
-  full: 'This Google Drive is full, so nothing could be saved. Free some space, then try again.',
-  empty: 'This Google Drive has no Nituva data yet. On your phone, open Settings, then Sync, and connect Google Drive with this same Google account. Then try again.',
-  group: 'Google did not let this page open the files of your group. Your Personal data still opens. Nothing was changed.',
-  update: 'This group was saved by a newer Nituva than this page can read. Reload the page, then try again.',
-  setup: 'The owner of this group chose what you see, and your part is not ready yet. It comes when they open Nituva. Try again later.',
-  waiting: 'A phone is sending a fresh copy to Google Drive now. Try again when it finishes.',
+  popup: tr('The browser blocked the Google window. Allow pop-ups for this page, then try again.'),
+  closed: tr('The Google window was closed before it finished.'),
+  sign_in: tr('Google did not open your Drive. Please try again.'),
+  ended: tr('The connection to your Google Drive ended. Connect it again.'),
+  permission: tr('Nituva needs the Google Drive box ticked in the Google window. Try again and leave it on.'),
+  off: tr('Google Drive is switched off for Nituva in Google Cloud.'),
+  other: tr('Something went wrong while opening your data. Please try again.'),
+  network: tr('Google Drive did not answer. Check your connection, then try again.'),
+  file: tr('One of the files in your Drive could not be read. Nothing was changed.'),
+  exists: tr('This Google Drive already has Nituva data, so nothing new was started. Connect again to open it.'),
+  full: tr('This Google Drive is full, so nothing could be saved. Free some space, then try again.'),
+  empty: tr('This Google Drive has no Nituva data yet. On your phone, open Settings, then Sync, and connect Google Drive with this same Google account. Then try again.'),
+  group: tr('Google did not let this page open the files of your group. Your Personal data still opens. Nothing was changed.'),
+  update: tr('This group was saved by a newer Nituva than this page can read. Reload the page, then try again.'),
+  setup: tr('The owner of this group chose what you see, and your part is not ready yet. It comes when they open Nituva. Try again later.'),
+  waiting: tr('A phone is sending a fresh copy to Google Drive now. Try again when it finishes.'),
 };
 /** Nothing is broken: it only takes time. */
 const CALM = ['empty', 'waiting', 'setup'];
@@ -50,7 +51,7 @@ const why = (e: unknown): [string, string] => {
 };
 /** Used only when no phone saved the currency. */
 const guess = () => { try { return /-BR$/.test(navigator.language) || Intl.DateTimeFormat().resolvedOptions().timeZone === 'America/Sao_Paulo' ? 'BRL' : 'USD'; } catch { return 'USD'; } };
-const when = (t: string) => (t ? new Date(t).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+const when = (t: string) => (t ? new Date(t).toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
 /** Personal data of one login, or one family group. */
 export type Place = { kind: 'personal'; name: string; space: Space } | { kind: 'group'; name: string; record: GroupRecord };
@@ -79,7 +80,7 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
     const progress = (done: number, all: number) => setPart(all ? done / all : 1);
     setOpening(true);
     if (me.id) keepPlace(me.id, placeId(place));
-    setBusy(place.kind === 'group' ? `Opening ${place.name}…` : 'Reading your data…');
+    setBusy(place.kind === 'group' ? tr('Opening {0}…', place.name) : tr('Reading your data…'));
     if (place.kind === 'group') {
       const part = isPart(place.record), copy = part ? await readPart(place.record, from.token) : await readGroup(place.record, from.token, progress), { tables, last, missing } = copy, id = place.record.group;
       const owner = str(tables.groups?.get(id)?.owner_uid), row = [...(tables.group_members?.values() ?? [])].find((r) => str(r.uid) === me.id), to = owner === me.id ? undefined : placeOf(row);
@@ -109,15 +110,15 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
   };
   /** `quiet`: with the connection from before. Google's window opens only from a click. */
   const connect = (key = '', quiet = false) => run(async () => {
-    setBusy(key || quiet ? 'Opening your data…' : 'Waiting for Google…');
+    setBusy(key || quiet ? tr('Opening your data…') : tr('Waiting for Google…'));
     const token = key || (quiet ? await quietKey(me) : await askKey(me));
     if (!token) throw 'ended';
     setLooking(true);
-    setBusy('Looking for your data…');
+    setBusy(tr('Looking for your data…'));
     const files = await listFiles(token), spaces = spacesOf(files), records = await readRecords(files, me.id, token);
     // The newest login comes first. Another one that is newer than this login may be the one the phone uses now, so ask.
     const mine = spaces.length === 1 || spaces[0]?.id === me.id ? [spaces[0]] : spaces;
-    const places: Place[] = [...mine.filter(Boolean).map((space, k): Place => ({ kind: 'personal', space, name: mine.length === 1 ? 'Personal' : `Personal, login ${k + 1}${space.id === me.id ? ' (this one)' : ''}` })), ...records.map((record): Place => ({ kind: 'group', record, name: record.name || 'Family group' }))];
+    const places: Place[] = [...mine.filter(Boolean).map((space, k): Place => ({ kind: 'personal', space, name: mine.length === 1 ? tr('Personal') : tr('Personal, login {0}{1}', k + 1, space.id === me.id ? tr(' (this one)') : '') })), ...records.map((record): Place => ({ kind: 'group', record, name: record.name || tr('Family group') }))];
     const fresh = !spaces.length && !!me.id && canSave && isEmpty(files, me.id);
     if (!places.length && fresh) { setBusy(''); setOpening(false); setStarting(true); return setChoice({ token, places, fresh }); }
     if (!places.length) throw 'empty';
@@ -137,31 +138,31 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
 
   const start = (currency: string, cents: number) => run(async () => {
     setOpening(true);
-    setBusy('Making your space in Google Drive…');
-    const now = { token: choice!.token, places: [...spacesOf(await begin(me.id!, startRows(currency, cents), choice!.token)).filter((s) => s.id === me.id).map((space): Place => ({ kind: 'personal', space, name: 'Personal' })), ...choice!.places] };
+    setBusy(tr('Making your space in Google Drive…'));
+    const now = { token: choice!.token, places: [...spacesOf(await begin(me.id!, startRows(currency, cents), choice!.token)).filter((s) => s.id === me.id).map((space): Place => ({ kind: 'personal', space, name: tr('Personal') })), ...choice!.places] };
     await open(now.places[0], now);
   });
 
-  const progress = <><div className="row"><span className="b">{busy || 'Opening…'}</span><span className="sp" />{part > 0 && <span className="mut">{Math.round(part * 100)}%</span>}</div><div className={`bar ${part ? '' : 'idle'}`} style={{ marginTop: 10 }}><i style={{ width: part ? `${part * 100}%` : '35%' }} /></div></>;
+  const progress = <><div className="row"><span className="b">{busy || tr('Opening…')}</span><span className="sp" />{part > 0 && <span className="mut">{Math.round(part * 100)}%</span>}</div><div className={`bar ${part ? '' : 'idle'}`} style={{ marginTop: 10 }}><i style={{ width: part ? `${part * 100}%` : '35%' }} /></div></>;
   if (opening) return <HomeSkeleton note={progress} />;
   if (invited && canJoin) return <Join me={me} invite={invited} onBack={() => onInvite(null)} onDone={(group, key) => { keepPlace(me.id!, group); onInvite(null); void connect(key); }} />;
   if (choice?.fresh && starting) return <Start guess={guess()} error={error && SAY[error]} onStart={start} onBack={() => { setError(['', '']); setStarting(false); if (!choice.places.length) setChoice(null); }} />;
   return (
     <main className="door"><div className="doorbox">
       <div className="row"><Mark s={40} /><span className="t-lg">Nituva</span></div>
-      <div><h1 className="t-lg">{canSave ? 'Use your own data' : 'See your own data'}</h1><p className="mut">{canSave ? 'Nituva opens the copy that your phone keeps in your Google Drive. New here? You can start on this page.' : 'Nituva opens the copy that your phone keeps in your Google Drive.'}</p></div>
+      <div><h1 className="t-lg">{canSave ? tr('Use your own data') : tr('See your own data')}</h1><p className="mut">{canSave ? tr('Nituva opens the copy that your phone keeps in your Google Drive. New here? You can start on this page.') : tr('Nituva opens the copy that your phone keeps in your Google Drive.')}</p></div>
       <ul className="facts">
-        <li><Icon n="eye" />{canSave ? 'You can see it and change it. Changes go to your Drive, and your phone gets them at its next sync.' : 'Only for viewing. Nothing changes on your phone or in your Drive.'}</li>
-        <li><Icon n="shield-check" />It goes from Google straight to this tab. {me.connect ? 'This browser stays connected for up to 60 days, or until you log out. Our server only helps to renew the connection.' : 'This browser stays connected for about an hour, or until you log out.'}</li>
-        <li><Icon n="cloud" />Nituva can open only its own files, not the rest of your Drive.</li>
+        <li><Icon n="eye" />{canSave ? tr('You can see it and change it. Changes go to your Drive, and your phone gets them at its next sync.') : tr('Only for viewing. Nothing changes on your phone or in your Drive.')}</li>
+        <li><Icon n="shield-check" />{trx('It goes from Google straight to this tab. {0}', me.connect ? tr('This browser stays connected for up to 60 days, or until you log out. Our server only helps to renew the connection.') : tr('This browser stays connected for about an hour, or until you log out.'))}</li>
+        <li><Icon n="cloud" />{tr('Nituva can open only its own files, not the rest of your Drive.')}</li>
       </ul>
-      {error && <div className={`bn lines ${CALM.includes(error) ? 'm' : 'a'}`} role="alert"><span className={CALM.includes(error) ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}
-      {choice && !busy ? <><p className="b">What do you want to open?</p>{choice.places.map((p) => <button key={placeId(p)} type="button" className="opt" onClick={() => run(() => open(p, choice))}><span><b style={{ display: 'block' }}>{p.name}</b><span className="xs mut">{p.kind === 'group' ? 'Family group' : p.space.last ? `Last change sent ${when(p.space.last)}` : 'Your own data'}</span></span></button>)}{choice.fresh && <button type="button" className="opt" onClick={() => setStarting(true)}><span><b style={{ display: 'block' }}>Start my own space</b><span className="xs mut">Personal, only for you</span></span></button>}</>
+      {error && <div className={`bn lines ${CALM.includes(error) ? 'm' : 'a'}`} role="alert"><span className={CALM.includes(error) ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>{trx('Code: {0}', detail)}</span>}</span></div>}
+      {choice && !busy ? <><p className="b">{tr('What do you want to open?')}</p>{choice.places.map((p) => <button key={placeId(p)} type="button" className="opt" onClick={() => run(() => open(p, choice))}><span><b style={{ display: 'block' }}>{p.name}</b><span className="xs mut">{p.kind === 'group' ? tr('Family group') : p.space.last ? tr('Last change sent {0}', when(p.space.last)) : tr('Your own data')}</span></span></button>)}{choice.fresh && <button type="button" className="opt" onClick={() => setStarting(true)}><span><b style={{ display: 'block' }}>{tr('Start my own space')}</b><span className="xs mut">{tr('Personal, only for you')}</span></span></button>}</>
         : busy ? <><div role="status">{progress}</div>{looking && <PlacesSkeleton />}</>
-          : <Button look="w" icon="cloud" onClick={() => connect()} disabled={!ready && !error}>{me.id && lastPlace(me.id) ? 'Open my data again' : 'Connect Google Drive'}</Button>}
-      {!busy && canJoin && (pasting ? <LinkField onInvite={onInvite} /> : <Button look="w q" icon="users" onClick={() => setPasting(true)}>I have an invite link</Button>)}
-      {invited && !canJoin && <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp">You opened an invite to a family group. Joining on the website is not on for your account yet. Ask the person who invited you.</span></div>}
-      {!busy && <Button look="w q" onClick={onSample}>Use made-up data</Button>}
+          : <Button look="w" icon="cloud" onClick={() => connect()} disabled={!ready && !error}>{me.id && lastPlace(me.id) ? tr('Open my data again') : tr('Connect Google Drive')}</Button>}
+      {!busy && canJoin && (pasting ? <LinkField onInvite={onInvite} /> : <Button look="w q" icon="users" onClick={() => setPasting(true)}>{tr('I have an invite link')}</Button>)}
+      {invited && !canJoin && <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp">{tr('You opened an invite to a family group. Joining on the website is not on for your account yet. Ask the person who invited you.')}</span></div>}
+      {!busy && <Button look="w q" onClick={onSample}>{tr('Use made-up data')}</Button>}
     </div></main>
   );
 }

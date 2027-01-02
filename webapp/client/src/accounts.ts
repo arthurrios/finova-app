@@ -1,4 +1,5 @@
 // Each card belongs to one account: its purchases and its statements are of that wallet. rules.md of all-wallets, section 4.
+import { tr } from './i18n';
 import type { Card, Data, Month } from './model';
 import { addMonths, datesOf, monthOf, statementDates, statements } from './model';
 
@@ -17,7 +18,7 @@ export function ownerOf(data: Pick<Data, 'wallets' | 'archived'>, accounts: stri
   return data.wallets.find((w) => w.id === to && w.currency === main.currency)?.id ?? main.id;
 }
 /** Its name, to show next to a card. */
-export const cardWallet = (data: Data, card: Card, closing?: Month) => data.wallets.find((w) => w.id === ownerOf(data, card.accounts, closing))?.name ?? 'A wallet you no longer have';
+export const cardWallet = (data: Data, card: Card, closing?: Month) => data.wallets.find((w) => w.id === ownerOf(data, card.accounts, closing))?.name ?? tr('A wallet you no longer have');
 /** Wallets that can have a card: card amounts are in the main currency. */
 export const canHaveCards = (data: Data) => { const main = data.wallets.find((w) => w.main)!; return data.wallets.filter((w) => w.main || w.currency === main.currency); };
 

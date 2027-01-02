@@ -1,5 +1,6 @@
 // Turns the synced tables of the phone apps into what the web screens read. Only reading: each rule
 // says which Swift file it follows, so the web and the phone show the same numbers.
+import { tr } from './i18n';
 import { readView } from './views';
 import { ownerOf } from './accounts';
 import type { Row, Tables } from './drive';
@@ -10,8 +11,6 @@ export interface Real { data: Data; currency: string; /** False: no device saved
 
 /** DeterministicIdentity.v5("setting|<name>"): the same on every phone. */
 export const SETTING = { offset: 'A76CE7C1-3FA0-5D73-8DB1-3A4977E6AE47', start: 'B80361BD-EBAD-58E7-A62C-1CA281B8D0E7', currency: 'CF8F3BE8-433F-59AD-8EB4-16EA1CFD7ADC', mainName: '1BAB99CE-90BD-599A-A6CE-E496BD3E5ADF', walletsOut: '38579733-0FA1-5D5D-A1B4-E8DCB6676482', walletSplit: '98CB51AB-4861-51C0-97C1-8E9E8E4CD191' };
-/** BuiltInCategory, in its order. */
-const BUILT_IN = ['market', 'meals', 'gifts', 'salary', 'utilities', 'entertainment', 'transportation', 'healthcare', 'subscriptions', 'education', 'travel', 'groceries', 'insurance', 'savings', 'investments', 'taxes', 'loans', 'donations', 'miscellaneous', 'clothing', 'personalCare', 'homeMaintenance', 'communication', 'fitness', 'transfer', 'bankSlip', 'creditCard'];
 const BRAND: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'Amex', elo: 'Elo', hipercard: 'Hipercard', other: '' };
 const MAIN = 'main';
 
@@ -28,7 +27,9 @@ export const monthFrom = (v: unknown): Month => {
 };
 export const currencyFrom = (v: unknown) => { const n = num(v), c = String.fromCharCode((n >> 16) & 255, (n >> 8) & 255, n & 255); return /^[A-Z]{3}$/.test(c) ? c : ''; };
 export const digits = (currency: string) => { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2; } catch { return 2; } };
-const words = (key: string) => key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+/** BuiltInCategory, in its order, with the names the phones give them, when the person did not change them. */
+const NAMES: Record<string, string> = { market: tr('Market'), meals: tr('Meals'), gifts: tr('Gifts'), salary: tr('Salary'), utilities: tr('Utilities'), entertainment: tr('Entertainment'), transportation: tr('Transportation'), healthcare: tr('Healthcare'), subscriptions: tr('Subscriptions'), education: tr('Education'), travel: tr('Travel'), groceries: tr('Groceries'), insurance: tr('Insurance'), savings: tr('Savings'), investments: tr('Investments'), taxes: tr('Taxes'), loans: tr('Loans'), donations: tr('Donations'), miscellaneous: tr('Miscellaneous'), clothing: tr('Clothing'), personalCare: tr('Personal Care'), homeMaintenance: tr('Home Maintenance'), communication: tr('Communication'), fitness: tr('Fitness'), transfer: tr('Transfer'), bankSlip: tr('Bank Slip'), creditCard: tr('Credit Card') };
+const BUILT_IN = Object.keys(NAMES);
 
 /** `group`: the id of a family group. Its currency and adjusted balance are on its own row, and its balance counts every month. */
 export function realData(tables: Tables, guess: string, group?: string): Real {
@@ -41,7 +42,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   const keys = [...new Set([...BUILT_IN, ...saved.keys()])].filter(Boolean);
   for (const key of keys) {
     const r = saved.get(key), own = BUILT_IN.includes(key);
-    const name = str(r?.name) || (own ? words(key) : 'Unknown category');
+    const name = str(r?.name) || (own ? NAMES[key] : tr('Unknown category'));
     const asset = str(r?.icon_asset).replace(/^lucide_icon/, '');
     names.set(key, name);
     if (!looks.has(name)) looks.set(name, { name, key, icon: asset || (own ? key[0].toUpperCase() + key.slice(1) : 'Dollar'), tint: typeof r?.color_index === 'number' ? Math.abs(r.color_index) % 8 : undefined, order: typeof r?.sort_order === 'number' ? r.sort_order : own ? BUILT_IN.indexOf(key) : 999 });
@@ -50,15 +51,15 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
     const raw = str(v).replace(/^category\./, '') || 'miscellaneous';
     const known = names.get(raw) ?? names.get(BUILT_IN.find((b) => b.toLowerCase() === raw.toLowerCase()) ?? '');
     if (known) return known;
-    if (!looks.has('Unknown category')) looks.set('Unknown category', { name: 'Unknown category', icon: 'Dollar', order: 9999 });
-    return 'Unknown category';
+    if (!looks.has(tr('Unknown category'))) looks.set(tr('Unknown category'), { name: tr('Unknown category'), icon: 'Dollar', order: 9999 });
+    return tr('Unknown category');
   };
 
   // Statements first: a deleted card whose statements have purchases still counts (CreditCardService.deletedCards).
   const list = rows('credit_card_statements').map(([id, r]) => ({ id, card: str(r.credit_card_uuid), closing: day(r.closing_date), due: day(r.due_date), isPaid: yes(r.is_paid), paidOn: r.paid_date ? day(r.paid_date) : undefined }));
   const cards: Card[] = rows('credit_cards').sort(([, a], [, b]) => num(b.is_default) - num(a.is_default) || num(a.created_at) - num(b.created_at))
     .map(([id, r]) => ({ id, name: str(r.name), last4: str(r.last_four_digits), brand: BRAND[str(r.card_brand)] ?? '', color: str(r.card_color), closes: num(r.closing_day), due: num(r.due_day), limit: num(r.credit_limit), main: yes(r.is_default) || undefined, ...(str(r.accounts) ? { accounts: str(r.accounts) } : {}) }));
-  for (const s of list) if (s.card && !cards.some((c) => c.id === s.card)) cards.push({ id: s.card, name: 'Deleted Card', last4: '', brand: '', color: 'black', closes: 1, due: 1, limit: 0, gone: true });
+  for (const s of list) if (s.card && !cards.some((c) => c.id === s.card)) cards.push({ id: s.card, name: tr('Deleted Card'), last4: '', brand: '', color: 'black', closes: 1, due: 1, limit: 0, gone: true });
 
   const family = group ? familyFrom(tables, group, cat, (id) => cards.find((c) => c.id === id && !c.gone)?.name) : undefined;
   const log = (r: Row) => { const l = family?.log(r); return l ? { log: l } : {}; };
@@ -86,8 +87,8 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
     // The day of a monthly repeat is the day of its first month: the 31st is the 28th in February.
     const started = (!rule && head) || r;
     const unlisted = repeats && !parent ? 'head' as const : card && str(r.statement_payment_uuid) ? 'received' as const : splitOf.has(str(r.wallet_transfer_uuid)) ? 'leg' as const : undefined;
-    const lock = str(r.family_transfer) ? 'It is one side of a transfer with a family group.' : sent.get(id) || splitOf.has(str(r.wallet_transfer_uuid)) ? 'This income is split between wallets.' : paidEarly || planEarly.has(parent) ? 'Part of this purchase was paid early.'
-      : yes(r.is_statement_payment) || yes(r.is_early_payment) || yes(r.is_cancellation_refund) || str(r.statement_payment_uuid) || str(r.cancelled_by_transaction_uuid) ? 'It is part of a card payment or refund.' : '';
+    const lock = str(r.family_transfer) ? tr('It is one side of a transfer with a family group.') : sent.get(id) || splitOf.has(str(r.wallet_transfer_uuid)) ? tr('This income is split between wallets.') : paidEarly || planEarly.has(parent) ? tr('Part of this purchase was paid early.')
+      : yes(r.is_statement_payment) || yes(r.is_early_payment) || yes(r.is_cancellation_refund) || str(r.statement_payment_uuid) || str(r.cancelled_by_transaction_uuid) ? tr('It is part of a card payment or refund.') : '';
     (paidEarly ? early : txs).push({
       id, date, title: str(r.title), cat: cat(r.category), cents: sign * num(r.amount), wallet: MAIN, card,
       ...(month !== monthOf(date) ? { month } : {}),
@@ -113,7 +114,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
   const stored = group ? str(own?.currency).toUpperCase() : currencyFrom(tables.settings?.get(SETTING.currency)?.value);
   const currency = stored || [...common].sort((a, b) => b[1] - a[1])[0]?.[0] || guess;
 
-  const mainName = (group ? '' : str(tables.settings?.get(SETTING.mainName)?.value).trim()) || 'Main';
+  const mainName = (group ? '' : str(tables.settings?.get(SETTING.mainName)?.value).trim()) || tr('Main');
   const wallets: Wallet[] = [{ id: MAIN, name: mainName, currency, opening: 0, main: true }, ...rows('wallets').filter(([, r]) => !yes(r.is_archived)).sort(([, a], [, b]) => num(a.sort_order) - num(b.sort_order) || num(a.created_at) - num(b.created_at))
     .map(([id, r]) => ({ id, name: str(r.name), currency: str(r.currency).toUpperCase(), opening: num(r.opening_balance_minor) }))];
   // Whose each card row is. A payment or an early payment has no card of its own, so it follows the statement it is for.
@@ -154,9 +155,9 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
     const kind = str(r.kind), move = kind === 'transfer_in' || kind === 'transfer_out', from = kind === 'transfer_in' ? sender.get(str(r.transfer_uuid)) : undefined;
     const date = day(r.date), month = r.series_period == null ? monthOf(date) : monthFrom(r.series_period), n = num(r.installment_number), of = num(r.total_installments);
     txs.push({
-      id, date, title: str(r.title) || (from ? `From ${from}` : move ? 'Transfer' : kind === 'adjustment' ? 'Balance adjustment' : cat(r.category)), cat: cat(r.category),
+      id, date, title: str(r.title) || (from ? tr('From {0}', from) : move ? tr('Transfer') : kind === 'adjustment' ? tr('Balance adjustment') : cat(r.category)), cat: cat(r.category),
       cents: (kind === 'transfer_out' || kind === 'expense' ? -1 : 1) * num(r.amount_minor), wallet: w.id,
-      ...(month !== monthOf(date) ? { month } : {}), ...(from ? { from } : {}), ...(move ? { move: str(r.transfer_uuid) } : {}), ...(move || kind === 'adjustment' ? { transfer: true } : {}), ...(str(r.split_of_tx_uuid) ? { locked: 'This income is split between wallets.' } : kind === 'adjustment' || str(r.credit_card_uuid) ? { locked: 'Nituva made this row on the phone.' } : {}), ...(r.counter_amount_minor != null ? { rated: true } : {}),
+      ...(month !== monthOf(date) ? { month } : {}), ...(from ? { from } : {}), ...(move ? { move: str(r.transfer_uuid) } : {}), ...(move || kind === 'adjustment' ? { transfer: true } : {}), ...(str(r.split_of_tx_uuid) ? { locked: tr('This income is split between wallets.') } : kind === 'adjustment' || str(r.credit_card_uuid) ? { locked: tr('Nituva made this row on the phone.') } : {}), ...(r.counter_amount_minor != null ? { rated: true } : {}),
       ...(n && of ? { installment: [n, of] as [number, number] } : str(r.series_uuid) ? { repeats: true } : {}), ...(str(r.series_uuid) ? { series: str(r.series_uuid) } : {}), ...log(r),
     });
     const rate = num(r.market_rate_micros) || num(r.rate_micros);

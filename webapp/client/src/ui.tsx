@@ -1,4 +1,5 @@
 // Small building blocks shared by every screen.
+import { LOCALE, tr } from './i18n';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { setDecimals } from './model';
 import { useLeave } from './motion';
@@ -53,7 +54,7 @@ export const cash = (cents: number, cur = base) => place(plain(cents, cur), cur)
 export const rateText = (from: string, rate: number, to = base) => `${place('1', from)} = ${place(fixed(4).format(rate), to)}`;
 /** An amount of another currency in the main one. */
 export const convert = (cents: number, from: string, rate: number) => Math.round((cents / 10 ** money(from).digits) * rate * 10 ** money(base).digits);
-export const currencyName = (cur: string) => { try { return new Intl.DisplayNames('en', { type: 'currency' }).of(cur) ?? cur; } catch { return cur; } };
+export const currencyName = (cur: string) => { try { return new Intl.DisplayNames(LOCALE, { type: 'currency' }).of(cur) ?? cur; } catch { return cur; } };
 /** ForeignCurrencyService.allCurrencies on the phone, the usual ones first. */
 export const CURRENCIES = ['BRL', 'USD', 'EUR', 'GBP', 'AUD', 'BGN', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'HKD', 'HUF', 'IDR', 'ILS', 'INR', 'ISK', 'JPY', 'KRW', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'RON', 'SEK', 'SGD', 'THB', 'TRY', 'ZAR'];
 export const currencyIcon = (cur: string) => (cur === 'USD' ? 'Dollar' : cur === 'EUR' ? 'Euro' : 'wallet');
@@ -70,7 +71,7 @@ export const short = (cents: number) => {
   return n < 1000 ? round(cents) : `${sign()}${part.toFixed(part >= (letter === 'M' ? 10 : 100) ? 0 : 1)}${letter}`;
 };
 
-export const Arrow = ({ up, s = 14 }: { up: boolean; s?: number }) => <span className={up ? 'gr' : 'rd'} style={{ display: 'inline-flex' }}><Icon n={up ? 'up' : 'down'} s={s} /><span className="sr">{up ? 'in' : 'out'}</span></span>;
+export const Arrow = ({ up, s = 14 }: { up: boolean; s?: number }) => <span className={up ? 'gr' : 'rd'} style={{ display: 'inline-flex' }}><Icon n={up ? 'up' : 'down'} s={s} /><span className="sr">{up ? tr('in') : tr('out')}</span></span>;
 export const Box = ({ n, off, big, tint }: { n: string; off?: boolean; big?: boolean; tint?: number }) => <span className={`bx ${off ? 'off' : tint != null ? `k${tint}` : ''} ${big ? 'l' : ''}`}><Icon n={n} s={big ? 22 : 20} /></span>;
 export const IconButton = ({ label, n, onClick, on, small, s = 20 }: { label: string; n: string; onClick: () => void; on?: boolean; small?: boolean; s?: number }) => (
   <button type="button" className={`ib ${small ? 's' : ''} ${on ? 'on' : ''}`} aria-label={label} title={label} aria-pressed={on} onClick={onClick}><Icon n={n} s={s} /></button>
@@ -87,8 +88,8 @@ const ADDS = 100;
 export function Rows<T>({ list, first, of = '', children }: { list: T[]; first: number; /** What the rows are, when the title does not say it. */ of?: string; children: (x: T) => ReactNode }) {
   const [most, setMost] = useState(first), left = list.length - most, name = of && ` ${of}`;
   return <>{list.slice(0, most).map(children)}
-    {left > 0 ? <button type="button" className="li more" onClick={() => setMost(left > ADDS ? most + ADDS : list.length)}>{left > ADDS ? `Show ${ADDS} more of ${list.length.toLocaleString('en-US')}${name}` : `Show all ${list.length.toLocaleString('en-US')}${name}`}<Icon n="chevron-down" s={16} /></button>
-      : most > first && list.length > first && <button type="button" className="li more" onClick={() => setMost(first)}>Show fewer<Icon n="chevron-down" s={16} /></button>}</>;
+    {left > 0 ? <button type="button" className="li more" onClick={() => setMost(left > ADDS ? most + ADDS : list.length)}>{left > ADDS ? tr('Show {0} more of {1}{2}', ADDS, list.length.toLocaleString(LOCALE), name) : tr('Show all {0}{1}', list.length.toLocaleString(LOCALE), name)}<Icon n="chevron-down" s={16} /></button>
+      : most > first && list.length > first && <button type="button" className="li more" onClick={() => setMost(first)}>{tr('Show fewer')}<Icon n="chevron-down" s={16} /></button>}</>;
 }
 export const Bar = ({ part, edge }: { part: number; edge?: boolean }) => <div className={`bar ${edge ? 'e' : ''}`}><i className={part > 1 ? 'rd' : part >= 0.75 ? 'am' : ''} style={{ width: `${Math.min(Math.max(part, 0), 1) * 100}%` }} /></div>;
 export function Seg<T extends string>({ label, options, value, onChange }: { label: string; options: [T, string][]; value: T; onChange: (v: T) => void }) {
@@ -144,7 +145,7 @@ export function Modal({ title, sub, onClose, children, foot, onSubmit, width = 5
   return (
     <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={ref} tabIndex={-1} className="modal" role="dialog" aria-modal aria-label={title} style={{ width }}>
-        <div className="mh"><div className="sp"><h2 className="t-md">{title}</h2>{sub && <p className="mut">{sub}</p>}</div><IconButton label="Close" n="x" onClick={onClose} /></div>
+        <div className="mh"><div className="sp"><h2 className="t-md">{title}</h2>{sub && <p className="mut">{sub}</p>}</div><IconButton label={tr('Close')} n="x" onClick={onClose} /></div>
         <form noValidate onSubmit={(e) => { e.preventDefault(); onSubmit(); }}><div className="mb">{children}</div><div className="mf">{foot}</div></form>
       </div>
     </div>
@@ -155,13 +156,13 @@ export function Drawer({ title, onClose, step, children, foot }: { title: string
   return (
     <div className="side-layer"><div className="veil" onClick={onClose} /><div ref={ref} tabIndex={-1} className="drawer" role="dialog" aria-modal aria-label={title}>
       <div className="mh" style={{ borderBottom: '1px solid var(--g300)', paddingBottom: 16 }}><h2 className="t-md sp">{title}</h2>
-        {step?.[0] && <IconButton small label="Previous" n="chevron-up" onClick={step[0]} />}{step?.[1] && <IconButton small label="Next" n="chevron-down" onClick={step[1]} />}<IconButton small label="Close" n="x" onClick={onClose} /></div>
+        {step?.[0] && <IconButton small label={tr('Previous')} n="chevron-up" onClick={step[0]} />}{step?.[1] && <IconButton small label={tr('Next')} n="chevron-down" onClick={step[1]} />}<IconButton small label={tr('Close')} n="x" onClick={onClose} /></div>
       <div className="dbody" style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16, flex: 1 }}>{children}</div>
       {foot && <div className="mf">{foot}</div>}
     </div></div>
   );
 }
-export function Popover({ label, onClose, children, style }: { label: string; onClose: () => void; children: ReactNode; style: CSSProperties }) {
+export function Popover({ label, name = '', onClose, children, style }: { label: string; /** For the styles and the guides: a label changes with the language. */ name?: string; onClose: () => void; children: ReactNode; style: CSSProperties }) {
   const ref = useLayer(onClose, 'pop');
-  return <div className="pop-layer"><div className="away" onMouseDown={onClose} /><div ref={ref} tabIndex={-1} className="pop" role="dialog" aria-label={label} style={style}>{children}</div></div>;
+  return <div className="pop-layer"><div className="away" onMouseDown={onClose} /><div ref={ref} tabIndex={-1} className={`pop ${name}`} role="dialog" aria-label={label} style={style}>{children}</div></div>;
 }

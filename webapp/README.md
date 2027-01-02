@@ -65,3 +65,14 @@ People with `drive` in their `features` get a first page that connects Google Dr
 - The key lasts about an hour and is gone after a reload, so the person connects again.
 - Not read yet: allocation tags (they do not sync), budgets in other currencies, exchange rates (the total uses the rate of the latest transfer).
 - Picking another Google account in the window makes a Firebase login for that account. It does not let that account in: the list decides.
+
+## Two languages
+
+The website is in English and Portuguese. It follows the browser, and Settings has a switch that is kept in that browser (`client/src/i18n.ts`).
+
+- The code holds the English text: `tr('Nothing yet')`, or `trx('{0} of {1}', a, b)` when a part is bold or moves. `client/src/pt.ts` holds the Portuguese by that English text. A new text needs both, and `npm test` fails when one is missing.
+- Use the words of the phone apps (`values-pt-rBR/strings.xml`, `Localizable.xcstrings`). A word with two meanings gets a note that is never shown: `tr('Open#do')`.
+- The language is fixed while the page is open, because names made at the start are in it too. Changing it sends the unsaved changes and loads the page again.
+- Nothing translated is written to Google Drive: `write.ts` keeps its own fixed words, and categories are saved by key.
+- The sign-in page is public, so it has its own small list, `client/login/pt.ts`.
+- Money follows its currency, not the language.
