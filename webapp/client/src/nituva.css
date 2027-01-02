@@ -51,7 +51,7 @@ font-family:Lato,sans-serif;font-size:14px;line-height:20px;color:var(--g700);ba
 .fld{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}.fld>span:first-child,.fld>label{font-size:12px;line-height:16px;font-weight:700;color:var(--g600)}
 .in{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border:1px solid var(--g300);border-radius:8px;background:var(--g200);font-size:16px;line-height:24px;width:100%;color:var(--g700)}
 .in input{background:none;border:0;outline:0;width:100%;min-width:0;font-size:16px}.in:focus-within{border-color:var(--mag)}.in svg{color:var(--g500)}
-.seg{display:inline-flex;padding:3px;border-radius:8px;background:var(--g200);border:1px solid var(--g300);gap:2px}.seg>*{height:32px;padding:0 14px!important;border-radius:6px;display:inline-flex;align-items:center;font-size:14px;color:var(--g600);white-space:nowrap}.seg .on{background:var(--surface);color:var(--g700);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.14)}
+.seg{display:flex;width:100%;min-width:0;padding:3px;border-radius:8px;background:var(--g200);border:1px solid var(--g300);gap:2px}.seg>*{flex:1 1 0;justify-content:center;height:32px;padding:0 14px!important;border-radius:6px;display:inline-flex;align-items:center;font-size:14px;color:var(--g600);white-space:nowrap}.seg .on{background:var(--surface);color:var(--g700);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.14)}
 .nv[data-theme=dark] .seg .on{background:var(--g300)}
 .tabs{display:flex;gap:24px;border-bottom:1px solid var(--g300)}.tabs a{padding:10px 0;color:var(--g500);font-weight:700;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}.tabs a[aria-current]{color:var(--accent);border-color:var(--mag)}
 .sw{width:44px;height:26px;border-radius:13px;background:var(--muted);position:relative;flex:none;display:block}.sw::after{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;top:2px;left:2px}.sw.on{background:var(--fill)}.sw.on::after{left:20px}
@@ -154,7 +154,7 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 .nv :is(.btn,.chip,.ib,.add,.seg button,.opt,.cardface){transition:scale .3s var(--spring),background-color .2s,border-color .2s,color .2s,filter .2s}.nv :is(.btn,.chip,.ib,.add,.opt):active{scale:.96;transition-duration:.1s}
 .nav a,.tabs a,.li,.tb td{transition:background-color .15s,color .15s,border-color .2s}
 .seg{position:relative}.seg>i{position:absolute;left:0;top:3px;padding:0!important;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.14);transition:transform .3s var(--out),width .3s var(--out)}.nv[data-theme=dark] .seg>i{background:var(--g300)}.seg .on,.nv[data-theme=dark] .seg .on{background:none;box-shadow:none}.seg button{position:relative}
-.seg button span{display:inline-grid}.seg button span::after{content:attr(data-t);height:0;overflow:hidden;visibility:hidden;font-weight:700}
+.seg button span{display:inline-grid;justify-items:center}.seg button span::after{content:attr(data-t);height:0;overflow:hidden;visibility:hidden;font-weight:700}
 .sw{transition:background-color .2s}.sw::after{transition:left .28s var(--spring)}.ck.on svg{animation:tick .25s var(--spring)}@keyframes tick{from{scale:.3}}
 .in{transition:border-color .2s,box-shadow .2s}.in.bad{animation:shake .3s ease-out}@keyframes shake{15%{translate:-8px}30%{translate:8px}45%{translate:-6px}60%{translate:6px}75%{translate:-3px}90%{translate:3px}}
 /* phone: a drawer is a sheet from below, so there is always an outside to tap */
@@ -230,3 +230,5 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 .dotb{width:30px;height:30px;border-radius:50%;flex:none}.dotb[aria-pressed=true]{box-shadow:0 0 0 2px var(--sheet),0 0 0 4px var(--g700)}
 .icg{max-height:240px;overflow-y:auto;border:1px solid var(--g300);border-radius:8px;padding:12px;flex:none}.icg>div+div{margin-top:12px}.icg>div>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:4px;margin-top:6px}.icg button{height:40px;border-radius:8px;display:grid;place-items:center;color:var(--g700)}.icg button:hover{background:var(--g200)}.icg button[aria-pressed=true]{background:var(--lowmag);color:var(--mag)}
 @container (max-width:700px){.mf{flex-wrap:wrap}}
+/* A switch fills the line it is on. Beside a title it takes all that is left, and goes under it when that is too little. */
+.row>.seg{flex:1 1 220px;width:auto}.li:has(>.seg),.li:has(>.rtc>.seg){flex-wrap:wrap}.li>.seg,.li>.rtc:has(>.seg){flex:3 1 260px;width:auto}.li:has(>.seg)>.tx,.li:has(>.rtc>.seg)>.tx{flex:1 1 180px}
