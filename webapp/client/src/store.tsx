@@ -16,7 +16,7 @@ import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import { imported, takeOut, type Done, type Imported } from './bank-write';
 import * as write from './write';
-import { choicesFor, openBeside, put as putRows, putBeside, type Beside } from './beside';
+import { choicesFor, isQuiet, openBeside, setQuiet, put as putRows, putBeside, type Beside } from './beside';
 import { closeOut, deleteGroup, fromICloud, leaveGroup, makeGroup, outRow, ownLink } from './group-life';
 import { incoming, questions, refusals, settle, touches, type Sides } from './family-money';
 import { browserDevice } from './groupsave';
@@ -32,7 +32,7 @@ import { accountsAfter, shownViews, walletsOf } from './views';
 
 export interface Me { id?: string; name: string; email: string; features: string[]; /** The server can keep this person connected to Google Drive for weeks. */ connect?: boolean }
 export type Layer =
-  | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string; /** A repeating expense without one. */ from?: Missing } | { kind: 'adjust' } | { kind: 'final'; id: string }
+  | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string; /** A repeating expense without one. */ from?: Missing } | { kind: 'adjust' } | { kind: 'notices' } | { kind: 'final'; id: string }
   | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'group'; /** What to do with the group. Missing: a new one. */ act?: 'rename' | 'leave' | 'delete' } | { kind: 'out'; id: string } | { kind: 'money'; /** To this person's Personal. */ person?: string; ask?: boolean; /** One that is there already. */ link?: Link } | { kind: 'answer'; id: string; asked?: boolean } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'category'; id?: string } | { kind: 'tag'; id?: string } | { kind: 'early'; id: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string; repeat?: Pattern; weekend?: Weekend }
 
@@ -66,7 +66,9 @@ function useStoreValue(me: Me, source: Source) {
   const group = opened?.place.kind === 'group' ? opened.place.record.group : undefined;
   /** Made-up data, and real data that began on the web. */
   const can = !real || !!saver;
-  const [today] = useState(todayIso);
+  const [today, setToday] = useState(todayIso);
+  // A tab that stays open over midnight goes on to the new day.
+  useEffect(() => { const t = setInterval(() => setToday(todayIso()), 60_000); return () => clearInterval(t); }, []);
   const [data, setData] = useState(() => real?.data ?? load(today));
   const latest = useRef(data);
   const [month, setMonth] = useState<Month>(monthOf(today));
@@ -443,7 +445,9 @@ function useStoreValue(me: Me, source: Source) {
   const photo = ownPhoto === undefined ? self?.photo : ownPhoto && `data:image/jpeg;base64,${ownPhoto}`;
   const mayRemove = (uid: string) => { const p = real?.people.find((x) => x.id === uid); if (!group || !saver?.member || !p || p.gone || p.owner || uid === me.id) return false; if (self?.owner) return true; try { return !mine && (JSON.parse(String([...(saver.tables.group_members?.values() ?? [])].find((r) => r.uid === me.id)?.permissions ?? '')) as Record<string, boolean>)['members.remove'] === true; } catch { return false; } };
   const places = useMemo(() => (source.places ?? []).map((p) => (p.kind === 'group' && p.record.group === group && real ? { ...p, name: real.place.name } : p)), [source.places, group, real]);
-  return { me, real, can, /** Files of a bank added from this browser, while something of them is still here. */ imports: imports.filter((x) => x.rows.some(([t, id]) => saver?.tables[t]?.has(id))), /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places, /** This person may have groups of their own here. */ makes: !!me.id && !!source.join && !!source.leave, group, self, /** This person's own, as an address for a picture. */ photo, setPhoto, money, mayAdd, mayTake, mayRemove, /** Money can go between Personal and a group. */ moves: !!saver && !mine && !!ownPlace && (group ? mayAdd : places.some((p) => p.kind === 'group')), /** Only an iPhone can delete this group. */ inICloud: !!group && !!saver && fromICloud(saver.tables, group), personal: personal?.tables, ownPlace, beside, goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : choices?.split ?? localPreset, ...derived, plan: monthPlan, ...actions };
+  /** Personal's own switch, or the one this person has for the group. */
+  const remindersOff = group ? !!choices?.quiet : !!saver && isQuiet(saver.tables), setReminders = !saver || mine || (group && !personal) ? undefined : (off: boolean) => { const text = off ? tr('Reminders are off') : tr('Reminders are on'); if (group) keepChoice(text, setQuiet(off, group)); else change(text, (d) => d, () => setQuiet(off)); };
+  return { me, real, can, viewKey, remindersOff, setReminders, /** Files of a bank added from this browser, while something of them is still here. */ imports: imports.filter((x) => x.rows.some(([t, id]) => saver?.tables[t]?.has(id))), /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, /** May add to the plan of the month. */ plans: can && !mine && (!saver?.member || saver.member.may('budget_allocations', 'create', '')), saver, saving, /** Real data that this page may change. */ own: !!saver, leave, setLang, places, /** This person may have groups of their own here. */ makes: !!me.id && !!source.join && !!source.leave, group, self, /** This person's own, as an address for a picture. */ photo, setPhoto, money, mayAdd, mayTake, mayRemove, /** Money can go between Personal and a group. */ moves: !!saver && !mine && !!ownPlace && (group ? mayAdd : places.some((p) => p.kind === 'group')), /** Only an iPhone can delete this group. */ inICloud: !!group && !!saver && fromICloud(saver.tables, group), personal: personal?.tables, ownPlace, beside, goTo: source.goTo, join: source.join, today, data: groupTags ? { ...data, tags: groupTags } : data, categories, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : choices?.split ?? localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

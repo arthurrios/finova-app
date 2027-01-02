@@ -20,6 +20,7 @@ import { NAV, rememberFirst, Waiting } from './skeleton';
 import { ViewWindow } from './view-window';
 import { Categories, CategoryWindow, TagWindow } from './categories-page';
 import { Budgets, Cards, Home, PlaceButton, Settings, StatementScreen, Transactions, ViewButton, Wallets, WalletScreen } from './screens';
+import { BellButton, NoticesDrawer, useBell } from './notices-ui';
 import { StoreProvider, useStore, type Me } from './store';
 import { Button, Icon, IconButton, Mark, Popover, showIn } from './ui';
 
@@ -72,7 +73,7 @@ function App() {
   const theme = useTheme(s.theme);
   const [text, setText] = useState('');
   const search = useRef<HTMLInputElement>(null);
-  const main = useRef<HTMLElement>(null);
+  const main = useRef<HTMLElement>(null), bell = useBell();
   const [adding, setAdding] = useState(false);
   const statement = path.startsWith('/cards/') ? s.statements.find((x) => x.id === path.slice(7)) : undefined;
   const wallet = path.startsWith('/wallets/') ? s.data.wallets.find((w) => w.id === path.slice(9)) : undefined;
@@ -84,7 +85,7 @@ function App() {
   /** A search looks in every month, so no month is chosen. */
   const searching = path === '/transactions' && !!text.trim();
   let sub = '', back = '', months = true, end: ReactNode = null, screen: ReactNode;
-  if (path === '/') { sub = `${weekday(s.today)}, ${dateLabel(s.today)}`; screen = s.mine ? <LimitedHome /> : <Home />; }
+  if (path === '/') { sub = dateLabel(s.today); screen = s.mine ? <LimitedHome /> : <Home />; }
   // Someone who sees a part has no other screens: their sums would be wrong, and they would say it is the group's money.
   else if (s.mine && path !== '/people' && path !== '/settings') { title = tr('Home'); months = false; screen = <p className="mut">{tr('This page is not open to you in this group. ')}<a className="lk" href="/" onClick={(e) => { e.preventDefault(); go('/'); }}>{tr('Go to Home')}</a></p>; }
   else if (path === '/transactions') { sub = searching ? tr('Search in all months') : tr('{0} in {1}', s.list.filter((t) => monthOf(t.date) === s.month).length, monthName(s.month)); screen = <Transactions text={text} setText={setText} />; }
@@ -95,7 +96,7 @@ function App() {
   else if (path === '/people') { title = tr('People'); sub = s.real?.place.kind === 'group' ? s.real.place.name : ''; screen = <People />; end = s.real?.invite && <><Button look="sm hide-s" icon="user-plus" onClick={() => s.open({ kind: 'invite' })}>{tr('Invite')}</Button><span className="only-s"><IconButton n="user-plus" label={tr('Invite')} on onClick={() => s.open({ kind: 'invite' })} /></span></>; }
   else if (path === '/categories') { title = tr('Categories'); back = '/settings'; months = false; screen = <Categories />; if (s.can) end = <Button look="sm" icon="plus" onClick={() => s.open({ kind: 'category' })}>{tr('New category')}</Button>; }
   else if (path === '/import') { title = tr('Import from your bank'); back = '/settings'; months = false; screen = s.own && s.can ? <ImportPage /> : <p className="mut">{tr('Connect Google Drive first. Then you can bring in the file of a bank.')}</p>; }
-  else if (path === '/settings') { months = false; screen = <Settings logout={logout} />; }
+  else if (path === '/settings') { months = false; screen = <Settings logout={logout} bell={bell} />; }
   else { months = false; screen = <p className="mut">{tr('This page does not exist. ')}<a className="lk" href="/">{tr('Go to Home')}</a></p>; }
 
   useEffect(() => { document.title = `${title} · Nituva`; }, [title]);
@@ -113,7 +114,7 @@ function App() {
   });
 
   const l = s.layer, startNew = () => (s.mine ? s.open({ kind: 'tx' }) : setAdding(true));
-  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'adjust' ? <AdjustWindow /> : l.kind === 'final' ? <FinalWindow id={l.id} /> : l.kind === 'category' ? <CategoryWindow key={l.id} id={l.id} /> : l.kind === 'tag' ? <TagWindow key={l.id} id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'rights' ? <RightsWindow key={l.id} id={l.id} /> : l.kind === 'choose' ? <ChooseWindow /> : l.kind === 'view' ? <ViewWindow id={l.id} accounts={l.accounts} /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'split' ? <SplitWindow month={l.month} cat={l.cat ?? ''} /> : l.kind === 'part' ? <PartWindow wallet={l.wallet} cat={l.cat} /> : l.kind === 'allocation' ? (s.all ? <SplitWindow cat={l.cat} /> : <AllocationWindow cat={l.cat} from={l.from} />) : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'early' ? <EarlyWindow id={l.id} /> : l.kind === 'card' ? <CardWindow key={l.id} id={l.id} /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : l.kind === 'group' ? <GroupWindow key={l.act} act={l.act} /> : l.kind === 'out' ? <OutWindow id={l.id} /> : l.kind === 'money' ? <MoneyWindow person={l.person} ask={l.ask} link={l.link} /> : l.kind === 'answer' ? <AnswerWindow key={l.id} id={l.id} asked={l.asked} /> : null;
+  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'notices' ? <NoticesDrawer bell={bell} /> : l.kind === 'adjust' ? <AdjustWindow /> : l.kind === 'final' ? <FinalWindow id={l.id} /> : l.kind === 'category' ? <CategoryWindow key={l.id} id={l.id} /> : l.kind === 'tag' ? <TagWindow key={l.id} id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'rights' ? <RightsWindow key={l.id} id={l.id} /> : l.kind === 'choose' ? <ChooseWindow /> : l.kind === 'view' ? <ViewWindow id={l.id} accounts={l.accounts} /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'split' ? <SplitWindow month={l.month} cat={l.cat ?? ''} /> : l.kind === 'part' ? <PartWindow wallet={l.wallet} cat={l.cat} /> : l.kind === 'allocation' ? (s.all ? <SplitWindow cat={l.cat} /> : <AllocationWindow cat={l.cat} from={l.from} />) : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'early' ? <EarlyWindow id={l.id} /> : l.kind === 'card' ? <CardWindow key={l.id} id={l.id} /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : l.kind === 'group' ? <GroupWindow key={l.act} act={l.act} /> : l.kind === 'out' ? <OutWindow id={l.id} /> : l.kind === 'money' ? <MoneyWindow person={l.person} ask={l.ask} link={l.link} /> : l.kind === 'answer' ? <AnswerWindow key={l.id} id={l.id} asked={l.asked} /> : null;
   const link = (to: string, t: string, i: string) => <a key={to} href={to} title={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(to); }}><Icon n={i} /><span className="lb">{t}</span></a>;
   const mine: [string, string, () => void][] = [['arrow-left-right', tr('Transaction'), () => s.open({ kind: 'tx' })], ['chart-pie', tr('Allocation'), () => s.open({ kind: 'allocation' })], ...(!s.can || s.data.wallets.length < 2 ? [] : [['arrow-right-left', tr('Transfer'), () => s.open({ kind: 'transfer' })] as [string, string, () => void]]), ...(!s.moves ? [] : [['users', tr('Personal and family group'), () => s.open({ kind: 'money' })] as [string, string, () => void]]), ['credit-card', tr('Credit card'), () => s.open({ kind: 'card' })], ...(!s.manages ? [] : [['wallet', tr('Wallet'), () => s.open({ kind: 'wallet' })] as [string, string, () => void]])];
 
@@ -127,10 +128,11 @@ function App() {
           <nav className="nav" aria-label={tr('Account')}>{link('/settings', tr('Settings'), 'settings')}</nav>
         </aside>
         <main className="main" ref={main}>
-          <header className="top">{back && <IconButton label={tr('Back')} n="chevron-left" onClick={() => go(back)} />}<div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <p className="xs mut">{sub}</p>}</div>{s.real && s.places.length > 1 && <div className="hide-s"><PlaceButton /></div>}{switches && <div className="hide-s"><ViewButton here={wallet?.id} /></div>}{s.own ? <SaveNote /> : s.real ? <span className="test mine hide-m" title={tr('Your data from Google Drive. Nothing can be changed here.')}><Icon n="eye" s={14} />{tr('Only viewing')}</span> : <span className="test hide-m" title={tr('Nothing here is real')}><Icon n="flask-conical" s={14} />{tr('Made-up data')}</span>}<span className="sp" />
+          <header className="top">{back && <IconButton label={tr('Back')} n="chevron-left" onClick={() => go(back)} />}<div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <p className="xs mut">{path === '/' && <span className="hide-s">{weekday(s.today)}, </span>}{sub}</p>}</div>{s.real && s.places.length > 1 && <div className="hide-s"><PlaceButton /></div>}{switches && <div className="hide-s"><ViewButton here={wallet?.id} /></div>}{s.own ? <SaveNote /> : s.real ? <span className="test mine hide-m" title={tr('Your data from Google Drive. Nothing can be changed here.')}><Icon n="eye" s={14} />{tr('Only viewing')}</span> : <span className="test hide-m" title={tr('Nothing here is real')}><Icon n="flask-conical" s={14} />{tr('Made-up data')}</span>}<span className="sp" />
             {months && !searching && <div className="month"><IconButton label={tr('Previous month')} n="chevron-left" s={18} onClick={() => s.setMonth(addMonths(s.month, -1))} /><button type="button" className="b" style={{ padding: '0 4px', whiteSpace: 'nowrap' }} title={tr('Go to this month')} onClick={() => s.setMonth(monthOf(s.today))}>{monthLabel(s.month)}</button><IconButton label={tr('Next month')} n="chevron-right" s={18} onClick={() => s.setMonth(addMonths(s.month, 1))} /></div>}
             {end}
             {months && !s.mine && <label className="in hide-s searchbox" style={{ height: 40, width: 200, fontSize: 14 }}><Icon n="search" s={18} /><span className="sr">{tr('Search transactions')}</span><input ref={search} type="search" placeholder={tr('Search all months')} style={{ fontSize: 14 }} value={text} onChange={(e) => { setText(e.target.value); if (path !== '/transactions') go('/transactions'); }} /></label>}
+            <BellButton bell={bell} />
             <IconButton label={s.hide ? tr('Show values') : tr('Hide values')} n={s.hide ? 'eye-off' : 'eye'} onClick={() => s.setHide(!s.hide)} /></header>
           <div className="body" key={path.split('/').slice(0, path.startsWith('/budgets') ? 2 : 3).join('/')}>{(switches || (s.own && s.places.length > 1 && path === '/')) && <div className="only-s"><div className="row wrap g8">{s.own && s.places.length > 1 && path === '/' && <PlaceButton />}{switches && <ViewButton here={wallet?.id} />}</div></div>}{screen}</div>
         </main>

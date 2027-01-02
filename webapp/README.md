@@ -80,3 +80,10 @@ The website is in English and Portuguese. It follows the browser, and Settings h
 - Nothing translated is written to Google Drive: `write.ts` keeps its own fixed words, and categories are saved by key.
 - The sign-in page is public, so it has its own small list, `client/login/pt.ts`.
 - Money follows its currency, not the language.
+
+## Bank files, backups, photo, notifications
+
+- Bank files (`/import`): `bank-file.ts` finds the columns of a CSV or Excel file, `sheet.ts` opens .xlsx and .xls, `statement.ts` reads the text of a PDF (the phones' rules), `bank-plan.ts` compares with what is there, `bank-write.ts` makes the rows. Nothing is added before the person presses the button, and the file never leaves the browser. Never commit a real bank file: `bank.test.ts` uses made-up ones.
+- Limits: one wallet or card for each file; no list of what is in Nituva but not on the bill; scanned PDFs can't be read; the list of added files is in that browser only.
+- Backups (`backup.ts`): Personal only, one readable JSON file. Bringing one back saves the present state in a file first.
+- Notifications (`notices.ts`): worked out from the data each time, so a paid bill leaves the list. The "Reminders" switch is the phones' synced one; the others belong to the browser. The browser rings only while a tab is open: telling people with the site closed would need a server that knows their bills.

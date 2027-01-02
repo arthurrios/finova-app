@@ -9,7 +9,7 @@ import { isPart, readPart } from './private';
 import { personalBox, Saver } from './save';
 import type { View } from './model';
 import { readView } from './views';
-import { settingFor, type Change } from './write';
+import { derived, make, settingFor, type Change } from './write';
 
 const FETCH: Fetch = (u, i) => fetch(u, i);
 export interface Beside { place: Place; tables: Tables; saver: Saver }
@@ -44,7 +44,13 @@ export async function putBeside(b: Beside, changes: Change[], token?: string) {
 }
 
 /** A person's own choices for one family group, which are kept with their Personal. */
-export function choicesFor(personal: Tables, group: string): { views: View[]; out?: string; split?: string } {
+export function choicesFor(personal: Tables, group: string): { views: View[]; out?: string; split?: string; /** No transaction reminders for this group, on any device. */ quiet: boolean } {
   const text = (name: string) => { const r = personal.settings?.get(settingFor(name, group)); return r ? String(r.value ?? '') : undefined; };
-  return { views: [...(personal.settings ?? [])].flatMap(([id, r]) => readView(id, r.value, group) ?? []), out: text('allWalletsOut'), split: text('walletSplit') };
+  return { views: [...(personal.settings ?? [])].flatMap(([id, r]) => readView(id, r.value, group) ?? []), out: text('allWalletsOut'), split: text('walletSplit'), quiet: isQuiet(personal, group) };
+}
+/** The "Reminders" switch of Personal or of a group (SpaceReminders.swift): it follows the login to every device. */
+const quietRow = (group?: string) => derived(`setting|remindersOff.${group ? `group.${group}` : 'personal'}`);
+export const setQuiet = (on: boolean, group?: string): Change[] => [make('settings', quietRow(group), { value: on ? 1 : 0 })];
+export function isQuiet(personal: Tables, group?: string): boolean {
+  const v = personal.settings?.get(quietRow(group))?.value; return v === true || Number(v) === 1;
 }

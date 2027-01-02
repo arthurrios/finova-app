@@ -9,6 +9,7 @@ import { BadBackup, planRestore, readBackup, spanOf, type Backup, type Plan } fr
 import { placeId } from './door';
 import { LinkField } from './join';
 import { PeopleCard, WaitingPanel } from './people';
+import { NoticesPanel, type Bell } from './notices-ui';
 import { usePick } from './pick';
 import { go } from './router';
 import { Tags } from './categories-page';
@@ -321,7 +322,7 @@ function OwnPhoto() {
     <p className="xs mut" style={{ order: 4, width: '100%' }}>{tr('The people of your family groups see your photo. Your name comes from your Google account.')}</p></>;
 }
 const clock = (d: Date) => d.toLocaleString(LOCALE, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-export function Settings({ logout }: { logout: () => void }) {
+export function Settings({ logout, bell }: { logout: () => void; bell: Bell }) {
   const s = useStore();
   const keys = [...(s.can ? [[tr('New transaction'), 'N']] : []), [tr('Search'), '/'], [tr('Previous and next month'), ''], [tr('Hide values'), 'H']];
   return <div className="col g20" style={{ maxWidth: 720 }}>
@@ -339,6 +340,7 @@ export function Settings({ logout }: { logout: () => void }) {
       {s.leave && <div className="card pad row wrap"><span className="acc"><Icon n="cloud" /></span><div className="sp"><b>{tr('See your own data')}</b><p className="mut">{tr('Open the copy your phone keeps in Google Drive.')}</p></div><Button look="sm" onClick={() => s.leave?.(false)}>{tr('Connect Google Drive')}</Button></div>}</>}
     {s.own && s.can && !s.mine && <Panel title={tr('Bank files')}><button type="button" className="li" onClick={() => go('/import')}><span className="mut"><Icon n="file-up" /></span><span className="tx"><b>{tr('Import from your bank')}</b><span className="xs mut">{tr('A statement or a card bill: PDF, CSV or Excel')}</span></span><Icon n="chevron-right" s={18} /></button></Panel>}
     {s.own && !s.group && <Backups />}
+    <NoticesPanel bell={bell} />
     <Panel title={tr('Preferences')}><div className="li"><span className="mut"><Icon n="sun-moon" /></span><span className="tx"><b>{tr('Theme')}</b></span><Seg label={tr('Theme')} value={s.theme as 'system'} onChange={s.setTheme} options={[['system', tr('Computer')], ['light' as 'system', tr('Light')], ['dark' as 'system', tr('Dark')]]} /></div><div className="li"><span className="mut"><Icon n="languages" /></span><span className="tx"><b>{tr('Language')}</b></span><Seg label={tr('Language')} value={LANG} onChange={(v) => void s.setLang(v)} options={[['en', 'English'], ['pt', 'Português']]} /></div></Panel>
     {!s.mine && <Panel title={tr('Categories and tags')}>{[['/categories', 'layout-grid', tr('Categories'), tr('Names, icons, colors and order')], ['/budgets/tags', 'tag', tr('Allocation tags'), tr('Group categories to see what a set costs')]].map(([to, n, t, sub]) => <button key={to} type="button" className="li" onClick={() => go(to)}><span className="mut"><Icon n={n} /></span><span className="tx"><b>{t}</b><span className="xs mut">{sub}</span></span><Icon n="chevron-right" s={18} /></button>)}</Panel>}
     <GuideList />
