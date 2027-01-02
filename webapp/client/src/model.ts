@@ -107,6 +107,10 @@ export const budgetMonth = (t: Tx): Month => t.month ?? monthOf(t.date);
 const two = (n: number) => String(n).padStart(2, '0');
 export const iso = (y: number, m: number, d: number) => `${y}-${two(m)}-${two(d)}`;
 export const monthOf = (date: string): Month => date.slice(0, 7);
+/** The day alone, as the lists of the phones write it: "04". */
+export const dayNumber = (date: string) => date.slice(8);
+/** In a list with what is coming and what already happened, where one ends and the other begins. */
+export const turnsAt = (list: { date: string }[], i: number, today: string) => i > 0 && list[i - 1].date > today !== list[i].date > today;
 export const dayOf = (date: string) => Number(date.slice(8));
 export const daysIn = (m: Month) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 0)).getUTCDate();
 export const addMonths = (m: Month, n: number): Month => {

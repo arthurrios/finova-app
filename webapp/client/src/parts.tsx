@@ -1,8 +1,8 @@
 // The parts the screens share: month card, budget ring, rows, windows.
 import { LOCALE, tr, trx } from './i18n';
 import { canHaveCards, cardWallet, firstOpen, ownerOf, startWallet } from './accounts';
-import { useRef, useState } from 'react';
-import { addMonths, budgetMonth, dailyBalance, dateLabel, ledger, monthLabel, split, dayIn, dayOf, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Missing, type Card, type Month, type Tx } from './model';
+import { Fragment, useRef, useState } from 'react';
+import { addMonths, budgetMonth, dailyBalance, dateLabel, ledger, monthLabel, split, dayIn, dayNumber, dayOf, turnsAt, daysIn, monthName, monthOf, monthShort, ordinal, parseMoney, startDay, statementDates, type Allocation, type Missing, type Card, type Month, type Tx } from './model';
 import { like, likeMissing } from './allocate';
 import { CATEGORIES, nameOf, pickable, TINTS } from './sample';
 import { divided, seesAll, type Link, type Log, type Person } from './family';
@@ -178,6 +178,8 @@ export function MissingRow({ m }: { m: Missing }) {
   return <button type="button" className="li" onClick={() => s.open(!s.can ? { kind: 'details', id: m.id } : { kind: 'allocation', cat: m.cat, from: m })}><Box {...look(m.cat)} off /><span className="tx"><b>{m.title}</b><span className="xs mut">{trx('No allocation · {0}', m.every)}</span></span><Money c={m.cents} /></button>;
 }
 
+/** Rows of one month. A small gap, without words, parts what is coming from what already happened. */
+export const monthRow = (list: Tx[], today: string, month?: string) => (t: Tx, i: number) => <Fragment key={t.id}>{turnsAt(list, i, today) && <div className="turn" aria-hidden />}<TxRow t={t} full={!!month && monthOf(t.date) !== month} /></Fragment>;
 export function TxRow({ t, full, cur }: { t: Tx; full?: boolean; cur?: string }) {
   const { open, plan, statements } = useStore();
   const count = t.statement ? statements.find((s) => s.id === t.statement)?.txs.length : 0;
@@ -185,7 +187,7 @@ export function TxRow({ t, full, cur }: { t: Tx; full?: boolean; cur?: string })
   return (
     <button type="button" className="li" onClick={() => openRow(t, open)}>
       <Box {...look(t.cat, t.transfer)} off={off} />
-      <span className="tx"><b>{t.title}</b><span className="xs mut by"><By t={t} /><span>{full ? dateLabel(t.date) : dayOf(t.date)}{t.at ? ` · ${t.at}` : ''}{count ? tr(' · {0} transactions', count) : ''}</span></span></span>
+      <span className="tx"><b>{t.title}</b><span className="xs mut by"><By t={t} /><span>{full ? dateLabel(t.date) : dayNumber(t.date)}{t.at ? ` · ${t.at}` : ''}{count ? tr(' · {0} transactions', count) : ''}</span></span></span>
       {t.fx && <span className="xs mut v n hide-s" title={tr('Received in {0}', t.fx.cur)}>{cash(t.fx.cents, t.fx.cur)}</span>}
       {t.repeats && <span className="mut" title={t.every ?? tr('Repeats')}><Icon n="reload" s={16} /></span>}{t.installment && <span className="xs mut">({t.installment.join('/')})</span>}{t.whole && <span className="xs mut">{trx('{0}x', t.whole)}</span>}{t.early && <span className="xs mut">{tr('Paid early')}</span>}
       <Amount t={t} cur={cur} />
@@ -399,7 +401,7 @@ export function AllocationDetails({ cat }: { cat: string }) {
       <div><Bar part={part} /><div className="row xs mut" style={{ marginTop: 6 }}><span className="v n">{trx('Used {0}', cash(a.used))}</span><span className="sp" /><span className="v n">{trx('Allocated {0}', cash(a.planned))}</span></div></div>
       {s.all && <Shares cat={cat} />}
       {parts.length > 0 && <div style={{ flex: 'none' }}><Panel title={tr('Divided between people')}>{parts.map((x) => <div className="li" key={x.person?.id ?? 'rest'}>{x.person ? <Face p={x.person} s={40} /> : <Box n="users" off />}<span className="tx"><b>{x.person?.first ?? tr('Everyone else')}</b><span className="xs mut v n">{cash(x.used)} / {cash(x.limit)}</span></span><Money c={x.limit - x.used} /><Arrow up={x.limit >= x.used} /></div>)}</Panel></div>}
-      <div style={{ flex: 'none' }}><Panel title={tr('Transactions')} n={mine.length}>{mine.length ? mine.map((t) => <TxRow key={t.id} t={t} />) : <p className="mut pad">{tr('Nothing spent yet.')}</p>}</Panel></div>
+      <div style={{ flex: 'none' }}><Panel title={tr('Transactions')} n={mine.length}>{mine.length ? mine.map((t) => <TxRow key={t.id} t={t} full />) : <p className="mut pad">{tr('Nothing spent yet.')}</p>}</Panel></div>
       <div style={{ flex: 'none' }}><Panel title={tr('Last months')}><div className="pad" style={{ display: 'flex', gap: 12 }}>{history.map((h) => <div key={h.m} style={{ flex: 1, textAlign: 'center' }} title={`${cash(h.used)}`}><div style={{ height: 72, display: 'flex', alignItems: 'flex-end' }}><div style={{ width: '100%', height: `${Math.max((h.used / top) * 100, 2)}%`, borderRadius: '4px 4px 0 0', background: h.used > h.planned ? 'var(--red)' : 'var(--mag)' }} /></div><span className="xs mut">{monthShort(h.m)}</span></div>)}</div></Panel></div>
       <InGroup log={about?.log} />
     </Drawer>

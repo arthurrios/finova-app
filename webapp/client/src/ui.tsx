@@ -85,9 +85,9 @@ export const Panel = ({ title, n, end, children, style }: { title: string; n?: n
 /** Rows a list adds with one press. More at once makes a long list slow to open. */
 const ADDS = 100;
 /** A long list starts with its first rows, and the last line brings the rest. Give it a `key` that changes with what it lists. */
-export function Rows<T>({ list, first, of = '', children }: { list: T[]; first: number; /** What the rows are, when the title does not say it. */ of?: string; children: (x: T) => ReactNode }) {
+export function Rows<T>({ list, first, of = '', children }: { list: T[]; first: number; /** What the rows are, when the title does not say it. */ of?: string; children: (x: T, i: number) => ReactNode }) {
   const [most, setMost] = useState(first), left = list.length - most, name = of && ` ${of}`;
-  return <>{list.slice(0, most).map(children)}
+  return <>{list.slice(0, most).map((x, i) => children(x, i))}
     {left > 0 ? <button type="button" className="li more" onClick={() => setMost(left > ADDS ? most + ADDS : list.length)}>{left > ADDS ? tr('Show {0} more of {1}{2}', ADDS, list.length.toLocaleString(LOCALE), name) : tr('Show all {0}{1}', list.length.toLocaleString(LOCALE), name)}<Icon n="chevron-down" s={16} /></button>
       : most > first && list.length > first && <button type="button" className="li more" onClick={() => setMost(first)}>{tr('Show fewer')}<Icon n="chevron-down" s={16} /></button>}</>;
 }

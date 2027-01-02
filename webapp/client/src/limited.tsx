@@ -1,8 +1,8 @@
 // Home for someone who sees only a part of the group: what they can still spend, and only the rows they hold. The sums of
 // the whole group are never worked out here, because this page does not have them.
 import { tr, trx } from './i18n';
-import { catIcon, look, TxRow } from './parts';
-import { budgetMonth, dayOf, daysIn, monthName, monthOf, monthShort, type Tx } from './model';
+import { catIcon, look, monthRow } from './parts';
+import { budgetMonth, dayOf, daysIn, monthName, monthOf, monthShort } from './model';
 import { faceOf, type Limit as Row } from './rights';
 import { PeopleCard, WaitingPanel } from './people';
 import { useStore } from './store';
@@ -13,7 +13,7 @@ export function LimitedHome() {
   if (!me) return null;
   const { view: v, rights: r } = me, face = faceOf(r, v, me.entries, s.me.id!), over = face.kind !== 'balance' && face.limit != null && face.headline < 0, now = monthOf(s.today) === s.month;
   const say = { balance: now ? tr('Balance today') : tr('Balance at the end of the month'), ownLimit: over ? tr('Over your limit') : tr('You can still spend'), groupLimit: over ? tr('Over the group’s limits') : tr('Left in the group’s limits'), spent: tr('You spent this month') }[face.kind];
-  const rows = s.data.txs.filter((t) => budgetMonth(t) === s.month && !t.transfer && !(t.unlisted === 'head' && !t.cents)).sort((a, b) => b.date.localeCompare(a.date)), shown = (t: Tx) => <TxRow key={t.id} t={t} />;
+  const rows = s.data.txs.filter((t) => budgetMonth(t) === s.month && !t.transfer && !(t.unlisted === 'head' && !t.cents)).sort((a, b) => b.date.localeCompare(a.date));
   const own = rows.filter((t) => t.log?.by === s.me.id), others = rows.filter((t) => t.log?.by !== s.me.id);
   const limit = (l: Row) => <div className="li" key={l.key ?? ''}><Box {...(l.key == null ? { n: 'wallet' } : look(l.name))} /><span className="tx"><b>{l.key == null ? (v.limits.length > 1 ? tr('Everything else') : tr('Everything')) : l.name}</b><span className="xs mut v n">{cash(l.used)} / {cash(l.limit)}</span><Bar part={l.limit ? l.used / l.limit : l.used ? 2 : 0} /></span><span className="col" style={{ alignItems: 'flex-end' }}><Money c={Math.abs(l.limit - l.used)} /><span className="xs mut">{l.used > l.limit ? tr('over') : tr('left')}</span></span></div>;
   const nothing = !v.limits.length && !v.whole.length && !v.progress.length && !v.addOnly.length;
@@ -36,8 +36,8 @@ export function LimitedHome() {
         {nothing && <Panel title={tr('Your limits')}><Empty>{trx('No limits were set for you in {0}.', monthName(s.month))}</Empty></Panel>}
       </div>
       <div className="col g20">
-        <Panel title={tr('What you added')} n={own.length}><Rows key={`own ${s.month}`} list={own} first={12}>{shown}</Rows>{!own.length && <Empty>{trx('You added nothing in {0} yet.', monthName(s.month))}</Empty>}</Panel>
-        {(others.length > 0 || r.others || r.income) && <Panel title={tr('From the others')} n={others.length}><Rows key={`others ${s.month}`} list={others} first={12}>{shown}</Rows>{!others.length && <Empty>{trx('Nothing that is shared with you in {0}.', monthName(s.month))}</Empty>}</Panel>}
+        <Panel title={tr('What you added')} n={own.length}><Rows key={`own ${s.month}`} list={own} first={12}>{monthRow(own, s.today, s.month)}</Rows>{!own.length && <Empty>{trx('You added nothing in {0} yet.', monthName(s.month))}</Empty>}</Panel>
+        {(others.length > 0 || r.others || r.income) && <Panel title={tr('From the others')} n={others.length}><Rows key={`others ${s.month}`} list={others} first={12}>{monthRow(others, s.today, s.month)}</Rows>{!others.length && <Empty>{trx('Nothing that is shared with you in {0}.', monthName(s.month))}</Empty>}</Panel>}
         <PeopleCard />
       </div>
     </div></>;
