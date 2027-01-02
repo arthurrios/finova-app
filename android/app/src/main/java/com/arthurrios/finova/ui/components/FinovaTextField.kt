@@ -6,7 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -155,7 +155,7 @@ fun FinovaTextField(
         interactionSource = interactionSource,
         modifier = Modifier
             .fillMaxWidth()
-            .height(Spacing.InputHeight)
+            .heightIn(min = Spacing.InputHeight)
             .semantics { if (autofill != null) contentType = autofill },
         decorationBox = { innerTextField ->
             OutlinedTextFieldDefaults.DecorationBox(
@@ -166,7 +166,7 @@ fun FinovaTextField(
                 visualTransformation = visualTransformation,
                 interactionSource = interactionSource,
                 isError = isError,
-                placeholder = { Text(placeholder, style = FinovaType.Input) },
+                placeholder = { Text(placeholder, style = FinovaType.Input, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 prefix = prefix?.let { { Text(it, style = FinovaType.Input, color = FinovaColors.Gray700) } },
                 suffix = suffix?.let { { Text(it, style = FinovaType.Input, color = FinovaColors.Gray500) } },
                 leadingIcon = leadingIcon?.let { icon ->

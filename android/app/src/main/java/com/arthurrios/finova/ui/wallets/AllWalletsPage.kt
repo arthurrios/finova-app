@@ -47,6 +47,7 @@ import com.arthurrios.finova.ui.dashboard.AllWalletsCard
 import com.arthurrios.finova.ui.dashboard.BudgetFace
 import com.arthurrios.finova.ui.dashboard.DeleteTransactionDialog
 import com.arthurrios.finova.ui.dashboard.MonthCard
+import com.arthurrios.finova.ui.dashboard.MonthPageFrame
 import com.arthurrios.finova.ui.dashboard.TransactionEmptyState
 import com.arthurrios.finova.ui.dashboard.TransactionListBox
 import com.arthurrios.finova.ui.dashboard.TransactionListHeader
@@ -175,12 +176,7 @@ internal fun AllWalletsMonth(
     // The rows are in several currencies: their sum is the view's, not the list's.
     val summed = found?.done ?: if (filterActive && !search.isOn) parts.flatMap { it.rows } else null
     val filteredTotal = summed?.let { rows -> d.all.total(rows.mapNotNull { byId[it.id] }) }
-    Column(
-        Modifier.fillMaxSize()
-            .padding(start = Spacing.S4, end = Spacing.S4, top = Spacing.S4)
-            .navigationBarsPadding()
-            .padding(bottom = Spacing.S2),
-    ) {
+    MonthPageFrame(top = {
         MonthCard(
             page = page,
             currencyCode = main,
@@ -208,6 +204,7 @@ internal fun AllWalletsMonth(
         Spacer(Modifier.height(Spacing.S4))
         TransactionSearchBar(query = search.text, onQueryChange = { search.text = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
         Spacer(Modifier.height(Spacing.S3))
+    }) {
         TransactionListHeader(count = parts.sumOf { it.rows.size })
         TransactionListBody(
             parts, search, isReady = !search.isOn || found != null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions),

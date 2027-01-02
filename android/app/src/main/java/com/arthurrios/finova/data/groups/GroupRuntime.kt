@@ -321,6 +321,27 @@ class GroupRuntime(private val context: Context, private val container: AppConta
         return place != null && auth.slotAccess.needsPick(place.folder)
     }
 
+    /**
+     * Nothing more comes until the person chooses files, so Home says it too. Not yet true for a new part
+     * this phone did not look at: that one may only need the next sync.
+     */
+    fun waitsForFiles(groupId: String, account: String): Boolean {
+        val next = service(account).nextFiles(groupId, account) ?: return needsFilePick(groupId, account)
+        return com.arthurrios.finova.domain.groups.DriveSlotPlace.parse(next)?.let { auth.slotAccess.needsPick(it.folder) } == true
+    }
+
+    /** The row and Home's button "Choose the group's files". */
+    fun chooseFiles(groupId: String, account: String) {
+        service(account).chooseFiles(groupId, account)
+        clearFilesNotice(groupId, account)
+    }
+
+    /** The phone alert about new files goes once they are chosen. */
+    private fun clearFilesNotice(groupId: String, account: String) {
+        if (runCatching { waitsForFiles(groupId, account) }.getOrDefault(true)) return
+        poster.clear("move-$groupId")
+    }
+
     /** This login's name, for its member row. */
     fun myName(): String = container.authRepository.currentUser()?.name ?: ""
 
@@ -379,6 +400,7 @@ class GroupRuntime(private val context: Context, private val container: AppConta
 
     /** Once per move: "<group> has new files in Google Drive. Open the group and choose them." */
     private fun mustChooseFiles(group: com.arthurrios.finova.domain.groups.FamilyGroup, moveTag: String) {
+        notifyChanged() // Home and the group screen show the step.
         val key = "move-notice.${group.id}.$moveTag"
         if (noticePrefs.getBoolean(key, false)) return
         noticePrefs.edit().putBoolean(key, true).apply()
@@ -386,8 +408,14 @@ class GroupRuntime(private val context: Context, private val container: AppConta
     }
 
     /** One run of every Drive group, and the next step of each move (the group worker). */
-    internal fun syncAll(account: String, reason: String?) = service(account).syncAll(account, ::mustChooseFiles) { zone, error ->
-        Log.w(TAG, "Group ${zone.groupId.take(8)} run failed ($reason)", error)
+    internal fun syncAll(account: String, reason: String?) {
+        val before = local(account).registeredZones(account).map { it.groupId }.toSet()
+        service(account).syncAll(account, ::mustChooseFiles) { zone, error ->
+            Log.w(TAG, "Group ${zone.groupId.take(8)} run failed ($reason)", error)
+            if (error is com.arthurrios.finova.domain.groups.DriveSlotException.NotAllPicked) notifyChanged()
+        }
+        // Chosen on another way, or the group is gone.
+        before.forEach { clearFilesNotice(it, account) }
     }
 
     /** Who added this row and who changed what since. Null for a personal row. */

@@ -133,6 +133,9 @@
     <string name="family_sharing_totals_detail">Balance, income and expenses of each month</string>
     <string name="family_space_part_message">%1$s chose what you see here. Your limits and expenses are on the home screen. To open your own budgets and balances, tap the group\'s name at the top and pick your personal account.</string>
     <string name="family_space_part_title">You see a part of this group</string>
+    <string name="family_space_files_part">%1$s chose what you see in this group. To get your part, choose its files in Google Drive.</string>
+    <string name="family_space_files_group">This group has new files in Google Drive. Choose them to keep syncing.</string>
+    <string name="family_space_files_choose">Choose files</string>
     <string name="family_space_waiting">%1$s chose what you see in this group. Your part is on its way: it arrives when their phone syncs.</string>
     <string name="family_split_none">People</string>
     <string name="family_split_rest">Everyone else</string>

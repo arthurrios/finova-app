@@ -16,6 +16,9 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,7 +63,13 @@ fun FinovaTabBar(
             selected = current == tab,
             onClick = { onSelect(tab) },
             icon = { Icon(tab.icon, contentDescription = null) },
-            label = { Text(stringResource(tab.label), style = FinovaType.TextXS, maxLines = 1) },
+            label = {
+                // Five names share one row: beyond this size they would be cut.
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+                    Text(stringResource(tab.label), style = FinovaType.TextXS, maxLines = 1)
+                }
+            },
             colors = colors,
             modifier = if (target != null) Modifier.coachMarkTarget(target, enabled = current == FinovaTab.Home) else Modifier,
         )

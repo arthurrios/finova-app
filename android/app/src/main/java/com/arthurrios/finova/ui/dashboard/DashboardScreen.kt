@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -248,7 +249,11 @@ fun DashboardScreen(
 
     com.arthurrios.finova.ui.backups.RestoreOutcomeDialog()
     Box(Modifier.fillMaxSize().background(FinovaColors.Gray200)) {
-        Column(Modifier.fillMaxSize()) {
+        // The setup strip gets its own room under the page, so it never covers a row.
+        val reminding = reminder?.value
+        var stripHeight by remember { mutableStateOf(0.dp) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        Column(Modifier.fillMaxSize().padding(bottom = if (reminding != null && stripHeight > 0.dp) stripHeight + Spacing.S2 else 0.dp)) {
             DashboardHeader(
                 userName = state.userName,
                 unreadNotifications = state.unreadNotifications,
@@ -259,7 +264,11 @@ fun DashboardScreen(
                 spaceTitle = spaceTitle,
                 onSpaceTitle = onSpaceTitle,
             )
-            if (state.family?.hasArrived == false) HomePullToRefresh(Modifier.weight(1f)) {
+            val waitsForFiles = com.arthurrios.finova.ui.groups.rememberWaitsForFiles()
+            if (waitsForFiles != null) com.arthurrios.finova.ui.groups.GroupFilesStep(
+                waitsForFiles, partOf = state.family?.takeIf { !it.hasArrived }?.let { it.ownerName.ifEmpty { stringResource(R.string.groups_denied_theOwner) } },
+            )
+            if (state.family?.hasArrived == false && waitsForFiles == null) HomePullToRefresh(Modifier.weight(1f)) {
                 // Pulled down, it asks for the part again.
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.S4)) {
                     com.arthurrios.finova.ui.family.FamilyNote(
@@ -346,7 +355,7 @@ fun DashboardScreen(
                 Icon(painterResource(R.drawable.ic_plus), contentDescription = stringResource(R.string.dashboard_add_transaction))
             }
         }
-        reminder?.value?.let { guide ->
+        reminding?.let { guide ->
             com.arthurrios.finova.ui.coachmarks.CoachMarkReminderBanner(
                 guide = guide,
                 onOpen = { coachMarks.startReplay(guide) },
@@ -354,7 +363,8 @@ fun DashboardScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(start = Spacing.S4, end = Spacing.S4, bottom = Spacing.S2 + FabHeight + Spacing.S2),
+                    .padding(start = Spacing.S4, end = Spacing.S4, bottom = Spacing.S2 + if (showAddButton) FabHeight + Spacing.S2 else 0.dp)
+                    .onSizeChanged { stripHeight = with(density) { it.height.toDp() } },
             )
         }
     }
@@ -546,14 +556,8 @@ private fun MonthPage(
     val filteredTotal = found?.done?.filteredTotal() ?: if (filterActive) parts.flatMap { it.rows }.filteredTotal() else null
     val adAfterRow = if (showsAd) AdsPolicy.dashboardAdAfterRow(parts.firstOrNull()?.rows?.size ?: 0) else null
     // Like iOS, the card, the search bar and the list header stay put; only the rows scroll,
-    // inside the rounded list box that fills the rest of the page.
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = Spacing.S4, end = Spacing.S4, top = Spacing.S4)
-            .navigationBarsPadding()
-            .padding(bottom = Spacing.S2),
-    ) {
+    // inside the rounded list box that fills the rest of the page (small screens: [MonthPageFrame]).
+    MonthPageFrame(top = {
         MonthCard(
             page = page,
             currencyCode = state.currencyCode,
@@ -581,6 +585,7 @@ private fun MonthPage(
             filterActive = filterActive,
         )
         Spacer(Modifier.height(Spacing.S3))
+    }) {
         TransactionListHeader(count = parts.sumOf { it.rows.size })
         TransactionListBody(
             parts, search, isReady = true, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), adAfterRow = adAfterRow,
@@ -641,13 +646,7 @@ internal fun BudgetFace(
     val unplanned = if (selectedTag == null) page.unplanned else emptyList()
     val offPlan = if (selectedTag == null) com.arthurrios.finova.domain.allocation.AllocationDrafts.withoutCovered(page.offPlan, unplanned)
         else page.offPlan.filter { breakdown.segmentBelongsTo("offplan-${it.category.key}", selectedTag) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(start = Spacing.S4, end = Spacing.S4, top = Spacing.S4)
-            .navigationBarsPadding()
-            .padding(bottom = Spacing.S2),
-    ) {
+    MonthPageFrame(top = {
         com.arthurrios.finova.ui.budget.BudgetCard(
             page = page,
             currencyCode = state.currencyCode,
@@ -663,6 +662,7 @@ internal fun BudgetFace(
             onProjection = { explaining = true },
         )
         Spacer(Modifier.height(Spacing.S4))
+    }) {
         // The count beside a filtered list is the filtered count, as on iOS.
         val family = page.family
         val familyRows = family?.rows.orEmpty()

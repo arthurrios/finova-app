@@ -133,6 +133,9 @@
     <string name="family_sharing_totals_detail">Saldo, receitas e gastos de cada mês</string>
     <string name="family_space_part_message">%1$s escolheu o que você vê aqui. Seus limites e gastos estão na tela inicial. Para abrir seus próprios orçamentos e saldos, toque no nome do grupo no topo e escolha sua conta pessoal.</string>
     <string name="family_space_part_title">Você vê uma parte deste grupo</string>
+    <string name="family_space_files_part">%1$s escolheu o que você vê neste grupo. Para receber a sua parte, escolha os arquivos dela no Google Drive.</string>
+    <string name="family_space_files_group">Este grupo tem novos arquivos no Google Drive. Escolha os arquivos para continuar sincronizando.</string>
+    <string name="family_space_files_choose">Escolher arquivos</string>
     <string name="family_space_waiting">%1$s escolheu o que você vê neste grupo. A sua parte está a caminho: ela chega quando o celular dessa pessoa sincronizar.</string>
     <string name="family_split_none">Pessoas</string>
     <string name="family_split_rest">Todos os outros</string>

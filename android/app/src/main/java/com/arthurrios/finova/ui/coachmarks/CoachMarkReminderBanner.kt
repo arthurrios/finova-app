@@ -27,8 +27,8 @@ import com.arthurrios.finova.ui.theme.FinovaType
 import com.arthurrios.finova.ui.theme.Spacing
 
 /**
- * The small strip that reminds a new user of a setup they left. It floats over the list rather than
- * pushing it down, and it asks for nothing: `CoachMarkGating.reminderGuide` decides when it shows.
+ * The small strip that reminds a new user of a setup they left. It sits under the list, in its own
+ * room, and it asks for nothing: `CoachMarkGating.reminderGuide` decides when it shows.
  */
 @Composable
 fun CoachMarkReminderBanner(guide: CoachMarkGuideId, onOpen: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {

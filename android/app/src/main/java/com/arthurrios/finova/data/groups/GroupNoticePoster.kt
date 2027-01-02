@@ -46,6 +46,14 @@ class GroupNoticePoster(private val context: Context) {
         putString(com.arthurrios.finova.domain.groups.GroupActivityNotifier.GROUP_ID_KEY, groupId)
     })
 
+    /** Takes an alert away whose reason is over. */
+    fun clear(id: String) {
+        runCatching {
+            androidx.core.app.NotificationManagerCompat.from(context)
+                .cancel(com.arthurrios.finova.domain.groups.GroupActivityNotifier.IDENTIFIER_PREFIX + id, 0)
+        }
+    }
+
     private fun post(id: String, groupId: String?, title: String, body: String, extras: android.os.Bundle) {
         if (!canPost) return
         GroupNoticeChannel.ensure(context)

@@ -52,6 +52,7 @@ import com.arthurrios.finova.ui.coachmarks.coachMarkTarget
 import com.arthurrios.finova.ui.dashboard.AdjustBalanceSheet
 import com.arthurrios.finova.ui.dashboard.DeleteTransactionDialog
 import com.arthurrios.finova.ui.dashboard.MonthCard
+import com.arthurrios.finova.ui.dashboard.MonthPageFrame
 import com.arthurrios.finova.ui.dashboard.TransactionEmptyState
 import com.arthurrios.finova.ui.dashboard.TransactionListBox
 import com.arthurrios.finova.ui.dashboard.TransactionListHeader
@@ -258,12 +259,7 @@ fun WalletMonthPage(
     val filterActive = !filters.isEmpty(month.lengthOfMonth())
     val filteredTotal = found?.done?.filteredTotal() ?: if (filterActive) parts.flatMap { it.rows }.filteredTotal() else null
     val currency = d.wallet.currency
-    Column(
-        Modifier.fillMaxSize()
-            .padding(start = Spacing.S4, end = Spacing.S4, top = Spacing.S4)
-            .navigationBarsPadding()
-            .padding(bottom = Spacing.S2),
-    ) {
+    MonthPageFrame(top = {
         MonthCard(
             page = page,
             currencyCode = currency,
@@ -284,6 +280,7 @@ fun WalletMonthPage(
         Spacer(Modifier.height(Spacing.S4))
         TransactionSearchBar(query = search.text, onQueryChange = { search.text = it }, onFilter = { filterOpen = true }, filterActive = filterActive)
         Spacer(Modifier.height(Spacing.S3))
+    }) {
         TransactionListHeader(count = parts.sumOf { it.rows.size })
         TransactionListBody(parts, search, isReady = !search.isOn || found != null) { row ->
             TransactionRow(

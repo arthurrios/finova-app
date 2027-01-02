@@ -698,6 +698,9 @@ class GroupDriveService(
     fun mustChooseNewFiles(groupId: String, account: String): Boolean =
         moves.memberStep(groupId, account) != null || nextPlace(groupId, account) != null
 
+    /** The place of a new part that this phone did not move to yet. */
+    fun nextFiles(groupId: String, account: String): String? = nextPlace(groupId, account)?.folderId
+
     private fun nextPlace(groupId: String, account: String): DriveGroupInvite? = local.zone(groupId, account)?.let { parts?.next(it, account) }
 
     private fun followPlace(groupId: String, invite: DriveGroupInvite, account: String): Boolean = GroupDriveRunner.exclusive {

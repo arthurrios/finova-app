@@ -377,7 +377,7 @@ fun GroupDetailsScreen(groupId: String, onBack: () -> Unit, onOpenMember: (Strin
         onCopyPersonal = { dialog = DetailsDialog.CopyPersonal },
         onMerge = { dialog = DetailsDialog.Merge },
         needsFiles = needsFiles,
-        onChooseFiles = { work.run(owner) { groups.service(account).chooseFiles(groupId, account) } },
+        onChooseFiles = { work.run(owner) { groups.chooseFiles(groupId, account) } },
         drive = drive,
         onUpdateDrive = { if (!locked(GroupAction.MoveCloud)) dialog = DetailsDialog.UpdateDrive },
         faces = faces,

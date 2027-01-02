@@ -159,6 +159,7 @@ class FamilyDrivePartsTest {
         ana.runner.run(ana.zone!!, ana.account)
         assertNotNull(ana.parts.next(ana.zone!!, ana.account))
         assertTrue(ana.service.mustChooseNewFiles(GROUP, ana.account))
+        assertNotNull(ana.service.nextFiles(GROUP, ana.account))
         drive.picked = mutableSetOf()
         runCatching { ana.service.chooseFiles(GROUP, ana.account) }.exceptionOrNull().let { assertTrue("$it", it is DriveSlotException.NotAllPicked) }
         assertFalse(ana.zone!!.isPart)

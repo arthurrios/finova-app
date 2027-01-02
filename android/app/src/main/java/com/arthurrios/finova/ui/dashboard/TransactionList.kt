@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -124,7 +125,7 @@ fun CardHeader(title: String, count: Int? = null, trailing: (@Composable () -> U
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .clip(TopCorners)
             .background(FinovaColors.Gray100)
             .border(1.dp, FinovaColors.Gray300, TopCorners)
@@ -153,7 +154,7 @@ fun CardHeader(title: String, count: Int? = null, trailing: (@Composable () -> U
 private fun CountPill(count: Int) {
     Box(
         modifier = Modifier
-            .height(18.dp)
+            .heightIn(min = 18.dp)
             .clip(CircleShape)
             .background(FinovaColors.Gray300)
             .padding(horizontal = Spacing.S2),
@@ -195,7 +196,7 @@ fun TransactionEmptyState(message: String = stringResource(R.string.transactions
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .heightIn(min = 68.dp)
             .clip(BottomCorners)
             .background(FinovaColors.Gray100)
             .border(1.dp, FinovaColors.Gray300, BottomCorners)
