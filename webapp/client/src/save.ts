@@ -1,7 +1,7 @@
 // Saves what a person does on the web into the hidden Nituva folder of their own Google Drive, in the
 // files the phone apps read (docs/sync-wire-format.md). It only ever adds: nothing is changed or deleted.
 // So everything the web ever did can be taken back: see webChanges. What is not sent yet lives in this tab's memory.
-import { CLOCK, clocksOf, setClocks, DriveError, generationOf, listFiles, merge, mergeAll, readTexts, spacesOf, type DriveFile, type Fetch, type Row, type Tables } from './drive';
+import { CLOCK, clocksOf, goneOf, setClocks, DriveError, generationOf, listFiles, merge, mergeAll, readTexts, spacesOf, type DriveFile, type Fetch, type Row, type Tables } from './drive';
 import { ALL_HISTORY, reverse, type Change } from './write';
 
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
@@ -127,7 +127,7 @@ export type Saving = { state: 'saved' | 'saving' } | { state: 'stopped'; why: st
 /** Keeps the rows of one space, adds changes to them, and sends the changes in order. */
 export class Saver {
   private readonly clock: Clock;
-  private readonly bin = new Map<string, Row>();
+  private readonly bin: Map<string, Row>;
   private waiting: string[] = [];
   /** Sent as it is until Google has it, so a second try never holds something else. */
   private file: { seq: number; body: string; count: number } | null = null;
@@ -142,6 +142,7 @@ export class Saver {
   /** `space`: the login that saves. `seq`: the last part this device saved before. */
   constructor(readonly tables: Tables, readonly space: string, private readonly box: Box, private token: string, readonly member?: Member, readonly device = newDevice(), private readonly pause = 700, private seq = 0) {
     this.clock = new Clock(device);
+    this.bin = goneOf(tables);
     this.hello = member?.hello ?? [];
     for (const rows of Object.values(tables)) for (const r of rows.values()) for (const c of Object.values(clocksOf(r))) this.clock.see(c);
   }
@@ -161,7 +162,7 @@ export class Saver {
       const rows = (this.tables[t] ??= new Map()), key = `${t}/${id}`;
       const old = rows.get(id) ?? this.bin.get(key), { _deleted, ...fields } = v, row = { ...old, ...fields };
       setClocks(row, { ...(old && clocksOf(old)), ...Object.fromEntries(Object.keys(fields).map((f) => [f, clock])) });
-      if (_deleted === true) { rows.delete(id); this.bin.set(key, row); } else rows.set(id, row);
+      if (_deleted === true) { rows.delete(id); this.bin.set(key, row); } else if (_deleted === false || rows.has(id) || !old) rows.set(id, row); else this.bin.set(key, row);
     }
     this.queue(send.map((c) => line(c, clock)));
     return back;
@@ -198,7 +199,7 @@ export class Saver {
     this.apply(back, true);
     await this.send();
     // Rows that were deleted on an earlier day are whole only in the files.
-    if (back.length && !this.unsent) { const now = merge((await this.box.texts(this.token)).map((x) => x.text)); for (const t of Object.keys(this.tables)) delete this.tables[t]; Object.assign(this.tables, now); }
+    if (back.length && !this.unsent) { const now = merge((await this.box.texts(this.token)).map((x) => x.text)); for (const t of Object.keys(this.tables)) delete this.tables[t]; Object.assign(this.tables, now); for (const [k, r] of goneOf(now)) this.bin.set(k, r); }
     return back.length;
   }
 

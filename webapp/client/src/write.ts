@@ -1,7 +1,7 @@
 // Turns what a person does on the web into the same row changes the phone apps write
 // (docs/sync-wire-format.md). Only plain functions: nothing here talks to Google or to the screen.
 import type { Row, Tables, Value } from './drive';
-import { addMonths, dayIn, dayOf, monthOf, statementDates, type Card, type Month, type View } from './model';
+import { addMonths, datesOf, dayIn, dayOf, monthOf, statementDates, type Card, type Month, type View } from './model';
 import { monthFrom, SETTING } from './real';
 import { planOfView, viewText } from './views';
 
@@ -255,10 +255,57 @@ export function setPlanAllocation(g: Ground, plan: string, m: Month, cat: string
   return [...out, ...(here.length ? here.map((a) => change(T, a.id, { allocated_amount: cents ?? 0 })) : [make(T, fresh(), { currency: plan, category_key: key, month_date: monthValue(m), allocated_amount: cents ?? 0, is_recurring: later, created_at: seconds() })])];
 }
 
+/** The phones know these names. Anything else is "other". */
+const brandKey = (brand: string) => (['visa', 'mastercard', 'amex', 'elo', 'hipercard'].includes(brand.toLowerCase()) ? brand.toLowerCase() : 'other');
 export function addCard(g: Ground, c: Card): Change[] {
   const others = [...(g.tables.credit_cards ?? [])], main = !!c.main || !others.length;
   return [...(main ? others.filter(([, r]) => yes(r.is_default)).map(([id]) => change('credit_cards', id, { is_default: false })) : []),
-    make('credit_cards', fresh(), { name: c.name, last_four_digits: c.last4, card_brand: c.brand.toLowerCase() || 'other', closing_day: c.closes, due_day: c.due, credit_limit: c.limit || null, card_color: c.color, ...(c.accounts ? { accounts: c.accounts } : {}), is_default: main, created_at: seconds() })];
+    make('credit_cards', fresh(), { name: c.name, last_four_digits: c.last4, card_brand: brandKey(c.brand), closing_day: c.closes, due_day: c.due, credit_limit: c.limit || null, card_color: c.color, ...(c.accounts ? { accounts: c.accounts } : {}), is_default: main, created_at: seconds() })];
+}
+/** Only what is different. New days also move the statements that are still open (CardRepository.save and CardCycleChange on the phone). */
+export function editCard(g: Ground, id: string, c: Card): Change[] {
+  const r = g.tables.credit_cards?.get(id);
+  if (!r) return [];
+  const main = !!c.main && !yes(r.is_default), to: Row = { name: c.name, last_four_digits: c.last4, card_brand: brandKey(c.brand), closing_day: c.closes, due_day: c.due, credit_limit: c.limit || null, card_color: c.color, accounts: c.accounts || null, is_default: !!c.main };
+  const same: Row = { ...r, card_brand: brandKey(str(r.card_brand)), credit_limit: num(r.credit_limit) || null, accounts: str(r.accounts) || null, is_default: yes(r.is_default) };
+  const v = Object.fromEntries(Object.entries(to).filter(([f, x]) => (same[f] ?? null) !== x));
+  return [...(main ? [...g.tables.credit_cards].filter(([k, x]) => k !== id && yes(x.is_default)).map(([k]) => change('credit_cards', k, { is_default: false })) : []),
+    ...(Object.keys(v).length ? [change('credit_cards', id, v)] : []), ...('closing_day' in v || 'due_day' in v ? cycleChange(g, id, c) : [])];
+}
+/** The card leaves the lists. What was bought with it, and its statements, stay. */
+export const deleteCard = (id: string): Change[] => [gone('credit_cards', id)];
+
+/** Only statements that did not close yet take the new days: one that closed says what the person was charged. */
+function cycleChange(g: Ground, card: string, c: Card): Change[] {
+  interface St { id: string; closing: string; due: string; fixed: boolean; open: boolean; isNew?: boolean }
+  const before = [...(g.tables.credit_card_statements ?? [])].filter(([, r]) => str(r.credit_card_uuid) === card).map(([id, r]): St => { const closing = dayFrom(r.closing_date); return { id, closing, due: dayFrom(r.due_date), fixed: yes(r.is_dates_overridden), open: closing > g.today && !yes(r.is_paid) }; });
+  const list = new Map(before.map((s) => [s.id, s])), old = new Map(list), dropped: string[] = [];
+  const rows = [...(g.tables.transactions ?? [])].filter(([, r]) => str(r.credit_card_uuid) === card && !yes(r.is_credit_card_statement)), at = new Map(rows.map(([id, r]) => [id, str(r.statement_uuid)])), day = new Map<string, string>();
+  for (const s of before) if (s.open) list.set(s.id, { ...s, ...datesOf(c, monthOf(s.closing)) });
+  // Two open ones in one month become one: the one with most purchases.
+  for (const m of new Set([...list.values()].map((s) => monthOf(s.closing)))) {
+    const same = [...list.values()].filter((s) => monthOf(s.closing) === m);
+    if (same.length < 2 || !same.every((s) => s.open)) continue;
+    const count = (s: St) => [...at.values()].filter((x) => x === s.id).length, [keep, ...drop] = same.sort((a, b) => count(b) - count(a) || a.id.localeCompare(b.id));
+    for (const d of drop) { for (const [id, x] of at) if (x === d.id) at.set(id, keep.id); list.delete(d.id); dropped.push(d.id); }
+  }
+  // A part of a purchase counts on the day its statement is due.
+  for (const [id, r] of rows) { const s = num(r.installment_number) ? list.get(at.get(id)!) : undefined; if (s?.open && dayFrom(r.date) !== s.due) day.set(id, s.due); }
+  // Other purchases still ahead go to the statement of their day. What the person moved by hand stays.
+  for (const [id, r] of rows) {
+    const date = dayFrom(r.unadjusted_date ?? r.date), now = at.get(id)!, was = old.get(now);
+    if (yes(r.is_statement_overridden) || (num(r.installment_number) && now) || (was && was.closing <= g.today)) continue;
+    const { closing, due } = statementDates(c, date);
+    if (closing <= g.today) continue;
+    const all = [...list.values()], to = all.find((s) => s.closing === closing) ?? all.filter((s) => monthOf(s.closing) === monthOf(closing)).sort((a, b) => a.id.localeCompare(b.id))[0] ?? { id: derived(`statement|${card}|${yyyymm(monthOf(closing))}`), closing, due, fixed: false, open: true, isNew: true };
+    list.set(to.id, to); at.set(id, to.id);
+  }
+  return [
+    ...[...list.values()].flatMap((s) => { const o = old.get(s.id), v: Row = { ...(o?.closing === s.closing ? {} : { closing_date: dayValue(s.closing) }), ...(o?.due === s.due ? {} : { due_date: dayValue(s.due) }) };
+      return s.isNew ? [make('credit_card_statements', s.id, { credit_card_uuid: card, ...v, is_paid: false, is_dates_overridden: false, created_at: seconds() })] : Object.keys(v).length ? [change('credit_card_statements', s.id, v)] : []; }),
+    ...rows.flatMap(([id, r]) => { const d = day.get(id), v: Row = { ...(at.get(id) === str(r.statement_uuid) ? {} : { statement_uuid: at.get(id)! }), ...(d ? { date: dayValue(d), budget_month_date: monthValue(monthOf(d)) } : {}) }; return Object.keys(v).length ? [change('transactions', id, v)] : []; }),
+    ...dropped.map((id) => gone('credit_card_statements', id)),
+  ];
 }
 export const setAccounts = (id: string, accounts: string | null): Change[] => [change('credit_cards', id, { accounts })];
 export const pay = (id: string, cents: number, date: string): Change[] => [change('credit_card_statements', id, { is_paid: true, paid_amount: cents, paid_date: dayValue(date) })];

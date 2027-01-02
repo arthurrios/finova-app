@@ -204,7 +204,7 @@ export function AllocationRow({ a }: { a: Allocation }) {
 
 export const COLORS: Record<string, string> = { black: '#000,#555', orange: '#F97316,#EA580C', purple: '#8B5CF6,#6D28D9', gold: '#F59E0B,#D97706', blue: '#3B82F6,#1D4ED8', green: '#10B981,#059669', platinum: '#64748B,#475569', red: '#EF4444,#B91C1C' };
 export const CardFace = ({ name, last4, brand, color, main }: { name: string; last4: string; brand: string; color: string; main?: boolean }) => (
-  <div className="cc" style={{ background: `linear-gradient(135deg,${COLORS[color] ?? COLORS.black})` }}><div className="row"><span className="b">{name}</span><span className="sp" />{main && <span className="pill" style={{ background: 'rgba(0,0,0,.28)', color: '#fff', fontSize: 10 }}>{tr('DEFAULT')}</span>}</div><div className="row"><span style={{ opacity: 0.8 }}>**** **** **** {last4}</span><span className="sp" /><b>{brand}</b></div></div>
+  <div className="cc" style={{ background: `linear-gradient(135deg,${COLORS[color] ?? COLORS.black})` }}><div className="row"><span className="b">{name}</span><span className="sp" />{main && <span className="pill" style={{ background: 'rgba(0,0,0,.28)', color: '#fff', fontSize: 10 }}>{tr('DEFAULT')}</span>}</div><div className="row"><span style={{ opacity: 0.8 }}>**** **** **** {last4}</span><span className="sp" /><b>{brand === 'Other' ? '' : brand}</b></div></div>
 );
 
 const catOptions = (income: boolean): [string, string][] => (income ? INCOME_CATEGORIES : Object.keys(CATEGORIES).filter((c) => c !== tr('Salary') && c !== tr('Credit Card'))).map((c) => [c, c]);
@@ -377,43 +377,33 @@ export function AllocationDetails({ cat }: { cat: string }) {
   );
 }
 
-export function CardWindow() {
-  const s = useStore();
-  const [name, setName] = useState('');
-  const [last4, setLast4] = useState('');
-  const [brand, setBrand] = useState('Visa');
-  const [limit, setLimit] = useState('');
-  const [closes, setCloses] = useState('4');
-  const [due, setDue] = useState('13');
-  const [color, setColor] = useState('purple');
-  const [main, setMain] = useState(false);
+export function CardWindow({ id }: { id?: string }) {
+  const s = useStore(), old = s.data.cards.find((c) => c.id === id), [asking, setAsking] = useState(false);
+  const [name, setName] = useState(old?.name ?? '');
+  const [last4, setLast4] = useState(old?.last4 ?? '');
+  const [brand, setBrand] = useState(old ? old.brand || 'Other' : 'Visa');
+  const [limit, setLimit] = useState(inputMoney(old?.limit));
+  const [closes, setCloses] = useState(String(old?.closes ?? 4));
+  const [due, setDue] = useState(String(old?.due ?? 13));
+  const [color, setColor] = useState(old?.color ?? 'purple');
+  const [main, setMain] = useState(!!old?.main);
   // Asked, never guessed: a card in the wrong wallet sends every purchase there.
-  const accounts = canHaveCards(s.data), one = accounts.length === 1, [account, setAccount] = useState(one ? s.main.id : '');
+  const accounts = canHaveCards(s.data), one = accounts.length === 1, now = old && ownerOf(s.data, old.accounts), [account, setAccount] = useState(now && accounts.some((w) => w.id === now) ? now : one ? s.main.id : '');
   const [tried, setTried] = useState(false);
   const bad = { name: name.trim() ? '' : tr('Write a name'), last4: /^\d{4}$/.test(last4) ? '' : tr('Write the 4 digits'), account: account ? '' : tr('Choose the wallet') };
-  const save = () => { setTried(true); if (bad.name || bad.last4 || bad.account) return; s.addCard({ id: crypto.randomUUID(), name: name.trim(), last4, brand, color, closes: Number(closes), due: Number(due), limit: parseMoney(limit) ?? 0, main, ...(account === s.main.id ? {} : { accounts: `000000=${account}` }) }); s.close(); };
+  const save = () => { setTried(true); if (bad.name || bad.last4 || bad.account) return; const card = { id: old?.id ?? crypto.randomUUID(), name: name.trim(), last4, brand, color, closes: Number(closes), due: Number(due), limit: parseMoney(limit) ?? 0, main }; if (old) s.editCard({ ...card, accounts: old.accounts }, account); else s.addCard({ ...card, ...(account === s.main.id ? {} : { accounts: `000000=${account}` }) }); s.close(); };
+  const newDays = old && (Number(closes) !== old.closes || Number(due) !== old.due);
   const days: [string, string][] = Array.from({ length: 31 }, (_, k) => [String(k + 1), String(k + 1)]);
   return (
-    <Modal title={tr('Add Credit Card')} onClose={s.close} onSubmit={save} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
+    <Modal title={old ? tr('Edit Credit Card') : tr('Add Credit Card')} onClose={s.close} onSubmit={save} foot={<>{old && <><Button look="sm r" icon="trash-2" onClick={() => setAsking(true)}>{tr('Delete')}</Button><span className="sp" /></>}<Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
       <CardFace name={name || tr('Main card')} last4={last4 || '0000'} brand={brand} color={color} main={main} />
       <div className="row" style={{ alignItems: 'flex-start' }}><Field label={tr('Card Name')} error={tried ? bad.name : ''}>{(p) => <input {...p} maxLength={30} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field><Field label={tr('Last 4 Digits')} error={tried ? bad.last4 : ''}>{(p) => <input {...p} inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ''))} autoComplete="off" />}</Field></div>
-      <div><Select label={tr('Wallet')} value={account} onChange={setAccount} error={tried ? bad.account : ''} options={[...(one ? [] : [['', tr('Choose the wallet')] as [string, string]]), ...accounts.map((w) => [w.id, w.name] as [string, string])]} /><p className="xs mut" style={{ marginTop: 6 }}>{one ? s.data.wallets.length > 1 ? tr('Cards are in {0}, and this is your only wallet in {1}.', s.main.currency, s.main.currency) : tr('It’s your only wallet.') : tr('Its purchases and its statements go to this wallet.')}</p></div>
-      <div className="row"><Select label={tr('Card Brand')} value={brand} onChange={setBrand} options={['Visa', 'Mastercard', 'Amex', 'Elo', tr('Other')].map((b) => [b, b])} /><Field label={tr('Credit Limit (optional)')} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} autoComplete="off" />}</Field></div>
-      <div className="row"><Select label={tr('Closing Day')} value={closes} onChange={setCloses} options={days} /><Select label={tr('Due Day')} value={due} onChange={setDue} options={days} /></div>
+      <div><Select label={tr('Wallet')} value={account} onChange={setAccount} error={tried ? bad.account : ''} options={[...(one ? [] : [['', tr('Choose the wallet')] as [string, string]]), ...accounts.map((w) => [w.id, w.name] as [string, string])]} /><p className="xs mut" style={{ marginTop: 6 }}>{one ? s.data.wallets.length > 1 ? tr('Cards are in {0}, and this is your only wallet in {1}.', s.main.currency, s.main.currency) : tr('It’s your only wallet.') : old && account !== now ? tr('From the statement due {0}. Earlier ones stay {1}.', dateLabel(firstOpen(s.data, { ...old, closes: Number(closes), due: Number(due) }, s.today).due), old.accounts ? tr('where they are') : tr('in {0}', s.main.name)) : tr('Its purchases and its statements go to this wallet.')}</p></div>
+      <div className="row"><Select label={tr('Card Brand')} value={brand} onChange={setBrand} options={[...['Visa', 'Mastercard', 'Amex', 'Elo', 'Hipercard'].map((b) => [b, b] as [string, string]), ['Other', tr('Other')]]} /><Field label={tr('Credit Limit (optional)')} lead={<span className="mut">{sign()}</span>}>{(p) => <input {...p} inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} autoComplete="off" />}</Field></div>
+      <div className="row"><Select label={tr('Closing Day')} value={closes} onChange={setCloses} options={days} /><Select label={tr('Due Day')} value={due} onChange={setDue} options={days} /></div>{newDays && <p className="xs mut" style={{ marginTop: -8 }}>{tr('The new days count for statements that have not closed yet.')}</p>}
       <div className="fld"><span>{tr('Card Color')}</span><div className="row g8">{Object.keys(COLORS).map((c) => <button key={c} type="button" aria-label={c} aria-pressed={c === color} onClick={() => setColor(c)} style={{ width: 32, height: 32, borderRadius: '50%', background: `linear-gradient(135deg,${COLORS[c]})`, boxShadow: c === color ? '0 0 0 2px var(--sheet),0 0 0 4px var(--g700)' : undefined }} />)}</div></div>
       <div className="row"><div className="sp"><b>{tr('Default Card')}</b><p className="xs mut">{tr('Pre-select this card when adding transactions')}</p></div><Switch label={tr('Default Card')} on={main} onChange={setMain} /></div>
-    </Modal>
-  );
-}
-
-/** The wallet a card belongs to, changed from its first open statement. */
-export function AccountWindow({ card }: { card: string }) {
-  const s = useStore(), c = s.data.cards.find((x) => x.id === card)!, now = s.data.wallets.find((w) => w.id === ownerOf(s.data, c.accounts)) ?? s.main;
-  const [to, setTo] = useState(now.id);
-  return (
-    <Modal title={tr('Wallet of this card')} sub={`${c.name} ****${c.last4}`} onClose={s.close} onSubmit={() => { if (to !== now.id) s.moveCard(c.id, to); s.close(); }} foot={<><Button look="sm q" onClick={s.close}>{tr('Cancel')}</Button><Button look="sm" submit>{tr('Save')}</Button></>}>
-      <Select label={tr('Wallet')} value={to} onChange={setTo} options={canHaveCards(s.data).map((w) => [w.id, w.name])} />
-      <p className="mut">{to === now.id ? tr('Its purchases and its statements go to this wallet.') : tr('From the statement due {0}. Earlier ones stay {1}.', dateLabel(firstOpen(s.data, c, s.today).due), c.accounts ? tr('where they are') : tr('in {0}', now.name))}</p>
+      {old && asking && <div className="bn lines a" role="alert"><span className="am"><Icon n="info" /></span><span className="sp"><b>{trx('Delete {0}?', old.name)}</b><span className="mut" style={{ display: 'block' }}>{tr('Its purchases and statements stay.')}</span><span className="row g8" style={{ marginTop: 10 }}><Button look="sm r" onClick={() => { s.close(); s.deleteCard(old.id, old.name); }}>{tr('Delete card')}</Button><Button look="sm q" onClick={() => setAsking(false)}>{tr('Cancel')}</Button></span></span></div>}
     </Modal>
   );
 }

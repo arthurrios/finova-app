@@ -12,7 +12,7 @@ import { sample, todayIso } from './sample';
 import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
 import * as write from './write';
-import { firstOpen, moveTo, withOwners, without } from './accounts';
+import { firstOpen, moveTo, withOwners, without, ownerOf } from './accounts';
 import { allWallets } from './all';
 import { MAIN, putPlan, type PlanSet } from './split';
 import { accountsAfter, shownViews, walletsOf } from './views';
@@ -20,7 +20,7 @@ import { accountsAfter, shownViews, walletsOf } from './views';
 export interface Me { id?: string; name: string; email: string; features: string[]; /** The server can keep this person connected to Google Drive for weeks. */ connect?: boolean }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card' } | { kind: 'account'; card: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card'; id?: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string }
 
 /** One for each language: the made-up names are written in it. */
@@ -38,7 +38,7 @@ function load(today: string): Data {
 export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void; /** Opens the page of an invite link. Missing when this person may not join on the web. */ join?: (i: Invite) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
-const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'account', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new'];
+const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
   const opened = source.real, saver = opened?.saver, owner = opened?.owner;
@@ -228,11 +228,12 @@ function useStoreValue(me: Me, source: Source) {
       const d = latest.current, cards = d.cards.filter((c) => c.accounts?.includes(id)).map((c) => ({ id: c.id, accounts: without(c.accounts, id, firstOpen(d, c, today).closing) })), moves = new Set(d.txs.filter((t) => t.wallet === id && t.move).map((t) => t.move));
       change(tr('{0} was deleted', name), (x) => ({ ...x, cards: x.cards.map((c) => { const to = cards.find((y) => y.id === c.id); return to ? { ...c, accounts: to.accounts ?? undefined } : c; }), wallets: x.wallets.filter((w) => w.id !== id), txs: x.txs.filter((t) => t.card || (t.wallet !== id && !(t.move && moves.has(t.move)))) }), (g) => write.deleteWallet(g, id, cards));
     },
-    /** The card goes to another wallet from its first open statement. */
-    moveCard(id: string, wallet: string) {
-      const d = latest.current, card = d.cards.find((c) => c.id === id)!, to = d.wallets.find((w) => w.id === wallet)!, accounts = moveTo(card.accounts, to.main ? 'main' : to.id, firstOpen(d, card, today).closing);
-      change(tr('{0} now belongs to {1}', card.name, to.name), (x) => ({ ...x, cards: x.cards.map((c) => (c.id === id ? { ...c, accounts: accounts ?? undefined } : c)) }), () => write.setAccounts(id, accounts));
+    /** `wallet`: from its first open statement the card belongs to it. */
+    editCard(card: Card, wallet: string) {
+      const d = latest.current, to = d.wallets.find((w) => w.id === wallet)!, accounts = ownerOf(d, card.accounts) === wallet ? card.accounts : moveTo(card.accounts, to.main ? 'main' : to.id, firstOpen(d, card, today).closing) ?? undefined, next = { ...card, accounts };
+      change(tr('Saved'), (x) => ({ ...x, cards: x.cards.map((c) => (c.id === card.id ? next : card.main ? { ...c, main: false } : c)) }), (g) => write.editCard(g, card.id, next));
     },
+    deleteCard(id: string, name: string) { change(tr('{0} was deleted', name), (d) => ({ ...d, cards: d.cards.map((c) => (c.id === id ? { ...c, gone: true, main: false } : c)) }), () => write.deleteCard(id)); },
     /** What the owner lets someone see and do. It goes to the group at once, and then to that person's own place. */
     setRights(uid: string, r: Rights) {
       const id = memberId(real!.place.kind === 'group' ? real!.place.record.group : '', uid), row = saver!.tables.group_members?.get(id), was = (() => { try { return (JSON.parse(String(row?.permissions ?? '')) as Record<string, boolean>).publishesPersonalLedger === true; } catch { return false; } })();

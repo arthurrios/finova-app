@@ -154,6 +154,39 @@ describe('what people do', () => {
     expect([live(s).length, live(s).some(([, r]) => r.is_recurring)]).toEqual([3, false]);
     await same(d, s);
   });
+  it('a card changes: only what is different, and new days move the statements that are still open', async () => {
+    const { d, s } = await started();
+    s.apply(write.addCard(ground(s), CARD));
+    const id = live(s, 'credit_cards')[0][0], buy = (more: Partial<write.NewTx>) => s.apply(write.addTx(ground(s), tx({ card: id, ...more })));
+    buy({ title: 'Old', date: '2026-12-10' }); // closed on January 4
+    buy({ title: 'TV', date: '2027-01-05', mode: 'installments', parts: 2 });
+    buy({ title: 'Later', date: '2027-02-08' }); // on March's statement while it closes on day 4
+    expect(write.editCard(ground(s), id, CARD)).toEqual([expect.objectContaining({ v: { is_default: false } })]);
+    expect(write.editCard(ground(s), id, { ...CARD, main: true, brand: 'Outro' })).toEqual([{ t: 'credit_cards', id, v: { card_brand: 'other' } }]);
+    const back = s.apply(write.editCard(ground(s), id, { ...CARD, main: true, closes: 15, due: 22 })), days = () => statements(see(s), TODAY).map((y) => [y.closing, y.due, y.txs.map((t) => t.title).sort().join()]).reverse();
+    expect(days()).toEqual([['2027-01-04', '2027-01-13', 'Old'], ['2027-02-15', '2027-02-22', 'Later,TV'], ['2027-03-15', '2027-03-22', 'TV']]);
+    expect(see(s).txs.filter((t) => t.title === 'TV').map((t) => t.date)).toEqual(['2027-02-22', '2027-03-22']);
+    await same(d, s);
+    s.apply(back);
+    expect(days()).toEqual([['2027-01-04', '2027-01-13', 'Old'], ['2027-02-04', '2027-02-13', 'TV'], ['2027-03-04', '2027-03-13', 'Later,TV']]);
+    await same(d, s);
+  });
+  it('a deleted card keeps its statements, its name and its wallet, also for who opens it later', async () => {
+    const { d, s } = await started();
+    s.apply(write.addCard(ground(s), { ...CARD, accounts: '000000=W' }));
+    const id = live(s, 'credit_cards')[0][0], look = (x: Saver) => see(x).cards.map((c) => [c.name, c.accounts, c.gone]);
+    s.apply(write.addTx(ground(s), tx({ card: id })));
+    const back = s.apply(write.deleteCard(id));
+    expect([look(s), statements(see(s), TODAY)[0].charged]).toEqual([[['Blue', '000000=W', true]], 5000]);
+    await same(d, s);
+    expect(look(await open(d))).toEqual(look(s));
+    // A change that reaches it does not bring it back.
+    s.apply(write.setAccounts(id, null));
+    expect(look(s)).toEqual([['Blue', undefined, true]]);
+    s.apply(back);
+    expect(see(s).cards[0].gone).toBeUndefined();
+    await same(d, s);
+  });
   it('a card purchase in 3 parts: one row in the list, each part on the next statement, odd cents on the first', async () => {
     const { d, s } = await started();
     s.apply(write.addCard(ground(s), CARD));

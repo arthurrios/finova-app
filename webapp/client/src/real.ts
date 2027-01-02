@@ -3,7 +3,7 @@
 import { tr } from './i18n';
 import { readView } from './views';
 import { ownerOf } from './accounts';
-import type { Row, Tables } from './drive';
+import { goneOf, type Row, type Tables } from './drive';
 import { asksFrom, familyFrom, isWaiting, linkFrom, repeatText, type Ask, type Person } from './family';
 import { iso, ledger, monthOf, type Card, type Data, type Month, type Purse, type Tx, type Wallet } from './model';
 
@@ -57,9 +57,10 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
 
   // Statements first: a deleted card whose statements have purchases still counts (CreditCardService.deletedCards).
   const list = rows('credit_card_statements').map(([id, r]) => ({ id, card: str(r.credit_card_uuid), closing: day(r.closing_date), due: day(r.due_date), isPaid: yes(r.is_paid), paidOn: r.paid_date ? day(r.paid_date) : undefined }));
+  const cardFrom = (id: string, r: Row): Card => ({ id, name: str(r.name), last4: str(r.last_four_digits), brand: BRAND[str(r.card_brand)] ?? '', color: str(r.card_color), closes: num(r.closing_day), due: num(r.due_day), limit: num(r.credit_limit), main: yes(r.is_default) || undefined, ...(str(r.accounts) ? { accounts: str(r.accounts) } : {}) });
   const cards: Card[] = rows('credit_cards').sort(([, a], [, b]) => num(b.is_default) - num(a.is_default) || num(a.created_at) - num(b.created_at))
-    .map(([id, r]) => ({ id, name: str(r.name), last4: str(r.last_four_digits), brand: BRAND[str(r.card_brand)] ?? '', color: str(r.card_color), closes: num(r.closing_day), due: num(r.due_day), limit: num(r.credit_limit), main: yes(r.is_default) || undefined, ...(str(r.accounts) ? { accounts: str(r.accounts) } : {}) }));
-  for (const s of list) if (s.card && !cards.some((c) => c.id === s.card)) cards.push({ id: s.card, name: tr('Deleted Card'), last4: '', brand: '', color: 'black', closes: 1, due: 1, limit: 0, gone: true });
+    .map(([id, r]) => cardFrom(id, r));
+  for (const s of list) if (s.card && !cards.some((c) => c.id === s.card)) { const r = goneOf(tables).get(`credit_cards/${s.card}`); cards.push(r && str(r.name) ? { ...cardFrom(s.card, r), main: undefined, gone: true } : { id: s.card, name: tr('Deleted Card'), last4: '', brand: '', color: 'black', closes: 1, due: 1, limit: 0, gone: true }); }
 
   const family = group ? familyFrom(tables, group, cat, (id) => cards.find((c) => c.id === id && !c.gone)?.name) : undefined;
   const log = (r: Row) => { const l = family?.log(r); return l ? { log: l } : {}; };
