@@ -83,11 +83,12 @@ fun FamilySmallText(text: String, color: Color = FinovaColors.Gray500) {
 
 /** Rows in a rounded card, with a line between them. */
 @Composable
-fun FamilyCardOf(rows: List<@Composable () -> Unit>, modifier: Modifier = Modifier) {
+fun FamilyCardOf(rows: List<@Composable () -> Unit>, modifier: Modifier = Modifier, /** The row with the small grey gap over it. */ gapOver: Int? = null) {
     val shape = RoundedCornerShape(CornerRadius.ExtraLarge)
     Column(modifier.fillMaxWidth().clip(shape).background(FinovaColors.Gray100).border(1.dp, FinovaColors.Gray300, shape)) {
         rows.forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider(color = FinovaColors.Gray300)
+            if (index == gapOver) com.arthurrios.finova.ui.dashboard.PastGap()
             row()
         }
     }

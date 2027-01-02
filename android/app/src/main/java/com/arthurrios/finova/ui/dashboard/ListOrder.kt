@@ -1,9 +1,12 @@
 package com.arthurrios.finova.ui.dashboard
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -53,8 +56,21 @@ fun monthRows(rows: List<TransactionRowUi>, order: ListOrder, today: LocalDate):
     return next.reversed() + done
 }
 
+/**
+ * The place of the first row of today or before, when rows to come stand above it: a small grey gap goes
+ * over it (Arthur's choice). Null by date, and when the list has only one of the two.
+ */
+fun pastStart(rows: List<TransactionRowUi>, order: ListOrder, today: LocalDate): Int? =
+    if (order == ListOrder.ByDate) null else rows.indexOfFirst { it.date <= today }.takeIf { it > 0 }
+
 /** With fewer than two rows to come, both orders are the same: no button. */
 fun hasListOrders(rows: List<TransactionRowUi>, today: LocalDate): Boolean = rows.count { it.date > today } >= 2
+
+/** Between what is coming and the rest: the colour of the page, and no words. */
+@Composable
+internal fun PastGap() = androidx.compose.foundation.layout.Box(
+    Modifier.fillMaxWidth().height(Spacing.S3).background(FinovaColors.Gray200),
+)
 
 @Composable
 internal fun rememberListOrder(): ListOrder {

@@ -289,7 +289,7 @@ fun WalletMonthPage(
         Spacer(Modifier.height(Spacing.S3))
     }) {
         TransactionListHeader(count = parts.sumOf { it.rows.size }, order = order.takeIf { !search.isOn && hasListOrders(parts.flatMap { it.rows }, today) })
-        TransactionListBody(parts, search, isReady = !search.isOn || found != null, order = order) { row ->
+        TransactionListBody(parts, search, isReady = !search.isOn || found != null, order = order, today = today) { row ->
             TransactionRow(
                 row = row,
                 currencyCode = currency,

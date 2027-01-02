@@ -102,7 +102,8 @@ fun FamilySeeAsScreen(store: GroupFamilyStore, personId: String, onBack: () -> U
                     page, store.currency, hidden, balanceForDay = family::balance, onToggleValues = { hidden = !hidden }, onAdjustBalance = {},
                     onBudgetView = { if (!family.isEmpty) showsAllocations = true }, onSettings = {}, onDefineBudget = {}, canAdjustBalance = false,
                 )
-                if (page.transactions.isNotEmpty()) FamilyCardOf(com.arthurrios.finova.ui.dashboard.monthRows(page.transactions, order, today).map { row -> @Composable { TransactionRow(row, store.currency, hidden, onClick = {}, onDelete = {}, showsFullDate = false) } })
+                val rows = com.arthurrios.finova.ui.dashboard.monthRows(page.transactions, order, today)
+                if (rows.isNotEmpty()) FamilyCardOf(gapOver = com.arthurrios.finova.ui.dashboard.pastStart(rows, order, today), rows = rows.map { row -> @Composable { TransactionRow(row, store.currency, hidden, onClick = {}, onDelete = {}, showsFullDate = false) } })
             }
         }
     }

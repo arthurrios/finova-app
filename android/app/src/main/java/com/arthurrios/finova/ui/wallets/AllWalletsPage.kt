@@ -216,7 +216,7 @@ internal fun AllWalletsMonth(
     }) {
         TransactionListHeader(count = parts.sumOf { it.rows.size }, order = order.takeIf { !search.isOn && hasListOrders(parts.flatMap { it.rows }, today) })
         TransactionListBody(
-            parts, search, isReady = !search.isOn || found != null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), order = order,
+            parts, search, isReady = !search.isOn || found != null, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), order = order, today = today,
         ) { row ->
             TransactionRow(
                 row = row, currencyCode = main, valuesHidden = hidden, showsFullDate = search.isOn, showsStatementDue = search.isOn,

@@ -244,6 +244,8 @@ fun androidx.compose.foundation.layout.ColumnScope.TransactionListBody(
     adAfterRow: Int? = null,
     /** A month's order: another one starts at the top. */
     order: ListOrder? = null,
+    /** The day [order] counts from. */
+    today: java.time.LocalDate? = null,
     row: @Composable (TransactionRowUi) -> Unit,
 ) {
     if (parts.all { it.rows.isEmpty() }) {
@@ -269,10 +271,12 @@ fun androidx.compose.foundation.layout.ColumnScope.TransactionListBody(
                 contentPadding = addButtonClearance(listState),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                val past = if (order == null || today == null || search.isOn) null else pastStart(parts.first().rows, order, today)
                 parts.forEachIndexed { place, part ->
                     part.heading?.let { heading -> stickyHeader(key = "heading-$heading") { PartHeading(stringResource(heading)) } }
                     itemsIndexed(part.rows, key = { _, it -> it.id }) { index, it ->
                         if (index > 0 || part.heading != null) HorizontalDivider(color = FinovaColors.Gray300)
+                        if (place == 0 && index == past) PastGap()
                         row(it)
                         // Ads (1.7.0): one native ad under the third row, part of that row's item so
                         // the row keys and the swipe-to-delete stay as they were.

@@ -595,7 +595,7 @@ private fun MonthPage(
     }) {
         TransactionListHeader(count = parts.sumOf { it.rows.size }, order = order.takeIf { !search.isOn && hasListOrders(parts.flatMap { it.rows }, today) })
         TransactionListBody(
-            parts, search, isReady = true, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), adAfterRow = adAfterRow, order = order,
+            parts, search, isReady = true, modifier = Modifier.coachMarkTarget(CoachMarkTarget.DashboardTransactions), adAfterRow = adAfterRow, order = order, today = today,
         ) { row ->
             TransactionRow(
                 row = row,

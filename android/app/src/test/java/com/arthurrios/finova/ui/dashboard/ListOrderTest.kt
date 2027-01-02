@@ -34,6 +34,15 @@ class ListOrderTest {
         assertEquals(listOf(3L, 4L), ids(ListOrder.ComingUp, february))
     }
 
+    @Test fun theGapIsBetweenWhatComesAndTheRest() {
+        fun past(order: ListOrder, list: List<TransactionRowUi> = rows) = pastStart(monthRows(list, order, today), order, today)
+        assertEquals(3, past(ListOrder.ComingUp))
+        assertEquals(null, past(ListOrder.ByDate))
+        assertEquals("nothing to come", null, past(ListOrder.ComingUp, rows.filter { it.date <= today }))
+        assertEquals("all to come", null, past(ListOrder.ComingUp, rows.filter { it.date > today }))
+        assertEquals(null, past(ListOrder.ComingUp, emptyList()))
+    }
+
     @Test fun theButtonIsThereOnlyWhenTheOrdersDiffer() {
         assertTrue(hasListOrders(rows, today))
         assertFalse(hasListOrders(listOf(january(2, 20), january(1, 15)), today))
