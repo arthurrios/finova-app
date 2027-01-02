@@ -1,6 +1,6 @@
 // The life of a family group in Google Drive: making one, leaving it, removing someone and deleting it. The same steps and
 // the same files as the phones (GroupDriveService, DriveGroupRestBackend), so a phone can go on where the web stopped.
-import { DriveError, type Fetch, type Row, type Tables } from './drive';
+import { clocksOf, DriveError, type Fetch, type Row, type Tables } from './drive';
 import type { GroupCopy, GroupRecord } from './group';
 import { groupBox } from './groupsave';
 import { forgetGroup, fragmentOf, remember, send, whoAmI } from './invite';
@@ -83,7 +83,9 @@ const browser: Kept = { get: (k) => { try { return localStorage.getItem(k); } ca
 export async function closeOut(o: Owner, kept = browser): Promise<void> {
   const group = o.record.group, mark = `nituva-out-${group}`, folder = folderOf(o.record), rows = [...(o.saver.tables.group_members?.values() ?? [])];
   // People in iCloud are taken out by the owner's iPhone.
-  const out = rows.filter((r) => yes(r.is_removed) && str(r.cloud_id) && !str(r.cloud_id).startsWith('_')), known = new Set((kept.get(mark) ?? '').split(',').filter(Boolean)), open = out.filter((r) => !known.has(str(r.cloud_id)));
+  const out = rows.filter((r) => yes(r.is_removed) && str(r.cloud_id) && !str(r.cloud_id).startsWith('_')), known = new Set((kept.get(mark) ?? '').split(',').filter(Boolean)),
+    // With the moment of the removal: someone who came back and was removed again is looked at again, also when this page missed it.
+    once = (r: Row) => `${str(r.cloud_id)}@${clocksOf(r)?.is_removed ?? ''}`, open = out.filter((r) => !known.has(once(r)));
   if (open.length) {
     const token = await o.token(), people = ((await send('GET', `drive/v3/files/${folder}/permissions?fields=permissions(id)&pageSize=100`, null, token, o.fetcher)).permissions as { id: string }[] | undefined) ?? [];
     let closed = false;
@@ -94,7 +96,7 @@ export async function closeOut(o: Owner, kept = browser): Promise<void> {
     }
     if (closed) await o.box.rotate(token);
   }
-  const now = out.map((r) => str(r.cloud_id)).sort().join(',');
+  const now = out.map(once).sort().join(',');
   if (now !== [...known].sort().join(',')) kept.set(mark, now);
 }
 

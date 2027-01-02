@@ -63,6 +63,14 @@ it('takes the files and the key from someone who was removed, once', async () =>
   await closeOut(o2, kept);
   expect([...o2.copy.keys.keys()]).toEqual(keys);
   expect(o2.saver.tables.group_members?.get(memberId(r.group, 'bo'))?.is_removed).toBe(true);
+  // Back in and removed again somewhere else, while this page was closed.
+  const o3 = await owner(r);
+  await letIn({ ...r, keys: Object.fromEntries([...o3.copy.keys].map(([n, k]) => [n, btoa(String.fromCharCode(...k))])), current: 1 }, o3);
+  const o4 = await owner(r);
+  await sendOut(o4.saver, outRow(r.group, 'bo'), '1001');
+  expect(d.files[folderOf(r)].shared.has('1002')).toBe(true);
+  await closeOut(await owner(r), kept);
+  expect(d.files[folderOf(r)].shared.has('1002')).toBe(false);
 });
 it('deletes the group for everyone', async () => {
   const r = await home(), o = await owner(r), his = await letIn(r, o);
