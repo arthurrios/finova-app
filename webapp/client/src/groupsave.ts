@@ -3,19 +3,22 @@
 // add to it, write it, then look for a version that came in between and put that in too. Nothing is ever taken out.
 import { API, DriveError, get, type Fetch, type Row } from './drive';
 import { readGroup, type Entry, type GroupCopy, type GroupRecord, type Keys, type Slot } from './group';
+import { sorted } from './rights';
 import { newDevice, type Box, type Member } from './save';
 
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const text64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
+export const text64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
 
 /** Small first, then closed with the newest key of the group: NVG1, the key's number, 12 bytes of nonce, the text with its proof. */
 export async function seal(text: string, group: string, keys: Keys): Promise<string> {
-  const epoch = Math.max(...keys.keys()), key = await crypto.subtle.importKey('raw', keys.get(epoch)!, 'AES-GCM', false, ['encrypt']);
-  const small = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
-  const plain = new Uint8Array(small.length + 1), iv = crypto.getRandomValues(new Uint8Array(12));
+  const small = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()), plain = new Uint8Array(small.length + 1);
   plain[0] = 1; plain.set(small, 1);
-  const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`nituva-group|${group}|${epoch}|changes`) }, key, plain));
+  return close(plain, group, 'changes', Math.max(...keys.keys()), keys);
+}
+async function close(plain: Uint8Array<ArrayBuffer>, group: string, purpose: string, epoch: number, keys: Keys): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', keys.get(epoch)!, 'AES-GCM', false, ['encrypt']), iv = crypto.getRandomValues(new Uint8Array(12));
+  const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`nituva-group|${group}|${epoch}|${purpose}`) }, key, plain));
   const out = new Uint8Array(20 + body.length);
   out.set(new TextEncoder().encode('NVG1')); new DataView(out.buffer).setUint32(4, epoch); out.set(iv, 8); out.set(body, 20);
   return text64(out);
@@ -26,7 +29,9 @@ const merged = (a: Slot, b: Slot): Slot => {
   return { version: 1, entries: [...all.values()].filter((e) => !gone.includes(e.id)), gone };
 };
 
-export function groupBox(record: GroupRecord, copy: GroupCopy, fetcher: Fetch = (u, i) => fetch(u, i)): Box {
+/** `rotate`: gives the group a new key, for after someone lost the group's files. Only the owner. */
+export type GroupBox = Box & { rotate(token: string): Promise<void> };
+export function groupBox(record: GroupRecord, copy: GroupCopy, fetcher: Fetch = (u, i) => fetch(u, i)): GroupBox {
   const space = `group-${record.group}`, sent: Entry[] = [];
   let next: Entry | undefined, who = '';
   const mine = async (token: string) => {
@@ -66,26 +71,37 @@ export function groupBox(record: GroupRecord, copy: GroupCopy, fetcher: Fetch = 
     if (r.status === 404 || (r.status === 403 && !/rateLimit/i.test(why))) throw new DriveError('group', detail);
     throw new DriveError('network', detail);
   };
+  /** Adds one entry to this person's file. */
+  const add = async (entry: Entry, token: string) => {
+    const id = await mine(token), url = `${API}/${encodeURIComponent(id)}`;
+    const before = await versions(url, token), seen = new Set(before), last = before.at(-1);
+    let slot: Slot = last ? await read(url, last, token) : { version: 1 };
+    // The answer of an earlier try may have been lost while the change did arrive.
+    if (slot.entries?.some((e) => e.id === entry.id)) { sent.push(entry); return; }
+    for (let tries = 0; tries < 5; tries++) {
+      slot = merged(slot, { version: 1, entries: [...sent, entry] });
+      seen.add(await write(id, slot, token));
+      const missed = (await versions(url, token)).filter((v) => !seen.has(v));
+      if (!missed.length) { sent.push(entry); return; }
+      for (const v of missed) { slot = merged(slot, await read(url, v, token)); seen.add(v); }
+    }
+    throw new DriveError('network', 'busy');
+  };
   return {
     async put(device, seq, body, token) {
-      const id = await mine(token), url = `${API}/${encodeURIComponent(id)}`;
       if (next?.properties.seq !== String(seq)) next = { id: crypto.randomUUID(), name: `${space}.${device}.changes.${String(seq).padStart(10, '0')}.jsonl`, properties: { space, kind: 'changes', device, seq: String(seq), from: 'web' }, data: await seal(body, record.group, copy.keys) };
-      const before = await versions(url, token), seen = new Set(before), last = before.at(-1);
-      let slot: Slot = last ? await read(url, last, token) : { version: 1 };
-      // The answer of an earlier try may have been lost while the change did arrive.
-      if (slot.entries?.some((e) => e.id === next!.id)) { sent.push(next); return; }
-      for (let tries = 0; tries < 5; tries++) {
-        slot = merged(slot, { version: 1, entries: [...sent, next] });
-        seen.add(await write(id, slot, token));
-        const missed = (await versions(url, token)).filter((v) => !seen.has(v));
-        if (!missed.length) { sent.push(next); return; }
-        for (const v of missed) { slot = merged(slot, await read(url, v, token)); seen.add(v); }
-      }
-      throw new DriveError('network', 'busy');
+      await add(next, token);
+    },
+    async rotate(token) {
+      const old = Math.max(...copy.keys.keys()), e = old + 1, key = crypto.getRandomValues(new Uint8Array(32)), keys: Keys = new Map([...copy.keys, [e, key]]);
+      const history = sorted(Object.fromEntries([...copy.keys].map(([n, k]) => [String(n), text64(k)])));
+      const body = { e, next: await close(key, record.group, 'next-key', old, keys), history: await close(new TextEncoder().encode(history), record.group, 'history', e, keys) };
+      await add({ id: crypto.randomUUID(), name: `${space}.key.${String(e).padStart(6, '0')}.json`, properties: { space, kind: 'key', epoch: String(e) }, data: text64(new TextEncoder().encode(sorted(body))) }, token);
+      copy.keys.set(e, key);
     },
     async texts(token) {
       const id = await mine(token);
-      return (await readGroup(record, token, () => {}, fetcher)).texts.map((x) => ({ text: x.text, web: x.slot === id && x.from === 'web' }));
+      return (await readGroup(record, token, () => {}, fetcher)).texts.map((x) => ({ text: x.text, web: x.slot === id && x.from === 'web', device: x.device }));
     },
   };
 }

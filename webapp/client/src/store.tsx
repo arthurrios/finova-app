@@ -3,7 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { addMonths, dayIn, dayOf, ledger, listed, monthOf, plan, split, statements, type Card, type Data, type Month, type Tx, type View } from './model';
 import type { Opened, Place } from './door';
-import { digits, realData } from './real';
+import { DriveError } from './drive';
+import { cancel, collect, entriesOf, fillParts, inviteLimited, limitedLink, memberId, type Pending } from './private';
+import { leftAfter, monthOfPerson, rightsText, switchesOf, type Rights } from './rights';
+import { digits, realData, type Real } from './real';
 import { sample, todayIso } from './sample';
 import { Refused, type Saving } from './save';
 import type { Invite } from './invite';
@@ -16,7 +19,7 @@ import { accountsAfter, shownViews, walletsOf } from './views';
 export interface Me { id?: string; name: string; email: string; features: string[]; /** The server can keep this person connected to Google Drive for weeks. */ connect?: boolean }
 export type Layer =
   | { kind: 'tx'; edit?: Tx; cat?: string } | { kind: 'details'; id: string } | { kind: 'allocation'; cat?: string }
-  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card' } | { kind: 'account'; card: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
+  | { kind: 'allocationDetails'; cat: string } | { kind: 'split'; month?: Month; cat?: string } | { kind: 'part'; wallet: string; cat?: string } | { kind: 'wallet'; id?: string } | { kind: 'invite' } | { kind: 'rights'; id: string } | { kind: 'choose' } | { kind: 'view'; id?: string; /** Ticked at the start. */ accounts?: string[] } | { kind: 'card' } | { kind: 'account'; card: string } | { kind: 'pay'; id: string } | { kind: 'transfer' } | { kind: 'new' };
 export interface NewTx { title: string; cat: string; cents: number; date: string; card?: string; mode: 'once' | 'monthly' | 'installments'; parts: number; wallet: string }
 
 const KEY = 'nituva-test-data-1';
@@ -33,10 +36,13 @@ function load(today: string): Data {
 export interface Source { real: Opened | null; /** Back to the first page: to read again, or to close and disconnect this browser. Missing when the person only has made-up data. */ leave?: (close: boolean) => void; /** Personal and the family groups, when there is more than one to see. */ places?: Place[]; goTo?: (p: Place) => void; /** Opens the page of an invite link. Missing when this person may not join on the web. */ join?: (i: Invite) => void }
 const QUIET: Saving = { state: 'saved' };
 const never = () => () => {};
-const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'account', 'pay', 'transfer', 'wallet', 'invite', 'new'];
+const EDITS = ['tx', 'allocation', 'split', 'part', 'card', 'account', 'pay', 'transfer', 'wallet', 'invite', 'rights', 'new'];
 
 function useStoreValue(me: Me, source: Source) {
-  const real = source.real, saver = real?.saver;
+  const opened = source.real, saver = opened?.saver, owner = opened?.owner;
+  /** What a change or a limited person's work made of the rows since they were read. */
+  const [fresh, setFresh] = useState<Real | null>(null);
+  const real = useMemo(() => opened && { ...opened, ...fresh }, [opened, fresh]);
   /** Made-up data, and real data that began on the web. */
   const can = !real || !!saver;
   const [today] = useState(todayIso);
@@ -84,7 +90,7 @@ function useStoreValue(me: Me, source: Source) {
     if (real) {
       if (!saver) return;
       const keys = new Map(real.categories.map((c) => [c.name, c.key]));
-      const redo = () => put(realData(saver.tables, real.currency, saver.member?.group).data);
+      const redo = () => { const r = realData(saver.tables, real.currency, saver.member?.group); setFresh(r); put(r.data); };
       let back: write.Change[];
       try { back = saver.apply(rows({ tables: saver.tables, space: saver.space, group: saver.member?.group, today, keyOf: (c) => keys.get(c) ?? 'miscellaneous' })); } catch (e) {
         if (!(e instanceof Refused)) throw e;
@@ -98,6 +104,47 @@ function useStoreValue(me: Me, source: Source) {
     put(withOwners(edit(before)));
     setToast({ text, undo: () => { put(before); setToast(null); } });
   }, [real, saver, today]);
+
+  // The places of people who see only a part. One run at a time, and a change in between makes one more.
+  const sharing = useRef({ on: false, again: false, read: Date.now() });
+  const [unshared, setUnshared] = useState('');
+  const refresh = useCallback(() => {
+    if (!owner || !opened) return;
+    const r = realData(owner.saver.tables, opened.currency, owner.record.group);
+    latest.current = r.data; setFresh(r); setData(r.data);
+  }, [owner, opened]);
+  const share = useCallback(async () => {
+    const at = sharing.current;
+    if (!owner) return;
+    if (at.on) { at.again = true; return; }
+    at.on = true;
+    const before = owner.saver.lines.length, pending = owner.pending.length;
+    try {
+      do {
+        at.again = false;
+        if (Date.now() - at.read > 60_000) { await collect(owner); at.read = Date.now(); }
+        await fillParts(owner);
+      } while (at.again);
+      setUnshared('');
+    } catch (e) { setUnshared(e instanceof DriveError ? e.why : 'other'); at.read = 0; } finally { at.on = false; }
+    if (owner.saver.lines.length !== before || owner.pending.length !== pending) refresh();
+  }, [owner, refresh]);
+  // At the start, and a moment after each change, so a few quick ones go together.
+  const starting = useRef(true);
+  useEffect(() => { if (!owner) return; const t = setTimeout(() => void share(), starting.current ? 0 : 3000); starting.current = false; return () => clearTimeout(t); }, [owner, data, share]);
+  useEffect(() => {
+    if (!owner) return;
+    const back = () => { if (document.visibilityState === 'visible' && Date.now() - sharing.current.read > 60_000) void share(); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [owner, share]);
+
+  /** This login sees only a part: what it may see of the open month, and the rows it holds. */
+  const limited = opened?.limited, mine = useMemo(() => {
+    if (!limited || !me.id) return undefined;
+    const names = new Map(opened!.categories.map((c) => [c.key, c.name])), keys = new Map(opened!.categories.map((c) => [c.name, c.key ?? ''])), all = entriesOf(limited.tables, data), at = (m: Month) => monthOfPerson(limited.rights, limited.months[m], all.filter((x) => x.m === m).map((x) => x.e), me.id!, (k) => names.get(k) ?? k);
+    return { rights: limited.rights, from: limited.from, view: at(month), entries: all.filter((x) => x.m === month).map((x) => x.e), /** What is left after an expense, below zero when it goes over. */ left: (cat: string, m: Month, cents: number, was = 0) => leftAfter(cents, keys.get(cat) ?? 'miscellaneous', at(m), was) };
+  }, [limited, opened, data, month, me.id]);
 
   const derived = useMemo(() => {
     // A view that is gone opens as "All wallets".
@@ -184,12 +231,23 @@ function useStoreValue(me: Me, source: Source) {
       const d = latest.current, card = d.cards.find((c) => c.id === id)!, to = d.wallets.find((w) => w.id === wallet)!, accounts = moveTo(card.accounts, to.main ? 'main' : to.id, firstOpen(d, card, today).closing);
       change(`${card.name} now belongs to ${to.name}`, (x) => ({ ...x, cards: x.cards.map((c) => (c.id === id ? { ...c, accounts: accounts ?? undefined } : c)) }), () => write.setAccounts(id, accounts));
     },
+    /** What the owner lets someone see and do. It goes to the group at once, and then to that person's own place. */
+    setRights(uid: string, r: Rights) {
+      const id = memberId(real!.place.kind === 'group' ? real!.place.record.group : '', uid), row = saver!.tables.group_members?.get(id), was = (() => { try { return (JSON.parse(String(row?.permissions ?? '')) as Record<string, boolean>).publishesPersonalLedger === true; } catch { return false; } })();
+      change('Saved', (d) => d, () => [{ t: 'group_members', id, v: { access: rightsText(r), permissions: switchesOf(r, was || row?.publishes === true || row?.publishes === 1) } }]);
+      // Not with Undo: someone who was let in, or kept out, is not a slip of the finger.
+      setToast({ text: 'Saved' });
+    },
+    /** A link for someone who sees only a part from the start. */
+    async inviteLimited(email: string, r: Rights) { const p = await inviteLimited(owner!, email, r); refresh(); return limitedLink(p, me.name); },
+    linkFor: (p: Pending) => limitedLink(p, me.name),
+    async cancelInvite(p: Pending) { try { await cancel(owner!, p); setToast({ text: 'The invite does not work any more' }); } catch { setToast({ text: 'Google Drive did not answer, so the invite is still there. Try again.' }); } refresh(); },
     async takeBack() {
       if (!saver || !real) return;
-      try { const n = await saver.takeBack(); const d = realData(saver.tables, real.currency, saver.member?.group).data; latest.current = d; setData(d); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
+      try { const n = await saver.takeBack(); const r = realData(saver.tables, real.currency, saver.member?.group); latest.current = r.data; setFresh(r); setData(r.data); setToast({ text: n ? `${n} rows are back as your phone had them` : 'The web changed nothing here' }); } catch { setToast({ text: 'Google Drive did not answer, so nothing was taken back. Try again.' }); }
     },
     reset() { change('Made-up data is back to the start', () => sample(today), () => []); },
-  }), [change, first, today, saver, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey]);
+  }), [change, first, today, saver, owner, refresh, me.name, real, shared, keepSkip, keepPreset, keepViews, localViews, setView, viewKey]);
 
   /** Waits for the last changes to be in Google Drive first. */
   const leave = source.leave && (async (close: boolean) => {
@@ -199,7 +257,8 @@ function useStoreValue(me: Me, source: Source) {
   });
   /** Wallets belong to the owner of a group. */
   const manages = can && (!saver?.member || saver.member.may('wallets', 'create', ''));
-  return { me, real, can, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
+  const waiting = owner?.pending ?? [];
+  return { me, real, can, /** Only for someone who sees a part of the group. */ mine, /** Invites for a part that nobody used yet. */ waiting, /** Why people with limits may still have an older copy. */ unshared, share, manages, saver, saving, /** Real data that this page may change. */ own: !!saver, leave, places: source.places ?? [], goTo: source.goTo, join: source.join, today, data, month, setMonth, layer, open: setLayer, close: () => setLayer(null), toast, /** The view that a guide asked for. */ held, hold, hide, setHide, theme, setTheme, setView, lastWallet, skipShared: shared, preset: shared ? data.preset ?? '' : localPreset, ...derived, plan: monthPlan, ...actions };
 }
 
 export type Store = ReturnType<typeof useStoreValue>;

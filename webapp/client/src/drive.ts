@@ -11,7 +11,7 @@ export interface DriveFile { id: string; name: string; createdTime?: string; app
 export interface Space { id: string; files: DriveFile[]; last: string; waiting: boolean; missing: number; /** It began here, on the web, not on a phone. */ web: boolean; /** Changes when a phone starts the whole copy again. */ generation: string }
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file' | 'group' | 'update' | 'waiting' | 'exists' | 'full' | 'restarted' | 'share' | 'owner' | 'crowd' | 'stranger' | 'removed' | 'icloud' | 'login';
+export type Trouble = 'sign_in' | 'permission' | 'off' | 'network' | 'file' | 'group' | 'update' | 'waiting' | 'exists' | 'full' | 'restarted' | 'share' | 'owner' | 'crowd' | 'stranger' | 'removed' | 'icloud' | 'already' | 'login';
 /** `detail` is Google's short reason, such as "403 accessNotConfigured". It never holds data. */
 export class DriveError extends Error { constructor(readonly why: Trouble, readonly detail = '') { super(why); } }
 const reason = (body: string) => /"reason":\s*"(\w+)"/.exec(body)?.[1] ?? '';
@@ -93,7 +93,10 @@ export async function readTexts(space: Space, token: string, onProgress: (done: 
 const clocks = new WeakMap<Row, Record<string, string>>();
 export const clocksOf = (row: Row) => clocks.get(row) ?? {};
 
-type Timed = Record<string, Map<string, { v: Row; c: Record<string, string> }>>;
+export const setClocks = (row: Row, c: Record<string, string>) => { clocks.set(row, c); };
+
+/** Every row with its clocks, deleted ones too. */
+export type Timed = Record<string, Map<string, { v: Row; c: Record<string, string> }>>;
 /** Field by field, the newest clock wins. The same rule as SyncFieldMerge.swift. Deleted rows are still in. */
 export function mergeAll(files: string[], without?: Set<string>): Timed {
   const tables: Timed = {};

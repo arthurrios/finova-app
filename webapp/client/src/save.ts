@@ -1,7 +1,7 @@
 // Saves what a person does on the web into the hidden Nituva folder of their own Google Drive, in the
 // files the phone apps read (docs/sync-wire-format.md). It only ever adds: nothing is changed or deleted.
 // So everything the web ever did can be taken back: see webChanges. What is not sent yet lives in this tab's memory.
-import { CLOCK, clocksOf, DriveError, generationOf, listFiles, merge, mergeAll, readTexts, spacesOf, type DriveFile, type Fetch, type Row, type Tables } from './drive';
+import { CLOCK, clocksOf, setClocks, DriveError, generationOf, listFiles, merge, mergeAll, readTexts, spacesOf, type DriveFile, type Fetch, type Row, type Tables } from './drive';
 import { ALL_HISTORY, reverse, type Change } from './write';
 
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
@@ -31,11 +31,15 @@ export class Clock {
   }
 }
 
-const line = (c: Change, clock: string) => JSON.stringify({ t: c.t, id: c.id, v: c.v, c: Object.fromEntries(Object.keys(c.v).map((f) => [f, clock])), s: 1 })
+/** One change with the time of each field. */
+export interface Line { t: string; id: string; v: Row; c: Record<string, string> }
+export const textOf = (l: Line) => JSON.stringify({ t: l.t, id: l.id, v: l.v, c: l.c, s: 1 })
   // The smallest number of 64 bits has more digits than JavaScript writes, and a phone can not read the rounded one.
   .replaceAll(String(ALL_HISTORY), '-9223372036854775808');
+const stamped = (c: Change, clock: string): Line => ({ t: c.t, id: c.id, v: c.v, c: Object.fromEntries(Object.keys(c.v).map((f) => [f, clock])) });
+const line = (c: Change, clock: string) => textOf(stamped(c, clock));
 
-export async function upload(name: string, props: Record<string, string>, body: string, type: string, token: string, fetcher: Fetch) {
+export async function upload(name: string, props: Record<string, string>, body: string, type: string, token: string, fetcher: Fetch): Promise<string> {
   const edge = `nituva-${newDevice()}${newDevice()}`;
   const meta = JSON.stringify({ name, parents: ['appDataFolder'], appProperties: props });
   let r: Response;
@@ -43,7 +47,7 @@ export async function upload(name: string, props: Record<string, string>, body: 
     r = await fetcher(UPLOAD, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': `multipart/related; boundary=${edge}` },
       body: `--${edge}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${edge}\r\nContent-Type: ${type}\r\n\r\n${body}\r\n--${edge}--` });
   } catch { throw new DriveError('network', 'no answer'); }
-  if (r.ok) return;
+  if (r.ok) return ((await r.json()) as { id?: string }).id ?? '';
   const text = await r.text(), why = /"reason":\s*"(\w+)"/.exec(text)?.[1] ?? '', detail = `${r.status} ${why}`.trim();
   if (r.status === 401) throw new DriveError('sign_in', detail);
   if (/storageQuota/i.test(why)) throw new DriveError('full', detail);
@@ -53,7 +57,7 @@ export async function upload(name: string, props: Record<string, string>, body: 
 
 /** True when nobody saved Nituva data in this Drive yet. A start on the web that stopped half way does not count. */
 /** A family group that the person joined is not data of their own. */
-const own = (files: DriveFile[]) => files.filter((f) => f.appProperties?.kind !== 'group-access');
+const own = (files: DriveFile[]) => files.filter((f) => f.appProperties?.kind !== 'group-access' && f.appProperties?.kind !== 'group-part');
 export const isEmpty = (files: DriveFile[], space: string) => own(files).every((f) => f.appProperties?.space === space && f.appProperties.kind === 'owner' && f.appProperties.from === 'web');
 
 /**
@@ -75,7 +79,7 @@ export interface Box {
   /** Saves one numbered part. Safe to call again with the same one when the answer was lost. */
   put(device: string, seq: number, body: string, token: string): Promise<void>;
   /** Everything that was ever saved there. `web`: this person wrote it on the web. */
-  texts(token: string): Promise<{ text: string; web: boolean }[]>;
+  texts(token: string): Promise<{ text: string; web: boolean; /** Of the browser or phone that wrote it. */ device?: string }[]>;
 }
 export const personalBox = (space: string, generation: string, fetcher: Fetch = (u, i) => fetch(u, i)): Box => ({
   async put(device, seq, body, token) {
@@ -94,13 +98,13 @@ export const personalBox = (space: string, generation: string, fetcher: Fetch = 
  * What puts every row back as the phones have it. A field that a phone changed after the web keeps what the phone
  * wrote. Rows that began on the web are deleted, with the later months that a phone added to them.
  */
-export function webChanges(texts: { text: string; web: boolean }[]): Change[] {
+export function webChanges(texts: { text: string; web: boolean; device?: string }[]): Change[] {
   type Line = { t: string; id: string; c: Record<string, string> };
   const lines = (text: string) => text.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l) as Line);
-  const devices = new Set(texts.filter((x) => x.web).flatMap((x) => lines(x.text).flatMap((l) => Object.values(l.c).map((c) => c.slice(-8)))));
+  const devices = new Set(texts.filter((x) => x.web).flatMap((x) => (x.device ? [x.device] : lines(x.text).flatMap((l) => Object.values(l.c).map((c) => c.slice(-8))))));
   // A phone sends whole rows, so its files repeat what the web wrote. A row is the phone's own when it was once there without the web.
-  const own = new Set(texts.filter((x) => !x.web).flatMap((x) => lines(x.text).filter((l) => !Object.values(l.c).some((c) => devices.has(c.slice(-8)))).map((l) => `${l.t}/${l.id}`)));
-  const all = mergeAll(texts.map((x) => x.text)), phones = mergeAll(texts.filter((x) => !x.web).map((x) => x.text), devices);
+  const own = new Set(texts.flatMap((x) => lines(x.text).filter((l) => !Object.values(l.c).some((c) => devices.has(c.slice(-8)))).map((l) => `${l.t}/${l.id}`)));
+  const all = mergeAll(texts.map((x) => x.text)), phones = mergeAll(texts.map((x) => x.text), devices);
   const out: Change[] = [], made = (t: string, id: unknown) => typeof id === 'string' && !!all[t]?.has(id) && !own.has(`${t}/${id}`);
   for (const [t, rows] of Object.entries(all)) for (const [id, r] of rows) {
     // Who is in a group, and with which devices, is not a change to take back.
@@ -130,6 +134,8 @@ export class Saver {
   private hello: Change[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running = false;
+  /** Everything that was changed here, with its times, sent or not. */
+  readonly lines: string[] = [];
   private heard = new Set<() => void>();
   status: Saving = { state: 'saved' };
 
@@ -153,14 +159,35 @@ export class Saver {
     this.hello = [];
     for (const { t, id, v } of send) {
       const rows = (this.tables[t] ??= new Map()), key = `${t}/${id}`;
-      const { _deleted, ...fields } = v, row = { ...(rows.get(id) ?? this.bin.get(key)), ...fields };
+      const old = rows.get(id) ?? this.bin.get(key), { _deleted, ...fields } = v, row = { ...old, ...fields };
+      setClocks(row, { ...(old && clocksOf(old)), ...Object.fromEntries(Object.keys(fields).map((f) => [f, clock])) });
       if (_deleted === true) { rows.delete(id); this.bin.set(key, row); } else rows.set(id, row);
     }
-    this.waiting.push(...send.map((c) => line(c, clock)));
+    this.queue(send.map((c) => line(c, clock)));
+    return back;
+  }
+  private queue(lines: string[]) {
+    this.waiting.push(...lines);
+    this.lines.push(...lines);
     this.say({ state: 'saving' });
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.send(), this.pause);
-    return back;
+  }
+
+  /** The time these changes will have, before they are made. */
+  stamp(changes: Change[]): Line[] { const clock = this.clock.next(); return changes.map((c) => stamped(c, clock)); }
+  /** Puts in changes that have their own times already, such as what a limited person wrote in their own place. */
+  relay(lines: Line[]) {
+    if (!lines.length) return;
+    for (const { t, id, v, c } of lines) {
+      const rows = (this.tables[t] ??= new Map()), key = `${t}/${id}`, old = rows.get(id) ?? this.bin.get(key), at = old ? clocksOf(old) : {}, newer = Object.keys(v).filter((f) => !(at[f] && at[f] >= c[f]));
+      const { _deleted, ...fields } = Object.fromEntries(newer.map((f) => [f, v[f]])) as Row, row = { ...old, ...fields };
+      setClocks(row, { ...at, ...Object.fromEntries(newer.map((f) => [f, c[f]])) });
+      for (const x of Object.values(c)) this.clock.see(x);
+      if (_deleted === true) { rows.delete(id); this.bin.set(key, row); } else if (_deleted === false || rows.has(id) || !old) rows.set(id, row); else this.bin.set(key, row);
+    }
+    this.queue([...this.hello.map((c) => line(c, this.clock.next())), ...lines.map(textOf)]);
+    this.hello = [];
   }
 
   /** Everything the web changed here goes back to what the phones had. Gives back how many rows that is. */

@@ -23,7 +23,7 @@ export async function readRecords(files: DriveFile[], account: string | undefine
 }
 
 /** Opens what a phone sealed: NVG1, the key's number, 12 bytes of nonce, then the text with its proof. */
-async function unseal(data: Uint8Array<ArrayBuffer>, group: string, purpose: string, keys: Keys): Promise<Uint8Array<ArrayBuffer>> {
+export async function unseal(data: Uint8Array<ArrayBuffer>, group: string, purpose: string, keys: Keys): Promise<Uint8Array<ArrayBuffer>> {
   if (data.length < 36 || String.fromCharCode(...data.subarray(0, 4)) !== 'NVG1') throw new DriveError('file');
   const epoch = new DataView(data.buffer, data.byteOffset).getUint32(4), raw = keys.get(epoch);
   if (!raw) throw new DriveError('group', 'no key');
@@ -32,7 +32,7 @@ async function unseal(data: Uint8Array<ArrayBuffer>, group: string, purpose: str
     return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.subarray(8, 20), additionalData: new TextEncoder().encode(`nituva-group|${group}|${epoch}|${purpose}`) }, key, data.subarray(20)));
   } catch { throw new DriveError('file', 'seal'); }
 }
-async function unpack(plain: Uint8Array<ArrayBuffer>): Promise<string> {
+export async function unpack(plain: Uint8Array<ArrayBuffer>): Promise<string> {
   if (plain[0] !== 1) return new TextDecoder().decode(plain);
   try { return await new Response(new Blob([plain.subarray(1)]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text(); } catch { throw new DriveError('file', 'packed'); }
 }
@@ -45,9 +45,9 @@ async function addKeys(entries: Entry[], group: string, keys: Keys) {
   }
 }
 
-interface Read { id: string; person: string; entries: Entry[]; at: string; more: string[] }
+export interface Read { id: string; person: string; entries: Entry[]; at: string; more: string[] }
 /** One person's file. null: nobody has it yet. 'skip': its last writer is someone else, so nothing in it counts. */
-async function readSlot(id: string, token: string, fetcher: Fetch): Promise<Read | null | 'skip'> {
+export async function readSlot(id: string, token: string, fetcher: Fetch): Promise<Read | null | 'skip'> {
   const url = `${API}/${encodeURIComponent(id)}`;
   const about = json<DriveFile>(await get(`${url}?fields=id,appProperties`, token, fetcher)), props = about.appProperties ?? {};
   if (!props.person) return null;

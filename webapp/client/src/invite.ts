@@ -4,6 +4,8 @@
 import { API, DriveError, get, listFiles, type DriveFile, type Fetch } from './drive';
 import { bytes, readGroup, type GroupCopy, type GroupRecord } from './group';
 import { groupBox, lastSeq } from './groupsave';
+import { isPart, folderOf, readPart } from './private';
+import { readRights, sorted, switchesOf } from './rights';
 import { Saver, upload } from './save';
 import { derived, type Change } from './write';
 
@@ -12,10 +14,10 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const url64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const plain64 = (s: string) => { const b = s.replace(/-/g, '+').replace(/_/g, '/'); return b + '='.repeat((4 - (b.length % 4)) % 4); };
 
-export interface Invite { record: GroupRecord; from: string }
+export interface Invite { record: GroupRecord; from: string; /** Only for someone who sees a part: what the owner chose. */ access?: string; /** Not a link: the owner moved someone who is in the group already. */ move?: boolean }
 
 /** The part after "#". No server ever gets it. */
-export const fragmentOf = (r: GroupRecord, from: string) => `d2.${url64(JSON.stringify({ g: r.group, f: r.place, o: r.owner, e: r.current, k: r.keys[r.current].replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), n: r.name, on: from }))}`;
+export const fragmentOf = (r: GroupRecord, from: string, access?: string) => `d2.${url64(JSON.stringify({ g: r.group, f: r.place, o: r.owner, e: r.current, k: r.keys[r.current].replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), n: r.name, on: from, ...(access ? { a: access } : {}) }))}`;
 
 /** Reads a whole link, or only its last part. null: not an invite that this page can open. */
 export function readInvite(text: string): Invite | null {
@@ -24,11 +26,11 @@ export function readInvite(text: string): Invite | null {
   try {
     const p = JSON.parse(new TextDecoder().decode(bytes(plain64(code)))) as Record<string, unknown>, key = plain64(str(p.k)), ids = str(p.f).startsWith('slots:') ? str(p.f).slice(6).split(',') : [];
     if (!str(p.g) || !str(p.o) || !Number.isInteger(p.e) || bytes(key).length !== 32 || ids.length < 2 || !ids.every((x) => ID.test(x))) return null;
-    return { record: { group: str(p.g), name: str(p.n).slice(0, 60), place: str(p.f), owner: str(p.o), keys: { [String(p.e)]: key }, current: p.e as number }, from: str(p.on).slice(0, 60) };
+    return { record: { group: str(p.g), name: str(p.n).slice(0, 60), place: str(p.f), owner: str(p.o), keys: { [String(p.e)]: key }, current: p.e as number }, from: str(p.on).slice(0, 60), ...(ids.length === 3 && str(p.a) ? { access: str(p.a) } : {}) };
   } catch { return null; }
 }
 
-async function send(method: string, path: string, body: unknown, token: string, fetcher: Fetch): Promise<Record<string, unknown>> {
+export async function send(method: string, path: string, body: unknown, token: string, fetcher: Fetch): Promise<Record<string, unknown>> {
   let r: Response;
   try { r = await fetcher(`https://www.googleapis.com/${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body == null ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) }); } catch { throw new DriveError('network', 'no answer'); }
   const text = await r.text();
@@ -39,7 +41,7 @@ async function send(method: string, path: string, body: unknown, token: string, 
   if (r.status === 400 || (r.status === 403 && !/rateLimit/i.test(why))) throw new DriveError('share', detail);
   throw new DriveError('network', detail);
 }
-const whoAmI = async (token: string, fetcher: Fetch) => str((JSON.parse(await get(`${API.replace('/files', '/about')}?fields=user(permissionId)`, token, fetcher)) as { user?: { permissionId?: string } }).user?.permissionId);
+export const whoAmI = async (token: string, fetcher: Fetch) => str((JSON.parse(await get(`${API.replace('/files', '/about')}?fields=user(permissionId)`, token, fetcher)) as { user?: { permissionId?: string } }).user?.permissionId);
 const props = async (id: string, token: string, fetcher: Fetch) => (JSON.parse(await get(`${API}/${encodeURIComponent(id)}?fields=id,appProperties`, token, fetcher)) as DriveFile).appProperties ?? {};
 const slotsOf = (r: GroupRecord) => r.place.slice(6).split(',').slice(1);
 
@@ -97,17 +99,25 @@ const START = Object.fromEntries(['budgets', 'cards', 'transactions'].flatMap((k
 
 /** Puts this person in the group and remembers the group in their own hidden folder. Safe to do again. */
 export async function join(inv: Invite, me: { id: string; name: string }, device: string, token: string, fetcher: Fetch = FETCH, now = Date.now()): Promise<GroupRecord> {
-  const { record } = inv, cloud = await whoAmI(token, fetcher), copy = await readGroup(record, token, () => {}, fetcher), group = copy.tables.groups?.get(record.group);
+  const { record } = inv, part = isPart(record), cloud = await whoAmI(token, fetcher), copy = part ? await readPart(record, token, fetcher) : await readGroup(record, token, () => {}, fetcher), group = copy.tables.groups?.get(record.group);
   if (!group) throw new DriveError('waiting');
-  const row = [...(copy.tables.group_members?.values() ?? [])].find((r) => str(r.uid) === me.id);
+  const row = [...(copy.tables.group_members?.values() ?? [])].find((r) => str(r.uid) === me.id), rights = part ? readRights(inv.access) : undefined, changes: Change[] = [];
   if (row?.is_removed === true || row?.is_removed === 1) throw new DriveError('removed');
   // The others check each change against the account in this row, and in iCloud that is another one.
   if (row && cloud !== record.owner && str(row.cloud_id).startsWith('_')) throw new DriveError('icloud');
   if (!row) {
     if (cloud === record.owner) throw new DriveError('login');
-    const add: Change = { t: 'group_members', id: derived(`groupmember|${record.group}|${me.id}`), v: { uid: me.id, name: me.name, role: 'member', permissions: JSON.stringify(START), publishes: false, device_ids: JSON.stringify([device]), cloud_id: cloud, is_removed: false, joined_at: Math.floor(now / 1000), _deleted: false } };
+    // A part never counts as the whole group, so without the owner's choice there is nothing to show.
+    if (part && !rights) throw new DriveError('waiting');
+    changes.push({ t: 'group_members', id: derived(`groupmember|${record.group}|${me.id}`), v: { uid: me.id, name: me.name, role: 'member', permissions: rights ? switchesOf(rights, false) : JSON.stringify(START), publishes: false, device_ids: JSON.stringify([device]), cloud_id: cloud, is_removed: false, joined_at: Math.floor(now / 1000), _deleted: false, ...(rights ? { access: inv.access!, family_notes: sorted({ at: folderOf(record) }) } : {}) } });
+  } else if (cloud !== record.owner && (part || str(row.place))) {
+    // The owner's page waits for this word before it closes the place they come from.
+    const notes = (() => { try { return (JSON.parse(str(row.family_notes)) as Record<string, unknown>) ?? {}; } catch { return {}; } })(), phones = (() => { try { return JSON.parse(str(row.device_ids)) as string[]; } catch { return []; } })();
+    if (notes.at !== folderOf(record) || !phones.includes(device)) changes.push({ t: 'group_members', id: derived(`groupmember|${record.group}|${me.id}`), v: { family_notes: sorted({ ...notes, at: folderOf(record) }), device_ids: JSON.stringify([...new Set([...phones, device])].sort()) } });
+  }
+  if (changes.length) {
     const saver = new Saver(copy.tables, me.id, groupBox(record, copy, fetcher), token, undefined, device, 1e9, lastSeq(copy, device));
-    saver.apply([add]);
+    saver.apply(changes);
     await saver.send();
     if (saver.status.state === 'stopped') throw new DriveError(saver.status.why as DriveError['why']);
   }
@@ -121,6 +131,7 @@ async function remember(r: GroupRecord, account: string, token: string, fetcher:
   const text = JSON.stringify({ current: r.current, group: r.group, keys: r.keys, name: r.name, owner: r.owner, place: r.place, v: 1 });
   const rev = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
   const old = (await listFiles(token, fetcher)).filter((f) => f.appProperties?.kind === 'group-access' && f.appProperties.group === r.group && f.appProperties.space === account);
-  if (old.some((f) => f.appProperties?.rev === rev)) return;
-  await upload(`${account}.group.${r.group}.json`, { space: account, kind: 'group-access', group: r.group, rev }, text, 'application/json', token, fetcher);
+  if (!old.some((f) => f.appProperties?.rev === rev)) await upload(`${account}.group.${r.group}.json`, { space: account, kind: 'group-access', group: r.group, rev }, text, 'application/json', token, fetcher);
+  // Who sees only a part keeps no key of the whole group.
+  if (isPart(r)) for (const f of old.filter((x) => x.appProperties?.rev !== rev)) await send('DELETE', `drive/v3/files/${f.id}`, null, token, fetcher);
 }

@@ -140,7 +140,7 @@ export const GUIDES: Guide[] = [
     if (group) return [...many, ...(s.real!.people.length ? [
       { id: 'webGroup.people', text: 'The people of this group are here. Tap here to continue.', at: q('a.linkrow[href="/people"]'), done: (_: Store, path: string) => path === '/people' },
       ...onPage('/people', [
-        { id: 'people', text: !me || seesAll(me) ? 'Choose a person to see what is open to them, their limits and their alerts. The owner changes these on the phone.' : 'Choose yourself to see what is open to you and your limits. The owner of the group chose them.', at: q('.faces') },
+        { id: 'people', text: !me || seesAll(me) ? 'Choose a person to see what is open to them, their limits and their alerts. The owner can change these.' : 'Choose yourself to see what is open to you and your limits. The owner of the group chose them.', at: q('.faces') },
         { id: 'webGroup.invite', text: 'Invite someone who uses the website or Android here.', at: text('.top .btn', 'Invite'), maybe: true },
       ]),
     ] : [])];
@@ -242,5 +242,5 @@ export function Coach() {
 export function GuideList() {
   const s = useStore();
   if (!s.can) return null;
-  return <Panel title="App guides">{GUIDES.filter((g) => !g.show || g.show(s)).map((g) => <button key={g.id} type="button" className="li" style={{ width: '100%' }} onClick={() => start(g.id)}><span className="tx"><b>{g.title}</b><span className="xs mut">{g.sub}</span></span><span className="mut"><Icon n="chevron-right" s={18} /></span></button>)}</Panel>;
+  return <Panel title="App guides">{GUIDES.filter((g) => (!s.mine || g.id === 'familyGroup') && (!g.show || g.show(s))).map((g) => <button key={g.id} type="button" className="li" style={{ width: '100%' }} onClick={() => start(g.id)}><span className="tx"><b>{g.title}</b><span className="xs mut">{g.sub}</span></span><span className="mut"><Icon n="chevron-right" s={18} /></span></button>)}</Panel>;
 }

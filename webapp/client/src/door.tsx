@@ -8,9 +8,13 @@ import { startRows } from './write';
 import { readGroup, readRecords, type GroupRecord } from './group';
 import { realData, type Real } from './real';
 import { HomeSkeleton, PlacesSkeleton } from './skeleton';
+import { todayIso } from './sample';
 import type { Me } from './store';
 import { askKey, connected, dropKey, keepPlace, lastPlace, quietKey, renewing } from './key';
 import { invite as giveAccess, type Invite } from './invite';
+import { collect, folderOf, isPart, placeOf, readPart, readPending, type Owner } from './private';
+import { isLimited, readRights, readView, type Rights, type View } from './rights';
+import type { Tables } from './drive';
 import { Join, LinkField } from './join';
 import { Button, Icon, Mark } from './ui';
 
@@ -29,8 +33,12 @@ const SAY: Record<string, string> = {
   empty: 'This Google Drive has no Nituva data yet. On your phone, open Settings, then Sync, and connect Google Drive with this same Google account. Then try again.',
   group: 'Google did not let this page open the files of your group. Your Personal data still opens. Nothing was changed.',
   update: 'This group was saved by a newer Nituva than this page can read. Reload the page, then try again.',
+  setup: 'The owner of this group chose what you see, and your part is not ready yet. It comes when they open Nituva. Try again later.',
   waiting: 'A phone is sending a fresh copy to Google Drive now. Try again when it finishes.',
 };
+/** Nothing is broken: it only takes time. */
+const CALM = ['empty', 'waiting', 'setup'];
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
 /** What happened, and a short code to tell Claude. Error texts can hold data, so only their kind shows. */
 const why = (e: unknown): [string, string] => {
   if (typeof e === 'string') return [e, ''];
@@ -49,7 +57,8 @@ export type Place = { kind: 'personal'; name: string; space: Space } | { kind: '
 export const placeId = (p: Place) => (p.kind === 'group' ? p.record.group : p.space.id);
 /** What the Google window gave. The places hold group keys, so they live in this tab's memory only. */
 export interface Session { token: string; places: Place[]; /** This Drive has no Nituva data yet, so the person may start here. */ fresh?: boolean }
-export interface Opened extends Real { place: Place; readAt: Date; sentAt: string; missing: number; /** For people who may save: this data can be changed here. */ saver?: Saver; /** For the owner of a group in Google Drive: lets one Google account in and gives back the secret part of its link. */ invite?: (email: string, key: string) => Promise<string> }
+export interface Opened extends Real { place: Place; readAt: Date; sentAt: string; missing: number; /** For people who may save: this data can be changed here. */ saver?: Saver; /** For the owner of a group in Google Drive: lets one Google account in and gives back the secret part of its link. */ invite?: (email: string, key: string) => Promise<string>; /** The same person's page also fills the places of people who see only a part. */ owner?: Owner; /** This login sees only a part of the group. */ limited?: Limited }
+export interface Limited { rights: Rights; /** What the owner's side worked out for each month. */ months: Record<string, View>; tables: Tables; /** The owner's name. */ from: string }
 
 export function Door({ me, session, target, invited, onInvite, onOpen, onSample }: { me: Me; session?: Session | null; target?: Place; /** Someone opened an invite link. */ invited?: Invite | null; onInvite: (i: Invite | null) => void; onOpen: (r: Opened, s: Session) => void; onSample: () => void }) {
   const [ready, setReady] = useState(!!me.connect);
@@ -72,10 +81,22 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
     if (me.id) keepPlace(me.id, placeId(place));
     setBusy(place.kind === 'group' ? `Opening ${place.name}…` : 'Reading your data…');
     if (place.kind === 'group') {
-      const copy = await readGroup(place.record, from.token, progress), { tables, last, missing } = copy, id = place.record.group;
+      const part = isPart(place.record), copy = part ? await readPart(place.record, from.token) : await readGroup(place.record, from.token, progress), { tables, last, missing } = copy, id = place.record.group;
+      const owner = str(tables.groups?.get(id)?.owner_uid), row = [...(tables.group_members?.values() ?? [])].find((r) => str(r.uid) === me.id), to = owner === me.id ? undefined : placeOf(row);
+      // The owner moved this person: into a place of their own, or back to the whole group.
+      if (to && folderOf(to.record) !== folderOf(place.record) && canJoin) { setOpening(false); setBusy(''); return onInvite({ record: to.record, from: to.from, move: true }); }
+      // Never the whole group for someone who may not see it, and never a part as if it were the group.
+      const rights = readRights(row?.access), view = part ? readView(tables.groups?.get(id)?.part_view) : undefined;
+      if (owner !== me.id && (part || isLimited(row?.access)) && !(part && rights && view)) throw 'setup';
       const device = me.features.includes('save-group') && me.id ? await browserDevice(me.id) : '', member = device && !missing ? memberOf(copy, id, me.id!, device) : undefined;
-      const saver = member && new Saver(tables, me.id!, renewing(groupBox(place.record, copy), me), from.token, member, device, 1500, lastSeq(copy, device));
-      return onOpen({ ...realData(tables, guess(), id), place, readAt: new Date(), sentAt: last, missing, saver, invite: saver?.member && tables.groups?.get(id)?.owner_uid === me.id ? (email, key) => giveAccess(place.record, copy, email, me.name, key) : undefined }, from);
+      const box = groupBox(place.record, copy), saver = member && new Saver(tables, me.id!, renewing(box, me), from.token, member, device, 1500, lastSeq(copy, device));
+      let mine: Owner | undefined;
+      if (saver && owner === me.id) {
+        mine = { record: place.record, copy, saver, box, pending: await readPending(await listFiles(from.token), id, from.token), me: { id: me.id, name: me.name }, today: todayIso(), data: () => realData(tables, guess(), id).data, token: async () => (await quietKey(me)) || from.token, fetcher: (u, i) => fetch(u, i) };
+        // What people with a part of the group wrote. When it can not be read now, the open page tries again and says so.
+        await collect(mine).catch(() => {});
+      }
+      return onOpen({ ...realData(tables, guess(), id), place, readAt: new Date(), sentAt: last, missing, saver, owner: mine, invite: mine && ((email, key) => giveAccess(place.record, copy, email, me.name, key)), limited: part && rights && view ? { rights, months: view.months, tables, from: str([...(tables.group_members?.values() ?? [])].find((r) => str(r.uid) === owner)?.name) } : undefined }, from);
     }
     if (place.space.waiting) throw 'waiting';
     const tables = await readSpace(place.space, from.token, progress);
@@ -102,6 +123,8 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
     if (!places.length) throw 'empty';
     const now = { token, places, fresh };
     const last = me.id ? lastPlace(me.id) : '', again = places.length === 1 && !fresh ? places[0] : places.find((p) => placeId(p) === last);
+    // When it does not open, the person can still choose another one.
+    if (places.length > 1 || fresh) setChoice(now);
     if (again) return open(again, now);
     setOpening(false);
     setBusy('');
@@ -132,7 +155,7 @@ export function Door({ me, session, target, invited, onInvite, onOpen, onSample 
         <li><Icon n="shield-check" />It goes from Google straight to this tab. {me.connect ? 'This browser stays connected for up to 60 days, or until you log out. Our server only helps to renew the connection.' : 'This browser stays connected for about an hour, or until you log out.'}</li>
         <li><Icon n="cloud" />Nituva can open only its own files, not the rest of your Drive.</li>
       </ul>
-      {error && <div className={`bn lines ${error === 'empty' || error === 'waiting' ? 'm' : 'a'}`} role="alert"><span className={error === 'empty' || error === 'waiting' ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}
+      {error && <div className={`bn lines ${CALM.includes(error) ? 'm' : 'a'}`} role="alert"><span className={CALM.includes(error) ? 'acc' : 'am'}><Icon n="info" /></span><span className="sp">{SAY[error]}{detail && <span className="xs mut" style={{ display: 'block' }}>Code: {detail}</span>}</span></div>}
       {choice && !busy ? <><p className="b">What do you want to open?</p>{choice.places.map((p) => <button key={placeId(p)} type="button" className="opt" onClick={() => run(() => open(p, choice))}><span><b style={{ display: 'block' }}>{p.name}</b><span className="xs mut">{p.kind === 'group' ? 'Family group' : p.space.last ? `Last change sent ${when(p.space.last)}` : 'Your own data'}</span></span></button>)}{choice.fresh && <button type="button" className="opt" onClick={() => setStarting(true)}><span><b style={{ display: 'block' }}>Start my own space</b><span className="xs mut">Personal, only for you</span></span></button>}</>
         : busy ? <><div role="status">{progress}</div>{looking && <PlacesSkeleton />}</>
           : <Button look="w" icon="cloud" onClick={() => connect()} disabled={!ready && !error}>{me.id && lastPlace(me.id) ? 'Open my data again' : 'Connect Google Drive'}</Button>}

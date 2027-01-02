@@ -1,12 +1,14 @@
 // The people of a family group: who they are, what each one sees, and who added or changed a row. Pure rules, from
 // GroupRowHistory.swift, FamilyAccess.swift, FamilyMoney.swift and RepeatText.swift. Only reading.
 import { clocksOf, type Row, type Tables, type Value } from './drive';
+import { standOf, type Stand } from './private';
+import { isLimited, readRights, type Rights } from './rights';
 import { budgetMonth, dateLabel, weekday, type Data, type Month, type Tx } from './model';
 
 export type Preset = 'partner' | 'independent' | 'teen' | 'child' | 'helper';
 export type Share = { kind: 'progress' | 'addOnly' | 'full' } | { kind: 'ownLimit'; cents: number };
 export interface Access { preset: Preset; custom: boolean; balance: boolean; income: boolean; others: boolean; add: boolean; edits: 'none' | 'own' | 'all'; invite: boolean; change: boolean; /** Category name to choice. Hidden ones are not here. */ shares: [string, Share][]; /** One limit for everything. */ simple?: number; cards: string[]; alerts: string[] }
-export interface Person { id: string; name: string; first: string; initials: string; photo?: string; owner: boolean; /** Left or was removed: the rows stay. */ gone: boolean; role: string; /** What the owner chose. Missing: today's switches, and the person sees everything. */ access?: Access; can: { add: boolean; edits: Access['edits']; invite: boolean }; /** May say yes when someone asks for money. */ decides: boolean }
+export interface Person { id: string; name: string; first: string; initials: string; photo?: string; owner: boolean; /** Left or was removed: the rows stay. */ gone: boolean; role: string; /** What the owner chose. Missing: today's switches, and the person sees everything. */ access?: Access; can: { add: boolean; edits: Access['edits']; invite: boolean }; /** May say yes when someone asks for money. */ decides: boolean; /** The same choice, as it is stored. */ rights?: Rights; /** Sees only a part, or will. Also when this page can not read the choice. */ limited?: boolean; /** Limited: how far it is. */ stand?: Stand; /** In the group through iCloud: only the owner's iPhone can move them. */ icloud?: boolean }
 export interface Log { /** Missing: an old row, from before the group kept who adds. */ by?: string; at?: number; /** Newest first. `by` is missing when no member has that phone. */ changes: { by?: string; at: number; text: string }[] }
 export interface Link { id: string; groupId: string; from?: string; to?: string; note?: string; request?: string; waiting?: boolean }
 export interface Ask { id: string; by: string; cents: number; date: string; note?: string }
@@ -41,7 +43,7 @@ export function accessFrom(text: Value | undefined, cat: (key: string) => string
   const chosen = a.alertNames ?? (all ? Object.keys(ALERTS) : ['limit', 'changes', 'allocation']);
   return { preset, custom, balance, income, others, add, edits, invite, change: change && whole, shares: shares.sort(([x], [y]) => x.localeCompare(y)), ...(typeof a.simpleLimit === 'number' ? { simple: a.simpleLimit } : {}), cards: (a.cards ?? []).map(card).filter((c): c is string => !!c), alerts: whole ? [] : Object.keys(ALERTS).filter((n) => fits[n] && chosen.includes(n)) };
 }
-export const seesAll = (p: Person) => p.owner || !p.access || (p.access.preset === 'partner' && p.access.balance && p.access.income && p.access.others);
+export const seesAll = (p: Person) => p.owner || (!p.limited && !p.access) || (!!p.access && p.access.preset === 'partner' && p.access.balance && p.access.income && p.access.others);
 
 const KINDS = ['transactions', 'budgets', 'cards'], ACTIONS = ['create', 'editOwn', 'editAll', 'deleteOwn', 'deleteAll'];
 /** GroupPermissions: a missing switch is off. */
@@ -68,8 +70,8 @@ export function familyFrom(tables: Tables, group: string, cat: (key: string) => 
     // The same limits as GroupMemberPhotos: a small JPEG as base64, nothing else gets into the page.
     const photo = str(r.photo);
     const p: Person = { id, name, first: words[0], initials: (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase(), ...(/^\/9j\/[A-Za-z0-9+/=]+$/.test(photo) && photo.length <= 98304 ? { photo: `data:image/jpeg;base64,${photo}` } : {}), owner: isOwner, gone,
-      role: isOwner ? 'Owner' : gone ? (named ? 'Former member' : 'Account deleted') : access ? (access.custom ? 'Custom' : PRESET[access.preset][0]) : role, access, can: isOwner ? { add: true, edits: 'all', invite: true } : access ? { add: access.add, edits: access.edits, invite: access.invite } : can, decides: false };
-    p.decides = !gone && (isOwner || (access ? seesAll(p) : full));
+      role: isOwner ? 'Owner' : gone ? (named ? 'Former member' : 'Account deleted') : access ? (access.custom ? 'Custom' : PRESET[access.preset][0]) : role, access, can: isOwner ? { add: true, edits: 'all', invite: true } : access ? { add: access.add, edits: access.edits, invite: access.invite } : can, decides: false, ...(str(r.cloud_id).startsWith('_') ? { icloud: true } : {}), ...(isOwner ? {} : { rights: readRights(r.access), ...(isLimited(r.access) ? { limited: true, stand: standOf(r) } : {}) }) };
+    p.decides = !gone && (isOwner || (access || p.limited ? seesAll(p) : full));
     people.push(p);
   }
   people.sort((a, b) => Number(b.owner) - Number(a.owner) || Number(a.gone) - Number(b.gone) || a.name.localeCompare(b.name));

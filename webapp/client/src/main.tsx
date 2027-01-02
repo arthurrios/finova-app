@@ -7,7 +7,9 @@ import { Door, placeId, type Opened, type Place, type Session } from './door';
 import { AccountWindow, AllocationDetails, AllocationWindow, CardWindow, PayWindow, TransferWindow, TxDetails, TxWindow, ChooseWindow, WalletWindow } from './parts';
 import { readInvite, type Invite } from './invite';
 import { InviteWindow } from './join';
+import { LimitedHome } from './limited';
 import { People } from './people';
+import { RightsWindow } from './rights-window';
 import { askKey, forget } from './key';
 import { PartWindow, SplitWindow } from './split-windows';
 import { go, usePath } from './router';
@@ -72,13 +74,16 @@ function App() {
   const statement = path.startsWith('/cards/') ? s.statements.find((x) => x.id === path.slice(7)) : undefined;
   const wallet = path.startsWith('/wallets/') ? s.data.wallets.find((w) => w.id === path.slice(9)) : undefined;
 
+  const adds = s.can && (!s.mine || s.mine.rights.add);
   let title = NAV.find(([to]) => inside(path, to))?.[1] ?? (path === '/settings' ? 'Settings' : 'Not found');
   /** Everywhere that shows the money of a wallet. */
-  const switches = s.data.wallets.length > 1 && (path === '/' || path === '/transactions' || inside(path, '/budgets') || !!wallet);
+  const switches = !s.mine && s.data.wallets.length > 1 && (path === '/' || path === '/transactions' || inside(path, '/budgets') || !!wallet);
   /** A search looks in every month, so no month is chosen. */
   const searching = path === '/transactions' && !!text.trim();
   let sub = '', back = '', months = true, end: ReactNode = null, screen: ReactNode;
-  if (path === '/') { sub = `${weekday(s.today)}, ${dateLabel(s.today)}`; screen = <Home />; }
+  if (path === '/') { sub = `${weekday(s.today)}, ${dateLabel(s.today)}`; screen = s.mine ? <LimitedHome /> : <Home />; }
+  // Someone who sees a part has no other screens: their sums would be wrong, and they would say it is the group's money.
+  else if (s.mine && path !== '/people' && path !== '/settings') { title = 'Home'; months = false; screen = <p className="mut">This page is not open to you in this group. <a className="lk" href="/" onClick={(e) => { e.preventDefault(); go('/'); }}>Go to Home</a></p>; }
   else if (path === '/transactions') { sub = searching ? 'Search in all months' : `${s.list.filter((t) => monthOf(t.date) === s.month).length} in ${monthName(s.month)}`; screen = <Transactions text={text} setText={setText} />; }
   else if (inside(path, '/budgets')) { sub = monthLabel(s.month); screen = <Budgets path={path} />; months = path !== '/budgets/history' && path !== '/budgets/monthly'; if (path === '/budgets' && s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'allocation' })}>New allocation</Button>; }
   else if (path === '/cards') { const n = s.data.cards.filter((c) => !c.gone).length; sub = `${n} credit ${n === 1 ? 'card' : 'cards'}`; months = false; screen = <Cards />; if (s.can) end = <Button look="sm hide-s" icon="plus" onClick={() => s.open({ kind: 'card' })}>Add card</Button>; }
@@ -95,15 +100,15 @@ function App() {
       const el = e.target as HTMLElement;
       if (s.layer || adding || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
       const k = e.key.toLowerCase();
-      if (k === 'n') { e.preventDefault(); s.open({ kind: 'tx' }); } else if (k === 'h') s.setHide(!s.hide);
+      if (k === 'n') { e.preventDefault(); if (adds) s.open({ kind: 'tx' }); } else if (k === 'h') s.setHide(!s.hide);
       else if (k === '/') { e.preventDefault(); search.current?.focus(); } else if (searching) return; else if (months && e.key === 'ArrowLeft') s.setMonth(addMonths(s.month, -1)); else if (months && e.key === 'ArrowRight') s.setMonth(addMonths(s.month, 1));
     };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
   });
 
-  const l = s.layer;
-  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'choose' ? <ChooseWindow /> : l.kind === 'view' ? <ViewWindow id={l.id} accounts={l.accounts} /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'split' ? <SplitWindow month={l.month} cat={l.cat ?? ''} /> : l.kind === 'part' ? <PartWindow wallet={l.wallet} cat={l.cat} /> : l.kind === 'allocation' ? (s.all ? <SplitWindow cat={l.cat} /> : <AllocationWindow cat={l.cat} />) : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'card' ? <CardWindow /> : l.kind === 'account' ? <AccountWindow card={l.card} /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
+  const l = s.layer, startNew = () => (s.mine ? s.open({ kind: 'tx' }) : setAdding(true));
+  const layer = !l ? null : l.kind === 'wallet' ? <WalletWindow id={l.id} /> : l.kind === 'invite' ? <InviteWindow /> : l.kind === 'rights' ? <RightsWindow key={l.id} id={l.id} /> : l.kind === 'choose' ? <ChooseWindow /> : l.kind === 'view' ? <ViewWindow id={l.id} accounts={l.accounts} /> : l.kind === 'tx' ? <TxWindow key={l.edit?.id ?? 'new'} edit={l.edit} cat={l.cat} /> : l.kind === 'details' ? <TxDetails key={l.id} id={l.id} /> : l.kind === 'split' ? <SplitWindow month={l.month} cat={l.cat ?? ''} /> : l.kind === 'part' ? <PartWindow wallet={l.wallet} cat={l.cat} /> : l.kind === 'allocation' ? (s.all ? <SplitWindow cat={l.cat} /> : <AllocationWindow cat={l.cat} />) : l.kind === 'allocationDetails' ? <AllocationDetails key={l.cat} cat={l.cat} /> : l.kind === 'card' ? <CardWindow /> : l.kind === 'account' ? <AccountWindow card={l.card} /> : l.kind === 'pay' ? <PayWindow id={l.id} /> : l.kind === 'transfer' ? <TransferWindow /> : null;
   const link = (to: string, t: string, i: string) => <a key={to} href={to} title={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(to); }}><Icon n={i} /><span className="lb">{t}</span></a>;
   const mine: [string, string, () => void][] = [['arrow-left-right', 'Transaction', () => s.open({ kind: 'tx' })], ['chart-pie', 'Allocation', () => s.open({ kind: 'allocation' })], ...(!s.can || s.data.wallets.length < 2 ? [] : [['arrow-right-left', 'Transfer', () => s.open({ kind: 'transfer' })] as [string, string, () => void]]), ['credit-card', 'Credit card', () => s.open({ kind: 'card' })], ...(!s.manages ? [] : [['wallet', 'Wallet', () => s.open({ kind: 'wallet' })] as [string, string, () => void]])];
 
@@ -112,20 +117,20 @@ function App() {
       <div className="shell" inert={!!l}>
         <aside className="side">
           <a className="brand" href="/" aria-label="Nituva home" onClick={(e) => { e.preventDefault(); go('/'); }}><Mark /><span>Nituva</span></a>
-          {s.can && <button type="button" className="btn sm w" aria-expanded={adding} onClick={() => setAdding(true)}><Icon n="plus" s={18} w={2} /><span className="lb">New</span></button>}
-          <nav className="nav" aria-label="Main">{NAV.map((n) => link(...n))}{!!s.real?.people.length && link('/people', 'People', 'users')}</nav><span className="sp" />
+          {adds && <button type="button" className="btn sm w" aria-expanded={adding} onClick={startNew}><Icon n="plus" s={18} w={2} /><span className="lb">New</span></button>}
+          <nav className="nav" aria-label="Main">{(s.mine ? NAV.slice(0, 1) : NAV).map((n) => link(...n))}{!!s.real?.people.length && link('/people', 'People', 'users')}</nav><span className="sp" />
           <nav className="nav" aria-label="Account">{link('/settings', 'Settings', 'settings')}</nav>
         </aside>
         <main className="main" ref={main}>
           <header className="top">{back && <IconButton label="Back" n="chevron-left" onClick={() => go(back)} />}<div style={{ minWidth: 0 }}><h1>{title}</h1>{sub && <p className="xs mut">{sub}</p>}</div>{s.real && s.places.length > 1 && <div className="hide-s"><PlaceButton /></div>}{switches && <div className="hide-s"><ViewButton here={wallet?.id} /></div>}{s.own ? <SaveNote /> : s.real ? <span className="test mine hide-m" title="Your data from Google Drive. Nothing can be changed here."><Icon n="eye" s={14} />Only viewing</span> : <span className="test hide-m" title="Nothing here is real"><Icon n="flask-conical" s={14} />Made-up data</span>}<span className="sp" />
             {months && !searching && <div className="month"><IconButton label="Previous month" n="chevron-left" s={18} onClick={() => s.setMonth(addMonths(s.month, -1))} /><button type="button" className="b" style={{ padding: '0 4px', whiteSpace: 'nowrap' }} title="Go to this month" onClick={() => s.setMonth(monthOf(s.today))}>{monthLabel(s.month)}</button><IconButton label="Next month" n="chevron-right" s={18} onClick={() => s.setMonth(addMonths(s.month, 1))} /></div>}
             {end}
-            {months && <label className="in hide-s searchbox" style={{ height: 40, width: 200, fontSize: 14 }}><Icon n="search" s={18} /><span className="sr">Search transactions</span><input ref={search} type="search" placeholder="Search all months" style={{ fontSize: 14 }} value={text} onChange={(e) => { setText(e.target.value); if (path !== '/transactions') go('/transactions'); }} /></label>}
+            {months && !s.mine && <label className="in hide-s searchbox" style={{ height: 40, width: 200, fontSize: 14 }}><Icon n="search" s={18} /><span className="sr">Search transactions</span><input ref={search} type="search" placeholder="Search all months" style={{ fontSize: 14 }} value={text} onChange={(e) => { setText(e.target.value); if (path !== '/transactions') go('/transactions'); }} /></label>}
             <IconButton label={s.hide ? 'Show values' : 'Hide values'} n={s.hide ? 'eye-off' : 'eye'} onClick={() => s.setHide(!s.hide)} /></header>
           <div className="body" key={path.split('/').slice(0, path.startsWith('/budgets') ? 2 : 3).join('/')}>{(switches || (s.own && s.places.length > 1 && path === '/')) && <div className="only-s"><div className="row wrap g8">{s.own && s.places.length > 1 && path === '/' && <PlaceButton />}{switches && <ViewButton here={wallet?.id} />}</div></div>}{screen}</div>
         </main>
       </div>
-      <nav className="tabbar" aria-label="Main, phone" inert={!!l}>{[NAV[0], NAV[2]].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}{!s.can ? <a href={NAV[1][0]} aria-label={NAV[1][1]} aria-current={inside(path, NAV[1][0]) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(NAV[1][0]); }}><Icon n={NAV[1][2]} s={24} /></a> : <button type="button" className="add" aria-label="New" onClick={() => setAdding(true)}><Icon n="plus" s={24} w={2} /></button>}{[NAV[3], NAV[4], ['/settings', 'Settings', 'settings']].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}</nav>
+      <nav className="tabbar" aria-label="Main, phone" inert={!!l}>{(s.mine ? [NAV[0], ['/people', 'People', 'users']] : [NAV[0], NAV[2]]).map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}{s.mine && !adds ? null : !s.can ? <a href={NAV[1][0]} aria-label={NAV[1][1]} aria-current={inside(path, NAV[1][0]) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(NAV[1][0]); }}><Icon n={NAV[1][2]} s={24} /></a> : <button type="button" className="add" aria-label="New" onClick={startNew}><Icon n="plus" s={24} w={2} /></button>}{[...(s.mine ? [] : [NAV[3], NAV[4]]), ['/settings', 'Settings', 'settings']].map(([to, t, i]) => <a key={to} href={to} aria-label={t} aria-current={inside(path, to) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(to); }}><Icon n={i} s={24} /></a>)}</nav>
       {adding && !l && <Popover label="New" onClose={() => setAdding(false)} style={{}}>{mine.map(([i, t, f]) => <button key={t} type="button" className="mi" style={{ width: '100%' }} onClick={() => { setAdding(false); f(); }}><Icon n={i} s={18} />{t}{t === 'Transaction' && <span className="kbd hide-s">N</span>}</button>)}</Popover>}
       {layer}
       <Coach />

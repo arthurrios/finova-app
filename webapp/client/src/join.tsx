@@ -2,8 +2,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { DriveError } from './drive';
 import { browserDevice } from './groupsave';
+import { isPart } from './private';
 import { closedFiles, join, readInvite, type Invite } from './invite';
 import { askKey, dropKey, kept, quietKey } from './key';
+import { RightsForm, useDraft } from './rights-window';
+import { isLimited, rightsOf, rightsText } from './rights';
 import { useStore, type Me } from './store';
 import { Button, Field, Icon, Mark, Modal, Seg } from './ui';
 
@@ -13,6 +16,7 @@ const SAY: Record<string, string> = {
   share: 'Google did not accept this address. Check that it is the e-mail of a Google account.',
   owner: 'The group’s files belong to another Google account. Connect with the one that the group uses.',
   crowd: 'This group is full in Google Drive: six people, with you. Remove someone on the phone first.',
+  already: 'This person is in the group already. Choose what they see on the People page.',
   popup: 'The browser blocked the Google window. Allow pop-ups for this page, then try again.',
   closed: 'The Google window was closed before it finished.',
   stranger: 'These files do not belong to the person in the link, so nothing was opened. Ask for a new link.',
@@ -35,34 +39,32 @@ const Problem = ({ at: [why, detail] }: { at: [string, string] }) => (why ? <div
 /** The owner writes one Google address, and gets the link for that person. */
 export function InviteWindow() {
   const s = useStore(), [email, setEmail] = useState(''), [where, setWhere] = useState<'web' | 'android'>('web');
-  const [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [code, setCode] = useState(''), [copied, setCopied] = useState(false), [error, setError] = useState<[string, string]>(['', '']);
+  const [tried, setTried] = useState(false), [busy, setBusy] = useState(false), [code, setCode] = useState(''), d = useDraft(rightsOf('partner')), limited = isLimited(rightsText(d.r)), [copied, setCopied] = useState(false), [error, setError] = useState<[string, string]>(['', '']);
   const clean = email.trim(), bad = !/^\S+@\S+\.\S+$/.test(clean) ? 'Write the e-mail of their Google account' : clean.toLowerCase() === s.me.email.toLowerCase() ? 'This is your own e-mail' : '';
   const link = code && (where === 'web' ? `${location.origin}/#${code}` : `https://nituva.com/join#${code}`);
   const save = async () => {
     if (code) return s.close();
     setTried(true);
-    if (bad || busy) return;
+    if (bad || busy || (limited && d.wrong.length)) return;
     setBusy(true); setError(['', '']);
     try {
       const key = (await quietKey(s.me)) || await askKey(s.me);
-      setCode(await s.real!.invite!(clean, key));
+      setCode(limited ? await s.inviteLimited(clean, d.r) : await s.real!.invite!(clean, key));
     } catch (e) { const k = kind(e); if (k[0] === 'sign_in') dropKey(); setError(k); }
     setBusy(false);
   };
   const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); } catch { document.querySelector<HTMLInputElement>('[data-link]')?.select(); } };
-  return <Modal title="Invite someone" sub={s.real?.place.name} onClose={s.close} onSubmit={() => void save()} foot={code ? <Button look="sm" submit>Done</Button> : <><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={busy}>{busy ? 'Giving access…' : 'Make the link'}</Button></>}>
+  return <Modal title="Invite someone" sub={s.real?.place.name} width={620} onClose={s.close} onSubmit={() => void save()} foot={code ? <Button look="sm" submit>Done</Button> : <><Button look="sm q" onClick={s.close}>Cancel</Button><Button look="sm" submit disabled={busy}>{busy ? 'Giving access…' : 'Make the link'}</Button></>}>
     <Problem at={error} />
     {!code ? <>
       <Field label="Their Google e-mail" error={tried ? bad : ''}>{(p) => <input {...p} type="email" inputMode="email" maxLength={200} placeholder="name@gmail.com" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />}</Field>
-      <ul className="facts">
-        <li><Icon n="eye" /><span><b>They see the whole group</b>: the balance, and everyone’s income and expenses. On the web and on Android you can not hide a part from them yet.</span></li>
-        <li><Icon n="pencil" /><span>They can add, and change what they added. You can change that later on the group screen of your phone.</span></li>
-        <li><Icon n="user" /><span>For someone with an iPhone, invite them on your iPhone. There you also choose what they see.</span></li>
-      </ul></>
+      <RightsForm d={d} name="this person" tried={tried} inviting />
+      <p className="xs mut">You can change this later on the People page. For someone with an iPhone, invite them on your iPhone.</p></>
       : <>
-        <p><b>{clean}</b> can open the group now. Send this link to that person only. It holds the key of the group, and Google does not send it for you.</p>
+        <p><b>{clean}</b> {limited ? 'can open their part of the group now. It never holds more than you chose.' : 'can open the group now.'} Send this link to that person only. It holds {limited ? 'the key of their part' : 'the key of the group'}, and Google does not send it for you.</p>
         <Seg label="Where they will use it" value={where} onChange={(v) => { setWhere(v); setCopied(false); }} options={[['web', 'On the website'], ['android', 'On Android']]} />
         <div className="row" style={{ alignItems: 'flex-end' }}><Field label="Invite link">{(p) => <input {...p} data-link readOnly value={link} onFocus={(e) => e.target.select()} />}</Field><Button look="sm" icon={copied ? 'check' : 'copy'} onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</Button></div>
+        {limited && <p className="xs mut">{where === 'web' ? 'After they join, open this group here again. Then you see them, and what they add.' : 'For Android they need the newest Nituva. First they open the website link once. Then you open this group here, and after that the Android link works too.'}</p>}
         {where === 'web' && <p className="xs mut">The website is a private test. Their e-mail must also be on its list, or the door stays closed.</p>}
       </>}
   </Modal>;
@@ -79,14 +81,14 @@ export function LinkField({ onInvite }: { onInvite: (i: Invite) => void }) {
 export function Join({ me, invite, onDone, onBack }: { me: Me; invite: Invite; onDone: (group: string, key: string) => void; onBack: () => void }) {
   const [key, setKey] = useState(() => (me.id ? kept(me.id) : '')), [closed, setClosed] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(''), [error, setError] = useState<[string, string]>(['', '']), [stuck, setStuck] = useState(false);
-  const { record, from } = invite, name = record.name || 'a family group';
+  const { record, from, move, access } = invite, name = record.name || 'a family group', part = isPart(record);
   useEffect(() => { void import('./google').then((g) => g.prepare()).catch(() => {}); }, []);
   const run = async (say: string, work: () => Promise<void>) => { setBusy(say); setError(['', '']); setStuck(false); try { await work(); } catch (e) { const k = kind(e); if (k[0] === 'sign_in') { dropKey(); setKey(''); setClosed(null); } setError(k); } setBusy(''); };
   const check = async (token: string, before: number) => {
     const left = await closedFiles(record, token);
     setClosed(left);
     if (left.length) { setStuck(left.length === before); return; }
-    setBusy('Joining the group…');
+    setBusy(move ? 'Opening the group…' : 'Joining the group…');
     onDone((await join(invite, { id: me.id!, name: me.name }, await browserDevice(me.id!), token)).group, token);
   };
   const connect = () => run('Waiting for Google…', async () => { const k = key || (await quietKey(me)) || await askKey(me); setKey(k); setBusy('Looking for the group…'); await check(k, 0); });
@@ -94,12 +96,12 @@ export function Join({ me, invite, onDone, onBack }: { me: Me; invite: Invite; o
   const n = closed?.length ?? 0, facts = (rows: [string, ReactNode][]) => <ul className="facts">{rows.map(([i, t]) => <li key={i}><Icon n={i} /><span>{t}</span></li>)}</ul>;
   return <main className="door"><div className="doorbox">
     <div className="row"><Mark s={40} /><span className="t-lg">Nituva</span></div>
-    {n === 0 ? <><div><h1 className="t-lg">{from ? `${from} invited you to ${name}` : `You are invited to ${name}`}</h1><p className="mut">A family group is shared money: one balance and one list for everyone in it.</p></div>
-      {facts([['eye', 'You see the whole group, and everyone sees what you add to it.'], ['shield-check', 'Your Personal data stays yours. Nobody in the group sees it.'], ['user', <>Use the Google account that was invited. You are signed in as <b style={{ overflowWrap: 'anywhere' }}>{me.email}</b>.</>]])}</>
+    {n === 0 ? <><div><h1 className="t-lg">{move ? `${from || 'The owner'} changed what you see in ${name}` : from ? `${from} invited you to ${name}` : `You are invited to ${name}`}</h1><p className="mut">{move ? 'The group now opens from another place in Google Drive. Open it once, and everything goes on there.' : 'A family group is shared money: one balance and one list for everyone in it.'}</p></div>
+      {facts([['eye', part || access ? `You see a part of the group: what ${from || 'the owner'} chose. The owner sees what you add.` : 'You see the whole group, and everyone sees what you add to it.'], ['shield-check', 'Your Personal data stays yours. Nobody in the group sees it.'], ['user', <>Use the Google account that was invited. You are signed in as <b style={{ overflowWrap: 'anywhere' }}>{me.email}</b>.</>]])}</>
       : <><div><h1 className="t-lg">{stuck ? 'These files are still closed' : 'Choose the group’s files'}</h1><p className="mut">Google asks this once. It shows {n === 1 ? 'one small file' : `${n} small files`} named Nituva. Tick {n === 1 ? 'it' : 'all of them'}, then confirm.</p></div>
         {facts([['cloud', 'Nituva can open only the files you tick, not the rest of your Drive.'], ['user', stuck ? 'Google shows no files? Then the invite was for another e-mail. Ask the owner.' : 'Google has no button for “all”, so tick them one by one. If one is missed, this page asks again.']])}</>}
     <Problem at={error} />
     {busy ? <div role="status"><span className="b">{busy}</span><div className="bar idle" style={{ marginTop: 10 }}><i style={{ width: '35%' }} /></div></div>
-      : <>{n ? <Button look="w" icon="cloud" onClick={() => void pick()}>{stuck ? 'Open Google’s list again' : 'Open Google’s list'}</Button> : <Button look="w" icon="cloud" onClick={() => void connect()}>{key ? 'Join the group' : 'Connect Google Drive and join'}</Button>}<Button look="w q" onClick={onBack}>Not now</Button></>}
+      : <>{n ? <Button look="w" icon="cloud" onClick={() => void pick()}>{stuck ? 'Open Google’s list again' : 'Open Google’s list'}</Button> : <Button look="w" icon="cloud" onClick={() => void connect()}>{move ? 'Open the group' : key ? 'Join the group' : 'Connect Google Drive and join'}</Button>}<Button look="w q" onClick={onBack}>Not now</Button></>}
   </div></main>;
 }

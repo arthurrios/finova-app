@@ -220,3 +220,9 @@ button:disabled{opacity:.45;cursor:default}.err{color:var(--red);font-size:12px;
 
 /* the last line of a list that has more rows */
 .li.more{min-height:48px;justify-content:center;gap:6px;color:var(--accent);font-weight:700}
+
+.rts{display:flex;flex-direction:column}.rts .cap{margin-bottom:8px}.rts .card{background:var(--surface)}.li.rt .tx span{white-space:normal}.rtc{display:flex;gap:8px;flex:none}.rtc .in{height:40px;font-size:14px;width:132px;gap:6px}.rtc .in input{font-size:14px}.rtc .sel{width:124px}.rtc .bad{border-color:var(--red)}
+@media (max-width:700px){.li.rt:has(.rtc),.li.rt:has(.seg){flex-wrap:wrap}.li.rt:has(.rtc) .tx,.li.rt:has(.seg) .tx{flex:1 1 180px}.rtc{width:100%}.rtc .in{flex:1;width:auto}.rtc .in input{font-size:16px}}
+/* A tall window scrolls inside, so its title and its buttons are always in reach. */
+.app .modal{max-height:100%;display:flex;flex-direction:column}.modal>form{display:flex;flex-direction:column;min-height:0}.modal .mb{overflow-y:auto;overscroll-behavior:contain}.modal .mb>*{flex:none}.app .scrim{padding-block:48px}
+@media (max-width:700px){.app .scrim{padding-block:24px 0}}
