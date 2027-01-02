@@ -211,6 +211,24 @@ describe('what people do', () => {
     expect(bills()).toEqual([['2027-02-13', 3000], ['2027-03-13', 6000]]);
     await same(d, s);
   });
+  it('cancels a purchase with one credit for what is still to be billed, and brings it back', async () => {
+    const { d, s } = await started();
+    s.apply(write.addCard(ground(s), CARD));
+    const card = live(s, 'credit_cards')[0][0], bills = () => statements(see(s), TODAY).map((y) => [y.due, y.total, y.charged]).reverse();
+    s.apply(write.addTx(ground(s), tx({ title: 'TV', cents: -9000, date: '2027-01-05', mode: 'installments', parts: 3, card })));
+    const was = bills(), ids = see(s).txs.map((t) => t.id);
+    s.apply(write.cancelPurchase(ground(s), ids, card, 'Refund'));
+    const credit = see(s).txs.find((t) => t.refund)!;
+    expect([credit.cents, credit.cat, credit.date, see(s).txs.filter((t) => t.refunded === credit.id).length]).toEqual([9000, 'Credit Card', TODAY, 3]);
+    // The credit is larger than its statement, so the rest goes on to the next ones.
+    expect(bills()).toEqual([['2027-02-13', -6000, 0], ['2027-03-13', 3000, 0], ['2027-04-13', 3000, 0]]);
+    expect(s.tables.transactions.get(credit.id)).toMatchObject({ type: 'income', is_cancellation_refund: true, credit_card_uuid: card });
+    expect(write.cancelPurchase(ground(s), ids, card, 'Again')).toEqual([]);
+    await same(d, s);
+    s.apply(write.undoCancel(ground(s), credit.id));
+    expect([bills(), see(s).txs.some((t) => t.refunded || t.refund)]).toEqual([was, false]);
+    await same(d, s);
+  });
   it('a card purchase in 3 parts: one row in the list, each part on the next statement, odd cents on the first', async () => {
     const { d, s } = await started();
     s.apply(write.addCard(ground(s), CARD));

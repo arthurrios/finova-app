@@ -313,6 +313,12 @@ function useStoreValue(me: Me, source: Source) {
       const title = tr('Early payment — {0}', name), by = crypto.randomUUID(), on = (t: Tx) => ids.includes(t.id);
       change(tr('Saved'), (d) => { const paid = d.txs.filter(on); return { ...d, early: [...(d.early ?? []), ...paid.map((t) => ({ ...t, early: true, paidBy: by }))], txs: [...d.txs.filter((t) => !on(t)), { id: by, date, title, cat: tr('Credit Card'), cents: paid.reduce((a, t) => a + t.cents, 0), wallet: paid[0].wallet, card, advance: true }] }; }, (g) => write.payEarly(g, ids, date, card, title));
     },
+    /** The money of every installment that is still to come goes back, in one credit. */
+    cancelPurchase(ids: string[], card: string | undefined, name: string) {
+      const title = tr('Cancellation refund — {0}', name), by = crypto.randomUUID(), on = (t: Tx) => ids.includes(t.id);
+      change(tr('The purchase was cancelled'), (d) => { const left = d.txs.filter(on); return { ...d, txs: [...d.txs.map((t) => (on(t) ? { ...t, refunded: by } : t)), { id: by, date: today, title, cat: tr('Credit Card'), cents: -left.reduce((a, t) => a + t.cents, 0), wallet: left[0].wallet, card, refund: true }] }; }, (g) => write.cancelPurchase(g, ids, card, title));
+    },
+    undoCancel(id: string) { change(tr('Saved'), (d) => ({ ...d, txs: d.txs.filter((t) => t.id !== id).map((t) => { if (t.refunded !== id) return t; const { refunded: _r, ...rest } = t; return rest; }) }), (g) => write.undoCancel(g, id)); },
     undoEarly(id: string) { change(tr('Saved'), (d) => ({ ...d, early: (d.early ?? []).filter((t) => t.paidBy !== id), txs: [...d.txs.filter((t) => t.id !== id), ...(d.early ?? []).filter((t) => t.paidBy === id).map(({ early: _e, paidBy: _p, ...t }) => t)] }), (g) => write.undoEarly(g, id)); },
     unpay(id: string) { change(tr('Saved'), (d) => { const { [id]: _gone, ...paid } = d.paid; return { ...d, paid }; }, () => write.unpay(id)); },
     transfer(from: string, to: string, sent: number, received: number, date: string) {

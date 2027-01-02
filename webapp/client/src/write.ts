@@ -398,16 +398,22 @@ export const setAccounts = (id: string, accounts: string | null): Change[] => [c
 export const pay = (id: string, cents: number, date: string): Change[] => [change('credit_card_statements', id, { is_paid: true, paid_amount: cents, paid_date: dayValue(date) })];
 /** One payment for installments that are still to come. They stop counting, and the payment counts instead: on `card`'s next open statement, or as
     its own debit on the day (FinanceRepository.payInstallmentsEarly). `title` is in the person's language, as on the phones. */
-export function payEarly(g: Ground, ids: string[], date: string, card: string | undefined, title: string): Change[] {
-  const rows = ids.map((id) => g.tables.transactions.get(id)).filter((r): r is Row => !!r && !str(r.settled_by_transaction_uuid)), id = fresh(), total = rows.reduce((a, r) => a + num(r.amount), 0), out: Change[] = [];
+export const payEarly = (g: Ground, ids: string[], date: string, card: string | undefined, title: string): Change[] => oneFor(g, ids, date, card, title, false);
+/** One credit for everything that is still to come. Those installments keep counting, so the two cancel each other out
+    (FinanceRepository.cancelInstallmentPurchase). */
+export const cancelPurchase = (g: Ground, ids: string[], card: string | undefined, title: string): Change[] => oneFor(g, ids, g.today, card, title, true);
+function oneFor(g: Ground, ids: string[], date: string, card: string | undefined, title: string, back: boolean): Change[] {
+  const rows = ids.map((id) => g.tables.transactions.get(id)).filter((r): r is Row => !!r && !str(r.settled_by_transaction_uuid) && !(back && str(r.cancelled_by_transaction_uuid))), id = fresh(), total = rows.reduce((a, r) => a + num(r.amount), 0), out: Change[] = [];
   if (!rows.length || rows.length !== ids.length) return [];
   let on = card ? statementOn(g, card, date, out) : undefined;
   for (let k = 0; on && k < 24; k++) { const r = g.tables.credit_card_statements?.get(on.id); if (!r || (!yes(r.is_paid) && dayFrom(r.closing_date) > date)) break; on = statement(g, card!, addMonths(on.closingMonth, 1), out); }
-  return [...out, make('transactions', id, { title, category: 'creditCard', type: 'expense', amount: total, original_amount: total, date: dayValue(date), unadjusted_date: dayValue(date), budget_month_date: monthValue(monthOf(date)), series_period: monthValue(monthOf(date)), business_day_rule: 'exact', is_recurring: false, has_installments: false, is_early_payment: true, ...(on ? onCard(card!, on.id) : {}) }),
-    ...ids.map((k) => change('transactions', k, { settled_by_transaction_uuid: id }))];
+  return [...out, make('transactions', id, { title, category: 'creditCard', type: back ? 'income' : 'expense', amount: total, original_amount: total, date: dayValue(date), unadjusted_date: dayValue(date), budget_month_date: monthValue(monthOf(date)), series_period: monthValue(monthOf(date)), business_day_rule: 'exact', is_recurring: false, has_installments: false, ...(back ? { is_cancellation_refund: true } : { is_early_payment: true }), ...(on ? onCard(card!, on.id) : {}) }),
+    ...ids.map((k) => change('transactions', k, { [back ? 'cancelled_by_transaction_uuid' : 'settled_by_transaction_uuid']: id }))];
 }
 /** The installments go back to their statements, and the payment is deleted. */
 export const undoEarly = (g: Ground, id: string): Change[] => [...[...g.tables.transactions].filter(([, r]) => str(r.settled_by_transaction_uuid) === id).map(([k]) => change('transactions', k, { settled_by_transaction_uuid: null })), gone('transactions', id)];
+/** The credit is deleted, and the purchase is not cancelled any more. */
+export const undoCancel = (g: Ground, id: string): Change[] => [...[...g.tables.transactions].filter(([, r]) => str(r.cancelled_by_transaction_uuid) === id).map(([k]) => change('transactions', k, { cancelled_by_transaction_uuid: null })), gone('transactions', id)];
 export const unpay = (id: string): Change[] => [change('credit_card_statements', id, { is_paid: false, paid_amount: null, paid_date: null })];
 
 /** Between the main balance and another wallet, as WalletService.transfer: an ordinary row on the main side and an entry on the other. */

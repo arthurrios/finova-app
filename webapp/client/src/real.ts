@@ -93,7 +93,8 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
     const started = (!rule && head) || r;
     const unlisted = repeats && !parent ? 'head' as const : card && str(r.statement_payment_uuid) ? 'received' as const : splitOf.has(str(r.wallet_transfer_uuid)) ? 'leg' as const : undefined;
     const lock = str(r.family_transfer) ? tr('It is one side of a transfer with a family group.') : sent.get(id) || splitOf.has(str(r.wallet_transfer_uuid)) ? tr('This income is split between wallets.') : paidEarly || planEarly.has(parent) ? tr('Part of this purchase was paid early.')
-      : yes(r.is_statement_payment) || yes(r.is_early_payment) || yes(r.is_cancellation_refund) || str(r.statement_payment_uuid) || str(r.cancelled_by_transaction_uuid) ? tr('It is part of a card payment or refund.') : '';
+      : str(r.cancelled_by_transaction_uuid) ? tr('This purchase was cancelled.')
+      : yes(r.is_statement_payment) || yes(r.is_early_payment) || yes(r.is_cancellation_refund) || str(r.statement_payment_uuid) ? tr('It is part of a card payment or refund.') : '';
     (paidEarly ? early : txs).push({
       id, date, title: str(r.title), cat: cat(r.category), cents: sign * num(r.amount), wallet: MAIN, card,
       ...(month !== monthOf(date) ? { month } : {}),
@@ -106,7 +107,7 @@ export function realData(tables: Tables, guess: string, group?: string): Real {
       // Left out of spending, kept in the balance: wallet transfers and the debits that pay a statement.
       ...(str(r.wallet_transfer_uuid) || yes(r.is_statement_payment) ? { transfer: true } : {}),
       ...(lock ? { locked: lock } : {}), ...(str(r.fx_currency) ? { rated: true } : {}),
-      ...(unlisted ? { unlisted } : {}), ...(unlisted === 'leg' ? { partOf: splitOf.get(str(r.wallet_transfer_uuid)) } : {}), ...(sign > 0 && sent.get(id) ? { sent: sent.get(id) } : {}), ...(paidEarly ? { early: true, paidBy: str(r.settled_by_transaction_uuid) } : {}), ...(yes(r.is_early_payment) ? { advance: true } : {}), ...(str(r.cancelled_by_transaction_uuid) ? { refunded: true } : {}),
+      ...(unlisted ? { unlisted } : {}), ...(unlisted === 'leg' ? { partOf: splitOf.get(str(r.wallet_transfer_uuid)) } : {}), ...(sign > 0 && sent.get(id) ? { sent: sent.get(id) } : {}), ...(paidEarly ? { early: true, paidBy: str(r.settled_by_transaction_uuid) } : {}), ...(yes(r.is_early_payment) ? { advance: true } : {}), ...(str(r.cancelled_by_transaction_uuid) ? { refunded: str(r.cancelled_by_transaction_uuid) } : {}), ...(yes(r.is_cancellation_refund) ? { refund: true } : {}),
       ...(card && part && parent && (head || full) ? { purchase: { date: head ? day(head.date) : date, cents: full ? sign * full : 0 } } : {}),
     });
   }

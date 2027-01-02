@@ -52,8 +52,10 @@ export interface Tx {
   paidBy?: string;
   /** The payment itself: installments paid before their month. */
   advance?: boolean;
-  /** The purchase was cancelled on a phone, and the money came back. */
-  refunded?: boolean;
+  /** The purchase was cancelled: the credit that gives the money back. */
+  refunded?: string;
+  /** That credit itself. */
+  refund?: boolean;
   /** How often it repeats, in words. Real data only. */
   every?: string;
   /** Real data: why this row is changed on the phone, not here. */
